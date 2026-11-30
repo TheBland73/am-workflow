@@ -31,3 +31,11 @@ frontend/.tmp-build/
 .v2c/
 .video_agent/
 out/
+
+# 临时工作区（测试/冒烟脚本 mkdtemp 留下的目录、归档草稿）
+.work/
+am-smoke-*
+am-type-*
+/tmp*/
+*.db-shm
+*.db-wal
