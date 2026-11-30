@@ -1,0 +1,157 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { NAV_GROUPS, activeNav } from "./nav";
+
+export type Crumb = { label: string; to?: string };
+
+const SetCrumbs = createContext<(items: Crumb[] | null) => void>(() => {});
+const ExtraCrumbs = createContext<Crumb[] | null>(null);
+
+/** 分组不是真实页面，点击落到该组的主页面（工作台的首项是组会，但主入口是编排）。 */
+const GROUP_HOME: Record<string, string> = {
+  工作台: "/plans",
+  配置: "/providers",
+};
+
+/** 路径 → 基础段：优先复用侧栏的「分组 / 页面」，深链页面单独给一条。
+ *
+ * 每一级都带 to，才能「点回上一层」。
+ */
+function baseCrumbs(pathname: string): Crumb[] {
+  const name = activeNav(pathname);
+  for (const group of NAV_GROUPS) {
+    const item = group.items.find((entry) => entry.name === name);
+    if (item) {
+      const home = GROUP_HOME[group.title] ?? group.items[0]?.to ?? item.to;
+      return [
+        { label: group.title, to: home },
+        { label: item.label, to: item.to },
+      ];
+    }
+  }
+  if (pathname === "/runs" || pathname.startsWith("/runs/")) {
+    return [
+      { label: "工作台", to: "/plans" },
+      { label: "运行记录", to: "/runs" },
+    ];
+  }
+  return [{ label: "工作台", to: "/plans" }];
+}
+
+/** 页面用它把「当前这一层」的细节交给面包屑（计划名、运行编号、组会主题）。
+ *
+ * 依赖只看内容指纹：调用方可以内联数组字面量，不会因为每次渲染新建数组而反复写入。
+ */
+export function useCrumbs(items: Crumb[]): void {
+  const set = useContext(SetCrumbs);
+  const key = items.map((item) => `${item.label}→${item.to ?? ""}`).join("|");
+  useEffect(() => {
+    set(items);
+    return () => set(null);
+  }, [key]);
+}
+
+/** 挂在页面之上（App.tsx）：页面自己要用 useCrumbs 注册，Provider 必须在它外层。 */
+export function CrumbProvider({ children }: { children: ReactNode }) {
+  const [extra, setExtra] = useState<Crumb[] | null>(null);
+  return (
+    <SetCrumbs.Provider value={setExtra}>
+      <ExtraCrumbs.Provider value={extra}>{children}</ExtraCrumbs.Provider>
+    </SetCrumbs.Provider>
+  );
+}
+
+/** 位置面包屑，摆在标题右侧，逐级可点，末级是当前页、不可点。
+ *
+ * 只有两级（分组 / 页面）说明当前就是列表页，直接不渲染；
+ * 放得下就全显示，放不下才把中间级收进「…」——首级与末两级始终保留，点「…」展开。
+ */
+export function Crumbs() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const extra = useContext(ExtraCrumbs);
+  const [open, setOpen] = useState(false);
+  /* 0=全显示，1=首级 + … + 末两级，2=首级 + … + 末级 */
+  const [fold, setFold] = useState<0 | 1 | 2>(0);
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setOpen(false);
+    setFold(0);
+  }, [pathname]);
+
+  const items = [...baseCrumbs(pathname), ...(extra ?? [])];
+
+  /* 溢出用 scrollWidth 判：先按「全显示」渲染，放不下才逐级收起，窗口变宽后重新量。 */
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav || items.length < 3 || fold === 2) return;
+    if (nav.scrollWidth > nav.clientWidth + 1) setFold((level) => (level === 0 ? 1 : 2) as 0 | 1 | 2);
+  }, [items.length, fold, pathname, extra]);
+
+  useEffect(() => {
+    const onResize = () => setFold(0);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  if (items.length < 3) return null;
+
+  const shown: Crumb[] =
+    open || fold === 0
+      ? items
+      : fold === 1
+        ? [items[0], { label: "…", to: undefined }, ...items.slice(-2)]
+        : [items[0], { label: "…", to: undefined }, items[items.length - 1]];
+  const visible = shown;
+
+  return (
+    <nav className="mc-crumbs" aria-label="当前位置" ref={navRef}>
+      {visible.map((item, index) => {
+        const current = index === visible.length - 1;
+        const trail = index > 0;
+        const isFold = !item.to && item.label === "…";
+        return (
+          <span className="mc-crumb-cell" key={`${item.label}-${index}`}>
+            {trail ? (
+              <span className="mc-crumb-sep" aria-hidden="true">
+                /
+              </span>
+            ) : null}
+            {isFold ? (
+              <button
+                type="button"
+                className="mc-crumb is-fold"
+                title="展开中间层级"
+                onClick={() => setOpen(true)}
+              >
+                …
+              </button>
+            ) : current || !item.to ? (
+              <span className="mc-crumb is-current" aria-current="page" title={item.label}>
+                {item.label}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="mc-crumb"
+                title={`回到${item.label}`}
+                onClick={() => navigate(item.to as string)}
+              >
+                {item.label}
+              </button>
+            )}
+          </span>
+        );
+      })}
+    </nav>
+  );
+}

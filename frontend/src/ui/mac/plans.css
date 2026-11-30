@@ -1,0 +1,387 @@
+/* 缂栨帓璁″垝鍒楄〃 鈥斺€?涓?runs 椤靛悓涓€濂楅鏋讹細26px 鍒楄〃澶?+ 38/40px 琛?+ 288px 妫€瑙嗗櫒
+   + 26px 鐘舵€佹潯銆傞€変腑涓嶅仛鏁磋鍙嶇櫧锛岃€屾槸绾搁潰娣℃煋 + 宸︾紭 2px 绔嬫爣锛堣蛋 --mc-accent锛?   Anthropic 鐨偆涓嬭嚜鍔ㄥ彉鎴愯淡鐭筹級銆傛墍鏈夌被鍚嶄互 .mc-plans- 寮€澶达紝涓嶇 kit / tokens銆?*/
+
+.mc-plans-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 鈹€鈹€ 鍒楄〃澶?+ 琛?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-plans-cols,
+.mc-plans-row,
+.mc-plans-skel {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 52px 44px 78px 86px 88px 76px;
+  gap: 10px;
+  align-items: center;
+  padding: 0 16px;
+}
+
+.mc-plans-cols {
+  height: 24px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-content);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* 鐘舵€佸垪鐨勫唴瀹瑰甫 6px 鍦嗙偣锛岃〃澶磋鍑哄悓鏍峰搴︽墠鑳戒笌鏂囧瓧瀵归綈 */
+.mc-plans-cols > span:nth-child(6) {
+  padding-left: 12px;
+}
+
+.mc-plans-list {
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.mc-plans-row {
+  height: 38px;
+  cursor: default;
+  user-select: none;
+  transition: background 110ms var(--mc-ease);
+}
+
+.mc-plans-row:hover {
+  background: rgba(0, 0, 0, 0.025);
+}
+
+.mc-plans-row.is-on,
+.mc-plans-row.is-on:hover {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-plans-id {
+  font-size: 12px;
+  color: var(--mc-label-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mc-plans-name {
+  font-size: 13.5px;
+  color: var(--mc-label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mc-plans-src {
+  font-size: 12.5px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-plans-count {
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plans-wave {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-plans-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  white-space: nowrap;  overflow: hidden;
+}
+
+.mc-plans-when {
+  font-size: 12px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-plans-num {
+  text-align: right;
+}
+
+/* 鈹€鈹€ 楠ㄦ灦 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-plans-skel {
+  height: 38px;
+}
+
+/* 鈹€鈹€ 閿欒 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-plans-error {
+  margin: 16px;
+  padding: 12px 14px;
+  border-radius: var(--mc-r-10);
+  background: rgba(255, 59, 48, 0.06);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 59, 48, 0.28);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.mc-plans-error svg {
+  color: var(--mc-danger);
+  flex: none;
+  margin-top: 1px;
+}
+
+.mc-plans-error b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.mc-plans-error span {
+  font-size: 13px;
+  color: var(--mc-label-2);
+  word-break: break-word;
+}
+
+.mc-plans-error .mc-btn {
+  margin-top: 8px;
+}
+
+/* 鈹€鈹€ 妫€瑙嗗櫒鍐?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-plans-insp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.mc-plans-note {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--mc-label-3);
+}
+
+.mc-plans-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mc-plans-role-count {
+  font-style: normal;
+  margin-left: 4px;
+  color: inherit;
+}
+
+.mc-plans-snap-skel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.mc-plans-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.mc-plans-actions .mc-btn.is-primary {
+  flex: 1;
+  justify-content: center;
+}
+
+/* 鈹€鈹€ 搴曢儴鐘舵€佹潯 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-plans-foot {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  font-size: 12px;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-content);
+  white-space: nowrap;
+}
+
+.mc-plans-foot-left,
+.mc-plans-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mc-plans-foot-left > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mc-plans-keys {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+  padding-right: 10px;
+  box-shadow: inset -0.5px 0 0 var(--mc-sep);
+}
+
+/* 鈹€鈹€ 鏂板缓寮瑰眰 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-plans-sheet {
+  width: 620px;
+}
+
+.mc-plans-picker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 4px;
+}
+
+.mc-plans-picker .mc-label {
+  margin-bottom: 0;
+  flex: none;
+}
+
+.mc-plans-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  min-height: 26px;
+}
+
+.mc-plans-file label.mc-btn {
+  cursor: pointer;
+}
+
+.mc-plans-file small {
+  width: 100%;
+  font-size: 12.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plans-sheet .mc-sheet-foot {
+  margin-top: 8px;
+}
+
+.mc-plans-fileinput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 鈹€鈹€ Anthropic 鐨偆锛歮ono 灏忔爣銆?0px 琛屻€佽淡鐭虫贰鏌?鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+.mc-root[data-skin="anthropic"] .mc-plans-cols {
+  height: 26px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-row,
+.mc-root[data-skin="anthropic"] .mc-plans-skel {
+  height: 40px;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-row:hover {
+  background: rgba(115, 114, 108, 0.07);
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-row.is-on,
+.mc-root[data-skin="anthropic"] .mc-plans-row.is-on:hover {
+  background: rgba(217, 119, 87, 0.1);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-id {
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-name {
+  letter-spacing: -0.005em;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-wave,
+.mc-root[data-skin="anthropic"] .mc-plans-count {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-src,
+.mc-root[data-skin="anthropic"] .mc-plans-when {
+  font-size: 12px;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-error {
+  background: rgba(178, 58, 46, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(178, 58, 46, 0.3);
+  border-radius: var(--mc-r-6);
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-foot {
+  font-size: 11.5px;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-keys {
+  font-size: 10.5px;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-insp-head {
+  font-weight: 600;
+}
+
+.mc-root[data-skin="anthropic"] .mc-plans-note {
+  color: var(--mc-label-2);
+}
+
+/* ── 新建计划的弹层比默认宽：要放下十行正文 ──────────────── */
+.mc-sheet.mc-plans-sheet-wide {
+  width: 640px;
+}
+
+.mc-plans-sheet-wide .mc-field {
+  font-family: var(--mc-font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.mc-plans-sheet-wide .mc-field.is-invalid {
+  box-shadow: inset 0 0 0 0.5px var(--mc-danger);
+}
+
+.mc-plans-sheet-wide textarea.mc-field {
+  min-height: 180px;
+}
+
+
+/* 团队列：只放「判定 N · 异构 N」，详细配置在编排工作台的面板里 */
+.mc-plans-team {
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

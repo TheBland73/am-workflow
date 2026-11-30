@@ -1,0 +1,802 @@
+/* 组会：列表 + 会中。纸面分区、单线分隔，状态色只走 --mc-ok / warn / danger / accent。 */
+
+/* ── 列表工具条 ───────────────────────────────────────────── */
+.mc-meet-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-meet-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-facts b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-2);
+}
+
+.mc-meet-facts .mc-mono {
+  font-size: 11.5px;
+}
+
+/* ── 列表行 ───────────────────────────────────────────────── */
+.mc-meet-cols,
+.mc-meet-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 74px 50px 64px 72px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+}
+
+.mc-meet-cols {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 26px;
+  background: var(--mc-bg-content);
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-cols > span:nth-child(n + 4),
+.mc-meet-row > span:nth-child(n + 4) {
+  text-align: right;
+}
+
+.mc-meet-row {
+  height: 40px;
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--mc-label-2);
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+}
+
+.mc-meet-row:hover {
+  background: rgba(115, 114, 108, 0.07);
+}
+
+.mc-meet-row.is-on {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-meet-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  color: var(--mc-label);
+}
+
+.mc-meet-row.is-on .mc-meet-title {
+  font-weight: 500;
+}
+
+.mc-meet-st {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mc-meet-num {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-meet-row.is-on .mc-meet-num {
+  color: var(--mc-label-2);
+}
+
+.mc-meet-when {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-3);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mc-meet-skel {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 74px 50px 64px 72px;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 16px;
+}
+
+.mc-meet-error {
+  display: flex;
+  gap: 10px;
+  margin: 16px;
+  padding: 12px 14px;
+  border-radius: var(--mc-r-6);
+  background: rgba(178, 58, 46, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(178, 58, 46, 0.3);
+  color: var(--mc-label);
+  font-size: 13px;
+}
+
+.mc-meet-error b {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.mc-meet-error span {
+  display: block;
+  color: var(--mc-label-2);
+  line-height: 1.55;
+}
+
+.mc-meet-error > div > div {
+  margin-top: 8px;
+}
+
+/* ── 底部状态条（26px） ───────────────────────────────────── */
+.mc-meet-foot {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--mc-bg-content);
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-foot-dots {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mc-meet-foot-dots > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.mc-meet-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.mc-meet-keys {
+  padding-right: 12px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+  box-shadow: inset -0.5px 0 0 var(--mc-sep);
+}
+
+/* ── 检视器：参与者 / 决策 / 指标 ─────────────────────────── */
+.mc-meet-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mc-meet-person {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+}
+
+.mc-meet-person:first-child {
+  box-shadow: none;
+}
+
+.mc-meet-ava {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(115, 114, 108, 0.12);
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  color: var(--mc-label-2);
+}
+
+.mc-meet-person b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-meet-person small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-person-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+.mc-meet-person-meta .mc-btn {
+  display: block;
+  height: 20px;
+  margin-top: 3px;
+  padding: 0 6px;
+  font-size: 11px;
+  margin-left: auto;
+}
+
+.mc-meet-role {
+  margin-left: 5px;
+  padding: 0 3px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-dec {
+  padding: 8px 0;
+}
+
+.mc-meet-dec:first-of-type {
+  box-shadow: none;
+}
+
+.mc-meet-dec-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-dec-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mc-label);
+  cursor: pointer;
+}
+
+.mc-meet-dec-text.is-open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+.mc-meet-dec-rationale {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-dec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.mc-meet-dec-actions .mc-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.mc-meet-metric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-meet-metric:first-of-type {
+  box-shadow: none;
+}
+
+.mc-meet-metric b {
+  font-family: var(--mc-font-mono);
+  font-weight: 500;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label);
+}
+
+.mc-meet-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mc-meet-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+
+.mc-meet-insp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.mc-meet-insp-actions .mc-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.mc-meet-select {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--mc-r-4);
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font: inherit;
+  font-size: 12px;
+  color: var(--mc-label);
+  outline: none;
+}
+
+.mc-meet-select:focus {
+  box-shadow: inset 0 0 0 0.5px var(--mc-accent), 0 0 0 3px var(--mc-accent-soft);
+}
+
+/* ── 会中：分栏 + 时间线 ──────────────────────────────────── */
+.mc-meet-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 7px;
+  flex: 1;
+  min-height: 0;
+}
+
+.mc-meet-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.mc-meet-thread-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 16px;
+  background: var(--mc-bg-content);
+}
+
+.mc-meet-thread-title {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-meet-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mc-meet-line-cols,
+.mc-meet-line {
+  display: grid;
+  grid-template-columns: 108px 54px 68px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.mc-meet-line-cols {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  align-items: center;
+  height: 24px;
+  background: var(--mc-bg-content);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-line {
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-meet-line:hover {
+  background: rgba(115, 114, 108, 0.06);
+}
+
+.mc-meet-line:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-meet-line.is-on {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-meet-who {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--mc-label);
+}
+
+.mc-meet-who > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-meet-phase {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-meet-time {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-meet-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--mc-label-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  /* 时间线整列近 950px，一行 70 多个汉字太长；限到约 46 个汉字再折行 */
+  max-width: 760px;
+}
+
+.mc-meet-line:hover .mc-meet-text {
+  color: var(--mc-label);
+}
+
+.mc-meet-sys-text {
+  grid-column: 1 / -1;
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--mc-label-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mc-meet-sys-text.is-warn {
+  color: var(--mc-danger);
+}
+
+.mc-meet-sys-text.is-ok {
+  color: var(--mc-ok);
+}
+
+.mc-meet-live {
+  padding: 9px 16px 11px;
+  background: var(--mc-bg-sunken);
+}
+
+.mc-meet-live-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-live-text {
+  max-height: 96px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── 会中：插话区 ─────────────────────────────────────────── */
+.mc-meet-compose {
+  flex: none;
+  padding: 9px 16px 11px;
+  background: var(--mc-bg-content);
+}
+
+.mc-meet-compose-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-compose-row .mc-meet-select {
+  width: auto;
+  min-width: 132px;
+  max-width: 200px;
+}
+
+.mc-meet-compose .mc-field {
+  height: auto;
+  min-height: 54px;
+  padding: 7px 9px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.mc-meet-compose-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+/* ── 提示条 ───────────────────────────────────────────────── */
+.mc-meet-notice {
+  margin: 10px 16px 0;
+  padding: 7px 10px;
+  border-radius: var(--mc-r-6);
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+}
+
+.mc-meet-notice.is-bad {
+  background: rgba(178, 58, 46, 0.07);
+  color: var(--mc-danger);
+}
+
+.mc-meet-notice.is-ok {
+  color: var(--mc-ok);
+}
+
+.mc-meet-notice.is-warn {
+  background: rgba(201, 168, 45, 0.1);
+  color: #8a6a12;
+}
+
+/* ── 弹层表单 ─────────────────────────────────────────────── */
+.mc-meet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 56vh;
+  overflow-y: auto;
+  padding: 2px 1px 4px;
+}
+
+.mc-meet-form textarea.mc-field {
+  height: auto;
+  min-height: 96px;
+  padding: 7px 9px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.mc-meet-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mc-meet-roles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 7px 9px;
+  border-radius: var(--mc-r-6);
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+}
+
+.mc-meet-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  cursor: pointer;
+}
+
+.mc-meet-check input {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: var(--mc-accent);
+}
+
+.mc-meet-check > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-meet-model {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+/* ── 弹层内容 ─────────────────────────────────────────────── */
+.mc-meet-msg-body {
+  max-height: 58vh;
+  overflow-y: auto;
+  padding: 2px 2px 4px;
+}
+
+.mc-meet-msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-msg-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--mc-label);
+  white-space: pre-wrap;
+  word-break: break-word;
+  /* 1440 宽下整列近 950px，一行 20 多个汉字读起来太长；限到约 46 个汉字 */
+  max-width: 760px;
+}
+
+.mc-meet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.mc-meet-sheet-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--mc-label-3);
+}
+
+.mc-meet-empty {
+  padding: 18px 20px 22px;
+}
+
+@media (max-width: 1180px) {
+  .mc-meet-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mc-meet-split > .mc-inspector {
+    display: none;
+  }
+}
+
+/* 弹层内部（run.css 里同名类只在 RunPage 加载，这里自带一份） */
+.mc-meet-sheet-body {
+  padding: 0;
+}
+
+.mc-meet-sheet-sub {
+  margin-top: 3px;
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--mc-label-3);
+}

@@ -1,8 +1,19 @@
 import type {
-  AgentTemplate, AnalyticsDistribution, AnalyticsFailedRuns, AnalyticsOverview, AnalyticsRange, AnalyticsRecentRuns, AnalyticsTrends, AnalyticsUsage, ArtifactRecord, Gate, ModelEntry, NodeActionResponse, NodeDetail,
-  PlanActivity, PlanDetail, PlanEvent, PlanListItem, PlanPhases, PlanPoint, PlanTask,
-  Preset, Provider, RemoteModel, ResetNodeBody, RetryNodeBody, Run, RunMetrics,
-  RunReview, SkipNodeBody, Snapshot, StreamEvent, Task, TestResult,
+  AgentTemplate, ArtifactRecord, Gate, Meeting, MeetingDetail, MeetingDiff, MeetingEvent,
+  MeetingGraph, MeetingListItem,
+  MeetingMessage, MeetingMessageDetail, MeetingMetrics, MeetingParticipant, MeetingPreset,
+  DecisionState, ModelEntry, PlanActivity,
+  NodeActionResponse, NodeDetail, ResetNodeBody, RetryNodeBody, SkipNodeBody,
+  AnalyticsDistribution, AnalyticsFailedRuns, AnalyticsOverview, AnalyticsRange,
+  AnalyticsRecentRuns, AnalyticsTrends, AnalyticsUsage,
+  NodeType, NodeTypeInput, NodeTypePalette,
+  PlanDetail, PlanEdge, PlanEdgeKind, PlanEdges, PlanEvent, PlanListItem, PlanPhases,
+  PlanPoint, PlanSnapshotDetail, PlanTask,
+  PlanNode, PlanNodes, PlanTaskVersionDetail, PlanTaskVersions, Preset, Provider, RemoteModel,
+  NodeRoleView, RoleCatalog,
+  Run, RunMetrics, RunReview, Snapshot, StreamEvent, Task, TestResult,
+  TeamConfig, TeamDetail, TeamAssignment, TeamStrategy, TeamFamily, FamilyDefault, TeamSummary,
+  HeterogeneityReport, ModelCandidate,
 } from "./types";
 
 const BASE = import.meta.env.VITE_API_BASE || "/api";
@@ -173,6 +184,12 @@ export const api = {
     source_ref?: string; design_text?: string;
   }) => request<PlanDetail>("/plans", { method: "POST", body: JSON.stringify(body) }),
   getPlan: (planId: string) => request<PlanDetail>(`/plans/${planId}`),
+  deletePlan: (planId: string) =>
+    request<{
+      id: string;
+      deleted: { task_versions: number; tasks: number; nodes: number; snapshots: number };
+      detached_runs: string[];
+    }>(`/plans/${planId}`, { method: "DELETE" }),
   generatePlan: (planId: string) =>
     request<{ id: string; status: string }>(`/plans/${planId}/generate`, { method: "POST" }),
   cancelPlan: (planId: string) =>
@@ -226,11 +243,185 @@ export const api = {
     request<{ items: Array<{ version: number; metrics: Record<string, number>; is_valid: boolean; validation: unknown; created_at: string | null }> }>(
       `/plans/${planId}/snapshots`,
     ),
+  planSnapshot: (planId: string, version: number) =>
+    request<PlanSnapshotDetail>(`/plans/${planId}/snapshots/${version}`),
+  planNodes: (planId: string) => request<PlanNodes>(`/plans/${planId}/nodes`),
+  createPlanNode: (planId: string, body: { name?: string; type_key?: string }) =>
+    request<PlanNode>(`/plans/${planId}/nodes`, { method: "POST", body: JSON.stringify(body) }),
+  patchPlanNode: (
+    planId: string,
+    nodeUid: string,
+    body: {
+      name?: string;
+      type_key?: string;
+      order_index?: number;
+      x?: number | null;
+      y?: number | null;
+      /** 空字符串表示清空覆盖，回到类型默认 */
+      role_key?: string | null;
+    },
+  ) =>
+    request<PlanNode>(`/plans/${planId}/nodes/${nodeUid}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  roleCatalog: () => request<RoleCatalog>("/roles"),
+  planNodeRole: (planId: string, nodeUid: string) =>
+    request<NodeRoleView>(`/plans/${planId}/roles/${nodeUid}`),
+  deletePlanNode: (planId: string, nodeUid: string) =>
+    request<void>(`/plans/${planId}/nodes/${nodeUid}`, { method: "DELETE" }),
+  taskVersions: (planId: string, taskUid: string) =>
+    request<PlanTaskVersions>(`/plans/${planId}/tasks/${taskUid}/versions`),
+  taskVersion: (planId: string, taskUid: string, version: number) =>
+    request<PlanTaskVersionDetail>(`/plans/${planId}/tasks/${taskUid}/versions/${version}`),
   restorePlanSnapshot: (planId: string, version: number) =>
     request<PlanDetail>(`/plans/${planId}/restore/${version}`, { method: "POST" }),
   planPhases: (planId: string) => request<PlanPhases>(`/plans/${planId}/phases`),
   planActivity: (planId: string, limit = 50) =>
     request<PlanActivity>(`/plans/${planId}/activity?limit=${limit}`),
+
+  /* ---------- 编排连线 / 自动编排 ---------- */
+  planEdges: (planId: string) => request<PlanEdges>(`/plans/${planId}/edges`),
+  addPlanEdge: (
+    planId: string,
+    body: { from_node: string; to_node: string; kind?: PlanEdgeKind; label?: string; condition?: string },
+  ) => request<PlanEdge>(`/plans/${planId}/edges`, { method: "POST", body: JSON.stringify(body) }),
+  removePlanEdge: (planId: string, from: string, to: string, kind: string) =>
+    request<{ removed: number }>(
+      `/plans/${planId}/edges?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&kind=${encodeURIComponent(kind)}`,
+      { method: "DELETE" },
+    ),
+  /** 从设计规格 + 任务生成初步节点编排与连线（非串行：扇出/汇聚/返工/驳回）。 */
+  compilePlan: (planId: string, body: { force?: boolean; layout?: boolean } = {}) =>
+    request<{ plan_id: string; nodes: number; edges: number; kinds: Record<string, number> }>(
+      `/plans/${planId}/compile`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  /* ---------- Change Team Configuration（按计划隔离，面板打开即用） ---------- */
+  /** 计划级入口：没有配置就地建一份，返回体与 GET /configs/{id} 同形。 */
+  teamOfPlan: (planId: string) => request<TeamDetail>(`/team/plan/${planId}`),
+  teamConfigs: (planId?: string) =>
+    request<{ items: TeamConfig[] }>(`/team/configs${planId ? `?plan_id=${planId}` : ""}`),
+  createTeam: (body: { name: string; description?: string; plan_id?: string | null; strategy?: TeamStrategy; is_default?: boolean }) =>
+    request<TeamDetail>("/team/configs", { method: "POST", body: JSON.stringify(body) }),
+  getTeam: (teamId: string) => request<TeamDetail>(`/team/configs/${teamId}`),
+  patchTeam: (teamId: string, body: Partial<Pick<TeamConfig, "name" | "description" | "strategy" | "is_default" | "plan_id" | "default_model_id" | "default_fallback_model_id">>) =>
+    request<TeamDetail>(`/team/configs/${teamId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteTeam: (teamId: string) => request<void>(`/team/configs/${teamId}`, { method: "DELETE" }),
+  teamCandidates: () => request<{ items: ModelCandidate[] }>("/team/candidates"),
+  /** 角色族默认模型（judge/exec/plan）；传空对象表示清空继承。 */
+  putTeamFamilyDefaults: (teamId: string, items: Partial<Record<TeamFamily, FamilyDefault>>) =>
+    request<{ items: Partial<Record<TeamFamily, FamilyDefault>> }>(
+      `/team/configs/${teamId}/family-defaults`,
+      { method: "PUT", body: JSON.stringify({ items }) },
+    ),
+  /** 从另一份计划配置复制策略/默认/族默认 + 逐节点覆盖。 */
+  copyTeamFrom: (teamId: string, sourceTeamId: string) =>
+    request<TeamDetail & { copied: number; skipped: number }>(`/team/configs/${teamId}/copy-from`, {
+      method: "POST",
+      body: JSON.stringify({ source_team_id: sourceTeamId }),
+    }),
+  /** 计划列表用的小结：判定节点数、有效模型数、体检分。 */
+  teamSummaries: (planIds: string[]) =>
+    request<{ items: TeamSummary[] }>(`/team/summaries?plan_ids=${encodeURIComponent(planIds.join(","))}`),
+  /** 角色实例化：按策略把 team 里的模型/资源铺到计划的每个节点上。 */
+  instantiateTeam: (teamId: string, body: { plan_id: string; strategy?: TeamStrategy; overwrite?: boolean }) =>
+    request<{ team_id: string; created: number; updated: number; kept: number; items: TeamAssignment[] }>(
+      `/team/configs/${teamId}/instantiate`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  putTeamAssignments: (teamId: string, items: Array<Partial<TeamAssignment> & { node_uid: string }>) =>
+    request<{ items: TeamAssignment[] }>(`/team/configs/${teamId}/assignments`, {
+      method: "PUT",
+      body: JSON.stringify({ items }),
+    }),
+  deleteTeamAssignment: (teamId: string, assignmentId: number) =>
+    request<void>(`/team/configs/${teamId}/assignments/${assignmentId}`, { method: "DELETE" }),
+  /** 异构模型防御体检：同族是否共用模型、供应商是否单一、判定节点是否缺模型。 */
+  teamHeterogeneity: (teamId: string) =>
+    request<HeterogeneityReport>(`/team/configs/${teamId}/heterogeneity`),
+  /** 把团队配置写进 run 节点（config_json.team），执行时按节点绑定的模型跑。 */
+  applyTeam: (teamId: string, body: { plan_id?: string; run_id?: string }) =>
+    request<{ team_id: string; applied: number; target: string }>(
+      `/team/configs/${teamId}/apply`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  /* ---------- 组会 ---------- */
+  meetingPresets: () =>
+    request<{ items: MeetingPreset[] }>("/meeting-presets"),
+  meetings: (limit = 50) =>
+    request<{ items: MeetingListItem[] }>(`/meetings?limit=${limit}`),
+  createMeeting: (body: {
+    idea: string; title?: string; preset?: string;
+    participants: Array<{ role_key: string; display_name?: string; model_id?: number | null; persona?: string; is_host?: boolean }>;
+    max_turns?: number; budget_tokens?: number; host_every?: number; mode?: string;
+  }) => request<MeetingDetail>("/meetings", { method: "POST", body: JSON.stringify(body) }),
+  getMeeting: (id: string) => request<MeetingDetail>(`/meetings/${id}`),
+  getMeetingMessage: (id: string, messageId: number) =>
+    request<MeetingMessageDetail>(`/meetings/${id}/messages/${messageId}`),
+  meetingHistory: (id: string, since = 0) =>
+    request<{ items: MeetingEvent[] }>(`/meetings/${id}/events/history?since=${since}`),
+  meetingStart: (id: string) =>
+    request<Meeting>(`/meetings/${id}/start`, { method: "POST" }),
+  meetingResume: (id: string) =>
+    request<Meeting>(`/meetings/${id}/resume`, { method: "POST" }),
+  meetingStep: (id: string) =>
+    request<Meeting>(`/meetings/${id}/step`, { method: "POST" }),
+  meetingPause: (id: string) =>
+    request<Meeting>(`/meetings/${id}/pause`, { method: "POST" }),
+  meetingFinish: (id: string) =>
+    request<{ meeting: Meeting; markdown: string }>(`/meetings/${id}/finish`, { method: "POST" }),
+  meetingSay: (id: string, body: { content: string; mentions?: string[]; next_speaker?: string | null; name?: string }) =>
+    request<MeetingMessage>(`/meetings/${id}/messages`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  meetingRewrite: (id: string, messageId: number, body: { content?: string; note?: string }) =>
+    request<{ rewrite: { role_key: string }; turn: Record<string, unknown> }>(
+      `/meetings/${id}/messages/${messageId}/rewrite`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  meetingSpeaker: (id: string, roleKey: string) =>
+    request<{ pending_speaker: string | null }>(`/meetings/${id}/speaker`, {
+      method: "POST", body: JSON.stringify({ role_key: roleKey }),
+    }),
+  meetingDecision: (id: string, decisionId: string, action: string, note = "") =>
+    request<{ decision: DecisionState; metrics: MeetingMetrics }>(
+      `/meetings/${id}/decisions/${decisionId}`,
+      { method: "POST", body: JSON.stringify({ action, note }) },
+    ),
+  meetingAddParticipant: (id: string, body: { role_key: string; display_name?: string; model_id?: number | null; persona?: string }) =>
+    request<MeetingParticipant>(`/meetings/${id}/participants`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  meetingRemoveParticipant: (id: string, participantId: number) =>
+    request<MeetingParticipant>(`/meetings/${id}/participants/${participantId}`, { method: "DELETE" }),
+  meetingExport: (id: string, fmt: "md" | "json" = "md") =>
+    request<{ format: string; filename: string; content: string }>(`/meetings/${id}/export?fmt=${fmt}`),
+  meetingGraph: (id: string) => request<MeetingGraph>(`/meetings/${id}/graph`),
+  meetingDiff: (id: string, from: number, to: number) =>
+    request<MeetingDiff>(`/meetings/${id}/diff?from_seq=${from}&to_seq=${to}`),
+  meetingHandoff: (id: string, body: { run_id?: string | null; create_run?: boolean; budget_tokens?: number | null; status?: string }) =>
+    request<{ run_id: string | null; artifact: unknown; created: boolean }>(
+      `/meetings/${id}/handoff`, { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  nodeTypes: (params?: { kind?: string; includeDisabled?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params?.kind) query.set("kind", params.kind);
+    if (params?.includeDisabled) query.set("include_disabled", "true");
+    const suffix = query.toString() ? `?${query}` : "";
+    return request<{ items: NodeType[] }>(`/node-types${suffix}`);
+  },
+  nodeTypePalette: () => request<NodeTypePalette>("/node-types/palette"),
+  nodeTypeDetail: (typeKey: string) => request<NodeType>(`/node-types/${typeKey}`),
+  createNodeType: (body: NodeTypeInput) =>
+    request<NodeType>("/node-types", { method: "POST", body: JSON.stringify(body) }),
+  updateNodeType: (typeKey: string, body: Partial<NodeTypeInput> & { enabled?: boolean }) =>
+    request<NodeType>(`/node-types/${typeKey}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteNodeType: (typeKey: string) =>
+    request<void>(`/node-types/${typeKey}`, { method: "DELETE" }),
 };
 
 /** 订阅 run 的 SSE；返回取消订阅函数。事件类型逐个注册（后端用的是命名事件）。 */
@@ -244,7 +435,6 @@ export function subscribeRun(
     "run_created", "run_finished", "run_error", "run_stopped", "run_recovered",
     "phase_entered", "node_started", "node_finished", "node_failed", "node_log",
     "node_token", "node_tool_call", "node_tool_result", "node_retried", "node_retry_scheduled", "nodes_reset",
-    "node_skipped", "node_reset", "node_feedback_injected",
     "artifact_written", "task_created", "task_updated", "gate_requested", "gate_decided",
     "memory_written",
   ];
@@ -285,5 +475,29 @@ export function subscribePlan(
   ["plan_token", "plan_generated", "plan_failed"].forEach((type) =>
     source.addEventListener(type, handler as EventListener),
   );
+  return () => source.close();
+}
+
+/** 订阅组会事件：逐条发言、流式 token、指标更新、状态迁移都在这里。 */
+export function subscribeMeeting(
+  meetingId: string,
+  onEvent: (event: MeetingEvent) => void,
+  since = 0,
+): () => void {
+  const source = new EventSource(`${BASE}/meetings/${meetingId}/events?since=${since}`);
+  const types = [
+    "meeting_created", "meeting_running", "meeting_paused", "meeting_finished", "meeting_failed",
+    "turn_started", "meeting_token", "message_finished", "message_repair", "message_rewritten",
+    "metrics_updated", "stage_changed", "decision_decided", "participant_joined", "participant_left",
+    "human_message", "speaker_queued", "handoff", "turn_failed",
+  ];
+  const handler = (raw: MessageEvent) => {
+    try {
+      onEvent(JSON.parse(raw.data) as MeetingEvent);
+    } catch {
+      // 忽略非法帧
+    }
+  };
+  types.forEach((type) => source.addEventListener(type, handler as EventListener));
   return () => source.close();
 }
