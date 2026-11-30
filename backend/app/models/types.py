@@ -39,6 +39,11 @@ class Message:
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    # 输入里命中前缀缓存的 token 数；供应商不回报时为 0。
+    # cached_tokens 排在 reasoning_tokens 之前：PR16 侧的测试与会议假件按
+    # Usage(in, out, cached) 位置传参，main 侧一律用关键字（reasoning_tokens=…），
+    # 这个顺序同时兼容两侧调用点。
+    cached_tokens: int = 0
     # 思考型模型的推理 token 计入 output_tokens，单列出来才能判断「预算被思考吃掉了」。
     reasoning_tokens: int = 0
 

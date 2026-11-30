@@ -13,7 +13,7 @@ import json
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
@@ -75,10 +75,35 @@ def init_db() -> None:
     _ensure_columns()
 
 
+# main 版组会表（PR16 里没有对应物）。契约 D1：数据已归档，不做迁移。
+_LEGACY_GROUP_TABLES = ("meeting_messages", "meeting_events", "meeting_snapshots")
+
+
+def _drop_legacy_group_tables(conn, tables: set[str], existing_by_table: dict[str, set[str]]) -> bool:
+    """丢弃 main 版组会表，返回是否真的丢了东西。
+
+    PR16 把 ``meetings`` 的主键从 ``VARCHAR(24)`` 换成 ``INTEGER``，并新增 protocol /
+    charter_json 等列；SQLite 改不了主键，旧库只能整表重建，而
+    ``meeting_messages / meeting_events / meeting_snapshots`` 在新结构里已无对应物。
+    判定依据「meetings 存在但没有 protocol 列」——新建库与新结构都不命中，因此幂等。
+    """
+    if "meetings" not in tables:
+        return False
+    if "protocol" in existing_by_table.get("meetings", set()):
+        return False
+    # 先删子表再删父表：foreign_keys=ON 时父表有引用行就删不掉。
+    for table in (*_LEGACY_GROUP_TABLES, "meeting_participants", "meetings"):
+        if table in tables:
+            conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
+    return True
+
+
 def _ensure_columns() -> None:
     """轻量 schema 演进（SQLite 无 Alembic）：启动时幂等补齐增量列。
 
     只处理「加列」这一类向后兼容变更；已有数据行新列为 NULL，由业务代码兜底。
+    唯一的例外是 main 版组会表：主键从字符串换成整数、SQLite 改不了，只能整表重建
+    （契约 D1，数据已归档），见 _drop_legacy_group_tables。
     """
     if not settings.db_url.startswith("sqlite"):
         return
@@ -87,8 +112,8 @@ def _ensure_columns() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     additions: dict[str, dict[str, str]] = {
-        "agent_templates": {"builtin_hash": "VARCHAR(64)"},
-        "node_attempts": {"heartbeat_at": "DATETIME"},
+        "agent_templates": {"builtin_hash": "VARCHAR(64)", "meta_json": "JSON"},
+        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER"},
         "plans": {"layout_json": "JSON"},
         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
         "plan_nodes": {"role_key": "VARCHAR(32)"},
@@ -128,6 +153,8 @@ def _ensure_columns() -> None:
             "plan_id": "VARCHAR(24)",
             "plan_version": "INTEGER",
             "definition_hash": "VARCHAR(64)",
+            # PR16 D3：模板顶层 params 落到运行级配置，PATCH /runs/{id}/config 改它
+            "config_json": "JSON",
         },
         # 计划级模型分配：默认模型 + 族默认（judge/exec/plan）分层继承，节点覆盖走 pinned。
         "team_configs": {
@@ -136,13 +163,22 @@ def _ensure_columns() -> None:
             "family_defaults_json": "JSON",
         },
         "role_assignments": {"pinned": "BOOLEAN DEFAULT 0"},
+        # 会议确认点（PR16）：所属会议、确认点类型、挂起时给判定者的材料、做出的决定。
+        # 都是后补列（SQLite 只能 ADD COLUMN），老行是 NULL，读取处兜底。
+        "gates": {
+            "kind": "VARCHAR(40)",
+            "payload_json": "JSON",
+            "decision_json": "JSON",
+            "meeting_id": "INTEGER",
+        },
     }
     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
     existing_by_table = {
         table: {col["name"] for col in inspector.get_columns(table)}
-        for table in additions
+        for table in (*additions, "meetings")
         if table in tables
     }
+    dropped_legacy_group_tables = False
     with engine.begin() as conn:
         for table, columns in additions.items():
             existing = existing_by_table.get(table)
@@ -151,6 +187,9 @@ def _ensure_columns() -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+        dropped_legacy_group_tables = _drop_legacy_group_tables(
+            conn, tables, existing_by_table
+        )
         # 老数据回填：行为节点缺省继承角色（幂等，只补 NULL 行）
         if "plan_tasks" in existing_by_table:
             conn.execute(
@@ -269,3 +308,6 @@ def _ensure_columns() -> None:
                         "id": snapshot_id,
                     },
                 )
+    if dropped_legacy_group_tables:
+        # 老库的组会表刚被丢掉：按新结构重建（create_all 只补缺失的表，幂等）
+        Base.metadata.create_all(bind=engine)

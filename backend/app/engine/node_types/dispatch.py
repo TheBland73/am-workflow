@@ -29,6 +29,7 @@ LEGACY: dict[str, tuple[str, str, str | None]] = {
     "RESTORE": ("core.checkpoint", "noop", "{type} 节点通过"),
     "CHECKPOINT": ("core.checkpoint", "noop", "{type} 节点通过"),
     "GROUP": ("group.stage", "noop", "分组完成"),
+    "MEETING": ("meeting.protocol", "meeting", None),
 }
 
 # 尚未实现的执行原语：给出明确错误，而不是静默通过。
@@ -76,6 +77,12 @@ def _build() -> dict[str, Handler]:
 
         return await RR.run(ctx)
 
+    async def meeting(ctx, legacy, summary, key):
+        # 会议层：协议由节点 config.protocol 决定（discussion / review / confirm）。
+        from app.meeting.runner import run_meeting
+
+        return await run_meeting(ctx)
+
     return {
         "prompt": prompt,
         "command": command,
@@ -84,6 +91,7 @@ def _build() -> dict[str, Handler]:
         "noop": noop,
         "manual": manual,
         "role": role,
+        "meeting": meeting,
     }
 
 

@@ -8,6 +8,7 @@ from typing import AsyncIterator
 
 import httpx
 
+from app.conversation.telemetry import parse_cached_tokens
 from app.models.providers.base import ProtocolAdapter
 from app.models.types import (
     GenParams,
@@ -202,10 +203,7 @@ class OpenAIChatAdapter(ProtocolAdapter):
                     except json.JSONDecodeError:
                         continue
                     if chunk.get("usage"):
-                        usage.input_tokens = chunk["usage"].get("prompt_tokens") or 0
-                        usage.output_tokens = chunk["usage"].get("completion_tokens") or 0
-                        details = chunk["usage"].get("completion_tokens_details") or {}
-                        usage.reasoning_tokens = int(details.get("reasoning_tokens") or 0)
+                        usage = _usage_of(chunk["usage"])
                     for choice in chunk.get("choices") or []:
                         if choice.get("finish_reason"):
                             finish_reason = str(choice["finish_reason"])
@@ -249,6 +247,33 @@ class OpenAIChatAdapter(ProtocolAdapter):
                           finish_reason=finish_reason)
 
 
+def _count(value: object) -> int:
+    """把供应商给的计数转成 int；缺字段、None、字符串异常值一律记 0（不抛错）。"""
+    try:
+        return int(value or 0)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
+def _usage_of(raw: dict) -> Usage:
+    """解析一次调用的 usage：流式最后一帧与非流式响应体是同一种形状。
+
+    两种形状都要能吃下：main 侧读 completion_tokens_details.reasoning_tokens，
+    PR16 侧读前缀缓存命中（prompt_tokens_details.cached_tokens / prompt_cache_hit_tokens /
+    cache_read_input_tokens）；取不到的字段一律当 0。
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    details = raw.get("completion_tokens_details")
+    details = details if isinstance(details, dict) else {}
+    return Usage(
+        input_tokens=_count(raw.get("prompt_tokens") or raw.get("input_tokens")),
+        output_tokens=_count(raw.get("completion_tokens") or raw.get("output_tokens")),
+        # 网关（one-api 之类）偶尔把 cached_tokens 直接摊在 usage 顶层，parse_cached_tokens 只认带层级的
+        cached_tokens=parse_cached_tokens(raw) or _count(raw.get("cached_tokens")),
+        reasoning_tokens=_count(details.get("reasoning_tokens")),
+    )
+
+
 def _parse_message(data: dict) -> Message:
     choice = (data.get("choices") or [{}])[0]
     msg = choice.get("message") or {}
@@ -259,8 +284,11 @@ def _parse_message(data: dict) -> Message:
             ToolCall(id=tc.get("id") or f"call_{idx}", name=fn.get("name") or "",
                      args=OpenAIChatAdapter._json_args(fn.get("arguments")))
         )
+    usage = data.get("usage")
     return Message(role="assistant", content=msg.get("content") or "", tool_calls=calls,
-                   reasoning=msg.get("reasoning_content") or "")
+                   reasoning=msg.get("reasoning_content") or "",
+                   stop_reason=str(choice.get("finish_reason") or ""),
+                   usage=_usage_of(usage) if isinstance(usage, dict) else None)
 
 
 def _model_list_urls(base_url: str) -> list[str]:

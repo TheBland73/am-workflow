@@ -59,6 +59,10 @@ EXECUTORS: dict[str, dict[str, str]] = {
         "label": "角色执行",
         "desc": "转交角色层：由角色声明判据、证据与可挂任务槽，节点只承载任务集。",
     },
+    "meeting": {
+        "label": "会议",
+        "desc": "多角色会议：按协议进行多轮发言与会内确认，产出会议纪要与产物。",
+    },
 }
 
 KINDS: dict[str, str] = {
@@ -129,6 +133,23 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
             field("max_rounds", "最大返工轮数", "number", default=2),
         ],
         "ui": {"group": "执行", "icon": "eye", "color": "violet"},
+    },
+    {
+        "type_key": "meeting.protocol",
+        "name": "Meeting Protocol",
+        "kind": "exec",
+        "executor_key": "meeting",
+        "description": "多角色会议：按协议进行多轮发言与会内确认，产出会议纪要与产物。",
+        "inputs": [port("in", "输入材料")],
+        "outputs": [port("artifact", "会议产物", "text"), port("verdict", "结论", "json")],
+        "config": [
+            field("protocol", "会议协议", "select", required=True, options=["discussion", "review", "confirm"]),
+            field("artifact", "产物类型", "text"),
+            field("timeout_s", "超时（秒）", "number", default=3600),
+            field("round", "轮次", "number", default=1),
+            field("max_rounds", "最多轮次", "number", default=3),
+        ],
+        "ui": {"group": "执行", "icon": "users", "color": "amber"},
     },
     {
         "type_key": "verify.command",
