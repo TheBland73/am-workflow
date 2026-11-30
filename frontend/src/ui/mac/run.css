@@ -56,6 +56,8 @@
 .mc-run-pane[data-active="events"] > [data-pane="events"],
 .mc-run-pane[data-active="review"] > [data-pane="review"],
 .mc-run-pane[data-active="artifacts"] > [data-pane="artifacts"],
+.mc-run-pane[data-active="meetings"] > [data-pane="meetings"],
+.mc-run-pane[data-active="config"] > [data-pane="config"],
 .mc-run-pane[data-active="overview"] > [data-pane="overview"] {
   display: block;
 }

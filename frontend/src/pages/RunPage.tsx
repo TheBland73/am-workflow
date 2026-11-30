@@ -9,6 +9,9 @@ import type {
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
 import { Btn, Divider, Dot, IconButton, KV, PageHeader, Tabs } from "../ui/mac/kit";
+import { CheckpointCard } from "../ui/mac/checkpoint-card";
+import { MeetingPane } from "../ui/mac/meeting-pane";
+import { RunConfigPane } from "../ui/mac/run-config-pane";
 import { Icon } from "../ui/mac/icons";
 import {
   STATUS_LABEL, absTime, ideaTitle, phaseLabel, relTime, spanText, statusTone, tokens,
@@ -26,10 +29,11 @@ import { clamp, readSize, writeSize, SplitHandle } from "../ui/mac/split";
 import "../ui/mac/run.css";
 import "../ui/mac/graph/plan-canvas.css";
 
-type RunPane = "nodes" | "graph" | "events" | "review" | "artifacts" | "overview";
+type RunPane = "nodes" | "graph" | "events" | "review" | "artifacts" | "meetings" | "config" | "overview";
 
 const ARTIFACT_LABELS: Record<string, string> = {
-  idea: "想法", discussion: "讨论", proposal: "方案", review: "评审",
+  // discussion 现在由讨论会议写（会议纪要），review 由评审会议写（评审与确认报告）
+  idea: "想法", discussion: "会议纪要", proposal: "方案", review: "评审与确认报告",
   requirement: "需求", design: "设计", task: "任务", test: "测试", changelog: "交付日志",
 };
 const ARTIFACT_KINDS = Object.keys(ARTIFACT_LABELS);
@@ -143,12 +147,27 @@ export default function RunPage() {
   const [reviewSheet, setReviewSheet] = useState(false);
   const [reworkUids, setReworkUids] = useState<string[]>([]);
   const [reworkNote, setReworkNote] = useState("");
-  const [pane, setPane] = useState<RunPane>("nodes");
+  // 会议总览页跳过来时带 ?pane=meetings，首次进页就停在会议面板
+  const [pane, setPane] = useState<RunPane>(() => {
+    const want = new URLSearchParams(window.location.search).get("pane");
+    const panes: RunPane[] = ["nodes", "graph", "events", "review", "artifacts", "meetings", "config", "overview"];
+    return panes.includes(want as RunPane) ? (want as RunPane) : "nodes";
+  });
   const [closedPhases, setClosedPhases] = useState<string[]>([]);
   // 左栏宽度可拖，尺寸记在 localStorage
   const [leftW, setLeftW] = useState(() => readSize("am.run.leftW", 300));
 
   const stopped = (status?: string) => status === "finished" || status === "failed" || status === "stopped";
+
+  /** 手动切 tab 时清掉 URL 上的 ?pane=，否则刷新又会跳回会议面板。 */
+  function changePane(next: RunPane) {
+    setPane(next);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("pane")) {
+      url.searchParams.delete("pane");
+      window.history.replaceState(null, "", url.toString());
+    }
+  }
 
   const snapshotQuery = useQuery({
     queryKey: ["snapshot", runId],
@@ -473,12 +492,19 @@ export default function RunPage() {
 
       <div className="mc-run-cols">
         <aside className="mc-run-left" style={{ width: leftW }}>
-          <GateCard
-            snapshot={snapshot}
-            gate={openGate}
-            heldCount={held.size}
-            onDecided={() => client.invalidateQueries({ queryKey: ["snapshot", runId] })}
-          />
+          {openGate?.kind ? (
+            <CheckpointCard
+              gate={openGate}
+              onDone={() => client.invalidateQueries({ queryKey: ["snapshot", runId] })}
+            />
+          ) : (
+            <GateCard
+              snapshot={snapshot}
+              gate={openGate}
+              heldCount={held.size}
+              onDecided={() => client.invalidateQueries({ queryKey: ["snapshot", runId] })}
+            />
+          )}
 
           <section className="mc-side-sec">
             <div className="mc-side-head">
@@ -570,10 +596,12 @@ export default function RunPage() {
               { value: "events", label: "事件", count: events.length },
               { value: "review", label: "评审" },
               { value: "artifacts", label: "工件", count: activeArtifacts.length },
+              { value: "meetings", label: "会议" },
+              { value: "config", label: "参数" },
               { value: "overview", label: "概览" },
             ]}
             value={pane}
-            onChange={setPane}
+            onChange={changePane}
           />
           <div className="mc-run-pane" data-active={pane}>
           <section className="mc-sec" data-pane="nodes">
@@ -782,6 +810,18 @@ export default function RunPage() {
                 <span className="mc-muted" style={{ fontSize: 12 }}>还没有工件。运行读入想法后会按阶段写入。</span>
               ) : null}
             </div>
+          </section>
+
+          <section className="mc-sec" data-pane="meetings">
+            <div className="mc-sec-head">
+              <span className="mc-sec-title">会议</span>
+              <span className="mc-sec-note">discuss / review / confirm 的实例与议点账本</span>
+            </div>
+            <MeetingPane runId={runId} />
+          </section>
+
+          <section className="mc-sec" data-pane="config">
+            <RunConfigPane runId={runId} templateKey={snapshot.workflow.key} />
           </section>
 
           <section className="mc-sec" data-pane="overview">

@@ -150,6 +150,13 @@ export interface Gate {
   description?: string | null;
   /** 门禁关联的工件种类；快照行直接带这个字段，旧数据回退到节点配置。 */
   artifact?: string | null;
+  /** 会议内确认点的类型（clarify / roster / consensus / escalation）；普通人工门为空。 */
+  kind?: string | null;
+  /** 会议内确认点所属会议；普通人工门为空。 */
+  meeting_id?: number | null;
+  /** 门的载荷与判定（确认点带 unresolved 议题、表态矩阵等）。 */
+  payload?: Record<string, unknown>;
+  decision?: Record<string, unknown>;
 }
 
 export interface ArtifactRecord {
@@ -361,6 +368,11 @@ export interface AgentTemplate {
   memory_scope: string;
   default_model_id: number | null;
   max_steps: number;
+  /** 内置角色（由代码播种）不能删除；自定义角色的 builtin 为 false */
+  builtin?: boolean;
+  stop_condition?: string[];
+  /** 会议元数据（后端 agent_templates.meta_json）：标了能参加哪种会议 */
+  meta?: { meeting_roles?: string[]; [key: string]: unknown } | null;
 }
 
 export interface Preset {
@@ -805,265 +817,124 @@ export interface PlanEvent {
   payload: { token?: string; status?: string; plan_id?: string; error?: string; [key: string]: unknown };
 }
 
-/* ---------- 组会 ---------- */
+/* ---------- 会议（run 内节点实例） ----------
+ * 会议不再是独立实体：它挂在某个 run 的某个节点上（PR16 的 meeting 协议运行时），
+ * 所以标识是 (run_id, node_id)，接口都在 /runs/{runId}/meetings 下。 */
 
-export type MeetingStatus = "draft" | "running" | "paused" | "finished" | "failed";
-export type MeetingStage = "opening" | "explore" | "debate" | "converge" | "closed";
-
-export interface Meeting {
-  id: string;
-  title: string;
-  idea: string;
-  status: MeetingStatus;
-  stage: MeetingStage;
-  preset: string;
-  mode: string;
-  max_turns: number;
-  turns_used: number;
-  host_every: number;
-  budget_tokens: number;
-  tokens_in: number;
-  tokens_out: number;
-  single_step: boolean;
-  pending_speaker: string | null;
-  last_speaker: string | null;
-  state_seq: number;
-  run_id: string | null;
-  error: string | null;
-  created_at: string | null;
-  started_at: string | null;
-  finished_at: string | null;
-  updated_at: string | null;
+export interface MeetingSummary {
+  id: number;
+  run_id: string;
+  node_id: number;
+  node_key: string;
+  protocol: string;
+  status: string;
+  phase: string;
+  round: number;
 }
 
-export interface MeetingParticipant {
+export interface Participant {
   id: number;
-  role_key: string;
+  meeting_id: number;
+  role_key: string | null;
   display_name: string;
-  seat: number;
+  mode: string;
+  system_prompt: string;
   model_id: number | null;
-  persona: string;
-  is_host: boolean;
-  status: "active" | "left";
-  speak_count: number;
-  tokens_in: number;
-  tokens_out: number;
-  joined_at: string | null;
-  left_at: string | null;
+  source: string;
+  expertise: string[];
+  status: string;
+  position: number;
 }
 
-export interface MeetingPatch {
-  say?: string;
-  addresses?: string[];
-  decisions?: Array<{ op: string; id?: string; text?: string; rationale?: string }>;
-  questions?: Array<{ op: string; id?: string; text?: string }>;
-  conflicts?: Array<{ op: string; id?: string; severity?: string; text?: string }>;
-  consensus?: Array<{ op: string; ref?: string; text?: string }>;
-  changes?: Array<{ kind?: string; text?: string }>;
-  next_speaker?: string | null;
-  agenda?: string[];
-  [key: string]: unknown;
-}
-
-export interface MeetingMessage {
-  id: number;
-  seq: number;
-  turn: number;
-  speaker_type: "agent" | "human" | "host";
-  role_key: string;
-  speaker_name: string;
-  content: string;
-  structured_ok: boolean;
-  patch: MeetingPatch;
-  addresses: string[];
-  model_id: number | null;
-  model_name: string | null;
-  tokens_in: number;
-  tokens_out: number;
-  latency_ms: number | null;
-  temperature: number;
-  prompt_tokens_est: number | null;
-  context_notes: string[];
-  notes: string | null;
-  edited_by: string | null;
-  edited_at: string | null;
-  superseded_by: number | null;
-  error: string | null;
-  created_at: string | null;
-}
-
-export interface MeetingPrompt {
-  system?: string;
-  user?: string;
-  model?: string | null;
-  temperature?: number;
-  role_key?: string;
-  is_host?: boolean;
-  estimated_tokens?: number;
-  [key: string]: unknown;
-}
-
-export interface MeetingMessageDetail extends MeetingMessage {
-  prompt: MeetingPrompt;
-  raw_output: string | null;
-}
-
-export interface DecisionState {
-  id: string;
-  text: string;
-  rationale?: string;
-  status: "proposed" | "accepted" | "rejected" | "withdrawn";
-  frozen?: boolean;
-  accepted_by?: string | null;
-  proposed_by?: string;
-  created_seq?: number;
-  updated_seq?: number;
-  history?: Array<{ seq: number; op: string; text?: string; status?: string; by?: string; note?: string }>;
-}
-
-export interface QuestionState {
-  id: string;
-  text: string;
-  status: "open" | "closed";
-  raised_by?: string;
-  created_seq?: number;
-  closed_seq?: number;
-}
-
-export interface ConflictState {
-  id: string;
-  text: string;
-  severity: "blocker" | "major" | "minor";
-  status: "open" | "closed";
-  raised_by?: string;
-  resolved_by?: string;
-  created_seq?: number;
-  closed_seq?: number;
-}
-
-export interface ChangeState {
-  seq: number;
-  kind: string;
-  text: string;
-  by?: string;
-}
-
-export interface MeetingState {
-  decisions: Record<string, DecisionState>;
-  questions: Record<string, QuestionState>;
-  conflicts: Record<string, ConflictState>;
-  consensus: Record<string, { id: string; text: string; ref?: string; seq?: number }>;
-  changes: ChangeState[];
-  agenda: string[];
-  rejected: Array<{ seq: number; reason: string; op?: string; target?: string }>;
-  counters: Record<string, number>;
-  revisions?: number;
-  withdrawals?: number;
-  version: number;
-}
-
-export interface MetricBlock {
-  value?: number;
-  ratio?: number;
-  total?: number;
-  formula: string;
-  [key: string]: number | string | null | undefined | Record<string, number>;
-}
-
-export interface MeetingMetrics {
-  decisions: MetricBlock;
-  questions: MetricBlock;
-  conflicts: MetricBlock & { severity?: Record<string, number> };
-  consensus: MetricBlock;
-  volatility: MetricBlock;
-  coverage: MetricBlock;
-  pressure: MetricBlock;
-  settled: MetricBlock;
-  convergence: MetricBlock & { stability?: number | null };
-  progress: MetricBlock;
-  rejected_patches: number;
-}
-
-export interface MeetingSnapshotPoint {
-  seq: number;
-  turn: number;
-  convergence: number | null;
-  created_at: string | null;
-}
-
-export interface MeetingDetail {
-  meeting: Meeting;
-  participants: MeetingParticipant[];
-  messages: MeetingMessage[];
-  state: MeetingState;
-  metrics: MeetingMetrics;
-  snapshots: MeetingSnapshotPoint[];
-}
-
-export interface MeetingListItem extends Meeting {
-  messages: number;
-  participants: number;
-  metrics: MeetingMetrics;
-}
-
-export interface MeetingPreset {
-  key: string;
-  name: string;
-  tagline: string;
-  roles: string[];
-  max_turns: number;
-  budget_tokens: number;
-  host_every: number;
+export interface ParticipantIn {
+  role_key?: string | null;
+  display_name: string;
+  persona?: string;
+  model_id?: number | null;
   mode?: string;
 }
 
-export interface MeetingGraphNode {
-  id: string;
-  kind: "person" | "item";
-  label: string;
-  role_key?: string;
-  seat?: number;
-  is_host?: boolean;
-}
-
-export interface MeetingGraphEdge {
-  from: string;
-  to: string;
+export interface MeetingTurn {
+  id: number;
+  seq: number;
+  round: number;
+  phase: string;
+  speaker_id: number | null;
+  speaker_name: string;
   kind: string;
-  seq: number;
+  decision_point_id: number | null;
+  content: string;
+  structured: Record<string, unknown>;
+  reply_to: number | null;
+  tokens_in: number;
+  tokens_out: number;
+  cached_tokens: number;
 }
 
-export interface MeetingGraph {
-  nodes: MeetingGraphNode[];
-  edges: MeetingGraphEdge[];
+/** 议点账本：确认点的一条 D1/D2…，带表态矩阵。 */
+export interface DecisionPoint {
+  id: number;
+  meeting_id: number;
+  index: number;
+  title: string;
+  question: string;
+  options: string[];
+  raised_by: string | null;
+  status: string;
+  conclusion: string | null;
+  rationale: string | null;
+  exchange_summary: string | null;
+  stances: Record<string, unknown>;
+  origin_round: number | null;
+  closed_round: number | null;
+  superseded_by: number | null;
 }
 
-export interface MeetingDiffItem {
-  op: string;
-  id?: string;
-  before?: string;
-  after?: string;
-  status?: string;
-  lines?: string[];
+/** 会议评审意见（review 协议账本项，与评审节点的 ReviewIssue 不是一回事）：
+ * id 形如 I1，人可改判采纳与否。 */
+export interface MeetingIssue {
+  id: string;
+  severity?: string;
+  category?: string;
+  location?: string;
+  problem?: string;
+  suggestion?: string;
+  accepted?: boolean;
+  disposition?: string;
 }
 
-export interface MeetingDiff {
-  from: number;
-  to: number;
-  diff: {
-    decisions: MeetingDiffItem[];
-    questions: MeetingDiffItem[];
-    conflicts: MeetingDiffItem[];
-    consensus: MeetingDiffItem[];
-    changes: MeetingDiffItem[];
-  };
-  metrics: { before: MeetingMetrics | null; after: MeetingMetrics | null };
+export interface MeetingDetail {
+  meeting: MeetingSummary;
+  participants: Participant[];
+  decision_points: DecisionPoint[];
+  /** 会议挂着的确认点（gates.kind 非空的那几个）。 */
+  checkpoints: Gate[];
+  turn_count: number;
+  node_status: string | null;
+  /** 评审意见账本（discussion / confirm 协议为空数组）。 */
+  issues: MeetingIssue[];
 }
 
-export interface MeetingEvent {
-  seq: number;
-  type: string;
-  payload: Record<string, unknown>;
+/** 跨运行会议总览的一行：会议本体 + 它所在运行的可读信息。 */
+export interface MeetingListRow {
+  id: number;
+  run_id: string;
+  node_id: number;
+  node_key: string;
+  protocol: string;
+  status: string;
+  phase: string;
+  round: number;
+  created_at: string | null;
+  finished_at: string | null;
+  run_status: string;
+  run_phase: string | null;
+  run_idea: string;
+}
+
+export interface MeetingListResult {
+  items: MeetingListRow[];
+  total: number;
 }
 
 
@@ -1412,4 +1283,55 @@ export interface AnalyticsFailedRuns {
   window: AnalyticsWindow;
   limit: number;
   items: AnalyticsFailedItem[];
+}
+
+/* ---------- 模板参数、运行级配置、背景材料 ---------- */
+
+/** 一个模板参数的声明：类型、默认值、硬上下限、可选值、建议与说明。 */
+export interface ParamSpec {
+  type: "int" | "float" | "bool" | "str";
+  default: number | string | boolean;
+  min?: number;
+  max?: number;
+  choices?: string[];
+  title: string;
+  recommend?: string;
+  hint?: string;
+}
+
+export interface TemplateNode {
+  key: string;
+  type: string;
+  name?: string;
+  phase?: string;
+  deps?: string[];
+  config?: Record<string, unknown>;
+}
+
+/** 模板定义：节点、参数表、自动化等级预设、判据文本。 */
+export interface TemplateDefinition {
+  key: string;
+  name: string;
+  phases: Array<{ key: string; name: string }>;
+  params: Record<string, Record<string, ParamSpec>>;
+  automation_levels: Record<string, Record<string, string>>;
+  rubrics: Record<string, string>;
+  nodes: TemplateNode[];
+}
+
+/** 运行级配置：自动化级别与逐确认点覆盖、会议参数、参会名单。 */
+export interface RunConfig {
+  automation?: { level?: string; checkpoints?: Record<string, string> };
+  params?: Record<string, Record<string, unknown>>;
+  rosters?: Record<string, { role_keys?: string[]; count?: number }>;
+}
+
+export interface MaterialIn {
+  name?: string;
+  content: string;
+}
+
+export interface MaterialRecord {
+  name: string;
+  chars: number;
 }

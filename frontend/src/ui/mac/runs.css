@@ -225,3 +225,56 @@
   padding-right: 10px;
   box-shadow: inset -0.5px 0 0 var(--mc-sep);
 }
+
+/* ── 运行级配置表单（新建运行的参数区 / 运行页的参数面板） ────────────
+   模板参数是重的输入面：一个 sheet 里要塞级别、确认点、名单和几十个参数，
+   所以这里比其它 sheet 宽，参数用自适应栅格而不是一条竖排。 */
+.mc-sheet.is-wide { width: 720px; }
+.mc-cfg-wrap { margin-top: 14px; }
+.mc-cfg { display: flex; flex-direction: column; gap: 8px; }
+.mc-cfg.is-disabled { opacity: 0.72; }
+.mc-cfg-label { font-size: 12.5px; font-weight: 500; color: var(--mc-label-2); margin-top: 6px; }
+.mc-cfg-note { font-size: 12px; color: var(--mc-label-3); line-height: 1.5; }
+.mc-level-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mc-level { text-align: left; border: 0; background: var(--mc-bg-sunken); border-radius: var(--mc-r-10); padding: 9px 10px; cursor: pointer; box-shadow: inset 0 0 0 0.5px var(--mc-sep); }
+.mc-level:disabled { cursor: default; }
+.mc-level.is-on { background: var(--mc-accent-soft); box-shadow: inset 0 0 0 1px var(--mc-accent); }
+.mc-level-name { display: block; font-size: 13px; font-weight: 600; color: var(--mc-label); }
+.mc-level-text { display: block; margin-top: 2px; font-size: 11.5px; color: var(--mc-label-3); line-height: 1.4; }
+.mc-cfg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.mc-cfg-cell { display: flex; flex-direction: column; gap: 4px; }
+.mc-cfg-cell-label { font-size: 12px; color: var(--mc-label-3); }
+.mc-param { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mc-param-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mc-param-label { font-size: 12.5px; color: var(--mc-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-param-type { font-family: var(--mc-font-mono); font-size: 10.5px; color: var(--mc-label-3); }
+.mc-param-recommend,
+.mc-param-hint { font-size: 11.5px; color: var(--mc-label-3); line-height: 1.4; }
+.mc-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; position: relative; }
+.mc-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.mc-toggle-track { width: 34px; height: 20px; border-radius: 999px; background: var(--mc-sep-strong); position: relative; transition: background 140ms ease; }
+.mc-toggle.is-on .mc-toggle-track { background: var(--mc-accent); }
+.mc-toggle-dot { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: transform 140ms ease; }
+.mc-toggle.is-on .mc-toggle-dot { transform: translateX(14px); }
+.mc-toggle-text { font-size: 12.5px; color: var(--mc-label-2); }
+.mc-roster-row,
+.mc-roster-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.mc-chip-btn { border: 0; background: var(--mc-bg-sunken); border-radius: var(--mc-r-6); padding: 5px 9px; font-size: 12.5px; color: var(--mc-label-2); cursor: pointer; box-shadow: inset 0 0 0 0.5px var(--mc-sep); }
+.mc-chip-btn:disabled { cursor: default; }
+.mc-chip-btn.is-on { background: var(--mc-accent-soft); color: var(--mc-accent-text); box-shadow: inset 0 0 0 1px var(--mc-accent); }
+.mc-chip-btn input { margin-right: 4px; vertical-align: -1px; }
+.mc-cfg-group { border-radius: var(--mc-r-10); background: var(--mc-bg-sunken); padding: 8px 10px; }
+.mc-cfg-group > summary { cursor: pointer; font-size: 12.5px; color: var(--mc-label); display: flex; align-items: center; gap: 6px; }
+.mc-cfg-count { font-family: var(--mc-font-mono); font-size: 11px; color: var(--mc-label-3); }
+.mc-cfg-group[open] > summary { margin-bottom: 8px; }
+.mc-mat { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.mc-mat-head { display: flex; gap: 8px; }
+.mc-cfg-pane { display: flex; flex-direction: column; gap: 10px; }
+.mc-cfg-actions { display: flex; align-items: center; gap: 10px; }
+.mc-mat-row { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: transparent; padding: 6px 8px; border-radius: var(--mc-r-6); cursor: pointer; text-align: left; }
+.mc-mat-row:hover { background: var(--mc-bg-sunken); }
+.mc-mat-name { font-size: 13px; color: var(--mc-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-mat-chars { font-family: var(--mc-font-mono); font-size: 11.5px; color: var(--mc-label-3); flex: none; }
+.mc-mat-view { border-radius: var(--mc-r-10); background: var(--mc-bg-sunken); padding: 8px 10px; }
+.mc-mat-view-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--mc-label-2); margin-bottom: 6px; }
+.mc-mat-view pre { margin: 0; max-height: 260px; overflow: auto; font-family: var(--mc-font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--mc-label); }

@@ -25,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "工作台",
     items: [
-      { name: "meetings", to: "/meetings", label: "组会", en: "MEETINGS", icon: "meetings" },
+      { name: "meetings", to: "/meetings", label: "会议", en: "MEETINGS", icon: "meetings" },
       { name: "agents", to: "/templates", label: "角色", en: "AGENTS", icon: "agents" },
       { name: "plans", to: "/plans", label: "编排", en: "PLANS", icon: "plans" },
       { name: "analytics", to: "/analytics", label: "统计", en: "ANALYTICS", icon: "chart" },

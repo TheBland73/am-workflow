@@ -1,0 +1,95 @@
+/* 会议总览（/meetings）：跨运行的会议列表。
+ * 与 run 页内的会议面板（.mc-*）分开，这里只负责「找会」这件事。 */
+
+.ml-page {
+  padding: 16px 20px 44px;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.ml-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.ml-table {
+  display: grid;
+  gap: 2px;
+}
+
+.ml-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 92px 132px 132px minmax(0, 1.4fr);
+  gap: 12px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ml-row:hover {
+  background: var(--mc-fill-2, #f2f2f2);
+}
+
+.ml-head {
+  cursor: default;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-ink-3, #8a8a8a);
+  padding-bottom: 4px;
+}
+
+.ml-head:hover {
+  background: transparent;
+}
+
+.ml-mono {
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-ink-2, #5a5a5a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ml-name b {
+  font-weight: 600;
+}
+
+.ml-run {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.ml-idea {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mc-ink-2, #5a5a5a);
+}
+
+.ml-run-status {
+  flex: none;
+  font-size: 11px;
+  color: var(--mc-ink-3, #8a8a8a);
+}
+
+.ml-err {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--mc-bad, #c0392b);
+}
