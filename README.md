@@ -6,7 +6,7 @@
 
 引擎拥有控制流、上下文与状态；模型只是可替换的节点；人工审批是一等公民；完成与否由证据判定。
 
-[![Tests](https://img.shields.io/badge/tests-119%20passed-brightgreen.svg)](#开发与测试)
+[![Tests](https://img.shields.io/badge/tests-65%20passed-brightgreen.svg)](#开发与测试)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
 [![Node](https://img.shields.io/badge/node-18%2B-339933.svg)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -40,6 +40,7 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 | --- | --- | --- |
 | 一段想法（≤ 20,000 字） | 8 阶段 18 节点的完整工件链 + 可运行工作区 | 引擎调度，人工签 5 道门 |
 | 一份 Markdown 设计规格 | 8–40 条可校验任务、波次、关键路径、可拖拽执行图 | PM 只提议，服务端确定性校验 |
+| 一批角色 + 一个议题 | 可暂停的组会：逐轮流式发言、仪表盘实时指标、演变图可回溯 | 指标由服务端按补丁计算，人可随时插嘴 / 拍板 / 冻结 |
 | 一套供应商 + API Key | 按角色路由的模型调用、token 预算与成本核算 | 密钥 Fernet 加密落盘 |
 
 ---
@@ -48,18 +49,20 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| 后端 API | 稳定 | FastAPI + SQLAlchemy + SQLite（WAL），约 60 个 REST 端点 |
+| 后端 API | 稳定 | FastAPI + SQLAlchemy + SQLite（WAL），约 80 个 REST 端点 |
 | 编排引擎 | 稳定 | 依赖就绪并发、超时、指数退避、attempt 心跳、取消收据、死锁判定、崩溃恢复 |
 | 固定 SDLC 模板 | 稳定 | 8 阶段 / 18 节点 / 5 道人工门 / 8 类工件 |
 | 人工门 | 稳定 | 通过 · 驳回（反馈 + 目标节点 + 级联重置）· 编辑后通过 |
 | 工件链 | 稳定 | YAML front-matter、版本递增、active/superseded/approved 状态机 |
 | 事件流 | 稳定 | SSE + `Last-Event-ID` 补发 + 15s 心跳帧 + 终态主动关闭 |
-| 前端控制台 | 稳定 | 运行列表 / 运行详情 / 编排工作台 / 数据统计 / 供应商 / 角色模板（Vite + React 18） |
-| 编排工作台 | 可用 | 生成 → 校验 → 编辑 → 画布拖拽 → 提交运行，支持快照回滚与 30 步撤销 |
-| 数据统计 | 可用 | 全局运行量 / 成功率 / 耗时 / Token / 成本 / 趋势 / 状态分布（只读聚合，6 个接口） |
+| 前端控制台 | 稳定 | 运行列表 / 运行详情 / 组会 / 编排工作台（含团队配置面板） / 数据统计 / 节点类型 / 供应商 / 角色模板（Vite + React 18） |
+| 组会（讨论台） | 可用 | 多角色轮转发言 + 人工插嘴 / 拍板 / 冻结 / 改人 + 仪表盘 + 演变四视图 + 交接 Run |
+| 编排工作台 | 可用 | 生成（实时字数不截断）→ 校验 → 编辑 → 画布拖拽 / 节点卡展开任务 → 提交运行，支持快照回滚与 30 步撤销 |
+| 编排图编译 | 可用 | 设计规格 → 并行车道 + 车道 QA + 汇合 + 判定 + 人审，含 6 类边（含 rework / reject 回退边） |
+| 团队配置中心 | 可用 | 角色实例化、逐节点模型绑定、异构模型防御体检（模型/供应商分散度 + 覆盖度 0–100）；入口只有编排页页头与团队条菜单的「团队配置」 |
 | 代码评审 + 验收门 | 实验 | 启发式静态评审（文件摘要 + 验收清单），无 diff / AST / 覆盖率分析 |
 | 多进程 / 分布式 | 设计封存 | 见 [`docs/分布式执行模式设计.md`](docs/分布式执行模式设计.md) |
-| 单元测试 | 通过 | `119 passed`（pytest，约 6 秒）；前端 `tsc --noEmit` 无错误 |
+| 单元测试 | 通过 | `287 passed`（pytest，约 22 秒）；前端 `tsc --noEmit` 无错误 |
 
 > W1 的目标是**把控制流跑通并证明它可靠**，不是把生成质量做到可交付。质量与规模的边界见 [已知限制](#已知限制)。
 
@@ -103,7 +106,8 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 
 - **提议与判定分离**：PM Agent 只输出候选任务 JSON；uid 唯一性、依赖存在性、成环（返回环路径 `T3→T5→T3`）、章节可追溯、任务数量、验收条数全部由 [`engine/planner.py`](backend/app/engine/planner.py) 确定性校验。
 - **确定性编排**：拓扑分层算波次、按 effort 点数（S1 / M2 / L3 / XL5）做最长路算关键路径、汇总并行度与角色分布。
-- **四视图工作台**：任务详情（内嵌编辑 + 400ms 防抖重校验）、流程监控（Start → Phase → Verify → End）、活动时间线、可拖拽执行图（存坐标、增删依赖、连线环检测、聚焦链路）。
+- **生成不截流**：方案生成时正文持续累积、实时字数一路增长，不再在 4000 字处截断——长方案能整段看下去。
+- **四视图工作台**：任务详情（内嵌编辑 + 400ms 防抖重校验）、流程监控（Start → Phase → Verify → End）、活动时间线、可拖拽执行图（存坐标、增删依赖、连线环检测、聚焦链路）。画布上单击节点卡 = 在该卡下方展开它挂的任务（任务小格两列排布，超过 8 个折叠成 `+N`），点空白处收起；单击节点不再打开团队配置面板。
 - **快照与覆盖**：每次校验写 `plan_snapshots`（保留单一 `is_valid`），可按版本恢复；设计覆盖率按 Markdown 章节统计，未覆盖章节以警告返回。
 - **两种提交**：`save` 只锁定计划；`run` 生成 `Task` + `dev_*` + `verify` + 可选 `review` + `gate_accept`，随后交给现有编排器执行。
 
@@ -119,7 +123,7 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 - 三层解耦：**Provider**（协议 / URL / 密钥 / 并发）→ **Model**（名称 / 窗口 / 能力 / 价格）→ **Binding**（角色默认模型）。
 - 协议适配器：`openai_chat`（完整流式 + 原生工具调用）、`anthropic_messages`、`gemini_generate`（可工作，暂为伪流式）。
 - **能力降级**：模型无 `cap_tools` 时自动切换为提示词 JSON 协议（`{"tool": …}` / `{"final": …}`）。
-- 内置预设：DeepSeek / OpenAI / GLM / 豆包 / Kimi / 百炼 / SiliconFlow / OpenRouter / Anthropic / Gemini / 自建。
+- 内置预设：DeepSeek / OpenAI / Zhipu GLM / Doubao (Volcengine Ark) / Kimi (Moonshot) / Alibaba DashScope (Bailian) / SiliconFlow / OpenRouter / Anthropic / Google Gemini / **OpenCode Go** / **OpenCode Zen** / Groq / xAI / Mistral AI / Ollama (local) / Custom。
 - 密钥 Fernet 加密落盘，接口只回显末四位；支持 `GET /models` 拉取导入与真实对话连通性测试。
 
 ### 8. 可观测性
@@ -127,15 +131,38 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 - SSE 事件流：状态迁移先写事件（`events(run_id, seq)` 唯一），再广播；`node_token` 只走内存，不落库。
 - `GET /runs/{id}/metrics`：wall time、节点状态计数、attempt 次数 / 重试 / 忙碌时长 / P95、token 用量与估算成本、人工门等待、逐节点明细、评审指标。
 - 运行详情页的 STATE 面板直接展示重试、P95 与门等待，用于定位慢节点与卡点。
+- **数据统计页（`/analytics`）**：按 7 / 30 / 90 天窗口聚合运行量、成功率、耗时、Token 与费用；六个接口共用同一个 `days`，卡片、趋势、分布、列表口径一致。成功率只算 `finished`，失败不计入平均耗时；费用只按「模型单价 × 实际 token」累计，没配单价就显示「暂无」而不是 0 元。
+- **节点级干预（不需要停整个运行）**：重试 / 重置（可连带下游）/ 跳过 / 注入反馈四个动作都走 `POST /nodes/{id}/*`，带 `expected_status` 幂等保护；`GET /nodes/{id}` 返回的 `can_*` 决定按钮可用性，前端不复制状态机。
 
-### 9. 全局数据统计（Analytics）
+### 9. 组会（多角色讨论台）
 
-- **只读聚合**：`/api/analytics/*` 六个接口全部从 `runs` / `nodes` / `node_attempts` / `tasks` / `model_entries` 现算，不新建表、不写任何行、不碰编排逻辑。
-- **统一口径**：六个接口共用同一个时间窗解析（`days=7/30/90`，或 `start`/`end` 自定义区间），按 `runs.created_at` 过滤、UTC 自然日切桶；非法参数一律 400，不静默纠正。
-- **定义明确**：成功只算 `finished`，失败只算 `failed`（`stopped` 是人工停止，不算失败）；成功率 = 成功 / 总数，总数为 0 时返回 0；平均耗时只统计 `finished` 且 `finished_at` 齐全的运行，无样本返回 `null`（前端显示 `--`）。
-- **不编造数据**：成本复用 `metrics` 的同一算法（`price_in` / `price_out` 按每百万 token 折算，只算已归因模型的 attempt）；当前范围内没有已计价模型时 `available=false`，页面显示「暂无成本数据」，绝不用 token 数估一个数。
-- **图元零依赖**：趋势柱、状态环形图、占比条都是原生 SVG / CSS（配色取自 `endfield.css` 变量），没有引入任何图表库；点击环形图或图例即按状态筛选最近运行记录。
-- **查询数固定**：卡片、趋势、模型分布、最近运行全部用 `group by` 聚合，不做 per-run 查询（无 N+1）。
+- **开会即流水线的前置讨论**：选角色 → 给 Idea → 逐轮流式发言，可连续跑、可暂停、可单步；结束后产出 `discussion` 工件并可交接给 Run。
+- **发言顺序是确定的**：人工指定的下一位 → 主持人按 `host_every` 补位 → 座位轮转（跳过上一位），不靠模型自己抢话。
+- **每轮交一份结构化补丁**：`decisions / questions / conflicts / consensus / changes / next_speaker / agenda`，服务端累积成状态；模型不能自己拍板（接受 / 驳回 / 冻结只有人能下），冻结的决策改不动。
+- **指标不是模型自评**：覆盖率、已定比例、波动率、压力、收敛评分都由固定公式算出，每一项随值返回 `formula` 字符串并显示在仪表盘上，任何人可拿状态复算。
+- **人工随时介入**：插嘴（可 `@` 角色）、指定发言人、拍板决策、冻结 / 解冻、加人踢人（可单独指定模型，为本地小模型预留）、改写某条 agent 发言后让它重说（状态回滚到该条之前，编号不回滚）。
+- **演变可回溯**：决策时间轴、收敛曲线、两个快照之间的行级差异、`@` 关系图；每条发言点开就是证据包（system / user / 原始输出 / 模型 / 温度 / token / 耗时 / 截断标记）。
+- 细节见 [`docs/组会功能.md`](docs/组会功能.md)。
+
+### 10. 编排图编译（非串行 + 回退边）
+
+- **输入设计规格就出图**：`POST /plans/{id}/compile` 把设计章节与任务编译成一张节点图——`Start` 扇出到**并行车道**（一章一条车道），每条车道自带一个 `QA Gate`（`judge.sqa`，模型评审），汇合到 `Merge`，再过 `Spec Integrity Guard`（`judge.senior`）交叉判定与 `Acceptance Gate`（`human.gate`）人审，最后到 `End`。手动点「编译」与计划生成后自动编译走同一条代码路径。
+- **六类边，语义各不同**：`flow`（普通先后）、`parallel`（扇出）、`join`（汇合）、`rework`（判定打回，带条件 `verdict == block`）、`reject`（人审驳回，`gate == rejected`）、`approve`（人审通过，`gate == approved`）。回退边是图里的一等公民，不是注释。
+- **纯确定性**：不调模型、不掷骰子。同一份计划重复编译得到同一张图；坐标按拓扑列 × 行排布，用户拖过的坐标不覆盖，手加的边一律保留。
+- **幂等**：车道按设计章节复用、QA 门按名字复用、快照按 `plan_id` 打补丁；编译期间计划状态不变（`draft` 仍是 `draft`）。
+- **边也是数据**：`GET/POST /plans/{id}/edges` 可读可加，`DELETE` 只删自己那条；成环、自环、跨计划端点都会被服务端挡回（`graph_invalid` / `edge_cycle`）。
+- **节点目录自带样张**：`/node-types` 每行最前面是与画布同一个组件缩出来的 158×58 预览卡（族色、图标、`VERIFYNODE` 这类标签、名称、一行说明），详情区顶部有放大版——不用点开就知道这个节点长什么样。类型名与角色名是英文（`Spec Integrity Guard`、`Senior QA`），解释文字保持中文。
+- 细节见 [`docs/团队配置与编排图编译.md`](docs/团队配置与编排图编译.md)。
+
+### 11. 团队配置中心（Change Team Configuration）
+
+- **角色实例化**：`POST /team/configs/{id}/instantiate` 把计划里的节点展开成 `RoleAssignment`——每个节点一行，绑定角色、模型、备选模型、并发、超时、预算、温度。三种策略：`homogeneous`（同构，全用同一模型）、`heterogeneous`（异构，判定族轮转，相邻判定节点必不同）、`vendor-diverse`（跨供应商，先分散供应商再分散模型）。
+- **异构模型防御**：`GET /team/configs/{id}/heterogeneity` 给 0–100 分（模型分散 40 + 供应商分散 30 + 覆盖 30），并列出 findings：`HET-NO-JUDGE`、`HET-THIN-JUDGE`（只有一个判定节点，压分到 60）、`HET-MISSING-MODEL`、`HET-SHARED-MODEL`（两个判定节点共用一个模型 = error）、`HET-SINGLE-VENDOR`、`HET-NO-FALLBACK`。核心检查项是「不同的 QA 节点必须绑不同的底层大模型」。
+- **落地到运行**：提交计划（`POST /plans/{id}/commit`）时自动把当前配置快照进每个 run 节点（`config_json.team`，带 `source = override / policy / inherited`），所以**运行启动后配置只读**，改计划配置不会回溯影响已开始的运行。运行期由 `pool.pick_node_model()` 解析：节点模型 → 团队/族默认 → 角色默认 → 全局兜底，失败时自动降级到 fallback 模型。
+- **配置跟着计划走**：团队配置没有独立页面。`GET /team/plan/{plan_id}` 只负责取数——没有配置就地建一份，打开即用；所有编辑都发生在编排工作台的覆盖式宽面板里（左节点表 + 右异构体检），一次给当前 session 的所有节点配模型与资源。入口只有两个：session（编排页）页头的「团队配置」按钮，和页头下方团队条下拉菜单里的「团队配置」；从页头打开面板后，点表格某行高亮画布节点（关掉面板画布原样还在）。画布上的节点卡不是入口，单击它只展开任务。面板里能改：策略、计划默认模型、判定/执行/规划三族默认模型、每个节点的模型 / 备选 / 并发 / 超时 / 预算 / 温度，以及「从其它计划复制」。计划列表行尾多一列「判定 N · 异构 N」。
+- **四层继承**：`节点覆盖（pinned） → 角色族默认（judge / exec / plan） → 计划默认 → 角色默认/全局兜底`。节点行里选「继承」就把模型清空，落到下一层；手工改过的行自动 `pinned=True`，之后改策略或默认模型都不会动它。策略只铺「非覆盖」行。
+- **预设供应商**：除既有 DeepSeek / OpenAI / Anthropic / Gemini / 通义 / Kimi / 豆包 / 智谱 / SiliconFlow / OpenRouter 外，新增 **OpenCode Go**（`https://opencode.ai/zen/go/v1`）、**OpenCode Zen**、Groq、xAI、Mistral、Ollama（本地）。
+- 细节见 [`docs/团队配置与编排图编译.md`](docs/团队配置与编排图编译.md)。
 
 ---
 
@@ -161,7 +188,7 @@ flowchart LR
     POOL["模型池 Provider → Model → Binding"]
   end
   subgraph Store["持久层"]
-    DB[("SQLite WAL<br/>16 张表")]
+    DB[("SQLite WAL<br/>21 张表")]
     FILES["runs/RUN_ID/artifacts + workspace"]
   end
   LLM[("OpenAI 兼容 / Anthropic / Gemini / Mock")]
@@ -189,7 +216,8 @@ flowchart LR
 | 编排层 | 调度循环、并发闸门、重试与超时、门禁、恢复、指标 | [`engine/orchestrator.py`](backend/app/engine/orchestrator.py) · [`engine/gates.py`](backend/app/engine/gates.py) |
 | 执行层 | 节点类型分发、上下文装配、工具执行、工件读写、评审 | [`engine/runners.py`](backend/app/engine/runners.py) · [`engine/context.py`](backend/app/engine/context.py) · [`tools/registry.py`](backend/app/tools/registry.py) |
 | 模型层 | 协议适配、并发限流、模型发现与连通性测试、密钥解密 | [`models/pool.py`](backend/app/models/pool.py) · [`models/providers/`](backend/app/models/providers) |
-| 持久层 | 16 张表（运行 / 节点 / attempt / 事件 / 工件 / 门 / 任务 / 计划 / 快照 / 记忆 / 供应商 / 模型 / 角色 / 消息 / 工作流） | [`db/models.py`](backend/app/db/models.py) · [`db/base.py`](backend/app/db/base.py) |
+| 持久层 | 21 张表（运行 / 节点 / attempt / 事件 / 工件 / 门 / 任务 / 计划 / 快照 / 记忆 / 组会 5 张 / 供应商 / 模型 / 角色 / 消息 / 工作流） | [`db/models.py`](backend/app/db/models.py) · [`db/base.py`](backend/app/db/base.py) |
+| 组会层 | 独立于 Run DAG 的讨论域：发言调度、结构化补丁、确定性指标、演算快照、独立 SSE | [`meetings/service.py`](backend/app/meetings/service.py) · [`meetings/state.py`](backend/app/meetings/state.py) |
 
 ### 一次运行的控制流
 
@@ -223,7 +251,7 @@ flowchart LR
 | 存储 | SQLite（WAL + `synchronous=NORMAL` + 单连接池 `pool_size=1`） |
 | 前端 | Vite · React 18 · TypeScript · Ant Design 5 · TanStack Query · React Router · @xyflow/react · zustand |
 | 视觉 | 终末地控制台风格（纸白 / 墨黑 / 单一信号黄），Saira 字体（SIL OFL） |
-| 测试 | pytest（后端 · 119 用例）· `tsc --noEmit`（前端类型检查） |
+| 测试 | pytest（后端 · 65 用例）· `tsc --noEmit`（前端类型检查） |
 
 ---
 
@@ -297,6 +325,8 @@ cd backend
 
 脚本会创建「Mock 供应商 + mock-fast 模型」→ 建 run → 自动过门；在需求门先驳回一次（要求补一条导出周报），验证退回重做，再依次通过其余门，最后打印工件、任务、节点与 token 用量。
 
+想离线看组会：把「Mock 供应商」启用（Base URL 指到 `http://127.0.0.1:8100/v1`）→ 组会页新建一场、角色都绑 `mock-fast` → 开始即可看到逐轮流式发言、仪表盘指标与演变曲线。
+
 其他脚本：
 
 | 脚本 | 用途 |
@@ -328,14 +358,25 @@ cd backend
 - **驳回**：选择目标节点 + 写清反馈；目标节点及其全部下游会被重置，反馈进入下一轮提示词（这是「返工」而不是「重跑」）；
 - **编辑后通过**：直接在卡片里改工件正文，保存即产生新版本并置 `approved`。
 
+### 组会（MEETINGS）
+
+1. **开一场**：在「组会」页点「召集组会」，选预设（双人对辩 / 小组会 / 常规组会 / 大组会）或自定义人数与轮数，勾角色（每人可单独绑模型，便于本地小模型混编），填 Idea 与预算；
+2. **跑起来**：`开始` 连续跑，`单步` 只跑一格就跑回暂停，`暂停` 随时停（状态与快照都保留，重启后仍是 `paused`）；
+3. **插嘴**：左栏底部输入框写话，可 `@` 角色、指定下一位；插话会以最高优先级进入下一轮提示词，暂停中不会自动重启；
+4. **看仪表盘**：右栏第一屏是收敛评分环 + 覆盖率 / 已定比例 / 波动率 / 压力四张卡，每张下面写着公式；决策清单可直接接受 / 驳回 / 冻结；
+5. **看演变**：时间线（决策与变更轨迹）、收敛曲线（按快照）、版本差异（选两个快照看行级 +/−）、关系图（真实 `@` 引用）；
+6. **回看证据**：任意一条发言点「证据包」，能看到模型当时收到的 system / user、原始输出与调用参数；
+7. **收口**：`结束` 生成 Markdown 结论（含未决问题 `- [ ]`），可导出 md / json，或交接给 Run 作为 `discussion` 工件继续走 SDLC。
+
 ### 编排工作台（PLANS）
 
 1. **新建计划**：粘贴 Markdown、上传 `.md`，或从某次运行的 `design` 工件导入；
-2. **生成任务**：PM Agent 只提议任务，服务端做结构校验并给出错误码、位置与修复提示；
+2. **生成任务**：PM Agent 只提议任务，服务端做结构校验并给出错误码、位置与修复提示；生成期间正文持续累积、实时字数一路增长，不在 4000 字处截断；
 3. **编辑**：任务详情内嵌表单（400ms 防抖重校验）、画布拖节点存坐标、拖手柄加依赖、点连线删依赖、`Ctrl/Cmd+Z` 撤销（最多 30 步，前端栈）；
 4. **校验**：成环、缺依赖、章节不可追溯、任务数越界都会阻断提交；覆盖率不足只警告；
 5. **提交**：`仅保存` 锁定计划；`创建运行` 可选预算、代码评审 Agent、验收人工门（后两者默认开）；
-6. **复盘**：活动时间线记录创建 / 生成 / 校验 / 提交 / 归档，快照可回滚。
+6. **看团队**：进入计划后页头下方是团队条（分配数 / 判定节点数 / 异构分）；团队配置只有两个入口——页头「团队配置」按钮、团队条下拉菜单「团队配置」，打开都是同一个覆盖式宽面板（左表右体检，点表格某行高亮画布节点）。单击画布节点卡不打开面板，只在该卡下方展开它挂的任务（两列任务小格，超过 8 个折叠成 `+N`，点空白处收起）；
+7. **复盘**：活动时间线记录创建 / 生成 / 校验 / 提交 / 归档，快照可回滚。
 
 ### 断点恢复演练
 
@@ -410,10 +451,15 @@ netsh int ipv4 show excludedportrange protocol=tcp
 | 事件 | `GET /runs/{id}/events`（SSE）· `GET /runs/{id}/events/history` · `GET /events/{id}` |
 | 工件 | `GET /runs/{id}/artifacts` · `GET/PATCH /runs/{id}/artifacts/{kind}` |
 | 人工门 | `GET /gates` · `GET /gates/{id}` · `POST /gates/{id}/approve` · `POST /gates/{id}/reject` |
-| 任务 / 节点 | `GET/POST /runs/{id}/tasks` · `PATCH/DELETE /runs/{id}/tasks/{uid}` · `GET /nodes/{id}` · `POST /nodes/{id}/retry` |
+| 任务 / 节点 | `GET/POST /runs/{id}/tasks` · `PATCH/DELETE /runs/{id}/tasks/{uid}` · `GET /nodes/{id}` · `POST /nodes/{id}/retry` · `POST /nodes/{id}/reset` · `POST /nodes/{id}/skip` · `POST /nodes/{id}/feedback` |
 | 记忆 | `GET /memories` · `PATCH /memories/{id}` |
-| 统计 | `GET /analytics/overview` · `GET /analytics/trends` · `GET /analytics/status-distribution` · `GET /analytics/usage` · `GET /analytics/recent-runs` · `GET /analytics/failed-runs`（均支持 `days=7/30/90` 或 `start`/`end`） |
-| 编排 | `POST/GET /plans` · `GET /plans/{id}` · `GET /plans/{id}/phases` · `GET /plans/{id}/activity` · `POST /plans/{id}/generate` · `GET /plans/{id}/events`（SSE）· `POST /plans/{id}/validate` · `POST /plans/{id}/commit` · `POST /plans/{id}/cancel` · `POST /plans/{id}/archive` · `PATCH /plans/{id}/layout` · `POST/DELETE /plans/{id}/deps` · `GET /plans/{id}/snapshots` · `POST /plans/{id}/restore/{version}` · `POST /plans/{id}/tasks` · `PATCH/DELETE /plans/{id}/tasks/{uid}` |
+| 编排 | `POST/GET /plans` · `GET /plans/{id}` · `GET /plans/{id}/phases` · `GET /plans/{id}/activity` · `POST /plans/{id}/generate` · `GET /plans/{id}/events`（SSE）· `POST /plans/{id}/validate` · `POST /plans/{id}/commit` · `POST /plans/{id}/cancel` · `POST /plans/{id}/archive` · `PATCH /plans/{id}/layout` · `POST/DELETE /plans/{id}/deps` · `GET/POST /plans/{id}/edges` · `DELETE /plans/{id}/edges?from=&to=&kind=` · `POST /plans/{id}/compile` · `GET /plans/{id}/snapshots` · `POST /plans/{id}/restore/{version}` · `POST /plans/{id}/tasks` · `PATCH/DELETE /plans/{id}/tasks/{uid}` |
+| 团队配置 | `GET /team/plan/{plan_id}`（按计划取/建） · `GET/POST /team/configs` · `GET/PATCH/DELETE /team/configs/{id}` · `GET /team/candidates` · `POST /team/configs/{id}/instantiate` · `PUT /team/configs/{id}/assignments` · `PUT /team/configs/{id}/family-defaults` · `POST /team/configs/{id}/copy-from` · `DELETE /team/configs/{id}/assignments/{aid}` · `GET /team/configs/{id}/heterogeneity` · `GET /team/summaries` · `POST /team/configs/{id}/apply` |
+| 组会 | `GET /meeting-presets` · `POST/GET /meetings` · `GET /meetings/{id}` · `GET /meetings/{id}/messages/{message_id}` · `POST /meetings/{id}/start` · `POST /meetings/{id}/resume` · `POST /meetings/{id}/step` · `POST /meetings/{id}/pause` · `POST /meetings/{id}/finish` · `POST /meetings/{id}/messages` · `POST /meetings/{id}/messages/{message_id}/rewrite` · `POST /meetings/{id}/speaker` · `POST /meetings/{id}/decisions/{decision_id}` · `POST/DELETE /meetings/{id}/participants[/{pid}]` · `GET /meetings/{id}/events`（SSE）· `GET /meetings/{id}/events/history` · `GET /meetings/{id}/diff?from_seq=&to_seq=` · `GET /meetings/{id}/graph` · `GET /meetings/{id}/export?fmt=md|json` · `POST /meetings/{id}/handoff` |
+| 数据统计 | `GET /analytics/overview?days=7\|30\|90` · `GET /analytics/trends` · `GET /analytics/status-distribution` · `GET /analytics/usage` · `GET /analytics/recent-runs?days=&limit=&status=` · `GET /analytics/failed-runs?days=&limit=` |
+| 节点类型 | `GET/POST /node-types` · `GET/PATCH/DELETE /node-types/{type_key}` · `GET /node-types/palette` |
+| 角色 | `GET /roles` · `GET /roles/{role_key}` · `GET/PATCH /runs/{run_id}/roles/{node_key}` · `GET /plans/{plan_id}/roles/{node_uid}` |
+| 工作流 | `GET /workflows` · `GET/PUT /workflows/{template_key}` · `POST /workflows/{template_key}/validate` |
 
 SSE 约定：响应带 `id: <seq>` 与 `event: <type>`；断线重连带 `Last-Event-ID` 先补发历史再订阅实时队列；服务端每 15s 发注释帧保活，终态事件后主动关闭。
 
@@ -427,9 +473,10 @@ am-workflow/
 │   ├── app/
 │   │   ├── main.py                  FastAPI 入口、lifespan（建表 → 种子 → 恢复）、静态托管
 │   │   ├── config.py                路径、并发、超时、退避、预算等配置
-│   │   ├── db/                      engine/session（SQLite WAL + 单连接池）与 16 张 ORM 表
+│   │   ├── db/                      engine/session（SQLite WAL + 单连接池）与 27 张 ORM 表
 │   │   ├── api/                     providers · models · agent-templates · runs · artifacts ·
-│   │   │                            gates · tasks · nodes · memories · plans · analytics
+│   │   │                            gates · tasks · nodes · memories · plans · meetings ·
+│   │   │                            node-types · workflows · roles · team
 │   │   ├── engine/
 │   │   │   ├── orchestrator.py      调度循环、并发闸门、超时、退避、心跳、门禁、恢复
 │   │   │   ├── runners.py           节点执行器（PASS / AGENT / VERIFY / REVIEW / TASKGRAPH）
@@ -438,6 +485,10 @@ am-workflow/
 │   │   │   ├── tasks.py             任务清单行格式解析与校验
 │   │   │   ├── planner.py           计划校验、波次、关键路径、覆盖率、快照
 │   │   │   ├── plan_generation.py   PM 生成、JSON 修复、SSE 推送
+│   │   │   ├── plan_compile.py      编排图编译：并行车道 / QA 门 / 汇合 / 回退边 / 布局
+│   │   │   ├── node_types/          节点类型注册表、执行原语分发、参数 Schema
+│   │   │   ├── roles/               角色契约、目录（55 角色）、挂载校验、运行时、处理器
+│   │   │   ├── team.py              团队配置：实例化策略、异构体检、运行期落地
 │   │   │   ├── events.py            事件总线（seq 缓存 + SSE 格式）
 │   │   │   ├── agent_loop.py        模型 ↔ 工具循环、JSON 协议降级
 │   │   │   ├── context.py           提示词装配、平台规则、输出约束
@@ -446,16 +497,20 @@ am-workflow/
 │   │   ├── tools/registry.py        文件读写、命令执行、finish（含工作区路径约束）
 │   │   ├── artifacts/store.py       工件版本、front-matter、落盘
 │   │   ├── memory/store.py          L0/L1/L2 记忆（scope 过滤，无向量）
+│   │   ├── meetings/                组会：presets · state（补丁与指标）· prompts · service ·
+│   │   │                            runner（连续讨论循环）· events（独立 SSE）
 │   │   └── agents/templates/roles.py 11 个内置角色提示词与工具集
 │   ├── scripts/                     mock_provider · e2e_demo · drive_run · check_sse ·
 │   │                                smoke_plan · setup_real_model
 │   └── tests/                       core · gates · api · planner · plans_api · durability ·
 │                                    model_discovery · review · discussion · seed_templates ·
-│                                    analytics
-├── frontend/                        Vite + React 18 + TS + AntD 5 + @xyflow/react + zustand
-│   └── src/{pages,panels,canvas,api,store,styles}
+│                                    meetings · node_actions · analytics · plan_compile ·
+│                                    node_types · roles · role_graph · team · task_versions ·
+│                                    workflows_api
+├── frontend/                        Vite + React 18 + TS + AntD 5 + @tanstack/react-query + zustand
+│   └── src/{pages,ui/mac,api}       ui/mac 是设计系统：tokens / kit / 手写 SVG 画布 / 团队配置
 ├── templates/sdlc_workflow.json     固定 SDLC 模板（8 阶段 18 节点 5 门）
-├── docs/                            设计规格、选型调研、评审体系、迭代记录、测试案例
+├── docs/                            设计规格、选型调研、评审体系、团队配置与图编译、迭代记录
 ├── data/                            SQLite 与密钥（git 忽略）
 ├── runs/                            运行产物与工作区（git 忽略）
 └── launcher.ps1 / stopper.ps1       一键启动 / 停止（Windows）
@@ -470,10 +525,10 @@ am-workflow/
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m pytest tests -q
-# 119 passed in ~6s
+# 346 passed in ~29s
 ```
 
-覆盖范围：图与任务解析、front-matter、预算估算、门禁通过 / 驳回 / 升级重试、供应商与模型 CRUD、模板绑定校验、计划章节索引 / 错误码 / 波次 / 关键路径 / 环路径、计划 API（生成 / 编辑 / save 与 run 提交 / 幂等 / 归档）、并发闸门 / 节点超时 / 退避重试 / seq 缓存 / 取消收据 / metrics、模型发现与导入去重、评审节点 / 阻塞回退 / 轮次用尽 / 评审 API 与指标、三方讨论、数据统计（空窗口不除零 / 成功率 / 失败计数 / 平均耗时 / Token / 成本空态 / 时间筛选 / 趋势补零 / 状态分布 / 非法参数 400）。
+覆盖范围：图与任务解析、front-matter、预算估算、门禁通过 / 驳回 / 升级重试、供应商与模型 CRUD、模板绑定校验、计划章节索引 / 错误码 / 波次 / 关键路径 / 环路径、计划 API（生成 / 编辑 / save 与 run 提交 / 幂等 / 归档）、并发闸门 / 节点超时 / 退避重试 / seq 缓存 / 取消收据 / metrics、模型发现与导入去重、评审节点 / 阻塞回退 / 轮次用尽 / 评审 API 与指标、三方讨论、组会（预设建会 / 补丁落状态与指标复算 / 证据包 / JSON 重试 / 人工优先 / 冻结保护 / 重说回滚 / diff 与图 / 导出与交接 / 单步与轮次上限 / 事件 seq / 加减人下限）、节点动作（重试 / 重置 / 跳过 / 反馈 + `expected_status` 幂等 + 下游连带重置）、数据统计（六个端点口径与空状态）、编排图编译与节点注册表、角色运行时与类型矩阵、团队配置与异构评估、任务版本。
 
 ### 前端检查
 
@@ -497,7 +552,6 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 | 文档 | 内容 |
 | --- | --- |
 | [`docs/设计规格说明书.md`](docs/设计规格说明书.md) | 设计基线 v0.2：领域模型、节点模型、状态机、门、工件、事件、恢复 |
-| [`docs/想法到需求确认-会议式流程设计.md`](docs/想法到需求确认-会议式流程设计.md) | 前半段设计基线（尚未实现）：会议运行时、讨论 / 评审 / 确认三种会议、确认点机制（人工或模型判定）、会话与上下文模块 |
 | [`docs/research/前沿技术调研与技术选型.md`](docs/research/前沿技术调研与技术选型.md) | 选型论据（工作流引擎、Agent 编排、可观测性对标） |
 | [`docs/评审与测试体系设计.md`](docs/评审与测试体系设计.md) | 三级评审 + 四级测试 + 缺陷闭环 + 质量钩子 + 调度拆屏障 |
 | [`docs/评审与验收门.md`](docs/评审与验收门.md) | 代码评审 Agent、阻塞自动回退、验收门、评审面板与指标 |
@@ -506,6 +560,8 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 | [`docs/迭代优化-可交互编排画布.md`](docs/迭代优化-可交互编排画布.md) | React Flow 画布、坐标与依赖落库、设计覆盖率 |
 | [`docs/编排工作台-迭代记录.md`](docs/编排工作台-迭代记录.md) | R1–R6 体验迭代记录 |
 | [`docs/设计规格到任务编排与可视化.md`](docs/设计规格到任务编排与可视化.md) | 设计规格 → 任务图 → 可视化的链路设计 |
+| [`docs/组会功能.md`](docs/组会功能.md) | 组会：领域模型、发言协议、指标公式、人工介入、演变四视图与交接 |
+| [`docs/团队配置与编排图编译.md`](docs/团队配置与编排图编译.md) | 编排图编译（并行/回退边）、团队配置中心、异构模型防御评分与预设供应商 |
 | [`docs/分布式执行模式设计.md`](docs/分布式执行模式设计.md) | 多 PC 协作模式（封存，仅设计） |
 | [`docs/tasks/`](docs/tasks) | 需求规格与测试案例（随手账本、编排工作台、真实模型验收） |
 
@@ -533,12 +589,20 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 - **计划任务角色共用 dev 执行器**：`role_key` 目前只追加一句交付偏好，提示词模板与工具集仍是 `dev`。
 - **无 attempt 级 checkpoint**：重试是整节点重来，会重复消耗 token；`node_attempts.model_id` 当前未写入，无法按模型归因成本。
 
+### 组会
+
+- **单进程任务表**：`MeetingRunner` 的在跑任务存在内存里，进程重启后 `running` 会被改成 `paused`（数据不丢，但要人点「继续」）。
+- **顺序发言**：同一场组会一次只跑一位发言人（这是可读性前提），不做多人并行发言；多场组会可并行。
+- **上下文按整条丢弃**：transcript 超预算时丢最早的发言，证据包里标注 `truncated`，没有做摘要式压缩。
+- **指标只描述结构**：覆盖率 / 收敛评分只反映「决策与未决项的结构」，不评价语义质量；一场废话很多但决策清晰的会，收敛分也会高。
+- **不写项目记忆**：组会不向 L2 项目记忆写入内容，结论只通过 `discussion` 工件交接给 Run。
+
 ### 能力缺口
 
 - Anthropic / Gemini 适配器暂为伪流式；无 MCP 工具接入、无容器化执行、无向量检索与记忆面板、无多 run 调度看板、无执行看板。
 - 无 Alembic：schema 演进只支持「加列」（启动时幂等补齐），改列 / 删除列需手写迁移。
 - 无 CI 流水线：测试与类型检查需本地执行（`.github` 目前只有 CODEOWNERS）。
-- 前端单包约 2.1 MB，未做路由级代码分割；画布未适配触屏；`Ctrl+Z` 是前端撤销栈（刷新即丢，计划提交后锁定）。
+- 前端单包：`dist` 约 2.2 MB，主 JS 单文件 1.51 MB（gzip 482 KB），未做路由级代码分割；画布未适配触屏；`Ctrl+Z` 是前端撤销栈（刷新即丢，计划提交后锁定）。
 - 1440 宽度下工作台为「阶段导航 + 内容」两栏；执行图默认 0.62 缩放，波次多时需横向滚动或点「全览」。
 
 ---
@@ -547,7 +611,7 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 
 | 里程碑 | 目标 | 关键事项 |
 | --- | --- | --- |
-| **M1** | 把「能跑通」变成「跑得稳」 | 事件驱动解锁替代波次屏障；Anthropic / Gemini 真流式与工具调用；记忆抽取接入；attempt 级模型归因与成本报表；前半段改为会议式流程（[设计基线](docs/想法到需求确认-会议式流程设计.md)，尚未实现） |
+| **M1** | 把「能跑通」变成「跑得稳」 | 事件驱动解锁替代波次屏障；Anthropic / Gemini 真流式与工具调用；记忆抽取接入；attempt 级模型归因与成本报表 |
 | **M1.5** | 让证据更硬 | 由 `test` 角色从需求独立派生验收测试；`verify` 支持覆盖率与自定义命令；评审接入真实 diff |
 | **M2** | 走向真实工程 | worktree / 临时目录级隔离 + 合并节点；多 worker 租约与外部锁；容器化执行；MCP 工具接入 |
 | **M3** | 走向团队 | 认证与多租户、审计日志、执行看板与多 run 调度、向量记忆与记忆面板 |
@@ -603,8 +667,8 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 ## 许可证与致谢
 
 - 本项目使用 [MIT License](LICENSE) 发布，Copyright (c) 2026 Zerui Li。
-- 视觉与交互资产来自 [`hhikr/endfield-ui-skill`](https://github.com/hhikr/endfield-ui-skill)（`endfield.css`、`dial.js`、等距线稿）。
-- 字体 Saira 以 SIL Open Font License 随仓库分发（`frontend/src/styles/fonts/Saira-OFL.txt`）。
+- 前端工作台的外壳、组件与图形（`frontend/src/ui/mac/`）为本仓库自绘：设计变量集中在 `tokens.css` 的 `--mc-*`，不依赖第三方 UI 主题包。
+- 图标为 24 网格、1.5 描边的自绘 SVG（`ui/mac/icons.tsx`），随仓库以 MIT 分发。
 - 设计对标：Temporal / Airflow / Prefect 的可靠执行模型，LangGraph 的图式编排思路，以及 EARS 需求写法。
 
 <div align="center">

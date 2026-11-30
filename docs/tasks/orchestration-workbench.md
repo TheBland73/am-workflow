@@ -1,5 +1,9 @@
 # 任务书：编排工作台（设计规格 → 任务分解 → 编排 → 可视化）
 
+> **历史任务书（2026-11-30 注）**：本文是 2026-11-15 的任务书草案，其中的 frontend 路径
+> （`src/canvas/*`、`src/panels/*`、`src/styles/endfield.css`）与「依赖 endfield-ui」的前提已随前端重构失效。
+> 现行实现见 `frontend/src/ui/mac/`、`pages/PlanPage.tsx`、`pages/RunPage.tsx` 与 README 的「编排工作台」一节。
+
 | 项 | 内容 |
 |---|---|
 | 任务 ID | ORCH-01 |
