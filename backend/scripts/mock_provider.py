@@ -477,11 +477,168 @@ def _pm_plan(messages: list[dict]) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
+def _meeting_state(messages: list[dict]) -> dict:
+    """从组会提示词里解析出「当前状态」，让 mock 的补丁能接着已有编号往下走。"""
+    user = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "user")
+    system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
+    digest = ""
+    marker = "## 当前状态（服务端从各轮补丁计算，不是模型自评）"
+    if marker in user:
+        digest = user.split(marker, 1)[1]
+        cut = digest.find("\n## ")
+        if cut > 0:
+            digest = digest[:cut]
+    decisions = re.findall(r"^- (D\d+) \[(\w+)\](（已冻结）)? (.+)$", digest, re.M)
+    questions = re.findall(r"^- (Q\d+) (.+)$",
+                           digest.split("### 未决问题", 1)[1].split("###", 1)[0]
+                           if "### 未决问题" in digest else "", re.M)
+    conflicts = re.findall(r"^- (C\d+) \[(\w+)\] (.+)$",
+                           digest.split("### 未决分歧", 1)[1].split("###", 1)[0]
+                           if "### 未决分歧" in digest else "", re.M)
+    match = re.search(r"## 最近发言（第 (\d+) 轮之前）", user)
+    round_no = int(match.group(1)) if match else 1
+    speaker = re.search(r"你是 (.+?)（([a-z_]+)）", user)
+    role_key = speaker.group(2) if speaker else "discuss_pro"
+    name = speaker.group(1) if speaker else role_key
+    idea_match = re.search(r"## 会议主题\n(.+?)\n\n", user, re.S)
+    idea = (idea_match.group(1).strip() if idea_match else "这次要讨论的产品想法")[:200]
+    return {
+        "idea": idea, "round": round_no, "role_key": role_key, "name": name,
+        "is_host": "主持人的额外职责" in system,
+        "decisions": decisions, "questions": questions, "conflicts": conflicts,
+        "digest": digest.strip(),
+    }
+
+
+def _next_id(prefix: str, existing: list[str]) -> str:
+    numbers = [int(item[1:]) for item in existing if item[1:].isdigit()]
+    return f"{prefix}{max(numbers) + 1 if numbers else 1}"
+
+
+def _meeting_turn(messages: list[dict]) -> str:
+    """组会 mock：按角色与当前状态产出一个合法补丁，让离线演示真的会推进。"""
+    ctx = _meeting_state(messages)
+    idea = ctx["idea"]
+    decisions = [row[0] for row in ctx["decisions"]]
+    questions = [row[0] for row in ctx["questions"]]
+    conflicts = [row[0] for row in ctx["conflicts"]]
+    frozen = [row[0] for row in ctx["decisions"] if row[1] == "accepted" or (len(row) > 2 and row[2])]
+    role = "host" if ctx["is_host"] else ctx["role_key"]
+    payload: dict[str, Any] = {"say": "", "addresses": [], "decisions": [], "questions": [],
+                               "conflicts": [], "consensus": [], "changes": []}
+
+    if role == "host":
+        open_q = [q for q in ctx["questions"]]
+        ref = decisions[0] if decisions else ""
+        payload["say"] = (
+            f"## 收口（第 {ctx['round']} 轮）\n\n"
+            f"围绕「{idea}」，现在能落地的部分已经清楚了："
+            + (f"决策 {', '.join(decisions[:4])} 可以视为已定。" if decisions else "还没有形成可执行的决策。")
+            + (f"\n\n还卡着的是 {', '.join([q[0] for q in open_q][:3])}。" if open_q else "\n\n问题面基本收干净了。")
+            + "\n\n需要人类拍板的是：范围要不要按这一版收，以及先做哪一块。"
+            + "\n\n下一轮我点到下一个席位继续把剩下的分歧打完。"
+        )
+        if open_q:
+            payload["questions"].append({"op": "close", "id": open_q[0][0],
+                                          "resolution": "按当前决策清单先收敛，细节留到实现阶段"})
+        payload["consensus"].append({"text": f"以「{idea}」为本次目标，先交付最小闭环", "ref": ref})
+        payload["agenda"] = ["把未决分歧逐条消解", "确认验收证据口径", "确定第一波执行范围"]
+        payload["next_speaker"] = "discuss_con" if "discuss_con" in _meeting_roster(messages) else ""
+        payload["changes"].append({"kind": "plan", "summary": "主持人收口：关闭一个问题，登记一条共识",
+                                    "ref": ref})
+    elif role == "discuss_con":
+        text = f"「{idea}」这一版最直接的风险是范围与验收口径不清"
+        if conflicts:
+            payload["conflicts"].append({"op": "close", "id": conflicts[0][0],
+                                          "resolution": "拆成两波：第一波只做可验证的核心链路"})
+            payload["say"] = (
+                f"## 回应分歧 {conflicts[0][0]}\n\n我接受把范围拆波：第一波只做「{idea}」的主链路，"
+                "把协作与权限挪到下一波。这样验收能落到可执行证据上。\n\n"
+                "但我保留一点：如果验收标准仍然只写「跑通」，这次拆分没有意义——"
+                "必须写成可复现的检查步骤。"
+            )
+        else:
+            payload["conflicts"].append({"op": "open", "text": text, "severity": "major",
+                                          "with": "discuss_pro"})
+            payload["questions"].append({"op": "open",
+                                          "text": "第一波的验收证据由谁提供、以什么形式留下？"})
+            payload["say"] = (
+                f"## 质疑（第 {ctx['round']} 轮）\n\n"
+                f"我不反对方向，但「{idea}」现在缺两样东西：\n\n"
+                "1. 边界：哪一部分不进第一波？\n"
+                "2. 证据：第一波完成时，用什么可复现的东西证明它成了？\n\n"
+                "如果这两条不写进决策，后面每一轮都会在这里反复。"
+            )
+        payload["addresses"] = decisions[:2]
+    elif role == "requirement":
+        payload["decisions"].append({"op": "add", "text": "验收以可执行检查为准：每条需求必须有 Given/When/Then 与可运行命令",
+                                      "rationale": "让完成由证据判定，而不是由模型自称"})
+        payload["say"] = (
+            "## 需求视角\n\n把刚才的讨论翻译成可验收的条目：\n\n"
+            "- 每条需求写成 EARS 句式，附 Given/When/Then；\n"
+            "- 每条需求绑定一条可运行检查；\n"
+            "- 无法写成检查的需求，视为还没想清楚。\n\n"
+            "这样收敛评分才有意义：未决问题必须是真问题，不是措辞问题。"
+        )
+        if questions:
+            payload["questions"].append({"op": "close", "id": questions[0][0],
+                                          "resolution": "验收证据=可运行检查 + 退出码 0"})
+        payload["addresses"] = decisions[:1]
+    elif role == "design":
+        target = next((d for d in decisions if d not in frozen), "")
+        if target:
+            payload["decisions"].append({"op": "revise", "id": target,
+                                          "text": f"{idea}：先做主链路，边界与证据写进设计章节",
+                                          "rationale": "把讨论结论固化成设计约束"})
+        payload["say"] = (
+            "## 设计视角\n\n按讨论结论落结构：\n\n"
+            "- 模型层与执行层解耦，节点只描述要什么，不描述怎么做；\n"
+            "- 状态变化必须可回溯，任何结论都能追到具体一轮发言；\n"
+            "- 失败路径先设计，再设计成功路径。\n\n"
+            "这样后面换模型、换执行器都不用改控制流。"
+        )
+        payload["addresses"] = decisions[:2]
+    elif role == "review":
+        payload["conflicts"].append({"op": "open", "text": "评审认为覆盖率无法从当前证据推出",
+                                      "severity": "major", "with": "discuss_pro"})
+        payload["say"] = (
+            "## 评审视角\n\n我只看证据：\n\n"
+            "- 现在的决策清单没有一条带可复现检查；\n"
+            "- 未决问题与决策之间有重叠，收敛评分会被高估；\n"
+            "- 建议把「证据」写成决策的一部分，而不是会后补。"
+        )
+    else:
+        next_id = _next_id("D", decisions)
+        payload["decisions"].append({"op": "add", "text": f"{idea}：先做最小闭环，把扩展留到下一波",
+                                      "rationale": "避免第一波范围失控"})
+        payload["say"] = (
+            f"## 主张（第 {ctx['round']} 轮）\n\n"
+            f"针对「{idea}」，我建议先固化一条决策（{next_id}）：第一波只做主链路，"
+            "扩展点留到下一波。\n\n"
+            "理由有三条：\n"
+            "1. 主链路能独立验收，做完就能看到证据；\n"
+            "2. 扩展点依赖主链路的接口，先做会反复改；\n"
+            "3. 范围小，未决问题才会收敛，而不是越讨论越多。"
+        )
+        if ctx["questions"]:
+            payload["addresses"] = [ctx["questions"][0][0]]
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _meeting_roster(messages: list[dict]) -> str:
+    user = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "user")
+    return user.split("## 当前状态", 1)[0]
+
+
 def _pick(messages: list[dict], tools: list[dict] | None) -> tuple[str, dict | None]:
     system = next((m.get("content") or "" for m in messages if m.get("role") == "system"), "")
     if tools:
         call = _dev_tool_call(messages)
         return "", call
+    # 组会：系统提示词里带着组会纪律，输出必须是补丁 JSON；这条要排在
+    # 「只输出一个 JSON 对象」（计划生成）之前，否则会被 PM 分支截走。
+    if "组会纪律" in system or "主持人的额外职责" in system:
+        return _meeting_turn(messages), None
     user = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "user")
     # 三方讨论：R2 回应复用 discuss_pro 提示词，系统提示词无法区分 R1/R2，
     # 须按 user 侧 instruction 关键词路由；但不能只看 user 关键词——

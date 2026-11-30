@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -14,9 +15,17 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 # 放到仓库内的 .pytest-tmp/（已 gitignore），并在进程退出时清理，避免污染 backend/。
 _TMP_ROOT = BACKEND_DIR / ".pytest-tmp"
 _TMP_ROOT.mkdir(parents=True, exist_ok=True)
+# 只清理「陈旧」目录：同机会有并发跑 pytest 的进程（子代理、IDE、命令行），
+# 无条件 rmtree 会把别人正在用的库删掉，表现为偶发 "no such table"。
+_STALE_AFTER_S = 2 * 3600
+_now = time.time()
 for stale in _TMP_ROOT.glob("am-workflow-test-*"):
-    shutil.rmtree(stale, ignore_errors=True)
-_TMP = Path(tempfile.mkdtemp(prefix="am-workflow-test-", dir=_TMP_ROOT))
+    try:
+        if _now - stale.stat().st_mtime > _STALE_AFTER_S:
+            shutil.rmtree(stale, ignore_errors=True)
+    except OSError:
+        pass
+_TMP = Path(tempfile.mkdtemp(prefix=f"am-workflow-test-{os.getpid()}-", dir=_TMP_ROOT))
 atexit.register(lambda: shutil.rmtree(_TMP, ignore_errors=True))
 
 

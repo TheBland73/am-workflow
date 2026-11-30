@@ -14,11 +14,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import agent_templates, artifacts, gates, memories, model_entries, nodes
-from app.api import analytics, plans, providers, runs, tasks
+from app.api import analytics, meetings, node_types, plans, providers, roles, runs, tasks, team, workflows
 from app.config import settings
 from app.db.base import init_db
+from app.engine.node_types import seed_builtin_types
 from app.engine.orchestrator import orchestrator
 from app.engine.templates import seed_defaults
+from app.meetings.runner import runner as meeting_runner
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("am-workflow")
@@ -29,7 +31,15 @@ async def lifespan(app: FastAPI):
     settings.ensure_dirs()
     init_db()
     seed_defaults()
+    planted = seed_builtin_types()
+    log.info(
+        "节点类型：新增 %d / 升级 %d / 保留 %d",
+        planted["created"], planted["updated"], planted["kept"],
+    )
     await orchestrator.recover()
+    paused = meeting_runner.recover()
+    if paused:
+        log.info("组会恢复：%d 场 running 已转为 paused", paused)
     log.info("AM-Workflow 已就绪：data=%s runs=%s", settings.data_dir, settings.runs_dir)
     yield
     await orchestrator.shutdown()
@@ -57,7 +67,8 @@ async def cache_headers(request, call_next):
 
 API_PREFIX = "/api"
 for module in (providers, model_entries, agent_templates, runs, artifacts, gates,
-               tasks, nodes, memories, plans, analytics):
+               tasks, nodes, memories, plans, meetings, node_types, workflows, roles,
+               team, analytics):
     app.include_router(module.router, prefix=API_PREFIX)
 
 

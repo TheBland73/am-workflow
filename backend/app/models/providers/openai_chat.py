@@ -118,6 +118,8 @@ class OpenAIChatAdapter(ProtocolAdapter):
             payload["tools"] = wire_tools
         if params.stop:
             payload["stop"] = params.stop
+        if params.json_mode:
+            payload["response_format"] = {"type": "json_object"}
         if stream:
             payload["stream_options"] = {"include_usage": True}
         return payload
@@ -179,8 +181,10 @@ class OpenAIChatAdapter(ProtocolAdapter):
 
     async def _stream_once(self, payload: dict) -> AsyncIterator[StreamEvent]:
         text_parts: list[str] = []
+        reasoning_parts: list[str] = []
         calls: dict[int, dict] = {}
         usage = Usage()
+        finish_reason = ""
         async with self._client() as client:
             async with client.stream("POST", self._url("/chat/completions"), json=payload,
                                      headers=self._headers()) as resp:
@@ -200,8 +204,18 @@ class OpenAIChatAdapter(ProtocolAdapter):
                     if chunk.get("usage"):
                         usage.input_tokens = chunk["usage"].get("prompt_tokens") or 0
                         usage.output_tokens = chunk["usage"].get("completion_tokens") or 0
+                        details = chunk["usage"].get("completion_tokens_details") or {}
+                        usage.reasoning_tokens = int(details.get("reasoning_tokens") or 0)
                     for choice in chunk.get("choices") or []:
+                        if choice.get("finish_reason"):
+                            finish_reason = str(choice["finish_reason"])
                         delta = choice.get("delta") or {}
+                        # 思考型模型（deepseek-reasoner/flash 等）把推理放在 reasoning_content，
+                        # 计入 completion_tokens，却与正文分开。不收集它就只能看到「正文为空」。
+                        thought = delta.get("reasoning_content")
+                        if thought:
+                            reasoning_parts.append(thought)
+                            yield StreamEvent(kind="reasoning_delta", text=thought)
                         piece = delta.get("content")
                         if piece:
                             text_parts.append(piece)
@@ -223,10 +237,16 @@ class OpenAIChatAdapter(ProtocolAdapter):
             for idx, slot in sorted(calls.items())
             if slot["name"]
         ]
-        message = Message(role="assistant", content="".join(text_parts), tool_calls=tool_calls)
+        message = Message(
+            role="assistant",
+            content="".join(text_parts),
+            tool_calls=tool_calls,
+            reasoning="".join(reasoning_parts),
+        )
         if usage.total:
             yield StreamEvent(kind="usage", usage=usage)
-        yield StreamEvent(kind="done", message=message, usage=usage)
+        yield StreamEvent(kind="done", message=message, usage=usage,
+                          finish_reason=finish_reason)
 
 
 def _parse_message(data: dict) -> Message:
@@ -239,7 +259,8 @@ def _parse_message(data: dict) -> Message:
             ToolCall(id=tc.get("id") or f"call_{idx}", name=fn.get("name") or "",
                      args=OpenAIChatAdapter._json_args(fn.get("arguments")))
         )
-    return Message(role="assistant", content=msg.get("content") or "", tool_calls=calls)
+    return Message(role="assistant", content=msg.get("content") or "", tool_calls=calls,
+                   reasoning=msg.get("reasoning_content") or "")
 
 
 def _model_list_urls(base_url: str) -> list[str]:

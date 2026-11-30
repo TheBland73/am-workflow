@@ -20,6 +20,12 @@ class ModelImportIn(BaseModel):
     models: list[str] = Field(min_length=1, max_length=200)
 
 
+class RoleChangeIn(BaseModel):
+    """换角色不换类型：只改节点配置里的 role_key，端口与任务集保持不变。"""
+
+    role_key: str = Field(min_length=1, max_length=64)
+
+
 class ProviderPatch(BaseModel):
     name: str | None = None
     protocol: str | None = None
@@ -109,8 +115,31 @@ class PlanTaskPatch(BaseModel):
     design_section: str | None = None
     acceptance: list[str] | None = None
     role_key: str | None = None
+    node_key: str | None = None
     effort: str | None = None
     priority: str | None = None
+    # 把任务挪到另一个节点（None = 不动）
+    node_uid: str | None = None
+    # 这次保存的版本备注（可选，进版本历史列表）
+    version_note: str | None = None
+
+
+class PlanNodeCreate(BaseModel):
+    name: str | None = None
+    type_key: str | None = None
+    # 不填 = 跟随 type_key 的默认角色；填了就在计划期锁定这个位置的角色。
+    role_key: str | None = None
+    x: float | None = None
+    y: float | None = None
+
+
+class PlanNodePatch(BaseModel):
+    name: str | None = None
+    type_key: str | None = None
+    role_key: str | None = None
+    order_index: int | None = None
+    x: float | None = None
+    y: float | None = None
 
 
 class PlanTaskCreate(BaseModel):
@@ -120,6 +149,7 @@ class PlanTaskCreate(BaseModel):
     design_section: str | None = None
     acceptance: list[str] = Field(default_factory=list)
     role_key: str = "dev"
+    node_key: str | None = None
     effort: str = "M"
     priority: str = "P1"
 
@@ -182,3 +212,63 @@ class NodeSkipIn(BaseModel):
 class NodeFeedbackIn(BaseModel):
     # 必填语义由端点校验（空/缺失 → 400 feedback_required，而不是框架 422）。
     feedback: str = Field(default="", max_length=4000)
+
+
+class MeetingMemberIn(BaseModel):
+    role_key: str = Field(min_length=1, max_length=80)
+    display_name: str = ""
+    model_id: int | None = None
+    persona: str = ""
+    is_host: bool = False
+
+
+class MeetingCreate(BaseModel):
+    idea: str = Field(min_length=1, max_length=20000)
+    title: str = ""
+    preset: str = "standard"
+    participants: list[MeetingMemberIn] = Field(default_factory=list)
+    max_turns: int | None = None
+    budget_tokens: int | None = None
+    host_every: int | None = None
+    mode: str = "hybrid"
+
+
+class HumanMessageIn(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    mentions: list[str] = Field(default_factory=list)
+    next_speaker: str | None = None
+    name: str = "你"
+
+
+class SpeakerIn(BaseModel):
+    role_key: str | None = None
+
+
+class DecisionActionIn(BaseModel):
+    action: str = "accept"
+    note: str = ""
+
+
+class MessageRewriteIn(BaseModel):
+    content: str = ""
+    note: str = ""
+
+
+class HandoffIn(BaseModel):
+    run_id: str | None = None
+    create_run: bool = False
+    budget_tokens: int | None = None
+    status: str = "draft"
+
+
+class WorkflowPut(BaseModel):
+    """覆盖流程定义：definition 是整份定义（phases/nodes），name 只改显示名。"""
+
+    definition: dict
+    name: str | None = Field(default=None, max_length=160)
+
+
+class WorkflowValidateIn(BaseModel):
+    """预校验：不传 definition 就校验库里当前这份；传了就只校验、不落库。"""
+
+    definition: dict | None = None

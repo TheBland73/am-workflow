@@ -45,6 +45,11 @@ def builtin_fingerprint(fields: dict) -> str:
     return hashlib.sha256(_canonical_json(fields).encode("utf-8")).hexdigest()
 
 
+def definition_fingerprint(definition: dict) -> str:
+    """整份流程定义的指纹：用来判断「库里这份还是不是模板原件」。"""
+    return hashlib.sha256(_canonical_json(definition).encode("utf-8")).hexdigest()
+
+
 def role_fields(role: dict) -> dict:
     """内置角色定义 → 落库字段；默认值与建新行时的取值保持一致。"""
     return {
@@ -108,20 +113,38 @@ def _sync_builtin_row(row: AgentTemplate, role: dict) -> None:
 
 
 def seed_defaults() -> None:
-    """启动时确保默认工作流与角色模板存在；工作流定义每次从文件刷新。
+    """启动时确保默认工作流与角色模板存在。
 
-    角色模板按 role_key 幂等：缺行则连同内置指纹一起插入，已有行交给
-    ``_sync_builtin_row`` 判定是升级还是保留用户自定义。
+    工作流定义的三条规则（与角色模板的内置指纹同一套思路）：
+    1. 库里没有 → 连同 ``builtin_hash`` 一起插入；
+    2. 指纹与 ``builtin_hash`` 一致（用户没动过）→ 跟随模板文件升级；
+    3. 指纹不一致（用户通过 PUT 改过）→ 完全保留，只字不覆盖。
+    老库首次迁移时 ``builtin_hash`` 为空：``version`` 仍为 1 视为未改并接管，
+    已经被 PUT 过（version > 1）则只认领基线、不动内容。
     """
     definition = load_definition()
+    target = definition_fingerprint(definition)
     with session_scope() as s:
         row = s.query(Workflow).filter(Workflow.template_key == definition["key"]).one_or_none()
         if row is None:
             s.add(Workflow(name=definition.get("name", definition["key"]),
-                           template_key=definition["key"], definition_json=definition))
-        else:
-            row.name = definition.get("name", row.name)
-            row.definition_json = definition
+                           template_key=definition["key"], definition_json=definition,
+                           builtin_hash=target))
+        elif row.builtin_hash is None:
+            if int(row.version or 1) > 1:
+                row.builtin_hash = target
+            else:
+                row.name = definition.get("name", row.name)
+                row.definition_json = definition
+                row.builtin_hash = target
+        elif definition_fingerprint(dict(row.definition_json or {})) == row.builtin_hash:
+            if row.builtin_hash != target:
+                row.name = definition.get("name", row.name)
+                row.definition_json = definition
+                row.builtin_hash = target
+                # 模板升级也是一次定义变更：version 记「被写入过的次数」，
+                # 不区分是界面 PUT 还是代码升级 —— 否则看不出这一版从哪来。
+                row.version = int(row.version or 1) + 1
         existing = {r.role_key: r for r in s.query(AgentTemplate).all()}
         for role in ROLES:
             template = existing.get(role["role_key"])
@@ -153,6 +176,11 @@ def instantiate_nodes(run_id: str, definition: dict) -> int:
     waves = compute_waves(deps_map)
     with session_scope() as s:
         for index, item in enumerate(nodes_def):
+            # 节点对「类型」的引用落在 config 里：执行侧优先读 config.type_key，
+            # 旧模板没写就回落到 LEGACY 兼容表 —— 迁移期两种写法都能跑。
+            config = dict(item.get("config") or {})
+            if item.get("type_key"):
+                config.setdefault("type_key", item["type_key"])
             s.add(Node(
                 run_id=run_id,
                 node_key=item["key"],
@@ -163,7 +191,7 @@ def instantiate_nodes(run_id: str, definition: dict) -> int:
                 assignee_json=dict(item.get("assignee") or {}),
                 deps_json=list(item.get("deps") or []),
                 max_attempts=int(item.get("max_attempts") or 3),
-                config_json=dict(item.get("config") or {}),
+                config_json=config,
                 order_index=index,
                 wave=waves[item["key"]],
             ))

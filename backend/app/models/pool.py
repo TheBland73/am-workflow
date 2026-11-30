@@ -125,6 +125,32 @@ class ModelPool:
             )
         return model
 
+    def pick_node_model(self, config: dict, role_key: str) -> ModelInfo | None:
+        """节点级模型绑定优先：团队配置写进 ``config.team.model_id`` 就按它跑。
+
+        查找顺序：``config.model_id`` → ``config.team.model_id`` → 角色绑定兜底。
+        模型被删/停用只当作「没配」，绝不抛错打断调度——否则一次手工改配置就能
+        让整趟运行起不来。这条捷径与 ``engine/team.apply()`` 写进去的字段一致。
+        """
+        candidates: list[int] = []
+        payload = config or {}
+        team_payload = payload.get("team") if isinstance(payload.get("team"), dict) else {}
+        for raw in (payload.get("model_id"), team_payload.get("model_id")):
+            if raw is None:
+                continue
+            try:
+                model_id = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if model_id not in candidates:
+                candidates.append(model_id)
+        for model_id in candidates:
+            try:
+                return self.load_model(model_id)
+            except ProviderError:
+                continue
+        return self.pick_role_model(role_key)
+
     # ---------- 并发 ----------
     async def slot(self, provider: ProviderInfo):
         async with self._guard:

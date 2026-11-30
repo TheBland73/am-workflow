@@ -26,12 +26,21 @@ class Message:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None
+    # 思考型模型把推理放在 reasoning_content 里，与正文分开；正文可能为空而推理很长。
+    reasoning: str = ""
+    # 供应商给出的停止原因（stop / length / max_tokens / SAFETY ...）。
+    # 非流式适配器也要带出这个值：否则上层看不出「被截断」，只能靠抢救任务数猜。
+    stop_reason: str = ""
+    # 本次调用的用量；非流式适配器没有 usage 事件，只能挂在消息上带出。
+    usage: "Usage | None" = None
 
 
 @dataclass
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    # 思考型模型的推理 token 计入 output_tokens，单列出来才能判断「预算被思考吃掉了」。
+    reasoning_tokens: int = 0
 
     @property
     def total(self) -> int:
@@ -44,21 +53,23 @@ class GenParams:
     temperature: float = 0.4
     max_tokens: int = 4096
     stop: list[str] | None = None
+    json_mode: bool = False
 
 
 @dataclass
 class StreamEvent:
-    """流式事件：text_delta / tool_call_delta / usage / done。
+    """流式事件：text_delta / reasoning_delta / tool_call_delta / usage / done。
 
     done 事件携带完整归一 Message，工具调用参数已由适配器拼装完毕，
     编排核无需理解任何协议的线格式。
     """
 
-    kind: Literal["text_delta", "tool_call_delta", "usage", "done"]
+    kind: Literal["text_delta", "reasoning_delta", "tool_call_delta", "usage", "done"]
     text: str = ""
     tool_name: str = ""
     usage: Usage | None = None
     message: Message | None = None
+    finish_reason: str = ""
 
 
 class ProviderError(RuntimeError):

@@ -10,12 +10,36 @@ from typing import Any
 from app.engine.graph import GraphError, compute_waves, topological_order
 
 ROLE_KEYS = {"dev", "test", "design", "pm", "review", "ops"}
+# 通用行为节点：任务挂载到行为容器上，而不是为每个任务硬编码一个节点。
+NODE_KEYS = ("dev", "review", "test", "design", "ops", "pm")
+NODE_LABELS = {
+    "dev": "实现",
+    "review": "评审",
+    "test": "测试",
+    "design": "设计",
+    "ops": "交付",
+    "pm": "管理",
+}
 EFFORT_POINTS = {"S": 1, "M": 2, "L": 3, "XL": 5}
 PRIORITIES = {"P0", "P1", "P2"}
 UID_RE = re.compile(r"^T\d+$")
 HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$", re.M)
 NUMBER_PREFIX_RE = re.compile(r"^\s*(?:\d+(?:\.\d+)*)[.、)）]?\s*")
 
+# 任务数量约束：下限固定（拆得太粗就是没拆），上限按设计规格的章节规模放宽。
+# 固定 40 的做法只适合一次生成的短规格；长规格被分批生成后任务数天然超过 40，
+# 用绝对上限会把「模型拆得细」判成错误，从而让整份计划 invalid。
+MIN_TASKS = 8
+BASE_MAX_TASKS = 40
+TASKS_PER_SECTION = 2
+ABS_MAX_TASKS = 160
+
+
+def task_bounds(section_count: int) -> tuple[int, int]:
+    """按章节数给出任务数量的可接受区间：每个章节最多折算两条任务，且不低于基础上限。"""
+    section_count = max(0, int(section_count or 0))
+    upper = max(BASE_MAX_TASKS, section_count * TASKS_PER_SECTION)
+    return MIN_TASKS, min(ABS_MAX_TASKS, upper)
 
 def normalize_section(value: str | None) -> str:
     text = (value or "").strip().strip("`").strip()
@@ -191,12 +215,24 @@ def _coverage_warnings(coverage: dict[str, Any]) -> list[dict[str, Any]]:
     return warnings
 
 
+def normalize_node_key(value: str | None, role_key: str | None = None) -> str:
+    """行为节点：显式给定优先，其次继承角色，最后退到 dev。"""
+    explicit = str(value or "").strip().lower()
+    if explicit in NODE_KEYS:
+        return explicit
+    role = str(role_key or "").strip().lower()
+    if role in NODE_KEYS:
+        return role
+    return "dev"
+
+
 def _normalize_tasks(raw_tasks: list[Any]) -> list[dict[str, Any]]:
     normalized: list[dict[str, Any]] = []
     for index, raw in enumerate(raw_tasks):
         item = raw if isinstance(raw, dict) else {}
         deps = item.get("deps") or []
         acceptance = item.get("acceptance") or []
+        role_key = str(item.get("role") or item.get("role_key") or "dev").strip()
         normalized.append(
             {
                 "task_uid": str(item.get("uid") or item.get("task_uid") or "").strip(),
@@ -207,7 +243,10 @@ def _normalize_tasks(raw_tasks: list[Any]) -> list[dict[str, Any]]:
                 "acceptance": [
                     str(entry).strip() for entry in acceptance if str(entry).strip()
                 ],
-                "role_key": str(item.get("role") or item.get("role_key") or "dev").strip(),
+                "role_key": role_key,
+                "node_key": normalize_node_key(
+                    item.get("node_key") or item.get("node"), role_key
+                ),
                 "effort": str(item.get("effort") or "M").strip().upper(),
                 "priority": str(item.get("priority") or "P1").strip().upper(),
                 "order_index": index,
@@ -233,6 +272,10 @@ def build_snapshot(tasks: list[dict[str, Any]]) -> dict[str, Any]:
     roles: dict[str, int] = {}
     for task in tasks:
         roles[task["role_key"]] = roles.get(task["role_key"], 0) + 1
+    nodes: dict[str, int] = {}
+    for task in tasks:
+        key = task.get("node_key") or task["role_key"]
+        nodes[key] = nodes.get(key, 0) + 1
     metrics = {
         "task_count": len(tasks),
         "wave_count": len(groups),
@@ -241,6 +284,7 @@ def build_snapshot(tasks: list[dict[str, Any]]) -> dict[str, Any]:
         "critical_path_points": critical_points,
         "total_points": sum(points.values()),
         "role_distribution": roles,
+        "node_distribution": nodes,
     }
     dag = {
         "nodes": [
@@ -249,6 +293,7 @@ def build_snapshot(tasks: list[dict[str, Any]]) -> dict[str, Any]:
                 "title": task["title"],
                 "wave": waves[task["task_uid"]],
                 "role": task["role_key"],
+                "node_key": task.get("node_key") or task["role_key"],
                 "effort": task["effort"],
                 "priority": task["priority"],
                 "deps": task["deps"],
@@ -272,13 +317,17 @@ def validate_plan(raw_tasks: list[Any], design_text: str) -> dict[str, Any]:
     tasks = _normalize_tasks(raw_tasks or [])
     errors: list[dict[str, Any]] = []
     sections = extract_sections(design_text)
-    if len(tasks) < 8 or len(tasks) > 40:
+    lower, upper = task_bounds(len(sections))
+    if len(tasks) < lower or len(tasks) > upper:
         errors.append(
             _error(
                 "task_count",
-                f"任务数量必须在 8–40 之间，当前 {len(tasks)} 条",
+                f"任务数量必须在 {lower}–{upper} 之间，当前 {len(tasks)} 条",
                 "把范围拆到可独立验收的粒度，或合并过细任务。",
                 count=len(tasks),
+                lower=lower,
+                upper=upper,
+                sections=len(sections),
             )
         )
     if not sections:
