@@ -1,12 +1,11 @@
 import { Navigate, useLocation } from "react-router-dom";
 import RunsPage from "./pages/RunsPage";
 import RunPage from "./pages/RunPage";
+import MeetingsPage from "./pages/MeetingsPage";
 import PlansPage from "./pages/PlansPage";
 import PlanPage from "./pages/PlanPage";
 import ProvidersPage from "./pages/ProvidersPage";
 import TemplatesPage from "./pages/TemplatesPage";
-import MeetingsPage from "./pages/MeetingsPage";
-import MeetingPage from "./pages/MeetingPage";
 import { NodeTypesPage } from "./pages/NodeTypesPage";
 import AnalyticsPage from "./pages/AnalyticsPage";
 import { CrumbProvider } from "./ui/mac/crumbs";
@@ -22,7 +21,6 @@ function page(path: string) {
   if (path === "/runs") return <RunsPage />;
   if (/^\/runs\/[^/]+$/.test(path)) return <RunPage />;
   if (path === "/meetings") return <MeetingsPage />;
-  if (/^\/meetings\/[^/]+$/.test(path)) return <MeetingPage />;
   if (path === "/plans") return <PlansPage />;
   if (/^\/plans\/[^/]+$/.test(path)) return <PlanPage />;
   if (path === "/providers") return <ProvidersPage />;

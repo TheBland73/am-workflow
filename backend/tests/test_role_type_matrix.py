@@ -136,19 +136,19 @@ def _field_default(item: dict, field: dict):
 
 # ---------------- 1. 总数与唯一性 ----------------
 
-def test_builtin_type_count_is_71():
-    """16 个旧类型 + 55 个角色类型 = 71；数字本身就是这条矩阵的契约。"""
+def test_builtin_type_count_is_72():
+    """16 个旧类型 + 55 个角色类型 + 会议类型 = 72；数字本身就是这条矩阵的契约。"""
     assert len(LEGACY_TYPE_KEYS) == 16
     assert len(ROLE_TYPE_ITEMS) == 55
     assert len(ROLE_TYPES) == 55
-    assert len(BUILTIN_TYPES) == 16 + 55 == 71
+    assert len(BUILTIN_TYPES) == 16 + 55 + 1 == 72
 
 
 def test_type_keys_are_globally_unique():
     keys = [item["type_key"] for item in BUILTIN_TYPES]
     duplicates = sorted({key for key in keys if keys.count(key) > 1})
     assert duplicates == [], f"type_key 重复：{duplicates}"
-    assert len(set(keys)) == len(keys) == 71
+    assert len(set(keys)) == len(keys) == 72
 
 
 def test_every_builtin_type_passes_registry_validation():

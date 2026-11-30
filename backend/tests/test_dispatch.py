@@ -180,7 +180,7 @@ async def test_dispatch_reports_unimplemented_executor():
 # ---------------- 模板对类型的引用 ----------------
 
 def test_template_nodes_declare_registered_types():
-    """模板 18 个节点都写明 type_key，且每个都指向已注册的类型。
+    """模板 17 个节点都写明 type_key，且每个都指向已注册的类型。
 
     这是「模板即类型引用」的最小保证：模板里写错一个类型键，
     真实运行时会在节点上炸，而不是在保存时。
@@ -190,7 +190,7 @@ def test_template_nodes_declare_registered_types():
     definition = workflow_definition("sdlc_v1")
     nodes = definition["nodes"]
     known = {item["type_key"] for item in BUILTIN_TYPES}
-    assert len(nodes) == 18
+    assert len(nodes) == 17
     for node in nodes:
         assert node.get("type_key"), f"{node['key']} 缺 type_key"
         assert node["type_key"] in known, f"{node['key']} 指向未注册类型 {node['type_key']}"
@@ -214,7 +214,9 @@ def test_instantiate_nodes_carries_type_key():
         by_key = {row.node_key: (row.config_json or {}).get("type_key") for row in rows}
 
     assert by_key["idea"] == "core.pass"
-    assert by_key["discuss_pro"] == "agent.task"
+    assert by_key["discuss"] == "meeting.protocol"
+    assert by_key["review"] == "meeting.protocol"
+    assert by_key["confirm"] == "meeting.protocol"
     assert by_key["taskgraph"] == "core.taskgraph"
     assert by_key["expand_exec"] == "core.taskgraph"
     assert by_key["verify"] == "verify.command"

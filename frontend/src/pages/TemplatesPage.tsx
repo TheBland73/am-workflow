@@ -26,6 +26,12 @@ const SCOPE_LABEL: Record<string, string> = {
 
 type Notice = { tone: "ok" | "bad"; text: string };
 
+/** 会议类型：与后端 meta.meeting_roles 的取值一致。 */
+const MEETING_ROLE_OPTIONS = [
+  { value: "discussion", label: "讨论" },
+  { value: "review", label: "评审" },
+];
+
 function scopeLabel(scope: string): string {
   return SCOPE_LABEL[scope] ?? scope ?? "未标注";
 }
@@ -120,11 +126,18 @@ function EditSheet({
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (values: { system_prompt: string; max_steps: number; default_model_id: number | null }) => void;
+  onSubmit: (values: {
+    system_prompt: string;
+    max_steps: number;
+    default_model_id: number | null;
+    meta: { description?: string; meeting_roles?: string[] };
+  }) => void;
 }) {
   const [prompt, setPrompt] = useState(template.system_prompt);
   const [maxSteps, setMaxSteps] = useState(String(template.max_steps));
   const [modelId, setModelId] = useState(template.default_model_id === null ? "" : String(template.default_model_id));
+  const [description, setDescription] = useState(String(template.meta?.description ?? ""));
+  const [meetingRoles, setMeetingRoles] = useState<string[]>(template.meta?.meeting_roles ?? []);
 
   useEscape(onClose);
 
@@ -147,6 +160,10 @@ function EditSheet({
             system_prompt: prompt,
             max_steps: Math.min(64, Math.max(1, intOr(maxSteps, template.max_steps))),
             default_model_id: modelId === "" ? null : Number(modelId),
+            meta: {
+              ...(description.trim() ? { description: description.trim() } : {}),
+              ...(meetingRoles.length ? { meeting_roles: meetingRoles } : {}),
+            },
           });
         }}
       >
@@ -199,6 +216,42 @@ function EditSheet({
           </div>
 
           <label className="mc-prov-block">
+            <span className="mc-label">简介</span>
+            <input
+              className="mc-field"
+              value={description}
+              placeholder="一句话说明这个角色干什么（列表里展示）"
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+
+          <div className="mc-prov-block">
+            <span className="mc-label">能参加哪种会议</span>
+            <div className="mc-roster-roles">
+              {MEETING_ROLE_OPTIONS.map((option) => {
+                const on = meetingRoles.includes(option.value);
+                return (
+                  <label key={option.value} className={`mc-chip-btn${on ? " is-on" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() =>
+                        setMeetingRoles(
+                          on
+                            ? meetingRoles.filter((value) => value !== option.value)
+                            : [...meetingRoles, option.value],
+                        )
+                      }
+                    />
+                    {option.label}
+                  </label>
+                );
+              })}
+            </div>
+            <span className="mc-hint">不勾选表示不参加任何会议；讨论与评审分别对应讨论会与评审会。</span>
+          </div>
+
+          <label className="mc-prov-block">
             <span className="mc-label">系统提示词</span>
             <textarea
               className="mc-field mc-prov-textarea"
@@ -225,6 +278,196 @@ function EditSheet({
   );
 }
 
+/* ── 新建 ──────────────────────────────────────────────────────── */
+
+function CreateSheet({
+  models,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  models: ModelEntry[];
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (values: {
+    role_key: string;
+    name: string;
+    system_prompt: string;
+    max_steps: number;
+    default_model_id: number | null;
+    meta: { description?: string; meeting_roles?: string[] };
+  }) => void;
+}) {
+  const [roleKey, setRoleKey] = useState("");
+  const [name, setName] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [maxSteps, setMaxSteps] = useState("3");
+  const [modelId, setModelId] = useState("");
+  const [description, setDescription] = useState("");
+  const [meetingRoles, setMeetingRoles] = useState<string[]>([]);
+
+  useEscape(onClose);
+
+  const key = roleKey.trim();
+  const keyBad = key !== "" && !/^[a-z][a-z0-9_]+$/.test(key);
+  const valid = key.length >= 2 && !keyBad && name.trim().length > 0 && prompt.trim().length > 0;
+
+  return (
+    <div
+      className="mc-scrim"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <form
+        className="mc-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="新建角色"
+        style={{ width: 640 }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid) return;
+          onSubmit({
+            role_key: key,
+            name: name.trim(),
+            system_prompt: prompt,
+            max_steps: Math.min(64, Math.max(1, intOr(maxSteps, 3))),
+            default_model_id: modelId === "" ? null : Number(modelId),
+            meta: {
+              ...(description.trim() ? { description: description.trim() } : {}),
+              ...(meetingRoles.length ? { meeting_roles: meetingRoles } : {}),
+            },
+          });
+        }}
+      >
+        <div className="mc-sheet-head">
+          <div>
+            <div className="mc-sheet-title">新建角色</div>
+            <div className="mc-prov-sheet-sub">自定义角色只影响你自己；内置角色不能删除。</div>
+          </div>
+          <IconButton icon="close" label="关闭" onClick={onClose} />
+        </div>
+
+        <div className="mc-prov-sheet-body">
+          <div className="mc-prov-fields">
+            <label className="mc-prov-block">
+              <span className="mc-label">角色键</span>
+              <input
+                className={`mc-field${keyBad ? " is-invalid" : ""}`}
+                value={roleKey}
+                placeholder="小写字母开头，可含数字与下划线"
+                onChange={(event) => setRoleKey(event.target.value)}
+              />
+              {keyBad ? <span className="mc-hint is-bad">只能用 a-z、0-9、_，且以字母开头。</span> : null}
+            </label>
+            <label className="mc-prov-block">
+              <span className="mc-label">名称</span>
+              <input
+                className="mc-field"
+                value={name}
+                placeholder="例如：接口契约审查"
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="mc-prov-fields">
+            <label className="mc-prov-block">
+              <span className="mc-label">默认模型</span>
+              <div className="mc-prov-selectwrap">
+                <select
+                  className="mc-field mc-prov-select"
+                  value={modelId}
+                  onChange={(event) => setModelId(event.target.value)}
+                >
+                  <option value="">不绑定 · 取第一个可用模型</option>
+                  {models.map((model) => (
+                    <option key={model.id} value={String(model.id)}>
+                      {model.display_name || model.model_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </label>
+            <label className="mc-prov-block">
+              <span className="mc-label">最大步数</span>
+              <input
+                className="mc-field"
+                type="number"
+                min={1}
+                max={64}
+                value={maxSteps}
+                onChange={(event) => setMaxSteps(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <label className="mc-prov-block">
+            <span className="mc-label">简介</span>
+            <input
+              className="mc-field"
+              value={description}
+              placeholder="一句话说明这个角色干什么"
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+
+          <div className="mc-prov-block">
+            <span className="mc-label">能参加哪种会议</span>
+            <div className="mc-roster-roles">
+              {MEETING_ROLE_OPTIONS.map((option) => {
+                const on = meetingRoles.includes(option.value);
+                return (
+                  <label key={option.value} className={`mc-chip-btn${on ? " is-on" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() =>
+                        setMeetingRoles(
+                          on
+                            ? meetingRoles.filter((value) => value !== option.value)
+                            : [...meetingRoles, option.value],
+                        )
+                      }
+                    />
+                    {option.label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <label className="mc-prov-block">
+            <span className="mc-label">系统提示词</span>
+            <textarea
+              className="mc-field mc-prov-textarea"
+              value={prompt}
+              spellCheck={false}
+              placeholder="只写这个角色的职责，不写平台规则。"
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+            <span className="mc-hint">{prompt.length} 字符</span>
+          </label>
+
+          {error ? <div className="mc-sheet-err">{error}</div> : null}
+        </div>
+
+        <div className="mc-sheet-foot">
+          <Btn onClick={onClose} disabled={busy}>
+            取消
+          </Btn>
+          <Btn primary type="submit" disabled={busy || !valid}>
+            {busy ? "新建中…" : "新建角色"}
+          </Btn>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /* ── 页面 ──────────────────────────────────────────────────────── */
 
 export default function TemplatesPage() {
@@ -235,6 +478,7 @@ export default function TemplatesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<AgentTemplate | null>(null);
   const [promptTarget, setPromptTarget] = useState<AgentTemplate | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const templatesQuery = useQuery({ queryKey: ["templates"], queryFn: api.templates });
   const modelsQuery = useQuery({ queryKey: ["models"], queryFn: () => api.models() });
@@ -251,7 +495,12 @@ export default function TemplatesPage() {
   const save = useMutation({
     mutationFn: (vars: {
       id: number;
-      body: { system_prompt: string; max_steps: number; default_model_id: number | null };
+      body: {
+        system_prompt: string;
+        max_steps: number;
+        default_model_id: number | null;
+        meta?: { description?: string; meeting_roles?: string[] };
+      };
     }) => api.patchTemplate(vars.id, vars.body),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["templates"] });
@@ -260,6 +509,35 @@ export default function TemplatesPage() {
       setFormError(null);
     },
     onError: (error: Error) => setFormError(`保存失败：${error.message}`),
+  });
+
+  const create = useMutation({
+    mutationFn: (values: {
+      role_key: string;
+      name: string;
+      system_prompt: string;
+      max_steps: number;
+      default_model_id: number | null;
+      meta: { description?: string; meeting_roles?: string[] };
+    }) => api.createTemplate(values),
+    onSuccess: (row) => {
+      client.invalidateQueries({ queryKey: ["templates"] });
+      setNotice({ tone: "ok", text: `已新建角色「${row.name}」` });
+      setCreating(false);
+      setFormError(null);
+      setSelectedId(row.id);
+    },
+    onError: (error: Error) => setFormError(`新建失败：${error.message}`),
+  });
+
+  const remove = useMutation({
+    mutationFn: (row: AgentTemplate) => api.deleteTemplate(row.id),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["templates"] });
+      setNotice({ tone: "ok", text: "已删除自定义角色" });
+      setEditTarget(null);
+    },
+    onError: (error: Error) => setNotice({ tone: "bad", text: `删除失败：${error.message}` }),
   });
 
   const rows = useMemo(() => {
@@ -310,6 +588,15 @@ export default function TemplatesPage() {
                 modelsQuery.refetch();
               }}
             />
+            <Btn
+              primary
+              onClick={() => {
+                setFormError(null);
+                setCreating(true);
+              }}
+            >
+              新建角色
+            </Btn>
           </div>
         }
       />
@@ -422,7 +709,19 @@ export default function TemplatesPage() {
                   编辑角色
                 </Btn>
                 <Btn onClick={() => setPromptTarget(selected)}>看全文</Btn>
+                <Btn
+                  danger
+                  disabled={selected.builtin !== false}
+                  onClick={() => {
+                    if (window.confirm(`删除自定义角色「${selected.name}」？`)) remove.mutate(selected);
+                  }}
+                >
+                  删除
+                </Btn>
               </div>
+              {selected.builtin !== false ? (
+                <div className="mc-prov-dsub">内置角色由代码播种，只能改不能删。</div>
+              ) : null}
             </div>
 
             <Section label="绑定" />
@@ -435,6 +734,17 @@ export default function TemplatesPage() {
             } />
             <KV k="记忆作用域" v={scopeLabel(selected.memory_scope)} />
             <KV k="最大步数" v={<span className="mc-num">{selected.max_steps}</span>} />
+            <KV
+              k="会议角色"
+              v={
+                selected.meta?.meeting_roles?.length ? (
+                  <span>{selected.meta.meeting_roles.map((role) => (role === "discussion" ? "讨论" : role === "review" ? "评审" : role)).join(" / ")}</span>
+                ) : (
+                  <span className="mc-faint">不参加</span>
+                )
+              }
+            />
+            {selected.meta?.description ? <KV k="简介" v={<span>{String(selected.meta?.description ?? "")}</span>} /> : null}
 
             <Section label="能力标签" />
             <div className="mc-prov-chipwrap">
@@ -502,6 +812,19 @@ export default function TemplatesPage() {
             setFormError(null);
           }}
           onSubmit={(values) => save.mutate({ id: editTarget.id, body: values })}
+        />
+      ) : null}
+
+      {creating ? (
+        <CreateSheet
+          models={models}
+          busy={create.isPending}
+          error={formError}
+          onClose={() => {
+            setCreating(false);
+            setFormError(null);
+          }}
+          onSubmit={(values) => create.mutate(values)}
         />
       ) : null}
 

@@ -1,216 +1,270 @@
-"""组会（meeting）HTTP 接口与 SSE。
-
-设计边界：
-- 这里只做「校验入参 → 调 service → 返回快照」，不写业务规则。
-- 组会不挂在 Run 的 DAG 上：它是独立域，结束后把记录写成 discussion 工件再交接。
-- 凡是需要模型的动作（跑一轮、重说）都在请求内 await 完成，不留给后台；
-  连续推进由 meetings.runner 负责，暂停/单步在轮次边界生效。
-"""
+"""会议（run 内节点实例）的查询与介入接口。"""
 from __future__ import annotations
 
-import asyncio
-from typing import Any
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
-
-from app.api.schemas import (
-    DecisionActionIn, HandoffIn, HumanMessageIn, MeetingCreate, MeetingMemberIn,
-    MessageRewriteIn, SpeakerIn,
-)
-from app.meetings import events as meeting_events
-from app.meetings import service
-from app.meetings.presets import list_presets
-from app.meetings.runner import runner
+from app.artifacts.store import artifact_version, parse_front_matter, read_record
+from app.db.base import session_scope
+from app.db.models import (MEETING_ABANDONED, MEETING_COMPLETED, AgentTemplate, Gate, Meeting,
+                           MeetingIntervention, ModelEntry, Node, Run)
+from app.engine.events import emit
+from app.engine.gates import gate_payload
+from app.meeting import store
 
 router = APIRouter(tags=["meetings"])
 
+EDITABLE_MODES = ("participant", "reviewer", "quality_reviewer")
+ROSTER_PHASES = ("prepare", "roster")
+EDITABLE_POINT_STATUSES = ("open", "agreed", "deferred")
+MAX_QUEUED_INTERVENTIONS = 20
 
-def _guard(fn, *args, **kwargs) -> Any:
-    """把领域异常翻译成 HTTP 状态码，避免每个端点重复 try。"""
+
+class ParticipantIn(BaseModel):
+    role_key: str | None = None
+    display_name: str = Field(min_length=1, max_length=120)
+    persona: str = Field(default="", max_length=4000)   # 临时角色的人设；有 role_key 时忽略
+    model_id: int | None = None
+    mode: str = "participant"
+
+
+class RosterIn(BaseModel):
+    participants: list[ParticipantIn]
+
+
+class PointPatch(BaseModel):
+    status: str | None = None
+    conclusion: str | None = Field(default=None, max_length=4000)
+
+
+class IssuePatch(BaseModel):
+    accepted: bool
+
+
+class InterveneIn(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+
+
+def _meeting_or_404(run_id: str, meeting_id: int) -> dict:
     try:
-        return fn(*args, **kwargs)
-    except service.MeetingNotFound as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except service.MeetingError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        meeting = store.get_meeting(meeting_id)
+    except LookupError as exc:
+        raise HTTPException(404, "会议不存在") from exc
+    if meeting["run_id"] != run_id:
+        raise HTTPException(404, "会议不存在")
+    return meeting
 
 
-@router.get("/meeting-presets")
-def meeting_presets() -> dict:
-    return {"items": list_presets()}
+def _summary(meeting: dict) -> dict:
+    return {"id": meeting["id"], "run_id": meeting["run_id"], "node_id": meeting["node_id"],
+            "node_key": meeting["node_key"], "protocol": meeting["protocol"],
+            "status": meeting["status"], "phase": meeting["phase"], "round": meeting["round"]}
+
+
+def _list_row(meeting: Meeting, run: Run) -> dict:
+    """总览行：会议本体 + 它所在运行的可读信息。
+
+    会议属于某个 run，跨运行列表要能一眼看出「这场会在什么运行里、跑到哪一步」，
+    所以带上 run 的状态、阶段和想法开头（idea_text 前 80 字）。
+    """
+    return {
+        "id": meeting.id,
+        "run_id": meeting.run_id,
+        "node_id": meeting.node_id,
+        "node_key": meeting.node_key,
+        "protocol": meeting.protocol,
+        "status": meeting.status,
+        "phase": meeting.phase,
+        "round": meeting.round,
+        "created_at": meeting.created_at.isoformat() if meeting.created_at else None,
+        "finished_at": meeting.finished_at.isoformat() if meeting.finished_at else None,
+        "run_status": run.status,
+        "run_phase": run.current_phase,
+        "run_idea": (run.idea_text or "").strip()[:80],
+    }
 
 
 @router.get("/meetings")
-def meeting_list(limit: int = 50) -> dict:
-    return {"items": service.list_meetings(limit)}
+def list_all_meetings(status: str | None = None, protocol: str | None = None,
+                      run_id: str | None = None, limit: int = 100, offset: int = 0) -> dict:
+    """跨运行的会议总览。
+
+    进度条、状态这些在 run 页里看，但「我这段时间开了哪些会、哪些卡住了」需要
+    一个不依赖 run_id 的入口——就是这里。按 id 倒序，最新的在前。
+    """
+    page = max(1, min(limit, 500))
+    skip = max(0, offset)
+    with session_scope() as s:
+        query = s.query(Meeting, Run).join(Run, Run.id == Meeting.run_id)
+        if status:
+            query = query.filter(Meeting.status == status)
+        if protocol:
+            query = query.filter(Meeting.protocol == protocol)
+        if run_id:
+            query = query.filter(Meeting.run_id == run_id)
+        total = query.count()
+        rows = query.order_by(Meeting.id.desc()).limit(page).offset(skip).all()
+        items = [_list_row(meeting, run) for meeting, run in rows]
+    return {"items": items, "total": total}
 
 
-@router.post("/meetings", status_code=201)
-def meeting_create(payload: MeetingCreate) -> dict:
-    data = payload.model_dump()
-    data["participants"] = [m.model_dump() for m in payload.participants]
-    return _guard(service.create_meeting, data)
+@router.get("/runs/{run_id}/meetings")
+def list_meetings(run_id: str) -> dict:
+    with session_scope() as s:
+        ids = [row.id for row in s.query(Meeting).filter(Meeting.run_id == run_id)
+               .order_by(Meeting.id.asc()).all()]
+    return {"items": [_summary(store.get_meeting(m)) for m in ids]}
 
 
-@router.get("/meetings/{meeting_id}")
-def meeting_detail(meeting_id: str) -> dict:
-    return _guard(service.get_meeting, meeting_id)
+@router.get("/runs/{run_id}/meetings/{meeting_id}")
+def meeting_detail(run_id: str, meeting_id: int) -> dict:
+    meeting = _meeting_or_404(run_id, meeting_id)
+    with session_scope() as s:
+        node = s.get(Node, meeting["node_id"])
+        node_status = node.status if node else None
+        checkpoints = [gate_payload(s, g) for g in
+                       s.query(Gate).filter(Gate.node_id == meeting["node_id"])
+                       .order_by(Gate.id.asc()).all()]
+    # 评审意见账本累在 state 里，前端要逐条改判，所以随详情一起给出去
+    issues = list((meeting.get("state") or {}).get("issues") or [])
+    return {"meeting": _summary(meeting), "participants": store.list_participants(meeting_id, False),
+            "decision_points": store.list_decision_points(meeting_id),
+            "checkpoints": checkpoints, "turn_count": store.count_turns(meeting_id),
+            "node_status": node_status, "issues": issues}
 
 
-@router.get("/meetings/{meeting_id}/messages/{message_id}")
-def meeting_message(meeting_id: str, message_id: int) -> dict:
-    return _guard(service.get_message, meeting_id, message_id)
+@router.get("/runs/{run_id}/meetings/{meeting_id}/turns")
+def meeting_turns(run_id: str, meeting_id: int, since_seq: int = 0, limit: int = 200) -> dict:
+    _meeting_or_404(run_id, meeting_id)
+    items = store.list_turns(meeting_id, since_seq=since_seq, limit=max(1, min(limit, 1000)))
+    return {"items": items, "last_seq": items[-1]["seq"] if items else since_seq}
 
 
-# ------------------------------------------------------------------ SSE
+@router.put("/runs/{run_id}/meetings/{meeting_id}/participants")
+async def replace_participants(run_id: str, meeting_id: int, payload: RosterIn) -> dict:
+    meeting = _meeting_or_404(run_id, meeting_id)
+    if meeting["phase"] not in ROSTER_PHASES:
+        raise HTTPException(400, "名单只能在会前准备和名单确认两步修改")
+    # 先把请求全部校验完，再一次事务替换：任何一条不合法都不动库
+    prompts: list[str] = []
+    with session_scope() as s:
+        node = s.get(Node, meeting["node_id"])
+        params = dict((node.config_json or {}).get("params") or {}) if node else {}
+        for item in payload.participants:
+            if item.mode not in EDITABLE_MODES:
+                raise HTTPException(400, f"不能指定模式为 {item.mode} 的角色")
+            if item.model_id is not None:
+                model = s.get(ModelEntry, item.model_id)
+                if model is None or not model.enabled:
+                    raise HTTPException(400, f"模型不存在或已禁用：{item.model_id}")
+            prompt = item.persona
+            if item.role_key:
+                template = (s.query(AgentTemplate)
+                            .filter(AgentTemplate.role_key == item.role_key).first())
+                if template is None:
+                    raise HTTPException(400, f"角色模板不存在：{item.role_key}")
+                prompt = template.system_prompt
+            prompts.append(prompt)
+    count = sum(1 for item in payload.participants if item.mode == "participant")
+    low, high = params.get("participants_min"), params.get("participants_max")
+    if low is not None or high is not None:                # 运行里配了人数范围才约束
+        low = max(1, int(low or 1))
+        high = max(low, int(high if high is not None else low))
+        if not low <= count <= high:
+            raise HTTPException(400, f"参会人数须在 {low} 到 {high} 名之间")
+    store.replace_participants(meeting_id, [
+        {"role_key": item.role_key, "display_name": item.display_name, "mode": item.mode,
+         "system_prompt": prompt, "model_id": item.model_id}
+        for item, prompt in zip(payload.participants, prompts)], EDITABLE_MODES)
+    # 改名单不动账本：账本版本不变，事件带上当时的账本，前端据此刷新会议详情
+    await emit(run_id, "meeting_ledger_updated", meeting["node_id"],
+               {**store.ledger_snapshot(meeting_id), "roster": True})
+    return {"meeting_id": meeting_id, "participants": store.list_participants(meeting_id)}
 
 
-@router.get("/meetings/{meeting_id}/events")
-async def meeting_events_stream(meeting_id: str, request: Request) -> StreamingResponse:
-    _guard(service.get_meeting, meeting_id)
-    since = 0
-    raw_since = (request.headers.get("last-event-id")
-                 or request.query_params.get("since") or "0")
-    try:
-        since = int(raw_since)
-    except ValueError:
-        since = 0
-
-    queue = meeting_events.subscribe(meeting_id)
-
-    async def generator():
-        try:
-            for event in meeting_events.load(meeting_id, since):
-                yield meeting_events.dump(event)
-            while True:
-                if await request.is_disconnected():
-                    return
-                try:
-                    event = await asyncio.wait_for(queue.get(), timeout=15)
-                except (asyncio.TimeoutError, TimeoutError):
-                    yield ": ping\n\n"
-                    continue
-                yield meeting_events.dump(event)
-        finally:
-            meeting_events.unsubscribe(meeting_id, queue)
-
-    return StreamingResponse(
-        generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-                 "Connection": "keep-alive"},
-    )
+@router.patch("/runs/{run_id}/meetings/{meeting_id}/decision-points/{point_id}")
+async def patch_decision_point(run_id: str, meeting_id: int, point_id: int,
+                               payload: PointPatch) -> dict:
+    meeting = _meeting_or_404(run_id, meeting_id)
+    if meeting["status"] != "suspended":
+        raise HTTPException(400, "决策点只能在会议挂起时修改")
+    points = store.list_decision_points(meeting_id)
+    current = next((p for p in points if p["id"] == point_id), None)
+    if current is None:
+        raise HTTPException(404, "决策点不存在")
+    # 只改真的变了的字段：原样提交不算一次账本变化，不发事件
+    changes: dict = {}
+    if payload.status is not None:
+        if payload.status not in EDITABLE_POINT_STATUSES:
+            raise HTTPException(400, f"状态只能是 {EDITABLE_POINT_STATUSES}")
+        if payload.status != current["status"]:
+            changes["status"] = payload.status
+    if payload.conclusion is not None and payload.conclusion != (current.get("conclusion") or ""):
+        changes["conclusion"] = payload.conclusion
+    if changes:
+        store.update_decision_point(point_id, **changes)
+        # 用户改了账本：账本版本加一并发事件，事件流与前端据此刷新
+        store.bump_ledger_version(meeting_id)
+        await emit(run_id, "meeting_ledger_updated", meeting["node_id"],
+                   store.ledger_snapshot(meeting_id))
+    return next(p for p in store.list_decision_points(meeting_id) if p["id"] == point_id)
 
 
-@router.get("/meetings/{meeting_id}/events/history")
-def meeting_event_history(meeting_id: str, since: int = 0, limit: int = 2000) -> dict:
-    return {"items": meeting_events.load(meeting_id, since, limit)}
+@router.patch("/runs/{run_id}/meetings/{meeting_id}/issues/{issue_id}")
+async def patch_issue(run_id: str, meeting_id: int, issue_id: str,
+                      payload: IssuePatch) -> dict:
+    """用户改判评审意见：只改执笔者的采纳与否，不改意见本身是否成立。"""
+    meeting = _meeting_or_404(run_id, meeting_id)
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        if run is None or run.status != "waiting_human":
+            raise HTTPException(400, "只有等待人工处理的运行才能改判评审意见")
+    state = meeting["state"]
+    issues = list(state.get("issues") or [])
+    issue = next((item for item in issues if str(item.get("id")) == issue_id), None)
+    if issue is None:
+        raise HTTPException(404, "评审意见不存在")
+    issue["accepted"] = bool(payload.accepted)
+    issue["disposition"] = "用户改判：采纳" if payload.accepted else "用户改判：不采纳"
+    state["issues"] = issues
+    store.set_state(meeting_id, state)
+    await emit(run_id, "meeting_issue_updated", meeting["node_id"], {
+        "meeting_id": meeting_id, "issue_id": issue_id, "accepted": issue["accepted"],
+        "disposition": issue["disposition"]})
+    return issue
 
 
-# ------------------------------------------------------------------ 推进控制
+@router.get("/runs/{run_id}/meetings/{meeting_id}/minutes")
+def meeting_minutes(run_id: str, meeting_id: int) -> dict:
+    """这场会议自己写的那一版纪要：讨论会议取 discussion，评审与确认会议取 review。
+
+    评审与确认会议共用 review 工件，所以不取最新版，只取会议状态里记下的版本
+    （minutes_version，协议写纪要时记下）；还没写过的会议返回 404。
+    """
+    meeting = _meeting_or_404(run_id, meeting_id)
+    kind = "discussion" if meeting["protocol"] == "discussion" else "review"
+    version = meeting["state"].get("minutes_version")
+    record = artifact_version(run_id, kind, int(version)) if version else None
+    raw = read_record(record)
+    if not raw:
+        raise HTTPException(404, "这场会议还没有纪要")
+    _meta, body = parse_front_matter(raw)
+    return {"kind": kind, "version": record["version"], "body": body.strip()}
 
 
-@router.post("/meetings/{meeting_id}/start")
-async def meeting_start(meeting_id: str) -> dict:
-    data = _guard(service.arm, meeting_id)
-    runner.start(meeting_id)
-    return data
-
-
-@router.post("/meetings/{meeting_id}/pause")
-def meeting_pause(meeting_id: str) -> dict:
-    # 先让循环看到暂停意图，再改状态；正在生成的那一轮会自然结束。
-    return _guard(service.pause, meeting_id)
-
-
-@router.post("/meetings/{meeting_id}/resume")
-async def meeting_resume(meeting_id: str) -> dict:
-    data = _guard(service.arm, meeting_id)
-    runner.start(meeting_id)
-    return data
-
-
-@router.post("/meetings/{meeting_id}/step")
-async def meeting_step(meeting_id: str) -> dict:
-    """单步：跑一轮就停，方便逐条检查补丁与指标变化。"""
-    data = _guard(service.arm, meeting_id, single_step=True)
-    runner.start(meeting_id)
-    return data
-
-
-@router.post("/meetings/{meeting_id}/finish")
-async def meeting_finish(meeting_id: str) -> dict:
-    await runner.stop(meeting_id, reason="人工结束")
-    return _guard(service.finish_meeting, meeting_id)
-
-
-# ------------------------------------------------------------------ 介入
-
-
-@router.post("/meetings/{meeting_id}/messages", status_code=201)
-async def meeting_human_message(meeting_id: str, payload: HumanMessageIn) -> dict:
-    data = _guard(service.human_message, meeting_id, payload.content,
-                  mentions=payload.mentions, next_speaker=payload.next_speaker,
-                  name=payload.name)
-    # 正在跑的循环会自己读到这条插话（pending_speaker 优先）；暂停中保持暂停，
-    # 由前端显式 resume，避免「插一句就把组会重启」这种意外行为。
-    return data
-
-
-@router.post("/meetings/{meeting_id}/messages/{message_id}/rewrite")
-async def meeting_rewrite(meeting_id: str, message_id: int, payload: MessageRewriteIn) -> dict:
-    info = _guard(service.regenerate_last, meeting_id, message_id,
-                  content=payload.content, note=payload.note)
-    _guard(service.arm, meeting_id)
-    result = await service.run_turn(meeting_id, force_role=info["role_key"],
-                                    extra_note=info["extra_note"], redo_of=message_id)
-    return {"rewrite": info, "turn": result}
-
-
-@router.post("/meetings/{meeting_id}/speaker")
-def meeting_speaker(meeting_id: str, payload: SpeakerIn) -> dict:
-    return _guard(service.set_pending_speaker, meeting_id, payload.role_key)
-
-
-@router.post("/meetings/{meeting_id}/decisions/{decision_id}")
-def meeting_decide(meeting_id: str, decision_id: str, payload: DecisionActionIn) -> dict:
-    return _guard(service.decide_decision, meeting_id, decision_id,
-                  action=payload.action, note=payload.note)
-
-
-@router.post("/meetings/{meeting_id}/participants", status_code=201)
-def meeting_add_participant(meeting_id: str, payload: MeetingMemberIn) -> dict:
-    return _guard(service.add_participant, meeting_id, payload.role_key,
-                  model_id=payload.model_id, persona=payload.persona,
-                  display_name=payload.display_name)
-
-
-@router.delete("/meetings/{meeting_id}/participants/{participant_id}")
-def meeting_remove_participant(meeting_id: str, participant_id: int) -> dict:
-    return _guard(service.remove_participant, meeting_id, participant_id)
-
-
-# ------------------------------------------------------------------ 产出与演变
-
-
-@router.get("/meetings/{meeting_id}/export")
-def meeting_export(meeting_id: str, fmt: str = "md") -> dict:
-    return _guard(service.export, meeting_id, fmt=fmt)
-
-
-@router.get("/meetings/{meeting_id}/graph")
-def meeting_graph(meeting_id: str) -> dict:
-    return _guard(service.relation_graph, meeting_id)
-
-
-@router.get("/meetings/{meeting_id}/diff")
-def meeting_diff(meeting_id: str, from_seq: int, to_seq: int) -> dict:
-    return _guard(service.snapshot_diff, meeting_id, from_seq=from_seq, to_seq=to_seq)
-
-
-@router.post("/meetings/{meeting_id}/handoff")
-def meeting_handoff(meeting_id: str, payload: HandoffIn) -> dict:
-    return _guard(service.handoff, meeting_id, run_id=payload.run_id,
-                  create_run=payload.create_run, budget_tokens=payload.budget_tokens,
-                  status=payload.status)
+@router.post("/runs/{run_id}/meetings/{meeting_id}/intervene", status_code=201)
+async def intervene(run_id: str, meeting_id: int, payload: InterveneIn) -> dict:
+    meeting = _meeting_or_404(run_id, meeting_id)
+    if meeting["status"] in (MEETING_COMPLETED, MEETING_ABANDONED):
+        raise HTTPException(400, "会议已结束，不能再插话")
+    with session_scope() as s:
+        queued = s.query(func.count(MeetingIntervention.id)).filter(
+            MeetingIntervention.meeting_id == meeting_id,
+            MeetingIntervention.status == "queued").scalar() or 0
+    if queued >= MAX_QUEUED_INTERVENTIONS:
+        raise HTTPException(400, "排队中的插话过多，请等会议处理后再提交")
+    intervention_id = store.queue_intervention(meeting_id, content=payload.content)
+    await emit(run_id, "meeting_intervention_queued", meeting["node_id"],
+               {"meeting_id": meeting_id, "intervention_id": intervention_id})
+    return {"id": intervention_id, "status": "queued"}

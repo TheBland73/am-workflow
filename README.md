@@ -40,7 +40,7 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 | --- | --- | --- |
 | 一段想法（≤ 20,000 字） | 8 阶段 18 节点的完整工件链 + 可运行工作区 | 引擎调度，人工签 5 道门 |
 | 一份 Markdown 设计规格 | 8–40 条可校验任务、波次、关键路径、可拖拽执行图 | PM 只提议，服务端确定性校验 |
-| 一批角色 + 一个议题 | 可暂停的组会：逐轮流式发言、仪表盘实时指标、演变图可回溯 | 指标由服务端按补丁计算，人可随时插嘴 / 拍板 / 冻结 |
+| 一批角色 + 一个议题 | 会议节点：discuss 谈成提案、review 多轮评审、confirm 逐条确认，议点账本可追溯 | 议点与表态矩阵落库，人可随时插话，确认点可交给模型判 |
 | 一套供应商 + API Key | 按角色路由的模型调用、token 预算与成本核算 | 密钥 Fernet 加密落盘 |
 
 ---
@@ -55,8 +55,8 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 | 人工门 | 稳定 | 通过 · 驳回（反馈 + 目标节点 + 级联重置）· 编辑后通过 |
 | 工件链 | 稳定 | YAML front-matter、版本递增、active/superseded/approved 状态机 |
 | 事件流 | 稳定 | SSE + `Last-Event-ID` 补发 + 15s 心跳帧 + 终态主动关闭 |
-| 前端控制台 | 稳定 | 运行列表 / 运行详情 / 组会 / 编排工作台（含团队配置面板） / 数据统计 / 节点类型 / 供应商 / 角色模板（Vite + React 18） |
-| 组会（讨论台） | 可用 | 多角色轮转发言 + 人工插嘴 / 拍板 / 冻结 / 改人 + 仪表盘 + 演变四视图 + 交接 Run |
+| 前端控制台 | 稳定 | 运行列表 / 运行详情（含会议页签）/ 编排工作台（含团队配置面板） / 数据统计 / 节点类型 / 供应商 / 角色模板（Vite + React 18） |
+| 会议（run 内节点） | 可用 | discussion / review / confirm 三协议 + 议点账本 + 人工插话 + 确认点 delegate + 会议纪要 |
 | 编排工作台 | 可用 | 生成（实时字数不截断）→ 校验 → 编辑 → 画布拖拽 / 节点卡展开任务 → 提交运行，支持快照回滚与 30 步撤销 |
 | 编排图编译 | 可用 | 设计规格 → 并行车道 + 车道 QA + 汇合 + 判定 + 人审，含 6 类边（含 rework / reject 回退边） |
 | 团队配置中心 | 可用 | 角色实例化、逐节点模型绑定、异构模型防御体检（模型/供应商分散度 + 覆盖度 0–100）；入口只有编排页页头与团队条菜单的「团队配置」 |
@@ -134,15 +134,16 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 - **数据统计页（`/analytics`）**：按 7 / 30 / 90 天窗口聚合运行量、成功率、耗时、Token 与费用；六个接口共用同一个 `days`，卡片、趋势、分布、列表口径一致。成功率只算 `finished`，失败不计入平均耗时；费用只按「模型单价 × 实际 token」累计，没配单价就显示「暂无」而不是 0 元。
 - **节点级干预（不需要停整个运行）**：重试 / 重置（可连带下游）/ 跳过 / 注入反馈四个动作都走 `POST /nodes/{id}/*`，带 `expected_status` 幂等保护；`GET /nodes/{id}` 返回的 `can_*` 决定按钮可用性，前端不复制状态机。
 
-### 9. 组会（多角色讨论台）
+### 9. 会议（run 内的多角色节点）
 
-- **开会即流水线的前置讨论**：选角色 → 给 Idea → 逐轮流式发言，可连续跑、可暂停、可单步；结束后产出 `discussion` 工件并可交接给 Run。
-- **发言顺序是确定的**：人工指定的下一位 → 主持人按 `host_every` 补位 → 座位轮转（跳过上一位），不靠模型自己抢话。
-- **每轮交一份结构化补丁**：`decisions / questions / conflicts / consensus / changes / next_speaker / agenda`，服务端累积成状态；模型不能自己拍板（接受 / 驳回 / 冻结只有人能下），冻结的决策改不动。
-- **指标不是模型自评**：覆盖率、已定比例、波动率、压力、收敛评分都由固定公式算出，每一项随值返回 `formula` 字符串并显示在仪表盘上，任何人可拿状态复算。
-- **人工随时介入**：插嘴（可 `@` 角色）、指定发言人、拍板决策、冻结 / 解冻、加人踢人（可单独指定模型，为本地小模型预留）、改写某条 agent 发言后让它重说（状态回滚到该条之前，编号不回滚）。
-- **演变可回溯**：决策时间轴、收敛曲线、两个快照之间的行级差异、`@` 关系图；每条发言点开就是证据包（system / user / 原始输出 / 模型 / 温度 / token / 耗时 / 截断标记）。
-- 细节见 [`docs/组会功能.md`](docs/组会功能.md)。
+- **会议不再是独立实体**：它是流程里的一个节点实例（`meeting.protocol` 类型，执行器 `meeting`），属于某个 run 的某个节点，接口都在 `/runs/{runId}/meetings` 下。模板里的 `discuss` / `review` / `confirm` 三个节点就是三种协议。
+- **三种协议各管一段**：`discussion` 把 idea 谈成提案（参会者、议题、达成的议点），`review` 对工件做多轮评审并给结论（可打回），`confirm` 把需求逐条确认成可执行清单。
+- **议点账本是硬账**：每个议点（D1/D2…）带表态矩阵、结论、理由与关闭轮次；`agreed / ruled / deferred / reopened` 是状态机，不是自由文本。
+- **确认点可以交出去**：讨论到某个卡点会生成 `gate.kind = clarify / roster / consensus / escalation` 的人工确认点；人可以直接批，也可以 `POST /gates/{id}/delegate` 交给模型判。
+- **四类确认点各有各的作答方式**：`clarify` 逐条填答案（留空按假设处理）、`roster` 确认名单（要换人去「会议」页签的「改名单」，后端只允许会前两步改）、`consensus` 从后端给的选项里挑一个（带着分歧整合 / 给指导语继续 / 授权主持人裁决）、`escalation` 决定接受现状还是放宽一轮重新讨论。运行页左侧的「确认点」卡就是这四类的作答界面；「交给模型判」是不调裁决模型的编程级兜底（澄清记为假设、共识授权主持人、升级接受现状）。
+- **人工随时插话**：`POST /runs/{runId}/meetings/{id}/intervene` 把一句话排进队列，下一轮以 user 身份进入上下文；开会中才生效，队列上限 20 条。
+- **会议有纪要**：`GET .../minutes` 返回可归档的会议纪要工件；会话过长时按 `conversation` 模块做压缩，压缩边界以 `conversation_messages.kind = summary` 标记，原话仍在库里。
+- 细节见 [`docs/想法到需求确认-会议式流程设计.md`](docs/想法到需求确认-会议式流程设计.md)。
 
 ### 10. 编排图编译（非串行 + 回退边）
 
@@ -216,8 +217,8 @@ flowchart LR
 | 编排层 | 调度循环、并发闸门、重试与超时、门禁、恢复、指标 | [`engine/orchestrator.py`](backend/app/engine/orchestrator.py) · [`engine/gates.py`](backend/app/engine/gates.py) |
 | 执行层 | 节点类型分发、上下文装配、工具执行、工件读写、评审 | [`engine/runners.py`](backend/app/engine/runners.py) · [`engine/context.py`](backend/app/engine/context.py) · [`tools/registry.py`](backend/app/tools/registry.py) |
 | 模型层 | 协议适配、并发限流、模型发现与连通性测试、密钥解密 | [`models/pool.py`](backend/app/models/pool.py) · [`models/providers/`](backend/app/models/providers) |
-| 持久层 | 21 张表（运行 / 节点 / attempt / 事件 / 工件 / 门 / 任务 / 计划 / 快照 / 记忆 / 组会 5 张 / 供应商 / 模型 / 角色 / 消息 / 工作流） | [`db/models.py`](backend/app/db/models.py) · [`db/base.py`](backend/app/db/base.py) |
-| 组会层 | 独立于 Run DAG 的讨论域：发言调度、结构化补丁、确定性指标、演算快照、独立 SSE | [`meetings/service.py`](backend/app/meetings/service.py) · [`meetings/state.py`](backend/app/meetings/state.py) |
+| 持久层 | 29 张表（运行 / 节点 / attempt / 事件 / 工件 / 门 / 任务 / 计划 / 快照 / 记忆 / 会议 5 张 / 会话 2 张 / 供应商 / 模型 / 角色 / 消息 / 工作流） | [`db/models.py`](backend/app/db/models.py) · [`db/base.py`](backend/app/db/base.py) |
+| 会议层 | Run DAG 内的节点执行器：三种协议、议点账本、确认点、人工插话、会话压缩 | [`meeting/runner.py`](backend/app/meeting/runner.py) · [`meeting/protocols/`](backend/app/meeting/protocols) · [`conversation/compact.py`](backend/app/conversation/compact.py) |
 
 ### 一次运行的控制流
 
@@ -325,7 +326,7 @@ cd backend
 
 脚本会创建「Mock 供应商 + mock-fast 模型」→ 建 run → 自动过门；在需求门先驳回一次（要求补一条导出周报），验证退回重做，再依次通过其余门，最后打印工件、任务、节点与 token 用量。
 
-想离线看组会：把「Mock 供应商」启用（Base URL 指到 `http://127.0.0.1:8100/v1`）→ 组会页新建一场、角色都绑 `mock-fast` → 开始即可看到逐轮流式发言、仪表盘指标与演变曲线。
+想离线看会议：把「Mock 供应商」启用（Base URL 指到 `http://127.0.0.1:8100/v1`）→ 角色都绑 `mock-fast` → 起一个用会议模板的运行，运行详情页的「会议」页签就能看到逐条发言与议点账本。
 
 其他脚本：
 
@@ -358,15 +359,16 @@ cd backend
 - **驳回**：选择目标节点 + 写清反馈；目标节点及其全部下游会被重置，反馈进入下一轮提示词（这是「返工」而不是「重跑」）；
 - **编辑后通过**：直接在卡片里改工件正文，保存即产生新版本并置 `approved`。
 
-### 组会（MEETINGS）
+### 会议（MEETINGS）
 
-1. **开一场**：在「组会」页点「召集组会」，选预设（双人对辩 / 小组会 / 常规组会 / 大组会）或自定义人数与轮数，勾角色（每人可单独绑模型，便于本地小模型混编），填 Idea 与预算；
-2. **跑起来**：`开始` 连续跑，`单步` 只跑一格就跑回暂停，`暂停` 随时停（状态与快照都保留，重启后仍是 `paused`）；
-3. **插嘴**：左栏底部输入框写话，可 `@` 角色、指定下一位；插话会以最高优先级进入下一轮提示词，暂停中不会自动重启；
-4. **看仪表盘**：右栏第一屏是收敛评分环 + 覆盖率 / 已定比例 / 波动率 / 压力四张卡，每张下面写着公式；决策清单可直接接受 / 驳回 / 冻结；
-5. **看演变**：时间线（决策与变更轨迹）、收敛曲线（按快照）、版本差异（选两个快照看行级 +/−）、关系图（真实 `@` 引用）；
-6. **回看证据**：任意一条发言点「证据包」，能看到模型当时收到的 system / user、原始输出与调用参数；
-7. **收口**：`结束` 生成 Markdown 结论（含未决问题 `- [ ]`），可导出 md / json，或交接给 Run 作为 `discussion` 工件继续走 SDLC。
+会议是流程里的节点，不是一个独立页面：模板里的 `discuss` / `review` / `confirm` 三个节点各自是一场会议，跑起来后在**运行详情页的「会议」页签**里看。
+
+1. **谈（discussion）**：`discuss` 节点把 idea 谈成提案——参会者按轮次发言，达成项记进议点账本（D1/D2…），结束时产出提案工件；
+2. **评（review）**：`review` 节点对工件做多轮评审并给 `verdict`；打回会连同评审节点重置下游，反馈进下一轮提示词；
+3. **确认（confirm）**：`confirm` 节点把需求逐条确认成可执行清单，未定项留成 `- [ ]`；
+4. **插话**：会议页签底部输入框写一句话 → `POST /runs/{id}/meetings/{mid}/intervene`，下一轮以 user 身份进上下文（会议进行中才生效）；
+5. **确认点**：谈出卡点时生成 `gate.kind = clarify / roster / consensus / escalation` 的人工门，可以直接批，也可以 `POST /gates/{id}/delegate` 交给模型判；
+6. **收口**：`GET /runs/{id}/meetings/{mid}/minutes` 给出可归档的会议纪要。
 
 ### 编排工作台（PLANS）
 
@@ -455,7 +457,7 @@ netsh int ipv4 show excludedportrange protocol=tcp
 | 记忆 | `GET /memories` · `PATCH /memories/{id}` |
 | 编排 | `POST/GET /plans` · `GET /plans/{id}` · `GET /plans/{id}/phases` · `GET /plans/{id}/activity` · `POST /plans/{id}/generate` · `GET /plans/{id}/events`（SSE）· `POST /plans/{id}/validate` · `POST /plans/{id}/commit` · `POST /plans/{id}/cancel` · `POST /plans/{id}/archive` · `PATCH /plans/{id}/layout` · `POST/DELETE /plans/{id}/deps` · `GET/POST /plans/{id}/edges` · `DELETE /plans/{id}/edges?from=&to=&kind=` · `POST /plans/{id}/compile` · `GET /plans/{id}/snapshots` · `POST /plans/{id}/restore/{version}` · `POST /plans/{id}/tasks` · `PATCH/DELETE /plans/{id}/tasks/{uid}` |
 | 团队配置 | `GET /team/plan/{plan_id}`（按计划取/建） · `GET/POST /team/configs` · `GET/PATCH/DELETE /team/configs/{id}` · `GET /team/candidates` · `POST /team/configs/{id}/instantiate` · `PUT /team/configs/{id}/assignments` · `PUT /team/configs/{id}/family-defaults` · `POST /team/configs/{id}/copy-from` · `DELETE /team/configs/{id}/assignments/{aid}` · `GET /team/configs/{id}/heterogeneity` · `GET /team/summaries` · `POST /team/configs/{id}/apply` |
-| 组会 | `GET /meeting-presets` · `POST/GET /meetings` · `GET /meetings/{id}` · `GET /meetings/{id}/messages/{message_id}` · `POST /meetings/{id}/start` · `POST /meetings/{id}/resume` · `POST /meetings/{id}/step` · `POST /meetings/{id}/pause` · `POST /meetings/{id}/finish` · `POST /meetings/{id}/messages` · `POST /meetings/{id}/messages/{message_id}/rewrite` · `POST /meetings/{id}/speaker` · `POST /meetings/{id}/decisions/{decision_id}` · `POST/DELETE /meetings/{id}/participants[/{pid}]` · `GET /meetings/{id}/events`（SSE）· `GET /meetings/{id}/events/history` · `GET /meetings/{id}/diff?from_seq=&to_seq=` · `GET /meetings/{id}/graph` · `GET /meetings/{id}/export?fmt=md|json` · `POST /meetings/{id}/handoff` |
+| 会议 | `GET /runs/{id}/meetings` · `GET /runs/{id}/meetings/{mid}` · `GET /runs/{id}/meetings/{mid}/turns?since_seq=&limit=` · `PUT /runs/{id}/meetings/{mid}/participants` · `PATCH /runs/{id}/meetings/{mid}/decision-points/{pid}` · `PATCH /runs/{id}/meetings/{mid}/issues/{iid}` · `GET /runs/{id}/meetings/{mid}/minutes` · `POST /runs/{id}/meetings/{mid}/intervene` · `POST /gates/{id}/delegate` |
 | 数据统计 | `GET /analytics/overview?days=7\|30\|90` · `GET /analytics/trends` · `GET /analytics/status-distribution` · `GET /analytics/usage` · `GET /analytics/recent-runs?days=&limit=&status=` · `GET /analytics/failed-runs?days=&limit=` |
 | 节点类型 | `GET/POST /node-types` · `GET/PATCH/DELETE /node-types/{type_key}` · `GET /node-types/palette` |
 | 角色 | `GET /roles` · `GET /roles/{role_key}` · `GET/PATCH /runs/{run_id}/roles/{node_key}` · `GET /plans/{plan_id}/roles/{node_uid}` |
@@ -497,8 +499,9 @@ am-workflow/
 │   │   ├── tools/registry.py        文件读写、命令执行、finish（含工作区路径约束）
 │   │   ├── artifacts/store.py       工件版本、front-matter、落盘
 │   │   ├── memory/store.py          L0/L1/L2 记忆（scope 过滤，无向量）
-│   │   ├── meetings/                组会：presets · state（补丁与指标）· prompts · service ·
-│   │   │                            runner（连续讨论循环）· events（独立 SSE）
+│   │   ├── meeting/                 会议执行器：protocols（discussion / review / confirm）·
+│   │   │                            calls · session · store · render · minutes · checkpoints
+│   │   ├── conversation/            会话装配与压缩（compact · policy · store · telemetry）
 │   │   └── agents/templates/roles.py 11 个内置角色提示词与工具集
 │   ├── scripts/                     mock_provider · e2e_demo · drive_run · check_sse ·
 │   │                                smoke_plan · setup_real_model
@@ -525,10 +528,10 @@ am-workflow/
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m pytest tests -q
-# 346 passed in ~29s
+# 803 passed in ~35s
 ```
 
-覆盖范围：图与任务解析、front-matter、预算估算、门禁通过 / 驳回 / 升级重试、供应商与模型 CRUD、模板绑定校验、计划章节索引 / 错误码 / 波次 / 关键路径 / 环路径、计划 API（生成 / 编辑 / save 与 run 提交 / 幂等 / 归档）、并发闸门 / 节点超时 / 退避重试 / seq 缓存 / 取消收据 / metrics、模型发现与导入去重、评审节点 / 阻塞回退 / 轮次用尽 / 评审 API 与指标、三方讨论、组会（预设建会 / 补丁落状态与指标复算 / 证据包 / JSON 重试 / 人工优先 / 冻结保护 / 重说回滚 / diff 与图 / 导出与交接 / 单步与轮次上限 / 事件 seq / 加减人下限）、节点动作（重试 / 重置 / 跳过 / 反馈 + `expected_status` 幂等 + 下游连带重置）、数据统计（六个端点口径与空状态）、编排图编译与节点注册表、角色运行时与类型矩阵、团队配置与异构评估、任务版本。
+覆盖范围：图与任务解析、front-matter、预算估算、门禁通过 / 驳回 / 升级重试、供应商与模型 CRUD、模板绑定校验、计划章节索引 / 错误码 / 波次 / 关键路径 / 环路径、计划 API（生成 / 编辑 / save 与 run 提交 / 幂等 / 归档）、并发闸门 / 节点超时 / 退避重试 / seq 缓存 / 取消收据 / metrics、模型发现与导入去重、评审节点 / 阻塞回退 / 轮次用尽 / 评审 API 与指标、会议（三协议 / 议点账本与表态矩阵 / 确认点 / 插话 / 纪要 / 会话压缩 / 参会者替换）、节点动作（重试 / 重置 / 跳过 / 反馈 + `expected_status` 幂等 + 下游连带重置）、数据统计（六个端点口径与空状态）、编排图编译与节点注册表、角色运行时与类型矩阵、团队配置与异构评估、任务版本。
 
 ### 前端检查
 
@@ -560,7 +563,7 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 | [`docs/迭代优化-可交互编排画布.md`](docs/迭代优化-可交互编排画布.md) | React Flow 画布、坐标与依赖落库、设计覆盖率 |
 | [`docs/编排工作台-迭代记录.md`](docs/编排工作台-迭代记录.md) | R1–R6 体验迭代记录 |
 | [`docs/设计规格到任务编排与可视化.md`](docs/设计规格到任务编排与可视化.md) | 设计规格 → 任务图 → 可视化的链路设计 |
-| [`docs/组会功能.md`](docs/组会功能.md) | 组会：领域模型、发言协议、指标公式、人工介入、演变四视图与交接 |
+| [`docs/想法到需求确认-会议式流程设计.md`](docs/想法到需求确认-会议式流程设计.md) | 会议：三种协议、议点账本、确认点、会话压缩与会议纪要 |
 | [`docs/团队配置与编排图编译.md`](docs/团队配置与编排图编译.md) | 编排图编译（并行/回退边）、团队配置中心、异构模型防御评分与预设供应商 |
 | [`docs/分布式执行模式设计.md`](docs/分布式执行模式设计.md) | 多 PC 协作模式（封存，仅设计） |
 | [`docs/tasks/`](docs/tasks) | 需求规格与测试案例（随手账本、编排工作台、真实模型验收） |
@@ -589,13 +592,13 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 - **计划任务角色共用 dev 执行器**：`role_key` 目前只追加一句交付偏好，提示词模板与工具集仍是 `dev`。
 - **无 attempt 级 checkpoint**：重试是整节点重来，会重复消耗 token；`node_attempts.model_id` 当前未写入，无法按模型归因成本。
 
-### 组会
+### 会议
 
-- **单进程任务表**：`MeetingRunner` 的在跑任务存在内存里，进程重启后 `running` 会被改成 `paused`（数据不丢，但要人点「继续」）。
-- **顺序发言**：同一场组会一次只跑一位发言人（这是可读性前提），不做多人并行发言；多场组会可并行。
-- **上下文按整条丢弃**：transcript 超预算时丢最早的发言，证据包里标注 `truncated`，没有做摘要式压缩。
-- **指标只描述结构**：覆盖率 / 收敛评分只反映「决策与未决项的结构」，不评价语义质量；一场废话很多但决策清晰的会，收敛分也会高。
-- **不写项目记忆**：组会不向 L2 项目记忆写入内容，结论只通过 `discussion` 工件交接给 Run。
+- **会议跑在 run 里**：没有独立进程表，会议状态与 run 同库；进程重启后由 `orchestrator.recover()` 接着跑，不需要人点「继续」。
+- **顺序发言**：一场会议一次只跑一位发言人（这是可读性前提），不做多人并行发言；多场会议可并行。
+- **上下文按摘要压缩**：transcript 超预算时由 `conversation/compact.py` 生成摘要，压缩边界以 `conversation_messages.kind = summary` 标记，原话仍在库里可回看。
+- **议点状态是状态机**：`agreed / ruled / deferred / reopened` 只描述议点的结构状态，不评价语义质量。
+- **不写项目记忆**：会议不向 L2 项目记忆写入内容，结论只通过工件与议点账本往下游走。
 
 ### 能力缺口
 

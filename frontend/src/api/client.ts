@@ -1,8 +1,7 @@
 import type {
-  AgentTemplate, ArtifactRecord, Gate, Meeting, MeetingDetail, MeetingDiff, MeetingEvent,
-  MeetingGraph, MeetingListItem,
-  MeetingMessage, MeetingMessageDetail, MeetingMetrics, MeetingParticipant, MeetingPreset,
-  DecisionState, ModelEntry, PlanActivity,
+  AgentTemplate, ArtifactRecord, Gate, DecisionPoint, MeetingDetail, MeetingListResult, MeetingSummary,
+  MeetingTurn,
+  Participant, ParticipantIn, ModelEntry, PlanActivity,
   NodeActionResponse, NodeDetail, ResetNodeBody, RetryNodeBody, SkipNodeBody,
   AnalyticsDistribution, AnalyticsFailedRuns, AnalyticsOverview, AnalyticsRange,
   AnalyticsRecentRuns, AnalyticsTrends, AnalyticsUsage,
@@ -14,6 +13,11 @@ import type {
   Run, RunMetrics, RunReview, Snapshot, StreamEvent, Task, TestResult,
   TeamConfig, TeamDetail, TeamAssignment, TeamStrategy, TeamFamily, FamilyDefault, TeamSummary,
   HeterogeneityReport, ModelCandidate,
+  MaterialIn,
+  MaterialRecord,
+  ParamSpec,
+  RunConfig,
+  TemplateDefinition,
 } from "./types";
 
 const BASE = import.meta.env.VITE_API_BASE || "/api";
@@ -53,10 +57,22 @@ export const api = {
   health: () => request<{ ok: boolean; app: string }>("/health"),
 
   listRuns: () => request<{ items: Run[] }>("/runs"),
-  createRun: (idea: string, templateKey = "sdlc_v1", budgetTokens?: number) =>
+  createRun: (
+    idea: string,
+    templateKey = "sdlc_v1",
+    budgetTokens?: number,
+    config?: RunConfig,
+    materials?: MaterialIn[],
+  ) =>
     request<Snapshot>("/runs", {
       method: "POST",
-      body: JSON.stringify({ idea, template_key: templateKey, budget_tokens: budgetTokens }),
+      body: JSON.stringify({
+        idea,
+        template_key: templateKey,
+        budget_tokens: budgetTokens,
+        ...(config ? { config } : {}),
+        ...(materials?.length ? { materials } : {}),
+      }),
     }),
   getRun: (runId: string) => request<Snapshot>(`/runs/${runId}`),
   metrics: (runId: string) => request<RunMetrics>(`/runs/${runId}/metrics`),
@@ -77,6 +93,8 @@ export const api = {
     body: {
       feedback?: string; target_node?: string; decided_by?: string;
       artifact_kind?: string; artifact_body?: string;
+      /** 确认点的结构化决定（clarify=answers / consensus=option），落进 decision_json["data"]。 */
+      data?: Record<string, unknown>;
     },
   ) => request<Record<string, unknown>>(`/gates/${gateId}/${action}`, {
     method: "POST", body: JSON.stringify(body),
@@ -155,9 +173,43 @@ export const api = {
     request<ModelEntry>(`/models/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteModel: (id: number) => request<void>(`/models/${id}`, { method: "DELETE" }),
 
+  /* ---------- 运行级配置与背景材料（会议参数从这里进去） ---------- */
+  templateDefinition: (key: string) => request<TemplateDefinition>(`/templates/${key}`),
+  runConfig: (runId: string) =>
+    request<{ run_id: string; status: string; config: RunConfig; editable: boolean }>(
+      `/runs/${runId}/config`,
+    ),
+  patchRunConfig: (runId: string, body: RunConfig) =>
+    request<{ run_id: string; config: RunConfig }>(`/runs/${runId}/config`, {
+      method: "PATCH", body: JSON.stringify(body),
+    }),
+  listMaterials: (runId: string) =>
+    request<{ items: MaterialRecord[]; total_chars: number; max_chars: number }>(
+      `/runs/${runId}/materials`,
+    ),
+  addMaterial: (runId: string, body: MaterialIn) =>
+    request<MaterialRecord>(`/runs/${runId}/materials`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  readMaterial: (runId: string, name: string) =>
+    request<{ name: string; content: string }>(
+      `/runs/${runId}/materials/${encodeURIComponent(name)}`,
+    ),
+
   templates: () => request<{ items: AgentTemplate[] }>("/agent-templates"),
   patchTemplate: (id: number, body: Record<string, unknown>) =>
     request<AgentTemplate>(`/agent-templates/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  createTemplate: (body: {
+    role_key: string;
+    name: string;
+    system_prompt: string;
+    tools_json?: string[];
+    memory_scope?: string;
+    max_steps?: number;
+    default_model_id?: number | null;
+    meta?: Record<string, unknown>;
+  }) => request<AgentTemplate>("/agent-templates", { method: "POST", body: JSON.stringify(body) }),
+  deleteTemplate: (id: number) => request<void>(`/agent-templates/${id}`, { method: "DELETE" }),
 
   /* ---------- 数据统计（ANALYTICS） ---------- */
   /** 六个接口共用同一个 `days` 参数，保证卡片、图表、列表的统计范围一致。 */
@@ -348,65 +400,71 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) },
     ),
 
-  /* ---------- 组会 ---------- */
-  meetingPresets: () =>
-    request<{ items: MeetingPreset[] }>("/meeting-presets"),
-  meetings: (limit = 50) =>
-    request<{ items: MeetingListItem[] }>(`/meetings?limit=${limit}`),
-  createMeeting: (body: {
-    idea: string; title?: string; preset?: string;
-    participants: Array<{ role_key: string; display_name?: string; model_id?: number | null; persona?: string; is_host?: boolean }>;
-    max_turns?: number; budget_tokens?: number; host_every?: number; mode?: string;
-  }) => request<MeetingDetail>("/meetings", { method: "POST", body: JSON.stringify(body) }),
-  getMeeting: (id: string) => request<MeetingDetail>(`/meetings/${id}`),
-  getMeetingMessage: (id: string, messageId: number) =>
-    request<MeetingMessageDetail>(`/meetings/${id}/messages/${messageId}`),
-  meetingHistory: (id: string, since = 0) =>
-    request<{ items: MeetingEvent[] }>(`/meetings/${id}/events/history?since=${since}`),
-  meetingStart: (id: string) =>
-    request<Meeting>(`/meetings/${id}/start`, { method: "POST" }),
-  meetingResume: (id: string) =>
-    request<Meeting>(`/meetings/${id}/resume`, { method: "POST" }),
-  meetingStep: (id: string) =>
-    request<Meeting>(`/meetings/${id}/step`, { method: "POST" }),
-  meetingPause: (id: string) =>
-    request<Meeting>(`/meetings/${id}/pause`, { method: "POST" }),
-  meetingFinish: (id: string) =>
-    request<{ meeting: Meeting; markdown: string }>(`/meetings/${id}/finish`, { method: "POST" }),
-  meetingSay: (id: string, body: { content: string; mentions?: string[]; next_speaker?: string | null; name?: string }) =>
-    request<MeetingMessage>(`/meetings/${id}/messages`, {
-      method: "POST", body: JSON.stringify(body),
-    }),
-  meetingRewrite: (id: string, messageId: number, body: { content?: string; note?: string }) =>
-    request<{ rewrite: { role_key: string }; turn: Record<string, unknown> }>(
-      `/meetings/${id}/messages/${messageId}/rewrite`,
-      { method: "POST", body: JSON.stringify(body) },
+  /* ---------- 会议（run 内节点实例） ---------- */
+
+  listMeetings: (runId: string) =>
+    request<{ items: MeetingSummary[] }>(`/runs/${runId}/meetings`),
+  /** 跨运行会议总览：不先知道 run 也能找到会议。 */
+  listAllMeetings: (params: {
+    status?: string;
+    protocol?: string;
+    runId?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const q = new URLSearchParams();
+    if (params.status) q.set("status", params.status);
+    if (params.protocol) q.set("protocol", params.protocol);
+    if (params.runId) q.set("run_id", params.runId);
+    if (params.limit !== undefined) q.set("limit", String(params.limit));
+    if (params.offset !== undefined) q.set("offset", String(params.offset));
+    const tail = q.toString();
+    return request<MeetingListResult>(`/meetings${tail ? `?${tail}` : ""}`);
+  },
+  meetingDetail: (runId: string, meetingId: number) =>
+    request<MeetingDetail>(`/runs/${runId}/meetings/${meetingId}`),
+  meetingTurns: (runId: string, meetingId: number, sinceSeq = 0, limit = 200) =>
+    request<{ items: MeetingTurn[]; last_seq: number }>(
+      `/runs/${runId}/meetings/${meetingId}/turns?since_seq=${sinceSeq}&limit=${limit}`,
     ),
-  meetingSpeaker: (id: string, roleKey: string) =>
-    request<{ pending_speaker: string | null }>(`/meetings/${id}/speaker`, {
-      method: "POST", body: JSON.stringify({ role_key: roleKey }),
-    }),
-  meetingDecision: (id: string, decisionId: string, action: string, note = "") =>
-    request<{ decision: DecisionState; metrics: MeetingMetrics }>(
-      `/meetings/${id}/decisions/${decisionId}`,
-      { method: "POST", body: JSON.stringify({ action, note }) },
+  meetingMinutes: (runId: string, meetingId: number) =>
+    request<{ kind: string; version: number; body: string }>(
+      `/runs/${runId}/meetings/${meetingId}/minutes`,
     ),
-  meetingAddParticipant: (id: string, body: { role_key: string; display_name?: string; model_id?: number | null; persona?: string }) =>
-    request<MeetingParticipant>(`/meetings/${id}/participants`, {
-      method: "POST", body: JSON.stringify(body),
+  /** 人手插话：下一轮会以 user 身份进入上下文；开会中才生效。 */
+  intervene: (runId: string, meetingId: number, content: string) =>
+    request<{ id: number; status: string }>(`/runs/${runId}/meetings/${meetingId}/intervene`, {
+      method: "POST", body: JSON.stringify({ content }),
     }),
-  meetingRemoveParticipant: (id: string, participantId: number) =>
-    request<MeetingParticipant>(`/meetings/${id}/participants/${participantId}`, { method: "DELETE" }),
-  meetingExport: (id: string, fmt: "md" | "json" = "md") =>
-    request<{ format: string; filename: string; content: string }>(`/meetings/${id}/export?fmt=${fmt}`),
-  meetingGraph: (id: string) => request<MeetingGraph>(`/meetings/${id}/graph`),
-  meetingDiff: (id: string, from: number, to: number) =>
-    request<MeetingDiff>(`/meetings/${id}/diff?from_seq=${from}&to_seq=${to}`),
-  meetingHandoff: (id: string, body: { run_id?: string | null; create_run?: boolean; budget_tokens?: number | null; status?: string }) =>
-    request<{ run_id: string | null; artifact: unknown; created: boolean }>(
-      `/meetings/${id}/handoff`, { method: "POST", body: JSON.stringify(body) },
+  replaceParticipants: (runId: string, meetingId: number, participants: ParticipantIn[]) =>
+    request<{ meeting_id: number; participants: Participant[] }>(
+      `/runs/${runId}/meetings/${meetingId}/participants`,
+      { method: "PUT", body: JSON.stringify({ participants }) },
+    ),
+  patchIssue: (runId: string, meetingId: number, issueId: string, accepted: boolean) =>
+    request<Record<string, unknown>>(
+      `/runs/${runId}/meetings/${meetingId}/issues/${encodeURIComponent(issueId)}`,
+      { method: "PATCH", body: JSON.stringify({ accepted }) },
+    ),
+  patchDecisionPoint: (
+    runId: string,
+    meetingId: number,
+    pointId: number,
+    body: { status?: string; conclusion?: string },
+  ) =>
+    request<Record<string, unknown>>(
+      `/runs/${runId}/meetings/${meetingId}/decision-points/${pointId}`,
+      { method: "PATCH", body: JSON.stringify(body) },
     ),
 
+  /* ---------- 人工确认点 ---------- */
+
+  /** 把判定交给模型：delegate 后由 judge 给结论，人不必逐条点。 */
+  delegateGate: (gateId: number) =>
+    request<{ delegated: boolean; gate_id: number; to: string | null }>(
+      `/gates/${gateId}/delegate`,
+      { method: "POST" },
+    ),
   nodeTypes: (params?: { kind?: string; includeDisabled?: boolean }) => {
     const query = new URLSearchParams();
     if (params?.kind) query.set("kind", params.kind);
@@ -423,8 +481,6 @@ export const api = {
   deleteNodeType: (typeKey: string) =>
     request<void>(`/node-types/${typeKey}`, { method: "DELETE" }),
 };
-
-/** 订阅 run 的 SSE；返回取消订阅函数。事件类型逐个注册（后端用的是命名事件）。 */
 export function subscribeRun(
   runId: string,
   onEvent: (event: StreamEvent) => void,
@@ -478,26 +534,3 @@ export function subscribePlan(
   return () => source.close();
 }
 
-/** 订阅组会事件：逐条发言、流式 token、指标更新、状态迁移都在这里。 */
-export function subscribeMeeting(
-  meetingId: string,
-  onEvent: (event: MeetingEvent) => void,
-  since = 0,
-): () => void {
-  const source = new EventSource(`${BASE}/meetings/${meetingId}/events?since=${since}`);
-  const types = [
-    "meeting_created", "meeting_running", "meeting_paused", "meeting_finished", "meeting_failed",
-    "turn_started", "meeting_token", "message_finished", "message_repair", "message_rewritten",
-    "metrics_updated", "stage_changed", "decision_decided", "participant_joined", "participant_left",
-    "human_message", "speaker_queued", "handoff", "turn_failed",
-  ];
-  const handler = (raw: MessageEvent) => {
-    try {
-      onEvent(JSON.parse(raw.data) as MeetingEvent);
-    } catch {
-      // 忽略非法帧
-    }
-  };
-  types.forEach((type) => source.addEventListener(type, handler as EventListener));
-  return () => source.close();
-}

@@ -12,6 +12,12 @@ import {
 } from "../ui/mac/kit";
 import { Icon } from "../ui/mac/icons";
 import {
+  RunConfigForm,
+  configStateFrom as configStateFromDefaults,
+  configStateToRunConfig,
+  emptyConfigState,
+} from "../ui/mac/run-config-form";
+import {
   STATUS_LABEL, absTime, ideaTitle, phaseLabel, progress, relTime, statusTone, tokens,
 } from "../ui/mac/run-format";
 import "../ui/mac/runs.css";
@@ -359,6 +365,18 @@ function CreateSheet({
   const client = useQueryClient();
   const [idea, setIdea] = useState("");
   const [budget, setBudget] = useState("200000");
+  const [materials, setMaterials] = useState<Array<{ name: string; content: string }>>([]);
+  const definition = useQuery({ queryKey: ["template", "sdlc_v1"], queryFn: () => api.templateDefinition("sdlc_v1") });
+  const roles = useQuery({ queryKey: ["roles"], queryFn: api.roleCatalog });
+  const [config, setConfig] = useState(() => emptyConfigState());
+
+  // 模板到手后把默认值灌进来一次：用户已经改过的项不覆盖。
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !definition.data) return;
+    setConfig(configStateFromDefaults(definition.data, undefined));
+    seeded.current = true;
+  }, [definition.data]);
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -374,7 +392,16 @@ function CreateSheet({
   }, [onClose]);
 
   const create = useMutation({
-    mutationFn: () => api.createRun(idea.trim(), "sdlc_v1", budgetNumber(budget)),
+    mutationFn: () => api.createRun(
+      idea.trim(),
+      "sdlc_v1",
+      budgetNumber(budget),
+      configStateToRunConfig(config, definition.data),
+      materials
+        .map((item) => ({ name: item.name.trim(), content: item.content.trim() }))
+        .filter((item) => item.content)
+        .map((item) => (item.name ? item : { content: item.content })),
+    ),
     onSuccess: (snapshot) => {
       client.invalidateQueries({ queryKey: ["runs"] });
       onCreated(snapshot.run);
@@ -394,7 +421,7 @@ function CreateSheet({
       }}
     >
       <form
-        className="mc-sheet"
+        className="mc-sheet is-wide"
         onSubmit={(event) => {
           event.preventDefault();
           if (valid && !create.isPending) create.mutate();
@@ -440,6 +467,49 @@ function CreateSheet({
           placeholder="200000"
         />
         {budgetBad ? <div className="mc-hint is-bad">填一个正整数，或留空用默认预算。</div> : null}
+
+        <div className="mc-cfg-wrap">
+          <RunConfigForm
+            definition={definition.data}
+            state={config}
+            onChange={setConfig}
+            rosterOptions={(roles.data?.roles ?? [])
+              .filter((role) => !role.human)
+              .map((role) => ({ value: role.role_key, label: `${role.name}（${role.role_key}）` }))}
+          />
+
+          <div className="mc-cfg-label">背景材料</div>
+          {materials.map((item, index) => (
+            <div key={index} className="mc-mat">
+              <div className="mc-mat-head">
+                <input
+                  className="mc-field"
+                  value={item.name}
+                  placeholder="材料名（可留空）"
+                  onChange={(event) => {
+                    const next = [...materials];
+                    next[index] = { ...next[index], name: event.target.value };
+                    setMaterials(next);
+                  }}
+                />
+                <Btn onClick={() => setMaterials(materials.filter((_, hit) => hit !== index))}>移除</Btn>
+              </div>
+              <textarea
+                className="mc-field"
+                rows={3}
+                value={item.content}
+                placeholder="粘一段需求原文、接口文档或报错日志，会议会把它当背景材料。"
+                onChange={(event) => {
+                  const next = [...materials];
+                  next[index] = { ...next[index], content: event.target.value };
+                  setMaterials(next);
+                }}
+              />
+              <div className="mc-hint">{item.content.length} 字</div>
+            </div>
+          ))}
+          <Btn onClick={() => setMaterials([...materials, { name: "", content: "" }])}>+ 加一份材料</Btn>
+        </div>
 
         {create.isError ? (
           <div className="mc-sheet-err">

@@ -82,6 +82,7 @@ class AgentTemplate(Base):
     )
     max_steps: Mapped[int] = mapped_column(Integer, default=12)
     stop_condition: Mapped[list] = mapped_column(JSON, default=list)
+    meta_json: Mapped[dict] = mapped_column(JSON, default=dict)   # 一句话简介、专长标签、适合的会议角色
     # 内置模板指纹（内部字段，不进 API 序列化）：用于区分「内置定义未变的行」
     # 与「用户经 PATCH 改过的行」，NULL 表示旧库遗留行（见 engine/templates.py）。
     builtin_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -157,6 +158,9 @@ class Run(Base):
     plan_id: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
     plan_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     definition_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 运行级配置（PR16 D3）：模板顶层 params 在建 run 时落到这里，PATCH /runs/{id}/config 改它。
+    # 旧库由 db/base.py 的 _ensure_columns() 补列，老行是 NULL，读取处要兜底。
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class Node(Base):
@@ -195,6 +199,8 @@ class NodeAttempt(Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    # 可空：这一列是后来用 ALTER TABLE 补的，补列之前就存在的行是 NULL，读取处要兜底
+    cached_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -253,8 +259,14 @@ class Gate(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
     node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"))
+    # 会议内确认点所属的会议；人工门与兜底转人工的门为空。不加外键：老库靠启动时 ALTER TABLE 补列，
+    # SQLite 不能给已有的表补外键，加了会让新旧库的约束不一致
+    meeting_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="open")
     feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(40), nullable=True)   # 确认点类型；旧门为空
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)        # 挂起时给判定者看的内容
+    decision_json: Mapped[dict] = mapped_column(JSON, default=dict)       # 做出的决定
     decided_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -543,122 +555,150 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-# ---------------------------------------------------------------- 组会（meeting）
-# 独立域：不进入 Run 的 DAG，结束时通过 discussion 工件交给现有人工门。
-# 状态只由「结构化补丁」确定性推进，模型文本不直接写状态，保证仪表盘可核对。
+class Conversation(Base):
+    """会话：一段有明确归属的消息日志（工具循环、会议里的一次发言等）。"""
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(24), index=True)
+    node_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    scope: Mapped[str] = mapped_column(String(40), default="agent_loop")
+    owner: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ConversationMessage(Base):
+    """会话消息：只追加。kind 为 summary 的消息标记一次压缩的边界。"""
+    __tablename__ = "conversation_messages"
+    __table_args__ = (UniqueConstraint("conversation_id", "seq", name="uq_conversation_msg_seq"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str] = mapped_column(String(20))
+    content: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(20), default="normal")
+    meta_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------- 会议运行时 ----------------
+# 会议状态：进行中、挂起、等待返工、已完成、已归档
+MEETING_ACTIVE = "active"
+MEETING_SUSPENDED = "suspended"
+MEETING_WAITING_REWORK = "waiting_rework"
+MEETING_COMPLETED = "completed"
+MEETING_ABANDONED = "abandoned"
 
 
 class Meeting(Base):
+    """一场会议：一个 MEETING 节点的一次实例。运行状态放这里，不放节点配置。"""
     __tablename__ = "meetings"
 
-    id: Mapped[str] = mapped_column(String(24), primary_key=True)
-    title: Mapped[str] = mapped_column(String(200), default="")
-    idea_text: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/running/paused/finished/failed
-    stage: Mapped[str] = mapped_column(String(30), default="opening")  # opening/explore/debate/converge/closed
-    preset: Mapped[str] = mapped_column(String(40), default="standard")
-    mode: Mapped[str] = mapped_column(String(20), default="hybrid")  # hybrid/rr/host
-    max_turns: Mapped[int] = mapped_column(Integer, default=16)
-    turns_used: Mapped[int] = mapped_column(Integer, default=0)
-    host_every: Mapped[int] = mapped_column(Integer, default=3)
-    budget_tokens: Mapped[int] = mapped_column(Integer, default=300000)
-    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
-    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
-    single_step: Mapped[bool] = mapped_column(Boolean, default=False)
-    pending_speaker: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    last_speaker: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    state_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    state_seq: Mapped[int] = mapped_column(Integer, default=0)
-    metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    run_id: Mapped[str | None] = mapped_column(String(24), nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"), index=True)
+    node_key: Mapped[str] = mapped_column(String(80))
+    protocol: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(30), default=MEETING_ACTIVE)
+    phase: Mapped[str] = mapped_column(String(60), default="")
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    charter_json: Mapped[dict] = mapped_column(JSON, default=dict)    # 会议章程快照
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict)     # 生效参数
+    state_json: Mapped[dict] = mapped_column(JSON, default=dict)      # 协议的中间状态
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class MeetingParticipant(Base):
     __tablename__ = "meeting_participants"
-    __table_args__ = (UniqueConstraint("meeting_id", "seat", name="uq_meeting_seat"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    meeting_id: Mapped[str] = mapped_column(
-        String(24), ForeignKey("meetings.id", ondelete="CASCADE"), index=True
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), index=True
     )
-    role_key: Mapped[str] = mapped_column(String(80))
-    display_name: Mapped[str] = mapped_column(String(120), default="")
-    seat: Mapped[int] = mapped_column(Integer, default=1)
-    model_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    persona: Mapped[str] = mapped_column(Text, default="")  # 人写的一句立场说明，接入提示词
-    is_host: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(20), default="active")  # active/left
-    speak_count: Mapped[int] = mapped_column(Integer, default=0)
-    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
-    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
-    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    role_key: Mapped[str | None] = mapped_column(String(80), nullable=True)   # 临时角色为空
+    display_name: Mapped[str] = mapped_column(String(120))
+    # facilitator / participant / proxy / reviewer / quality_reviewer / author / chair
+    mode: Mapped[str] = mapped_column(String(40), default="participant")
+    system_prompt: Mapped[str] = mapped_column(Text, default="")
+    model_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_entries.id", ondelete="SET NULL"), nullable=True
+    )
+    # user / moderator / template / adhoc
+    source: Mapped[str] = mapped_column(String(20), default="template")
+    expertise_json: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="active")   # active / removed
+    position: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class MeetingMessage(Base):
-    __tablename__ = "meeting_messages"
-    __table_args__ = (UniqueConstraint("meeting_id", "seq", name="uq_meeting_msg_seq"),)
+class MeetingTurn(Base):
+    """发言：纪要的一条。只追加；未完成的那条在完成时补上内容。"""
+    __tablename__ = "meeting_turns"
+    __table_args__ = (UniqueConstraint("meeting_id", "seq", name="uq_meeting_turn_seq"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    meeting_id: Mapped[str] = mapped_column(
-        String(24), ForeignKey("meetings.id", ondelete="CASCADE"), index=True
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), index=True
     )
-    seq: Mapped[int] = mapped_column(Integer, default=1)
-    turn: Mapped[int] = mapped_column(Integer, default=1)
-    speaker_type: Mapped[str] = mapped_column(String(20), default="agent")  # agent/human/host/system
-    role_key: Mapped[str] = mapped_column(String(80), default="")
+    seq: Mapped[int] = mapped_column(Integer)
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    phase: Mapped[str] = mapped_column(String(60), default="")
+    speaker_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     speaker_name: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(40))
+    decision_point_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     content: Mapped[str] = mapped_column(Text, default="")
-    raw_output: Mapped[str] = mapped_column(Text, default="")
     structured_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    structured_ok: Mapped[bool] = mapped_column(Boolean, default=True)
-    addresses_json: Mapped[list] = mapped_column(JSON, default=list)
-    model_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    model_name: Mapped[str] = mapped_column(String(120), default="")
+    reply_to: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
-    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
-    temperature: Mapped[float] = mapped_column(Float, default=0.4)
-    prompt_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    prompt_tokens_est: Mapped[int] = mapped_column(Integer, default=0)
-    context_notes_json: Mapped[list] = mapped_column(JSON, default=list)
-    notes: Mapped[str] = mapped_column(Text, default="")
-    edited_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    superseded_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    model_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-class MeetingEvent(Base):
-    __tablename__ = "meeting_events"
-    __table_args__ = (
-        UniqueConstraint("meeting_id", "seq", name="uq_meeting_evt_seq"),
-        Index("ix_meeting_evt", "meeting_id", "seq"),
+class DecisionPoint(Base):
+    """决策点：账本的一行。表态矩阵是 {参会者 id: {"level": 1-5, "reason": str, "round": int}}。"""
+    __tablename__ = "decision_points"
+    __table_args__ = (UniqueConstraint("meeting_id", "index", name="uq_decision_point_index"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), index=True
     )
+    index: Mapped[str] = mapped_column(String(20))     # D1、D2……
+    title: Mapped[str] = mapped_column(String(300), default="")
+    question: Mapped[str] = mapped_column(Text, default="")
+    options_json: Mapped[list] = mapped_column(JSON, default=list)
+    raised_by: Mapped[str | None] = mapped_column(String(120), nullable=True)   # 提出者
+    # open / agreed / ruled / deferred / reopened
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    conclusion: Mapped[str] = mapped_column(Text, default="")
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    exchange_summary: Mapped[str] = mapped_column(Text, default="")
+    stances_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    origin_round: Mapped[int] = mapped_column(Integer, default=1)
+    closed_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    superseded_by: Mapped[int | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MeetingIntervention(Base):
+    """插话请求：排队 → 注入 或 取消。"""
+    __tablename__ = "meeting_interventions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    meeting_id: Mapped[str] = mapped_column(String(24), index=True)
-    seq: Mapped[int] = mapped_column(Integer, default=1)
-    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    type: Mapped[str] = mapped_column(String(60), default="")
-    message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
-
-
-class MeetingSnapshot(Base):
-    __tablename__ = "meeting_snapshots"
-    __table_args__ = (UniqueConstraint("meeting_id", "seq", name="uq_meeting_snap_seq"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    meeting_id: Mapped[str] = mapped_column(String(24), index=True)
-    seq: Mapped[int] = mapped_column(Integer, default=0)
-    turn: Mapped[int] = mapped_column(Integer, default=0)
-    state_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), index=True
+    )
+    content: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    created_by: Mapped[str] = mapped_column(String(80), default="user")
+    injected_turn_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

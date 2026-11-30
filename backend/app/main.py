@@ -13,14 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import agent_templates, artifacts, gates, memories, model_entries, nodes
-from app.api import analytics, meetings, node_types, plans, providers, roles, runs, tasks, team, workflows
+from app.api import (agent_templates, analytics, artifacts, gates, meetings, memories,
+                     model_entries, node_types, nodes, plans, providers, roles, runs, tasks,
+                     team, workflows)
 from app.config import settings
 from app.db.base import init_db
 from app.engine.node_types import seed_builtin_types
 from app.engine.orchestrator import orchestrator
 from app.engine.templates import seed_defaults
-from app.meetings.runner import runner as meeting_runner
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("am-workflow")
@@ -37,9 +37,6 @@ async def lifespan(app: FastAPI):
         planted["created"], planted["updated"], planted["kept"],
     )
     await orchestrator.recover()
-    paused = meeting_runner.recover()
-    if paused:
-        log.info("组会恢复：%d 场 running 已转为 paused", paused)
     log.info("AM-Workflow 已就绪：data=%s runs=%s", settings.data_dir, settings.runs_dir)
     yield
     await orchestrator.shutdown()
