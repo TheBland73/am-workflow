@@ -99,7 +99,15 @@ class AnthropicAdapter(ProtocolAdapter):
             for idx, b in enumerate(data.get("content") or [])
             if b.get("type") == "tool_use"
         ]
-        return Message(role="assistant", content=text, tool_calls=calls)
+        # stop_reason / usage 要带出去：max_tokens 截断时上层才能接着续写，
+        # 而不是把「写了一半的 JSON」当成模型的最终答案。
+        return Message(
+            role="assistant",
+            content=text,
+            tool_calls=calls,
+            stop_reason=str(data.get("stop_reason") or ""),
+            usage=usage_of(data),
+        )
 
     async def stream(self, messages: list[Message], tools: list[dict] | None,
                      params: GenParams) -> AsyncIterator[StreamEvent]:
@@ -108,7 +116,9 @@ class AnthropicAdapter(ProtocolAdapter):
             yield StreamEvent(kind="text_delta", text=message.content)
         for call in message.tool_calls:
             yield StreamEvent(kind="tool_call_delta", tool_name=call.name)
-        yield StreamEvent(kind="done", message=message)
+        if message.usage is not None:
+            yield StreamEvent(kind="usage", usage=message.usage)
+        yield StreamEvent(kind="done", message=message, finish_reason=message.stop_reason)
 
 
 def usage_of(data: dict) -> Usage:

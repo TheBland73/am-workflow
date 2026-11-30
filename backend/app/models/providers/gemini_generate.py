@@ -6,7 +6,7 @@ from typing import AsyncIterator
 import httpx
 
 from app.models.providers.base import ProtocolAdapter
-from app.models.types import GenParams, Message, ProviderError, StreamEvent, ToolCall
+from app.models.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
 
 
 class GeminiAdapter(ProtocolAdapter):
@@ -101,7 +101,20 @@ class GeminiAdapter(ProtocolAdapter):
                 fc = part["functionCall"]
                 calls.append(ToolCall(id=f"call_{idx}", name=fc.get("name") or "",
                                       args=fc.get("args") or {}))
-        return Message(role="assistant", content=text, tool_calls=calls)
+        # Gemini 用 finishReason / usageMetadata 表达截断与用量，带出去才能续写
+        meta = data.get("usageMetadata") or {}
+        usage = Usage(
+            input_tokens=int(meta.get("promptTokenCount") or 0),
+            output_tokens=int(meta.get("candidatesTokenCount") or 0),
+            reasoning_tokens=int(meta.get("thoughtsTokenCount") or 0),
+        )
+        return Message(
+            role="assistant",
+            content=text,
+            tool_calls=calls,
+            stop_reason=str(candidate.get("finishReason") or ""),
+            usage=usage,
+        )
 
     async def stream(self, messages: list[Message], tools: list[dict] | None,
                      params: GenParams) -> AsyncIterator[StreamEvent]:
@@ -110,4 +123,6 @@ class GeminiAdapter(ProtocolAdapter):
             yield StreamEvent(kind="text_delta", text=message.content)
         for call in message.tool_calls:
             yield StreamEvent(kind="tool_call_delta", tool_name=call.name)
-        yield StreamEvent(kind="done", message=message)
+        if message.usage is not None:
+            yield StreamEvent(kind="usage", usage=message.usage)
+        yield StreamEvent(kind="done", message=message, finish_reason=message.stop_reason)

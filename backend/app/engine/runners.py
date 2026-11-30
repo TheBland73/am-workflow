@@ -51,6 +51,8 @@ class NodeContext:
     feedback: str | None = None
     idea: str = ""
     extra: dict = field(default_factory=dict)
+    # 节点显式声明的类型键（node_types 表）。为空时按 type 走兼容表。
+    type_key: str = ""
 
 
 DEFAULT_INPUTS: dict[str, list[str]] = {
@@ -127,23 +129,15 @@ def _mark_task(run_id: str, task_uid: str, status: str) -> None:
 
 # ---------------- 入口 ----------------
 async def execute_node(ctx: NodeContext) -> dict:
-    if ctx.type == "PASS":
-        return {"summary": "输入已记录"}
-    if ctx.type == "AGENT":
-        if (ctx.config or {}).get("task_uid"):
-            return await _run_dev(ctx)
-        return await _run_doc_agent(ctx)
-    if ctx.type == "VERIFY":
-        return await _run_verify(ctx)
-    if ctx.type == "REVIEW":
-        return await _run_review(ctx)
-    if ctx.type == "TASKGRAPH":
-        return await _run_taskgraph(ctx)
-    if ctx.type in ("DECISION",):
-        return {"summary": "无分支条件，直接通过"}
-    if ctx.type in ("RESTORE", "CHECKPOINT"):
-        return {"summary": f"{ctx.type} 节点已通过"}
-    raise NodeFailure(f"暂不支持的节点类型：{ctx.type}", fatal=True)
+    """执行一个节点。
+
+    分发已迁到 `node_types.dispatch`：那里把 type / type_key 解析成执行原语，
+    再路由到本模块的具体实现（prompt / command / fanout / condition / noop）。
+    本函数只保留入口，方便调用方与测试保持原签名。
+    """
+    from app.engine.node_types.dispatch import dispatch
+
+    return await dispatch(ctx)
 
 
 # ---------------- 文档类 Agent ----------------
@@ -154,7 +148,7 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
     template = _agent_template(role)
     if template is None:
         raise NodeFailure(f"角色模板不存在：{role}", fatal=True)
-    model = pool.pick_role_model(role)
+    model = pool.pick_node_model(ctx.config, role)
     if model is None:
         raise NodeFailure(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True
@@ -219,7 +213,7 @@ async def _run_dev(ctx: NodeContext) -> dict:
     template = _agent_template("dev")
     if template is None:
         raise NodeFailure("角色模板不存在：dev", fatal=True)
-    model = pool.pick_role_model(role) or pool.pick_role_model("dev")
+    model = pool.pick_node_model(ctx.config, role) or pool.pick_role_model("dev")
     if model is None:
         raise NodeFailure(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True
@@ -349,7 +343,7 @@ _REVIEW_SYSTEM = (
 
 
 async def _run_review(ctx: NodeContext) -> dict:
-    model = pool.pick_role_model("review") or pool.pick_role_model("dev")
+    model = pool.pick_node_model(ctx.config, "review") or pool.pick_node_model(ctx.config, "dev")
     if model is None:
         raise NodeFailure(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True

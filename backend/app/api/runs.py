@@ -35,6 +35,9 @@ def _run_dict(run: Run) -> dict:
         "current_phase": run.current_phase, "idea": run.idea_text,
         "created_at": _iso(run.created_at), "finished_at": _iso(run.finished_at),
         "budget_tokens": run.budget_tokens, "error": run.error,
+        # 编排来源：三列全空 = 非编排产生的运行（模板直跑 / 历史 legacy）
+        "plan_id": run.plan_id, "plan_version": run.plan_version,
+        "definition_hash": run.definition_hash,
     }
 
 
@@ -158,6 +161,7 @@ def get_run(run_id: str) -> dict:
                 "task_uid": t.task_uid, "title": t.title, "deps": list(t.deps_json or []),
                 "design_section": t.design_section, "test_cases": list(t.test_cases_json or []),
                 "assignee": t.assignee_json or {}, "wave": t.wave, "status": t.status,
+                "node_key": t.node_key or "dev",
             }
             for t in tasks
         ]
@@ -170,7 +174,12 @@ def get_run(run_id: str) -> dict:
         tokens_in, tokens_out = int(usage[0] or 0), int(usage[1] or 0)
         remaining = int(run.budget_tokens or 0)
         snapshot = {
-            "run": _run_dict(run),
+            "run": {
+                **_run_dict(run),
+                # 与 list_runs 同口径：skipped 视为已处理
+                "nodes_total": len(nodes),
+                "nodes_done": sum(1 for n in nodes if n.status in {"done", "skipped"}),
+            },
             "workflow": {"key": wf.template_key if wf else "", "name": wf.name if wf else "",
                          "phases": phases},
             "phase_names": names,

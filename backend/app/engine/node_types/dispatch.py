@@ -1,0 +1,155 @@
+"""节点分发：把节点的 type / type_key 解析成「执行原语」，再交给对应实现。
+
+工业流编排里，节点类型是声明、执行原语是能力。这里只做两件事：
+
+1. 解析：``type_key`` 优先（来自节点配置或流程定义），否则按旧 ``type`` 走兼容表；
+2. 路由：按原语（prompt / command / fanout / condition / noop …）分派到唯一实现。
+
+迁移期兼容：模板里的 18 个节点仍写 ``PASS`` / ``AGENT`` / ``VERIFY`` 这类旧 type，
+``LEGACY`` 表把它们映射到类型键与原语，行为与改造前逐字等价（含固定的 summary 文案）。
+等流程定义可编辑后，新节点直接写 ``type_key``，旧分支自然退场。
+"""
+
+from __future__ import annotations
+
+from typing import Awaitable, Callable
+
+from app.engine.node_types.registry import NodeTypeError, resolve_executor
+
+Handler = Callable[..., Awaitable[dict]]
+
+# 旧 type -> (类型键, 执行原语, 固定文案)。文案里的 {type} 用旧 type 替换。
+LEGACY: dict[str, tuple[str, str, str | None]] = {
+    "PASS": ("core.pass", "noop", "输入已记录"),
+    "AGENT": ("agent.task", "prompt", None),
+    "VERIFY": ("verify.command", "command", None),
+    "REVIEW": ("agent.review", "prompt", None),
+    "TASKGRAPH": ("core.taskgraph", "fanout", None),
+    "DECISION": ("core.decision", "condition", "无分支条件，直接放行"),
+    "RESTORE": ("core.checkpoint", "noop", "{type} 节点通过"),
+    "CHECKPOINT": ("core.checkpoint", "noop", "{type} 节点通过"),
+    "GROUP": ("group.stage", "noop", "分组完成"),
+}
+
+# 尚未实现的执行原语：给出明确错误，而不是静默通过。
+PENDING = {
+    "timer": "定时等待",
+    "http": "外部调用",
+    "subflow": "子流程",
+    "loop": "循环",
+}
+
+_handlers: dict[str, Handler] | None = None
+
+
+def _build() -> dict[str, Handler]:
+    """惰性构造，避免 runners 与 node_types 之间循环导入。"""
+    from app.engine import runners as R
+
+    async def prompt(ctx, legacy, summary, key):
+        # 类型决定实现：评审走评审回路，任务级执行走 dev，其余是文档类 Agent。
+        if key == "agent.review":
+            return await R._run_review(ctx)
+        if (ctx.config or {}).get("task_uid"):
+            return await R._run_dev(ctx)
+        return await R._run_doc_agent(ctx)
+
+    async def command(ctx, legacy, summary, key):
+        return await R._run_verify(ctx)
+
+    async def fanout(ctx, legacy, summary, key):
+        return await R._run_taskgraph(ctx)
+
+    async def condition(ctx, legacy, summary, key):
+        return {"summary": summary or "条件满足，继续"}
+
+    async def noop(ctx, legacy, summary, key):
+        return {"summary": summary or f"{ctx.name} 已完成"}
+
+    async def manual(ctx, legacy, summary, key):
+        # 人工节点由编排器在跑模型之前拦下；走到这里说明配置有误。
+        raise R.NodeFailure(f"人工节点 {ctx.node_key} 应由编排器处理，执行器不接管", fatal=True)
+
+    async def role(ctx, legacy, summary, key):
+        # 角色层：类型只说「这是谁的位置」，判据、证据与任务槽都由角色声明。
+        from app.engine.roles import runtime as RR
+
+        return await RR.run(ctx)
+
+    return {
+        "prompt": prompt,
+        "command": command,
+        "fanout": fanout,
+        "condition": condition,
+        "noop": noop,
+        "manual": manual,
+        "role": role,
+    }
+
+
+def handlers() -> dict[str, Handler]:
+    global _handlers
+    if _handlers is None:
+        _handlers = _build()
+    return _handlers
+
+
+def type_key_for(ctx) -> str:
+    """节点显式指定的类型键；没有就返回空串（调用方回落到兼容表）。"""
+    raw = getattr(ctx, "type_key", "") or ""
+    if not raw:
+        raw = (getattr(ctx, "config", None) or {}).get("type_key") or ""
+    return str(raw).strip()
+
+
+def resolve(type_key: str, legacy: str) -> tuple[str, str]:
+    """返回 (实际使用的类型键, 执行原语)。
+
+    显式给了 type_key 但类型不存在/已停用时直接失败：治理层的问题必须暴露，
+    不能悄悄退回旧分支。没给 type_key 时才用兼容表兜底。
+    """
+    spec = LEGACY.get(legacy)
+    fallback_key = spec[0] if spec else ""
+    fallback_executor = spec[1] if spec else ""
+
+    key = type_key or fallback_key
+    if not key:
+        from app.engine.runners import NodeFailure
+
+        raise NodeFailure(f"不支持的节点类型：{legacy or '（空）'}", fatal=True)
+
+    try:
+        return key, resolve_executor(key)
+    except NodeTypeError as exc:
+        from app.engine.runners import NodeFailure
+
+        if type_key:
+            hint = f" - {exc.hint}" if exc.hint else ""
+            raise NodeFailure(
+                f"节点类型 {type_key} 不可用：{exc.message}{hint}",
+                fatal=True,
+            ) from exc
+        # 内置类型没种进库（例如旧库未迁移）时，兼容表仍能跑完本次执行。
+        return fallback_key or key, fallback_executor or "noop"
+
+
+async def dispatch(ctx) -> dict:
+    """执行一个节点。签名与 `runners.execute_node` 一致。"""
+    from app.engine.runners import NodeFailure
+
+    legacy = str(getattr(ctx, "type", "") or "").upper()
+    key, executor = resolve(type_key_for(ctx), legacy)
+
+    spec = LEGACY.get(legacy)
+    summary = spec[2].replace("{type}", legacy) if spec and spec[2] else None
+
+    handler = handlers().get(executor)
+    if handler is not None:
+        return await handler(ctx, legacy, summary, key)
+
+    if executor in PENDING:
+        raise NodeFailure(
+            f"执行器 {executor}（{PENDING[executor]}）尚未实现，节点类型 {key} 不可用",
+            fatal=True,
+        )
+    raise NodeFailure(f"未知执行器 {executor}（节点类型 {key}）", fatal=True)

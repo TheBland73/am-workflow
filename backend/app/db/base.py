@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -17,6 +18,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.config import settings
+from app.engine.versioning import definition_hash
 
 
 class Base(DeclarativeBase):
@@ -88,7 +90,52 @@ def _ensure_columns() -> None:
         "agent_templates": {"builtin_hash": "VARCHAR(64)"},
         "node_attempts": {"heartbeat_at": "DATETIME"},
         "plans": {"layout_json": "JSON"},
-        "plan_snapshots": {"coverage_json": "JSON"},
+        # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
+        "plan_nodes": {"role_key": "VARCHAR(32)"},
+        "plan_snapshots": {
+            "coverage_json": "JSON",
+            "definition_hash": "VARCHAR(64)",
+            "published_at": "DATETIME",
+        },
+        "plan_tasks": {
+            "node_key": "VARCHAR(16)",
+            "version": "INTEGER DEFAULT 1",
+            # 三段式版本（显示 v1.0.0）：version 是序号，这三列是语义版本。
+            "major": "INTEGER DEFAULT 1",
+            "minor": "INTEGER DEFAULT 0",
+            "patch": "INTEGER DEFAULT 0",
+            # 任务挂在哪个节点下（空 = 未分组，老数据迁移时按章节补齐）。
+            "node_uid": "VARCHAR(40)",
+        },
+        "tasks": {"node_key": "VARCHAR(16)"},
+        # 历史留档表也要补三段式版本列（老库里这张表已经存在，create_all 不管它）。
+        "plan_task_versions": {
+            "major": "INTEGER DEFAULT 1",
+            "minor": "INTEGER DEFAULT 0",
+            "patch": "INTEGER DEFAULT 0",
+        },
+        # 流程定义版本化（§Workflow）：version 必须带 DEFAULT，否则老行是 NULL，
+        # ORM 侧 `version + 1` 会直接 TypeError；updated_at 由下面的回填补齐。
+        # builtin_hash 记录「上次从模板文件投影的指纹」：为空才允许被文件覆盖，
+        # 用户改过（指纹不匹配）就完全保留 —— 否则 PUT 的成果活不过一次重启。
+        "workflows": {
+            "version": "INTEGER DEFAULT 1",
+            "updated_at": "DATETIME",
+            "builtin_hash": "VARCHAR(64)",
+        },
+        # 编排来源绑定：三列全空 = 非编排产生的运行（模板直跑 / 历史 legacy）
+        "runs": {
+            "plan_id": "VARCHAR(24)",
+            "plan_version": "INTEGER",
+            "definition_hash": "VARCHAR(64)",
+        },
+        # 计划级模型分配：默认模型 + 族默认（judge/exec/plan）分层继承，节点覆盖走 pinned。
+        "team_configs": {
+            "default_model_id": "INTEGER",
+            "default_fallback_model_id": "INTEGER",
+            "family_defaults_json": "JSON",
+        },
+        "role_assignments": {"pinned": "BOOLEAN DEFAULT 0"},
     }
     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
     existing_by_table = {
@@ -104,3 +151,121 @@ def _ensure_columns() -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+        # 老数据回填：行为节点缺省继承角色（幂等，只补 NULL 行）
+        if "plan_tasks" in existing_by_table:
+            conn.execute(
+                text(
+                    "UPDATE plan_tasks SET node_key = role_key "
+                    "WHERE node_key IS NULL AND role_key IS NOT NULL"
+                )
+            )
+            # 任务版本：老任务都是 v1（没有历史行，首次编辑时才会留第二档）。
+            conn.execute(text("UPDATE plan_tasks SET version = 1 WHERE version IS NULL"))
+            # 三段式版本：老任务一律 1.0.0，后面按改动类型进位。
+            conn.execute(
+                text(
+                    "UPDATE plan_tasks SET major = COALESCE(major, 1), "
+                    "minor = COALESCE(minor, 0), patch = COALESCE(patch, 0) "
+                    "WHERE major IS NULL OR minor IS NULL OR patch IS NULL"
+                )
+            )
+        # 老任务补一条 v1 历史（幂等）：不然第一次编辑会把版本推到 v2，
+        # 历史里却没有「改之前」那一版。
+        if "plan_task_versions" in existing_by_table:
+            conn.execute(
+                text(
+                    "UPDATE plan_task_versions SET major = COALESCE(major, 1), "
+                    "minor = COALESCE(minor, 0), patch = COALESCE(patch, 0) "
+                    "WHERE major IS NULL OR minor IS NULL OR patch IS NULL"
+                )
+            )
+        if "plan_task_versions" in tables and "plan_tasks" in existing_by_table:
+            conn.execute(
+                text(
+                    "INSERT INTO plan_task_versions ("
+                    "plan_id, task_id, task_uid, version, major, minor, patch, title, "
+                    "description, deps_json, "
+                    "design_section, acceptance_json, role_key, node_key, effort, priority, "
+                    "created_by, note, created_at) "
+                    "SELECT t.plan_id, t.id, t.task_uid, COALESCE(t.version, 1), "
+                    "COALESCE(t.major, 1), COALESCE(t.minor, 0), COALESCE(t.patch, 0), t.title, "
+                    "t.description, t.deps_json, t.design_section, t.acceptance_json, "
+                    "t.role_key, t.node_key, t.effort, t.priority, 'system', '历史任务建档', "
+                    "t.created_at FROM plan_tasks t "
+                    "WHERE NOT EXISTS ("
+                    "SELECT 1 FROM plan_task_versions v WHERE v.task_id = t.id)"
+                )
+            )
+        if "tasks" in existing_by_table:
+            conn.execute(text("UPDATE tasks SET node_key = 'dev' WHERE node_key IS NULL"))
+        # 流程定义版本回填（幂等，只补 NULL 行）：老库第一次启动时 version=1、updated_at=created_at。
+        if "workflows" in existing_by_table:
+            conn.execute(text("UPDATE workflows SET version = 1 WHERE version IS NULL"))
+            conn.execute(
+                text("UPDATE workflows SET updated_at = created_at WHERE updated_at IS NULL")
+            )
+        # 编排来源回填（幂等，只补 NULL 行）：反查 plans.run_id，快照唯一时才认版本
+        if "runs" in existing_by_table and "plans" in tables:
+            conn.execute(
+                text(
+                    "UPDATE runs SET plan_id = "
+                    "(SELECT p.id FROM plans p WHERE p.run_id = runs.id LIMIT 1) "
+                    "WHERE runs.plan_id IS NULL "
+                    "AND EXISTS (SELECT 1 FROM plans p WHERE p.run_id = runs.id)"
+                )
+            )
+        if "runs" in existing_by_table and "plan_snapshots" in tables:
+            conn.execute(
+                text(
+                    "UPDATE runs SET plan_version = "
+                    "(SELECT MIN(s.version) FROM plan_snapshots s WHERE s.plan_id = runs.plan_id) "
+                    "WHERE runs.plan_id IS NOT NULL AND runs.plan_version IS NULL "
+                    "AND (SELECT COUNT(*) FROM plan_snapshots s "
+                    "WHERE s.plan_id = runs.plan_id) = 1"
+                )
+            )
+            pending = conn.execute(
+                text(
+                    "SELECT r.id, s.tasks_json, s.dag_json FROM runs r "
+                    "JOIN plan_snapshots s ON s.plan_id = r.plan_id AND s.version = r.plan_version "
+                    "WHERE r.definition_hash IS NULL"
+                )
+            ).fetchall()
+            for run_id, tasks_json, dag_json in pending:
+                conn.execute(
+                    text("UPDATE runs SET definition_hash = :digest WHERE id = :run_id"),
+                    {
+                        "digest": definition_hash(
+                            json.loads(tasks_json or "[]"), json.loads(dag_json or "{}")
+                        ),
+                        "run_id": run_id,
+                    },
+                )
+            # 快照侧的反向补记：被某个 run 绑定的版本，就是当年发布过的那一版。
+            conn.execute(
+                text(
+                    "UPDATE plan_snapshots SET published_at = ("
+                    "  SELECT MIN(r.created_at) FROM runs r "
+                    "  WHERE r.plan_id = plan_snapshots.plan_id "
+                    "  AND r.plan_version = plan_snapshots.version) "
+                    "WHERE published_at IS NULL AND EXISTS ("
+                    "  SELECT 1 FROM runs r WHERE r.plan_id = plan_snapshots.plan_id "
+                    "  AND r.plan_version = plan_snapshots.version)"
+                )
+            )
+            published = conn.execute(
+                text(
+                    "SELECT DISTINCT s.id, s.tasks_json, s.dag_json FROM plan_snapshots s "
+                    "WHERE s.published_at IS NOT NULL AND s.definition_hash IS NULL"
+                )
+            ).fetchall()
+            for snapshot_id, tasks_json, dag_json in published:
+                conn.execute(
+                    text("UPDATE plan_snapshots SET definition_hash = :digest WHERE id = :id"),
+                    {
+                        "digest": definition_hash(
+                            json.loads(tasks_json or "[]"), json.loads(dag_json or "{}")
+                        ),
+                        "id": snapshot_id,
+                    },
+                )

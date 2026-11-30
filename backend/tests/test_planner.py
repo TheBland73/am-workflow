@@ -9,9 +9,11 @@ import pytest
 
 from app.engine.plan_generation import _extract_json
 from app.engine.planner import (
+    NODE_KEYS,
     build_snapshot,
     extract_sections,
     match_section,
+    normalize_node_key,
     validate_plan,
 )
 
@@ -158,6 +160,37 @@ def test_snapshot_metrics_for_parallel_groups() -> None:
     assert snapshot["metrics"]["max_parallel"] == 2
     assert snapshot["metrics"]["wave_count"] == 3
     assert snapshot["metrics"]["critical_path_points"] == 2 + 3 + 5
+    # 行为节点分布取自任务自身，缺省按角色兜底
+    assert snapshot["metrics"]["node_distribution"] == {"dev": 4}
+    assert {node["node_key"] for node in snapshot["dag"]["nodes"]} == {"dev"}
+
+
+def test_normalize_node_key_falls_back_to_role() -> None:
+    assert normalize_node_key("test") == "test"
+    assert normalize_node_key("  Review ") == "review"
+    assert normalize_node_key(None, "design") == "design"
+    assert normalize_node_key("unknown", "ops") == "ops"
+    assert normalize_node_key(None, None) == "dev"
+    assert set(NODE_KEYS) == {"dev", "review", "test", "design", "ops", "pm"}
+
+
+def test_validate_plan_assigns_node_key_per_task() -> None:
+    tasks = [make_task("T1", [], "1 目标与范围", role="design")]
+    tasks += [
+        make_task(f"T{i}", ["T1"], "2 会话与消息模型", role="dev") for i in range(2, 9)
+    ]
+    tasks[1]["node"] = "test"
+    tasks[3]["node"] = "ops"
+    result = validate_plan(tasks, read_fixture("chat-product.md"))
+    assert result["ok"] is True, result["errors"]
+    by_uid = {task["task_uid"]: task["node_key"] for task in result["tasks"]}
+    assert by_uid["T1"] == "design"  # 未显式给 node_key 时按角色兜底
+    assert by_uid["T2"] == "test"  # 显式 node 优先于角色
+    assert by_uid["T3"] == "dev"
+    assert by_uid["T4"] == "ops"
+    assert result["snapshot"]["metrics"]["node_distribution"] == {
+        "design": 1, "test": 1, "ops": 1, "dev": 5,
+    }
 
 
 def test_fixture_products_produce_different_plans() -> None:
