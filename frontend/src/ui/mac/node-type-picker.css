@@ -1,0 +1,159 @@
+/* 节点类型选择器（家族分组 + 搜索）。
+ * 前缀 mc-ntp- 跟同组件的 mc-nt- 区分开：前者是选择器外壳，后者是注册表行。
+ * 原生 <optgroup> 的菜单弹层由系统绘制，这里只负责触发框与提示。 */
+
+.mc-ntp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 12px;
+  border-bottom: 0.5px solid var(--mc-sep);
+}
+
+.mc-ntp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mc-ntp-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-ntp-count {
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-ntp-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+}
+
+.mc-ntp-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--mc-accent);
+}
+
+.mc-ntp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--mc-label);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.mc-ntp-search input:focus {
+  outline: none;
+}
+
+.mc-ntp-search input::placeholder {
+  color: var(--mc-label-3);
+}
+
+.mc-ntp-clear {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label-3);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mc-ntp-clear:hover {
+  color: var(--mc-label);
+}
+
+.mc-ntp-select {
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  color: var(--mc-label);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.mc-ntp-select:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--mc-accent);
+}
+
+.mc-ntp-select:disabled {
+  color: var(--mc-label-3);
+  cursor: default;
+}
+
+.mc-ntp-select optgroup {
+  color: var(--mc-label-3);
+  font-size: 11px;
+}
+
+.mc-ntp-select option {
+  color: var(--mc-label);
+  font-size: 12.5px;
+}
+
+.mc-ntp-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label-3);
+  font-size: 12px;
+}
+
+.mc-ntp-hint {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: var(--mc-label-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.mc-ntp-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mc-accent-soft);
+  color: var(--mc-danger);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.mc-ntp-key {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-ntp-sep {
+  color: var(--mc-sep-strong);
+}

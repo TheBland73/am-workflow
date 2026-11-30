@@ -1,0 +1,363 @@
+/* 团队配置面板：覆盖在编排工作台上，左表右体检。
+   宽度吃满视口但不贴边，面板内部自己滚动；画布在关闭后原样还在。 */
+
+.mc-pteam {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 28px clamp(16px, 3vw, 48px);
+  animation: mc-pteam-in 180ms var(--mc-ease);
+}
+
+@keyframes mc-pteam-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mc-pteam-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 18, 20, 0.28);
+  backdrop-filter: blur(2px);
+}
+
+.mc-pteam-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1280px, 100%);
+  min-height: 0;
+  background: var(--mc-bg-content);
+  border-radius: var(--mc-r-12);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 0 0 1px var(--mc-sep);
+  overflow: hidden;
+}
+
+/* ── head ─────────────────────────────────────────────────────────────── */
+.mc-pteam-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--mc-sep);
+  background: var(--mc-bg-window);
+}
+
+.mc-pteam-head-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.mc-pteam-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.mc-pteam-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--mc-label-3);
+}
+
+.mc-pteam-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-pteam-plan {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-pteam-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+.mc-pteam-score.is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-pteam-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.mc-pteam-copy {
+  min-width: 168px;
+}
+
+.mc-pteam-err {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 20px;
+  font-size: 12px;
+  color: var(--mc-danger);
+  background: color-mix(in srgb, var(--mc-danger) 8%, white);
+  border-bottom: 1px solid color-mix(in srgb, var(--mc-danger) 22%, transparent);
+}
+
+/* ── body ─────────────────────────────────────────────────────────────── */
+.mc-pteam-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  min-height: 0;
+  flex: 1;
+}
+
+.mc-pteam-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mc-pteam-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--mc-sep);
+  background: var(--mc-bg-window);
+}
+
+.mc-pteam-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+  text-transform: uppercase;
+}
+
+.mc-pteam-hint {
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 340px;
+}
+
+.mc-pteam-spacer {
+  flex: 1;
+}
+
+.mc-pteam-model {
+  min-width: 168px;
+}
+
+.mc-pteam-model.is-short {
+  min-width: 132px;
+}
+
+/* ── table ────────────────────────────────────────────────────────────── */
+.mc-pteam-tablewrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.mc-pteam-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.mc-pteam-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 7px 10px;
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-window);
+  border-bottom: 1px solid var(--mc-sep);
+  white-space: nowrap;
+}
+
+.mc-pteam-table tbody td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--mc-sep);
+  vertical-align: middle;
+}
+
+.mc-pteam-table tbody tr {
+  cursor: pointer;
+}
+
+.mc-pteam-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--mc-accent) 4%, transparent);
+}
+
+.mc-pteam-table tbody tr.is-on td {
+  background: color-mix(in srgb, var(--mc-accent) 9%, transparent);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-pteam-node {
+  min-width: 190px;
+  max-width: 260px;
+}
+
+.mc-pteam-node-name {
+  display: block;
+  font-weight: 550;
+  color: var(--mc-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-pteam-node-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-pteam-node-meta code {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--mc-bg-window);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+.mc-pteam-fam {
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label-2);
+}
+
+.mc-pteam-pin {
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--mc-warn);
+  background: color-mix(in srgb, var(--mc-warn) 12%, transparent);
+}
+
+.mc-pteam-saving {
+  color: var(--mc-accent);
+}
+
+.mc-pteam-effective {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--mc-label-3);
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-pteam-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--mc-label-3);
+  cursor: default;
+}
+
+/* ── family defaults ──────────────────────────────────────────────────── */
+.mc-pteam-families {
+  border-top: 1px solid var(--mc-sep);
+  padding: 10px 20px 14px;
+  background: var(--mc-bg-window);
+}
+
+.mc-pteam-families-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mc-label);
+  margin-bottom: 6px;
+}
+
+.mc-pteam-families-title span {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--mc-label-3);
+}
+
+.mc-pteam-family {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.mc-pteam-family-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 210px;
+  min-width: 0;
+}
+
+.mc-pteam-family-name b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mc-label);
+  flex: none;
+}
+
+.mc-pteam-family-name span {
+  font-size: 11px;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── right rail ───────────────────────────────────────────────────────── */
+.mc-pteam-right {
+  border-left: 1px solid var(--mc-sep);
+  background: var(--mc-bg-window);
+  padding: 14px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.mc-pteam-note {
+  margin: 12px 2px 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--mc-label-3);
+}

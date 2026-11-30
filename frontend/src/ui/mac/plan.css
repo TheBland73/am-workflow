@@ -1,0 +1,2176 @@
+/* Plan detail page — macOS / Anthropic paper. Every selector is namespaced
+   .mc-plan-* so this file can sit next to kit.css without colliding.
+   Layout: PageHeader / two columns (graph + lists | inspector 304px) / status bar.
+   No colour borders, no gradients, no decoration: only hairlines and type. */
+
+.mc-plan-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  padding: 10px;
+  background: var(--mc-bg-window);
+}
+
+/* ---------- 左栏：阶段 / 任务（在侧边栏与主区之间） ---------- */
+
+.mc-plan-rail {
+  width: 288px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+  /* 完成标记：一圈描边 + 被勾切出的缺口，勾越过环线；三种绿色共用同一个值 */
+  --mc-plan-done-fg: #2f8f57;
+  --mc-plan-doing-fg: #96700f;
+  --mc-plan-todo-fg: #b0453d;
+}
+
+.mc-plan-rail-head {
+  padding: 16px 16px 14px;
+}
+
+.mc-plan-rail-headrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mc-plan-rail-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mc-label);
+}
+
+.mc-plan-rail-pct {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-rail-pct.is-full {
+  color: var(--mc-plan-done-fg);
+}
+
+.mc-plan-rail-pct.is-part {
+  color: var(--mc-plan-doing-fg);
+}
+
+.mc-plan-rail-track {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.mc-plan-rail-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--mc-accent);
+  transition: width var(--mc-dur) var(--mc-ease);
+}
+
+.mc-plan-rail-meta {
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-plan-rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 8px 16px;
+}
+
+.mc-plan-rail-empty {
+  padding: 20px 14px;
+}
+
+.mc-plan-rail-group + .mc-plan-rail-group {
+  margin-top: 2px;
+}
+
+.mc-plan-rail-phase {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mc-label);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-plan-rail-phase:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.mc-plan-rail-phase svg {
+  flex: none;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-rail-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mc-label-1);
+}
+
+.mc-plan-rail-count {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-plan-rail-count.is-full {
+  color: var(--mc-plan-done-fg);
+}
+
+.mc-plan-rail-count.is-part {
+  color: var(--mc-plan-doing-fg);
+}
+
+.mc-plan-rail-count-pct {
+  color: inherit;
+}
+
+.mc-plan-rail-tasks {
+  margin: 4px 0 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mc-plan-rail-task {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.09);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    box-shadow var(--mc-dur-fast) var(--mc-ease),
+    background var(--mc-dur-fast) var(--mc-ease);
+}
+
+.mc-plan-rail-task:hover {
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18), var(--mc-shadow-1);
+}
+
+.mc-plan-rail-task.is-on {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--mc-accent);
+}
+
+/* 状态标记（SVG）：圆环 + 勾，中间镂空，不铺底色 */
+.mc-task-mark {
+  flex: none;
+  display: block;
+  overflow: visible;
+}
+
+.mc-task-mark.is-done {
+  color: var(--mc-plan-done-fg);
+}
+
+.mc-task-mark.is-doing {
+  color: var(--mc-plan-doing-fg);
+}
+
+.mc-task-mark.is-todo {
+  color: var(--mc-plan-todo-fg);
+}
+
+.mc-plan-rail-task-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mc-plan-rail-task.is-bad .mc-plan-rail-task-title {
+  color: var(--mc-danger);
+}
+
+.mc-plan-rail-task-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--mc-label);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mc-plan-rail-task-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-left {
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 18px;
+}
+
+
+/* ---------- page header ---------- */
+
+.mc-plan-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-plan-facts {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-facts > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.mc-plan-facts > span + span::before {
+  content: "·";
+  margin-right: 4px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-facts b {
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+/* ---------- section frame ---------- */
+
+.mc-plan-sec {
+  padding: 10px 16px 0;
+}
+
+.mc-plan-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 20px;
+  margin-bottom: 8px;
+}
+
+.mc-plan-sec-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-plan-sec-note {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-sec-more {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-plan-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-note.is-ok {
+  color: var(--mc-plan-done-fg);
+}
+
+.mc-plan-note.is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-plan-link {
+  font-size: 12px;
+  color: var(--mc-accent-text);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.mc-plan-link:hover {
+  text-decoration: underline;
+}
+
+.mc-plan-link:disabled {
+  color: var(--mc-label-3);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* ---------- error / generation strip ---------- */
+
+.mc-plan-errbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 16px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.03);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  word-break: break-word;
+}
+
+.mc-plan-errbar svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mc-danger);
+}
+
+.mc-plan-errbar b {
+  color: var(--mc-danger);
+  font-weight: 500;
+  margin-right: 4px;
+}
+
+.mc-plan-stream {
+  margin: 0 16px;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--mc-label-2);
+}
+
+/* ---------- graph canvas ---------- */
+
+.mc-plan-canvas {
+  margin: 0 16px;
+  border-radius: 8px;
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  overflow: auto;
+}
+
+.mc-plan-canvas.is-actual {
+  max-height: 460px;
+}
+
+.mc-plan-svg {
+  display: block;
+}
+
+.mc-plan-canvas.is-fit .mc-plan-svg {
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+}
+
+.mc-plan-col-title {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-col-count {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-col-rule {
+  stroke: var(--mc-sep);
+  stroke-width: 0.5;
+}
+
+.mc-plan-node {
+  cursor: pointer;
+}
+
+.mc-plan-node-body {
+  fill: var(--mc-bg-raised);
+  stroke: var(--mc-sep-strong);
+  stroke-width: 0.5;
+  transition: fill 120ms var(--mc-ease), stroke 120ms var(--mc-ease);
+}
+
+.mc-plan-node:hover .mc-plan-node-body {
+  fill: var(--mc-bg-content);
+  stroke: var(--mc-label-3);
+}
+
+.mc-plan-node.is-on .mc-plan-node-body {
+  fill: var(--mc-bg-content);
+  stroke: var(--mc-label);
+  stroke-width: 1;
+}
+
+.mc-plan-node-strip {
+  fill: var(--mc-idle);
+}
+
+.mc-plan-node-strip.is-ok {
+  fill: var(--mc-plan-done-fg);
+}
+
+.mc-plan-node-strip.is-bad {
+  fill: var(--mc-danger);
+}
+
+.mc-plan-node-strip.is-wait {
+  fill: var(--mc-warn);
+}
+
+.mc-plan-node-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  fill: var(--mc-label-2);
+}
+
+.mc-plan-node-title {
+  font-family: var(--mc-font);
+  font-size: 11.5px;
+  fill: var(--mc-label);
+}
+
+.mc-plan-node-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 9.5px;
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-node-meta.is-crit {
+  fill: var(--mc-label-2);
+  font-weight: 600;
+}
+
+.mc-plan-node-flag {
+  fill: var(--mc-danger);
+}
+
+.mc-plan-edge {
+  fill: none;
+  stroke: var(--mc-stop);
+  stroke-width: 1;
+}
+
+.mc-plan-edge.is-handoff {
+  stroke-dasharray: 3 3;
+}
+
+.mc-plan-edge.is-critical {
+  stroke: var(--mc-label-3);
+  stroke-width: 1.2;
+}
+
+.mc-plan-edge.is-bad {
+  stroke: var(--mc-danger);
+  stroke-dasharray: 2 2;
+}
+
+.mc-plan-edge.is-hot {
+  stroke: var(--mc-accent);
+  stroke-width: 1;
+  stroke-dasharray: none;
+  opacity: 0.55;
+}
+
+.mc-plan-arrow {
+  fill: var(--mc-stop);
+}
+
+.mc-plan-arrow.is-critical {
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-arrow.is-bad {
+  fill: var(--mc-danger);
+}
+
+.mc-plan-arrow.is-hot {
+  fill: var(--mc-accent);
+}
+
+.mc-plan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 2px 2px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mc-plan-legend i {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 1px solid currentColor;
+}
+
+.mc-plan-legend .is-handoff i {
+  border-top-style: dashed;
+}
+
+.mc-plan-legend .is-bad {
+  color: var(--mc-danger);
+}
+
+/* ---------- phase / task list ---------- */
+
+.mc-plan-groups {
+}
+
+.mc-plan-group + .mc-plan-group {
+  margin-top: 10px;
+}
+
+.mc-plan-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 2px 4px;
+}
+
+.mc-plan-group-index {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-group-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-plan-group-meta {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 74px 30px 12px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--mc-label);
+  /* 任务明细的行是可点选的（选中后编辑），没指针会被当成纯文本 */
+  cursor: pointer;
+}
+
+.mc-plan-row:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.mc-plan-row.is-on {
+  background: var(--mc-accent-soft);
+  box-shadow: none;
+}
+
+.mc-plan-row.is-on .mc-plan-row-title {
+  color: var(--mc-label);
+  font-weight: 500;
+}
+
+.mc-plan-row.is-on .mc-plan-row-uid {
+  color: var(--mc-accent-text);
+}
+
+.mc-plan-row-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-row.is-on .mc-plan-row-uid {
+  color: var(--mc-label);
+}
+
+.mc-plan-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.mc-plan-row-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+.mc-plan-row-pt {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+.mc-plan-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  justify-self: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--mc-stop);
+}
+
+.mc-plan-mark.is-bad {
+  background: var(--mc-danger);
+  box-shadow: none;
+}
+
+.mc-plan-mark.is-ok {
+  background: var(--mc-plan-done-fg);
+  box-shadow: none;
+}
+
+/* ---------- bottom: activity + snapshots ---------- */
+
+.mc-plan-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+  padding: 0 10px 10px;
+}
+
+.mc-plan-lower > section {
+  min-height: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep);
+  overflow: auto;
+}
+
+@media (max-width: 1180px) {
+  .mc-plan-lower {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+.mc-plan-act-row {
+  display: grid;
+  grid-template-columns: 62px 34px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 0;
+}
+
+.mc-plan-act-time {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-plan-act-kind {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-act-main {
+  min-width: 0;
+  display: block;
+}
+
+.mc-plan-act-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--mc-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-act-sub {
+  display: block;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-snap-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 46px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.mc-plan-snap-v {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-plan-snap-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-snap-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+}
+
+/* ---------- inspector ---------- */
+
+.mc-plan-insp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mc-plan-insp-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.mc-plan-insp-title {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-kicker {
+  display: block;
+  margin: 14px 0 4px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-desc {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mc-plan-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.mc-plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.05);
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-chip:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.mc-plan-chip.is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-plan-chip.is-static {
+  cursor: default;
+}
+
+.mc-plan-chip.is-static:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.mc-plan-acc {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mc-plan-acc li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 4px;
+  padding: 3px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-acc li::before {
+  content: attr(data-index);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+  padding-top: 2px;
+}
+
+.mc-plan-insp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.mc-plan-insp-actions .mc-btn.is-grow {
+  flex: 1;
+  justify-content: center;
+}
+
+.mc-plan-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+.mc-plan-section-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  padding: 4px 0;
+  text-align: left;
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-section-row.is-off {
+  color: var(--mc-label-3);
+}
+
+.mc-plan-section-row.is-on {
+  color: var(--mc-label);
+}
+
+.mc-plan-section-row.is-focus {
+  background: var(--mc-accent-soft);
+  color: var(--mc-label);
+}
+
+.mc-plan-section-line {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-section-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-section-count {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-error-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  padding: 5px 0;
+  text-align: left;
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-error-row:hover {
+  color: var(--mc-danger);
+}
+
+.mc-plan-error-code {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+/* ---------- sheets ---------- */
+
+.mc-plan-sheet-body {
+  display: block;
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+  padding: 2px 0 4px;
+}
+
+.mc-plan-sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.mc-plan-grow {
+  flex: 1;
+}
+
+.mc-plan-sheet-sub {
+  margin-left: 8px;
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-form {
+  display: grid;
+  gap: 10px;
+}
+
+.mc-plan-form-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.mc-plan-form-row.is-top {
+  align-items: start;
+}
+
+.mc-plan-form-label {
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mc-plan-form-grid > label {
+  display: block;
+  min-width: 0;
+}
+
+.mc-plan-form-grid .mc-plan-form-label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.mc-plan-input,
+.mc-plan-select {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-size: 12.5px;
+  color: var(--mc-label);
+}
+
+.mc-plan-input:disabled,
+.mc-plan-select:disabled {
+  color: var(--mc-label-3);
+  background: var(--mc-bg-sunken);
+}
+
+.mc-plan-textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-label);
+  resize: vertical;
+}
+
+.mc-plan-pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 300px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-check input {
+  accent-color: var(--mc-accent);
+}
+
+.mc-plan-sheet-err {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--mc-danger);
+}
+
+.mc-plan-danger {
+  color: var(--mc-danger);
+  font-size: 12.5px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.mc-plan-danger:disabled {
+  color: var(--mc-label-3);
+  cursor: default;
+}
+
+.mc-plan-build {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+/* ---------- empty / skeleton / status bar ---------- */
+
+.mc-plan-empty {
+  padding: 18px 0 10px;
+}
+
+.mc-plan-skel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.mc-plan-skel-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 74px;
+  gap: 10px;
+  align-items: center;
+}
+
+.mc-plan-foot {
+  height: 26px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: var(--mc-bg-window);
+  font-size: 12px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.mc-plan-foot-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mc-plan-foot code {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+@media (max-width: 1080px) {
+  .mc-plan-body {
+    flex-direction: column;
+  }
+
+  .mc-plan-side {
+    width: auto;
+    max-height: 320px;
+  }
+}
+
+/* ── 可编辑画布容器 ──────────────────────────────────────────────────── */
+.mc-plan-canvas-wrap {
+  height: clamp(520px, calc(100vh - 300px), 920px);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+}
+
+/* ── 图例条：左边家族、右边边类型开关，一行读完这张图的构成 ────────────── */
+.mc-plan-gbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 8px;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-gbar-title {
+  flex: none;
+  color: var(--mc-label);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mc-plan-gbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-plan-gbar-note {
+  color: var(--mc-label-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mc-plan-gbar-fam {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 5px 0 4px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.035);
+  color: var(--mc-label-2);
+  font-family: var(--mc-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.mc-plan-gbar-famdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.mc-plan-gbar-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.045);
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.mc-plan-gbar-kind:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--mc-label);
+}
+
+.mc-plan-gbar-kind.is-off {
+  opacity: 0.4;
+}
+
+/* 小短横 = 这条边在图里的线型提示（实线 / 虚线一眼对上） */
+.mc-plan-gbar-kinddot {
+  width: 9px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.mc-plan-gbar-count {
+  margin-left: auto;
+  color: var(--mc-label-3);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* 「Compile」：把编排重算成非串行的图，比旁边的次要按钮重半档 */
+.mc-plan-canvas-compile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 113, 227, 0.1);
+  color: var(--mc-accent);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.mc-plan-canvas-compile:hover {
+  background: rgba(0, 113, 227, 0.16);
+}
+
+.mc-plan-canvas-compile:disabled {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label-3);
+  cursor: default;
+}
+
+/* ── 节点设置：右侧检视器里的快速编辑 ────────────────────────────────── */
+.mc-plan-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+
+.mc-plan-quick-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-quick-row > span {
+  white-space: nowrap;
+}
+
+.mc-plan-quick-row .mc-plan-input,
+.mc-plan-quick-row .mc-plan-select {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+}
+
+.mc-plan-quick-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mc-plan-quick-pair .mc-plan-quick-row {
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+
+
+@media (max-width: 1280px) {
+  .mc-plan-rail {
+    width: 248px;
+  }
+}
+
+
+@media (max-width: 1040px) {
+  .mc-plan-rail {
+    display: none;
+  }
+}
+
+/* ---------- 窄屏：编辑抽屉从右侧滑出 ---------- */
+
+.mc-scrim.is-side {
+  place-items: stretch end;
+}
+
+.mc-sheet.is-side {
+  width: 460px;
+  max-width: 92vw;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.18);
+  animation: mc-drawer-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes mc-drawer-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0.5;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-sheet.is-side {
+    animation: none;
+  }
+}
+/* ------------------------------------------------------------------ */
+/* 视图切换条（取代原来「依赖图谱」那一行 section 头）                   */
+/* ------------------------------------------------------------------ */
+.mc-plan-viewbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--mc-bg-content);
+}
+
+.mc-plan-viewbar .mc-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  gap: 20px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 窄屏先收起右侧计数，别让页签文字折行 */
+@media (max-width: 1360px) {
+  .mc-plan-viewbar-meta .mc-plan-sec-note {
+    display: none;
+  }
+}
+
+.mc-plan-viewbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.mc-plan-sec.is-bare {
+  padding-top: 12px;
+}
+/* 粗颗粒视图内容少，别留一整屏空画布 */
+.mc-plan-canvas-wrap.is-compact {
+  height: clamp(260px, calc(100vh - 520px), 460px);
+}
+
+/* 运行叠加态：编排页顶部一条状态带，说明这张图现在跑的是哪个 run。
+   颜色沿用画布节点的状态色，避免同一状态在两处显示成两种颜色。 */
+.mc-plan-runbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 2px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-runbar-title {
+  font-family: var(--mc-font-mono);
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.mc-plan-runbar-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-runbar-tools {
+  display: flex;
+  gap: 12px;
+  flex: none;
+}
+
+.mc-plan-runbar.is-run {
+  background: #eaf3fe;
+  box-shadow: inset 0 0 0 1px #8fbdf0;
+}
+
+.mc-plan-runbar.is-wait {
+  background: #fdf3e0;
+  box-shadow: inset 0 0 0 1px #e0c07a;
+}
+
+.mc-plan-runbar.is-ok {
+  background: #e9f6ee;
+  box-shadow: inset 0 0 0 1px #8fcca8;
+}
+
+.mc-plan-runbar.is-bad {
+  background: #fdeceb;
+  box-shadow: inset 0 0 0 1px #e9a09a;
+}
+
+/* 团队条：页头与进度之间的一行常驻入口。视觉语言跟运行态条是同一套 ——
+   浅底 + 1px 内描边 + 12px 字，多出来的只有右侧那个选项按钮。
+   上边距比运行态条多几像素：它是常驻信息行，不是叠加在运行上的状态带。 */
+.mc-plan-teambar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin: 6px 10px 2px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-teambar-title {
+  flex: none;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.mc-plan-teambar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 团队名用等宽字体：和运行条里的 runId / 版本号同一层信息「这是哪个东西」 */
+.mc-plan-teambar-name {
+  flex: none;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mc-font-mono);
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+/* 未配置是「空状态」而不是数据，别让它比真名字还显眼 */
+.mc-plan-teambar-name.is-empty {
+  font-family: var(--mc-font);
+  font-weight: 500;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-teambar-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mc-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-plan-teambar-kv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  color: var(--mc-label);
+  font-weight: 500;
+}
+
+.mc-plan-teambar-key {
+  color: var(--mc-label-3);
+  font-weight: 400;
+}
+
+.mc-plan-teambar-flag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label-3);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.mc-plan-teambar-tools {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.mc-plan-teambar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.045);
+  color: var(--mc-label);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mc-plan-teambar-btn:hover,
+.mc-plan-teambar-btn[aria-expanded="true"] {
+  background: rgba(0, 0, 0, 0.085);
+}
+
+/* 浮层右对齐：按钮就贴在条的右端，往下展开才不会顶到右边界。
+   不开遮罩层 —— 菜单外面点一下只关菜单，画布照常响应自己的点击。 */
+.mc-plan-teambar-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 268px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.mc-plan-teambar-pophead {
+  padding: 3px 6px 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-teambar-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.mc-plan-teambar-item {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px 5px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-plan-teambar-item:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.mc-plan-teambar-item.is-on {
+  color: var(--mc-label);
+}
+
+.mc-plan-teambar-item.is-on .mc-plan-teambar-itemname {
+  font-weight: 600;
+}
+
+/* 只读计划的列表只是「我现在挂在哪个团队」，不接受换绑 */
+.mc-plan-teambar-item:disabled {
+  color: var(--mc-label-3);
+  cursor: default;
+}
+
+.mc-plan-teambar-tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mc-accent-text);
+}
+
+.mc-plan-teambar-itemname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-teambar-itemmeta {
+  flex: none;
+  color: var(--mc-label-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-plan-teambar-hint {
+  padding: 6px 7px;
+  color: var(--mc-label-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.mc-plan-teambar-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--mc-sep);
+}
+
+.mc-plan-teambar-act {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mc-label);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-plan-teambar-act:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+/* 沉浸：只把画布容器抬成覆盖层，PlanCanvas 实例不重挂，
+   所以平移/缩放与进行中的拖拽都不会丢。祖先链没有 transform，fixed 不会被裁。 */
+.mc-plan-canvas-wrap.is-full {
+  position: fixed;
+  inset: 10px;
+  z-index: 30;
+  height: auto;
+  border-radius: 14px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep-strong), 0 30px 70px rgba(0, 0, 0, 0.22);
+}
+
+.mc-plan-canvas-full {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mc-plan-canvas-full:hover {
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--mc-label);
+}
+
+.mc-plan-canvas-full[aria-pressed="true"] {
+  background: rgba(0, 113, 227, 0.12);
+  color: var(--mc-accent);
+}
+
+/* ------------------------------------------------------------------ */
+/* 任务内容版本：版本徽标 + 版本历史浮层                              */
+/* ------------------------------------------------------------------ */
+
+/* 徽标：小、灰、等宽。它是任务内容的次级信息，视线优先级必须低于标题。 */
+.mc-task-ver-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--mc-r-4);
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--mc-label-3);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mc-task-ver-badge:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--mc-label);
+}
+
+.mc-task-ver-badge:focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 1px;
+}
+
+/* 只读场景（浮层列表里的版本号）不该看起来能点 */
+.mc-task-ver-badge.is-static {
+  cursor: default;
+}
+
+.mc-task-ver-badge.is-static:hover {
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--mc-label-3);
+}
+
+/* 左栏卡片：uid · 角色 和版本号同一行，长 uid 先截断，徽标永远不被挤掉 */
+.mc-task-ver-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mc-task-ver-meta > .mc-plan-rail-task-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 浮层：左边版本列表，右边该版正文 */
+.mc-task-ver {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 220px;
+}
+
+.mc-task-ver-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(100vh - 300px);
+  padding-right: 12px;
+  border-right: 1px solid rgba(0, 0, 0, 0.07);
+  overflow: auto;
+}
+
+.mc-task-ver-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 7px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--mc-label-2);
+}
+
+.mc-task-ver-item:hover {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.mc-task-ver-item.is-on {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--mc-label);
+}
+
+.mc-task-ver-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mc-task-ver-by {
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-task-ver-when {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-task-ver-note {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-task-ver-body {
+  min-width: 0;
+  max-height: calc(100vh - 300px);
+  overflow: auto;
+}
+
+.mc-task-ver-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.mc-task-ver-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+/* 一句差异说明：不抢眼，但要能读 */
+.mc-task-ver-diff {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+}
+
+.mc-task-ver-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+  margin-top: 4px;
+}
+
+.mc-task-ver-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mc-task-ver-blank {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+.mc-task-ver-blank.is-bad {
+  color: var(--mc-plan-todo-fg);
+}
+
+/* ---------- 节点面板（点节点卡后看任务集） ---------- */
+.mc-node-panel { display: flex; flex-direction: column; gap: 10px; }
+.mc-node-panel-bar { display: flex; align-items: center; gap: 8px; }
+.mc-node-name-input {
+  flex: 0 1 260px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--mc-label);
+  background: var(--mc-bg-content);
+  border: none;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--mc-sep-strong);
+}
+.mc-node-name-input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--mc-accent); }
+.mc-node-panel-hint { font-size: 11px; color: var(--mc-label-3); }
+.mc-node-panel-empty { margin: 0; padding: 14px 2px; font-size: 12.5px; color: var(--mc-label-2); }
+.mc-node-task-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.mc-node-task-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.mc-node-task-row:hover { background: rgba(0, 0, 0, 0.045); }
+.mc-node-task-title { font-size: 13px; color: var(--mc-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-node-task-meta { font-size: 11px; color: var(--mc-label-3); font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------------ */
+/* 节点资源分配抽屉（停靠式，不盖画布）                                  */
+/* ------------------------------------------------------------------ */
+.mc-assign-dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 400px;
+  min-width: 380px;
+  max-width: 420px;
+  min-height: 0;
+  margin-left: 10px;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+  animation: mc-assign-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes mc-assign-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.mc-assign-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 14px 10px;
+  box-shadow: inset 0 -1px 0 var(--mc-sep);
+}
+
+.mc-assign-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-assign-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mc-label);
+}
+
+.mc-assign-sub {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-assign-sub i {
+  margin: 0 5px;
+  font-style: normal;
+}
+
+.mc-assign-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.mc-assign-field {
+  display: grid;
+  gap: 4px;
+}
+
+.mc-assign-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mc-label-3);
+  word-break: break-word;
+}
+
+.mc-assign-empty {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: var(--mc-bg-sunken);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--mc-label-2);
+}
+
+.mc-assign-foot {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  box-shadow: inset 0 1px 0 var(--mc-sep);
+}
+
+.mc-assign-hetero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--mc-bg-sunken);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  color: var(--mc-label-2);
+  cursor: pointer;
+}
+
+.mc-assign-hetero:hover {
+  color: var(--mc-label);
+}
+
+.mc-assign-hetero.is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-assign-hetero i {
+  font-style: normal;
+  color: var(--mc-label-3);
+}
+
+.mc-assign-hetero-score {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-assign-hetero-go {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-assign-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .mc-assign-dock {
+    width: 380px;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-assign-dock {
+    animation: none;
+  }
+}

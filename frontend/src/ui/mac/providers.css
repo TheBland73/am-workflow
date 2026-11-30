@@ -1,0 +1,793 @@
+/* 供应商/模型 与 角色模板两页 —— 纸面清单 + 检视器。
+   只读 tokens.css 的变量，不依赖 runs.css / run.css；
+   所有类名以 .mc-prov- 开头，控件覆盖用 .mc-root 提高优先级。 */
+
+/* ── 页头工具条 ─────────────────────────────────────────────────── */
+.mc-prov-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── 左栏：供应商清单 ───────────────────────────────────────────── */
+.mc-prov-left {
+  width: 296px;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+}
+
+.mc-prov-left-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+.mc-prov-cols {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 78px 30px;
+  gap: 8px;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-content);
+}
+
+.mc-prov-cols > .is-num {
+  text-align: right;
+}
+
+.mc-prov-rows {
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.mc-prov-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 78px 30px;
+  gap: 8px;
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  cursor: default;
+  user-select: none;
+  transition: background 120ms var(--mc-ease);
+}
+
+.mc-prov-row:hover {
+  background: rgba(115, 114, 108, 0.08);
+}
+
+.mc-prov-row.is-on,
+.mc-prov-row.is-on:hover {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-prov-dotcell {
+  display: grid;
+  place-items: center;
+}
+
+.mc-prov-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mc-prov-row-name {
+  font-size: 13.5px;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-row.is-on .mc-prov-row-name {
+  font-weight: 500;
+}
+
+.mc-prov-row-type {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-row.is-on .mc-prov-row-type {
+  color: var(--mc-accent-text);
+}
+
+.mc-prov-num {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+/* ── 右栏：供应商详情 ───────────────────────────────────────────── */
+.mc-prov-detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+}
+
+.mc-prov-dhead {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px 10px;
+}
+
+.mc-prov-dtitle {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mc-prov-dname {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mc-prov-dname > b {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-dsub {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 3px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-prov-facts .is-off {
+  color: var(--mc-warn);
+}
+
+.mc-prov-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── 模型清单 ───────────────────────────────────────────────────── */
+.mc-prov-mtools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px 6px;
+}
+
+.mc-prov-mtools > .mc-section {
+  margin: 0;
+}
+
+.mc-prov-models {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.mc-prov-mcols,
+.mc-prov-mrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 58px 58px 132px;
+  gap: 10px;
+  align-items: center;
+  padding: 0 14px;
+}
+
+.mc-prov-mcols {
+  height: 24px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-content);
+}
+
+.mc-prov-mcols > .is-num,
+.mc-prov-mrow > .mc-prov-num {
+  text-align: right;
+}
+
+.mc-prov-mrow {
+  height: 34px;
+  cursor: default;
+  user-select: none;
+  transition: background 120ms var(--mc-ease);
+}
+
+.mc-prov-mrow:hover {
+  background: rgba(115, 114, 108, 0.08);
+}
+
+.mc-prov-mrow.is-on,
+.mc-prov-mrow.is-on:hover {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-prov-model {
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-display {
+  font-size: 13px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-mrow.is-on .mc-prov-display {
+  color: var(--mc-label);
+}
+
+.mc-prov-capwrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+/* ── 四态：骨架 / 错误 / 空 / 无匹配 ────────────────────────────── */
+.mc-prov-skel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 50px;
+  gap: 10px;
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+}
+
+.mc-prov-skel-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 58px 58px;
+  gap: 10px;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+}
+
+.mc-prov-error {
+  margin: 16px;
+  padding: 12px 14px;
+  border-radius: var(--mc-r-10);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: rgba(178, 58, 46, 0.06);
+}
+
+.mc-prov-error > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mc-danger);
+}
+
+.mc-prov-error b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.mc-prov-error span {
+  font-size: 13px;
+  color: var(--mc-label-2);
+  word-break: break-word;
+}
+
+.mc-prov-error .mc-btn {
+  margin-top: 8px;
+}
+
+.mc-prov-error-page {
+  margin: auto;
+  max-width: 460px;
+}
+
+.mc-prov-emptywrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 26px 18px;
+  text-align: center;
+}
+
+.mc-prov-emptywrap .mc-empty {
+  height: auto;
+  padding: 0;
+}
+
+.mc-scroll > .mc-prov-emptywrap {
+  min-height: 100%;
+}
+
+.mc-prov-emptyacts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 供应商下没有模型时：自动读远程列表的那一条 */
+.mc-prov-discovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--mc-r-6);
+  background: rgba(115, 114, 108, 0.09);
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  text-align: left;
+}
+
+.mc-prov-discovery.is-bad {
+  color: var(--mc-danger);
+}
+
+/* ── 检视器 ─────────────────────────────────────────────────────── */
+.mc-prov-insp-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mc-prov-insp-head > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-prov-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.mc-prov-actions-row {
+  display: flex;
+  gap: 6px;
+}
+
+.mc-prov-actions-row > .mc-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.mc-prov-chipwrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mc-btn.is-danger {
+  color: var(--mc-danger);
+}
+
+.mc-btn.is-danger:hover {
+  color: var(--mc-danger);
+  background: #fff;
+}
+
+/* ── 弹层表单 ───────────────────────────────────────────────────── */
+.mc-prov-sheet-sub {
+  margin-top: 3px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-prov-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mc-prov-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.mc-prov-fields.is-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.mc-prov-block {
+  min-width: 0;
+}
+
+.mc-prov-selectwrap {
+  position: relative;
+}
+
+.mc-prov-selectwrap::after {
+  content: "";
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid var(--mc-label-3);
+  transform: translateY(-30%);
+  pointer-events: none;
+}
+
+.mc-root .mc-prov-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 30px;
+  padding: 0 22px 0 9px;
+  font-size: 13.5px;
+  color: var(--mc-label);
+  background: var(--mc-bg-raised);
+}
+
+.mc-root .mc-prov-textarea {
+  font-family: var(--mc-font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  min-height: 240px;
+  resize: vertical;
+}
+
+.mc-prov-toggle {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  flex: none;
+  border-radius: 999px;
+  background: rgba(115, 114, 108, 0.35);
+  transition: background 120ms var(--mc-ease);
+}
+
+.mc-prov-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(31, 30, 29, 0.18);
+  transition: transform 120ms var(--mc-ease);
+}
+
+.mc-prov-toggle.is-on {
+  background: var(--mc-accent);
+}
+
+.mc-prov-toggle.is-on::after {
+  transform: translateX(13px);
+}
+
+.mc-prov-switchrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--mc-label-2);
+}
+
+.mc-prov-switchrow > span {
+  flex: 1;
+}
+
+/* 勾选列表（拉取模型 / 绑定默认模型） */
+.mc-prov-list {
+  max-height: 300px;
+  overflow: auto;
+  border-radius: var(--mc-r-6);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+}
+
+.mc-prov-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 13px;
+  cursor: default;
+}
+
+.mc-prov-pick:last-child {
+  box-shadow: none;
+}
+
+.mc-prov-pick:hover {
+  background: rgba(115, 114, 108, 0.08);
+}
+
+.mc-prov-pick > input {
+  margin: 0;
+  accent-color: var(--mc-accent);
+}
+
+.mc-prov-pick-name {
+  min-width: 0;
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-prov-pick-meta {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-prov-pick.is-off {
+  opacity: 0.55;
+}
+
+.mc-prov-pick.is-on {
+  background: var(--mc-accent-soft);
+}
+
+/* ── 提示词两行截断 + 全文 ──────────────────────────────────────── */
+.mc-prov-prompt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.mc-prov-prompt:hover {
+  color: var(--mc-label);
+}
+
+.mc-prov-prompt-full {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--mc-r-6);
+  background: rgba(20, 20, 19, 0.04);
+  font-family: var(--mc-font-mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--mc-label);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 52vh;
+  overflow: auto;
+}
+
+.mc-prov-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+.mc-prov-quick:hover {
+  color: var(--mc-accent-text);
+}
+
+/* ── 角色模板清单 ───────────────────────────────────────────────── */
+.mc-prov-tcols,
+.mc-prov-trow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px 46px 84px minmax(0, 1fr) 36px;
+  gap: 10px;
+  align-items: center;
+  padding: 0 14px;
+}
+
+.mc-prov-tcols {
+  height: 24px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-content);
+}
+
+.mc-prov-tcols > .is-num {
+  text-align: right;
+}
+
+.mc-prov-trow {
+  height: 36px;
+  cursor: default;
+  user-select: none;
+  transition: background 120ms var(--mc-ease);
+}
+
+.mc-prov-trow:hover {
+  background: rgba(115, 114, 108, 0.08);
+}
+
+.mc-prov-trow.is-on,
+.mc-prov-trow.is-on:hover {
+  background: var(--mc-accent-soft);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-prov-tname {
+  min-width: 0;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-tname > em {
+  font-style: normal;
+  margin-left: 6px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--mc-label-3);
+}
+
+.mc-prov-trow.is-on .mc-prov-tname {
+  font-weight: 500;
+}
+
+.mc-prov-tscope,
+.mc-prov-tmodel {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-prov-tmodel.is-off {
+  color: var(--mc-label-3);
+}
+
+.mc-prov-ttools {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  color: var(--mc-label-3);
+}
+
+.mc-prov-tsteps {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+/* ── 底部状态条 ─────────────────────────────────────────────────── */
+.mc-prov-foot {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--mc-label-3);
+  background: var(--mc-bg-content);
+  white-space: nowrap;
+}
+
+.mc-prov-foot b {
+  font-weight: 500;
+  color: var(--mc-label-2);
+}
+
+.mc-prov-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mc-prov-foot .is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-prov-foot .is-ok {
+  color: var(--mc-ok);
+}

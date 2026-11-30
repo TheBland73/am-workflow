@@ -1,0 +1,338 @@
+/* 节点类型注册表页面的样式：只用 tokens 变量，避免与 providers.css 的表格耦合。 */
+
+.mc-nt-list {
+  padding: 8px 10px 14px;
+}
+
+.mc-nt-group + .mc-nt-group {
+  margin-top: 14px;
+}
+
+.mc-nt-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mc-label-3);
+  letter-spacing: 0.04em;
+}
+
+.mc-nt-group-count {
+  font-family: var(--mc-font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
+.mc-nt-row {
+  display: grid;
+  /* 预览卡 · 文案 · 标签：预览卡定宽，文案吃剩下的宽度 */
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: default;
+}
+
+.mc-nt-row:hover {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.mc-nt-row.is-on {
+  background: rgba(0, 113, 227, 0.09);
+  box-shadow: inset 2px 0 0 var(--mc-accent);
+}
+
+.mc-nt-row.is-off .mc-nt-name {
+  color: var(--mc-label-3);
+}
+
+/* ── 设计 UI 预览卡 ────────────────────────────────────────────────────
+   与 plan-canvas.css 的 .pc-node 同构：8px 圆角、1.25px inset 描边、家族色 chip + 大写小标、
+   12px 标题。尺寸缩到 158×58（inline 卡）与更小的 compact，颜色全部由 node-preview.tsx
+   用内联 style 注入（家族色是运行时对象），这里只管几何与字级。 */
+.mc-nt-preview {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  width: 158px;
+  min-height: 58px;
+  padding: 6px 9px 7px;
+  border-radius: 8px;
+  user-select: none;
+  /* 纯展示：不抢行点击、不可聚焦 */
+  pointer-events: none;
+}
+
+.mc-nt-preview.is-compact {
+  width: 118px;
+  min-height: 44px;
+  gap: 2px;
+  padding: 5px 7px;
+}
+
+.mc-nt-preview-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mc-nt-preview-chip {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+}
+
+.mc-nt-preview.is-compact .mc-nt-preview-chip {
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+}
+
+.mc-nt-preview-tag {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-nt-preview.is-compact .mc-nt-preview-tag {
+  font-size: 8.5px;
+}
+
+.mc-nt-preview-name {
+  font-size: 11.5px;
+  line-height: 1.25;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-nt-preview.is-compact .mc-nt-preview-name {
+  font-size: 10.5px;
+}
+
+/* 停用的类型：整张卡跟着行一起褪色，但保留家族色相 */
+.mc-nt-row.is-off .mc-nt-preview {
+  opacity: 0.55;
+}
+
+/* 详情区顶部的大卡：宽度吃满侧栏，字号抬一级 */
+.mc-nt-insp-preview {
+  margin: 2px 0 12px;
+}
+
+.mc-nt-insp-preview .mc-nt-preview {
+  width: 100%;
+  min-height: 68px;
+  gap: 4px;
+  padding: 9px 12px 10px;
+}
+
+.mc-nt-insp-preview .mc-nt-preview-chip {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.mc-nt-insp-preview .mc-nt-preview-tag {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.mc-nt-insp-preview .mc-nt-preview-name {
+  font-size: 12.5px;
+}
+
+.mc-nt-main {
+  min-width: 0;
+}
+
+.mc-nt-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mc-label);
+}
+
+.mc-nt-key {
+  font-family: var(--mc-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-nt-desc {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--mc-label-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-nt-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.mc-nt-chip {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+  background: rgba(0, 0, 0, 0.05);
+  white-space: nowrap;
+}
+
+.mc-nt-chip.is-custom {
+  color: #08529f;
+  background: rgba(0, 113, 227, 0.1);
+}
+
+.mc-nt-chip.is-off {
+  color: #971b14;
+  background: rgba(255, 59, 48, 0.1);
+}
+
+.mc-nt-portlist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.mc-nt-port {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--mc-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  color: var(--mc-label-2);
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+.mc-nt-form {
+  display: grid;
+  gap: 10px;
+}
+
+.mc-nt-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.mc-nt-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mc-nt-field > label {
+  font-size: 11px;
+  color: var(--mc-label-3);
+}
+
+.mc-nt-input,
+.mc-nt-select,
+.mc-nt-textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--mc-label);
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  font-family: inherit;
+}
+
+.mc-nt-textarea {
+  min-height: 62px;
+  resize: vertical;
+}
+
+.mc-nt-input:focus,
+.mc-nt-select:focus,
+.mc-nt-textarea:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--mc-accent);
+}
+
+.mc-nt-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--mc-label-3);
+}
+
+.mc-nt-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.mc-nt-rowitem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 92px 30px;
+  gap: 6px;
+  align-items: center;
+}
+
+.mc-nt-rows.is-field .mc-nt-rowitem {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 92px minmax(0, 1fr) 30px;
+}
+
+.mc-nt-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--mc-label-3);
+  background: transparent;
+  cursor: pointer;
+}
+
+.mc-nt-del:hover {
+  color: #c02a20;
+  background: rgba(255, 59, 48, 0.1);
+}
+
+.mc-nt-flagline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+  cursor: pointer;
+}
+
+.mc-nt-hintline {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--mc-label-3);
+}
