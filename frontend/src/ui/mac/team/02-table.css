@@ -1,0 +1,369 @@
+/* 成员表格、行操作、页脚与错误 */
+
+.mc-team-dhead {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px 9px;
+  border-bottom: 0.5px solid var(--mc-sep);
+}
+
+.mc-team-dhead-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mc-team-name {
+  width: 100%;
+  max-width: 420px;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mc-label);
+}
+
+.mc-team-name:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.mc-team-name:focus {
+  outline: none;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-accent), 0 0 0 4px var(--mc-accent-soft);
+}
+
+.mc-team-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-team-dacts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.mc-team-dacts .mc-seg {
+  height: 26px;
+}
+
+.mc-team-dacts .mc-seg-item {
+  height: 20px;
+}
+
+.mc-team-dacts .mc-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.mc-team-tablewrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.mc-team-table {
+  width: 100%;
+  min-width: 1022px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.mc-team-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--mc-bg-content);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--mc-label-3);
+}
+
+.mc-team-table th.is-num,
+.mc-team-table td.is-num {
+  text-align: right;
+}
+
+.mc-team-table th.is-action,
+.mc-team-table td.is-action {
+  padding: 0;
+  text-align: center;
+}
+
+.mc-team-table tbody td {
+  height: 40px;
+  padding: 0 6px;
+  border-top: 0.5px solid var(--mc-sep);
+  vertical-align: middle;
+}
+
+.mc-team-table tbody tr:hover td {
+  background: rgba(115, 114, 108, 0.05);
+}
+
+.mc-team-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mc-team-node {
+  font-size: 12.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-team-node-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mc-label-3);
+}
+
+.mc-team-role {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mc-label-2);
+}
+
+.mc-team-table .mc-chip {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.mc-team-table td.is-action .mc-iconbtn {
+  width: 24px;
+  height: 24px;
+  margin: 0 auto;
+}
+
+/* antd controls inside the grid, kept at Mac density */
+
+.mc-team-select,
+.mc-team-input {
+  width: 100%;
+  font-size: 11.5px;
+}
+
+.mc-team-table .ant-select,
+.mc-team-table .ant-input-number {
+  width: 100%;
+  font-size: 11.5px;
+}
+
+.mc-team-table .ant-select-selector {
+  height: 24px !important;
+  padding: 0 5px !important;
+  border-radius: 5px;
+}
+
+.mc-team-table .ant-select-selection-item,
+.mc-team-table .ant-select-selection-placeholder {
+  line-height: 22px !important;
+  font-size: 11.5px;
+}
+
+.mc-team-table .ant-select-selection-search-input {
+  font-size: 11.5px;
+}
+
+.mc-team-table .ant-select-arrow {
+  inset-inline-end: 5px;
+  font-size: 9px;
+}
+
+.mc-team-table .ant-input-number-input {
+  height: 22px;
+  padding: 0 5px;
+  font-size: 11.5px;
+}
+
+.mc-team-table td.is-num .ant-input-number-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-team-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.mc-team-notes {
+  flex: none;
+  padding: 7px 12px;
+  border-top: 0.5px solid var(--mc-sep);
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-team-skelhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 0.5px solid var(--mc-sep);
+}
+
+.mc-team-skelrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  border-top: 0.5px solid var(--mc-sep);
+}
+
+.mc-team-errorwrap {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.mc-team-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 440px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 59, 48, 0.07);
+  color: var(--mc-danger);
+  font-size: 13px;
+}
+
+.mc-team-error b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mc-team-error span {
+  display: block;
+  margin-top: 2px;
+  color: var(--mc-label-2);
+  word-break: break-word;
+}
+
+.mc-team-erroracts {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mc-team-left .mc-team-errorwrap {
+  padding: 14px 12px;
+}
+
+.mc-team-left .mc-team-error {
+  padding: 10px 11px;
+  font-size: 12px;
+}
+
+/* ── sheets ───────────────────────────────────────────────────────────── */
+
+.mc-team-sheetbody {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  max-height: min(62vh, 520px);
+  overflow: auto;
+}
+
+.mc-team-sheet-sub {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-team-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mc-team-planstate {
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+.mc-team-planselect {
+  width: 100%;
+}
+
+.mc-team-check.ant-checkbox-wrapper {
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+/* ── status bar ───────────────────────────────────────────────────────── */
+
+.mc-team-foot {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--mc-bg-content);
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--mc-label-3);
+}
+
+.mc-team-foot b {
+  font-weight: 500;
+  color: var(--mc-label-2);
+}
+
+.mc-team-foot-right {
+  color: var(--mc-label-3);
+}
