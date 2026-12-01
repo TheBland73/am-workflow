@@ -58,3 +58,5 @@ structure-audit.json
 
 # 清理备份（本地可回滚，不入库）
 _bak/
+.mypy_cache/
+.import_linter_cache/
