@@ -215,7 +215,7 @@ flowchart LR
 | --- | --- | --- |
 | 接入层 | REST + SSE + 前端静态托管 + SPA 深链接回退 | [`app/main.py`](backend/app/main.py) · [`app/api/`](backend/app/api) |
 | 编排层 | 调度循环、并发闸门、重试与超时、门禁、恢复、指标 | [`engine/orchestrator.py`](backend/app/engine/orchestrator.py) · [`engine/gates.py`](backend/app/engine/gates.py) |
-| 执行层 | 节点类型分发、上下文装配、工具执行、工件读写、评审 | [`engine/runners.py`](backend/app/engine/runners.py) · [`engine/context.py`](backend/app/engine/context.py) · [`tools/registry.py`](backend/app/tools/registry.py) |
+| 执行层 | 节点类型分发、上下文装配、工具执行、工件读写、评审 | [`engine/runners.py`](backend/app/engine/runners.py) · [`engine/context.py`](backend/app/engine/context.py) · [`tools/registry.py`](backend/app/toolkit/registry.py) |
 | 模型层 | 协议适配、并发限流、模型发现与连通性测试、密钥解密 | [`models/pool.py`](backend/app/llm/pool.py) · [`models/providers/`](backend/app/llm/providers) |
 | 持久层 | 29 张表（运行 / 节点 / attempt / 事件 / 工件 / 门 / 任务 / 计划 / 快照 / 记忆 / 会议 5 张 / 会话 2 张 / 供应商 / 模型 / 角色 / 消息 / 工作流） | [`db/models.py`](backend/app/db/models.py) · [`db/base.py`](backend/app/db/base.py) |
 | 会议层 | Run DAG 内的节点执行器：三种协议、议点账本、确认点、人工插话、会话压缩 | [`meeting/runner.py`](backend/app/meeting/runner.py) · [`meeting/protocols/`](backend/app/meeting/protocols) · [`conversation/compact.py`](backend/app/conversation/compact.py) |
