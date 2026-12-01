@@ -48,7 +48,7 @@ docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 | --- | --- | --- | --- |
 | **P0 止血** | 基线提交、分支收敛、脏数据清理、文档重置、结构审计入 CI | `git status` 干净、单主干、审计脚本可跑 | **已完成**（`3ffe22b`、ADR 0001、本文档） |
 | **P1 改名与边界** | `app/models`→`llm`；`app/tools`→`toolkit`；`agents/templates/roles.py` 并入 `engine/roles/`；`db/models.py` 按域拆；给 `lint-imports` 加最小 3 条约束 | 三个命名撞车消失；`db/models.py` < 200 行/文件 | **进行中**：两个大文件拆分已完成（`handlers/gates.py`→9 文件 `3f75d32`、`plan_generation.py`→7 文件 `8451ba5`）；`app/models`→`app/llm` 已完成（35 个文件 74 处 import 改写）；`app/tools`→`app/toolkit` 已完成（6 个文件 6 处 import 改写）；`agents/templates/roles.py` 已并入 `engine/roles/seed.py`（2 个 import 改写，`app/agents/` 整包删除）；`db/models.py` 已拆成 9 个模块的包（718 → 最大 154 行，P1 全部完成） |
-| **P2 摘 planning** | `planner.py` / `plan_compile.py` 纯函数化（不碰 DB/IO），输出 `GraphSpec` | 可在无 DB 环境下单测；现有测试文件一个不改 | 进行中：`plan_compile` 已拆成 `plan_graph.py`（纯）+ 适配层，图声明导出为 `engine/graph_spec.py`（字段与契约 `GraphSpec` 对齐，用 ast 校验）；`planner.py` 未做 |
+| **P2 摘 planning** | `planner.py` / `plan_compile.py` 纯函数化（不碰 DB/IO），输出 `GraphSpec` | 可在无 DB 环境下单测；现有测试文件一个不改 | 进行中：`plan_compile` 已拆成 `plan_graph.py`（纯）+ 适配层，图声明导出为 `engine/graph_spec.py`（字段与契约 `GraphSpec` 对齐，用 ast 校验）；`meeting/protocols/discussion.py`（1406）已拆成 6 文件包（最大 557）；`planner.py` 未做 |
 | **P3 文档即事实源** | `artifacts/store.py` 收口为唯一写者 `DocStore`，实现 `DocOp`；`task.md` 可全量重建 | 重建 diff = 0；前端改图只发命令不改正文 | 未开始（ADR 0003 待写） |
 | **P4 抽 use-case** | `api/*` 里的业务下沉到 `domains/*/service.py`；路由变成薄层 | 每个路由函数 ≤ 60 行；OpenAPI 快照比对无差异 | 未开始 |
 | **P5 换芯** | 接入 `LangGraphHarness`（当前是抛错的占位） | ADR 0002 的三项前置齐备 + 3 条黄金用例全绿 | 未开始 |
