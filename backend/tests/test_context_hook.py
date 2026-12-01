@@ -19,8 +19,8 @@ from app.engine import agent_loop, events
 from app.engine.agent_loop import run_agent
 from app.engine.templates import seed_defaults
 from app.engine.usage import BudgetExceeded
-from app.models.budget import ContextBudget
-from app.models.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
+from app.llm.budget import ContextBudget
+from app.llm.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
 from app.tools.registry import Toolbox
 
 # 窗口 1200、输出上限 256：可用窗口取下限 1024 个 token，压缩阈值是它的 80%。

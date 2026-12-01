@@ -20,8 +20,8 @@ from app.engine.planner import (  # noqa: F401 - task_bounds 仅重导出
     task_bounds,
     validate_plan,
 )
-from app.models.pool import pool
-from app.models.types import GenParams, Message, ProviderError  # noqa: F401 - GenParams/Message 仅重导出
+from app.llm.pool import pool
+from app.llm.types import GenParams, Message, ProviderError  # noqa: F401 - GenParams/Message 仅重导出
 
 from . import chunking, errors, json_parse, llm_calls, prompts, tasks  # noqa: F401
 from .chunking import (  # noqa: F401

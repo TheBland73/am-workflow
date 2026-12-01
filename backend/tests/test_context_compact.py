@@ -14,10 +14,10 @@ from app.conversation.compact import compact_messages, needs_compaction
 from app.conversation.policy import ContextPolicy
 from app.db.base import init_db, session_scope
 from app.db.models import ModelEntry, Node, NodeAttempt, ProviderConfig, Run, Workflow
-from app.models.budget import estimate_tokens
-from app.models.pool import ModelInfo, pool
-from app.models.providers.openai_chat import OpenAIChatAdapter
-from app.models.types import Message, ToolCall
+from app.llm.budget import estimate_tokens
+from app.llm.pool import ModelInfo, pool
+from app.llm.providers.openai_chat import OpenAIChatAdapter
+from app.llm.types import Message, ToolCall
 
 POLICY = ContextPolicy(compact_at=0.8, compact_to=0.5, keep_recent=2)
 
@@ -500,7 +500,7 @@ def test_maybe_compact_summarizes_with_the_same_model_when_no_summarizer_is_give
 
 def test_compact_chunk_size_follows_the_caller_budget() -> None:
     """分块大小按调用方（摘要器）的预算收小：每块都在它装得下的范围内。"""
-    from app.models.types import Message
+    from app.llm.types import Message
 
     calls: list[str] = []
 

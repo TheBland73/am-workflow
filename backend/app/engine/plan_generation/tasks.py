@@ -5,7 +5,7 @@ import logging
 
 from app.engine.plan_bus import plan_bus
 from app.engine.planner import extract_sections, task_bounds
-from app.models.types import Message
+from app.llm.types import Message
 
 from .chunking import (
     _chunk_prompt,

@@ -1,7 +1,7 @@
 """上下文组装与预算截断（模型接入配置设计 §6）。"""
 from __future__ import annotations
 
-from app.models.budget import ContextBudget, estimate_tokens, truncate_to_tokens
+from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 
 PLATFORM_RULES = """你是 AM-Workflow 多智能体研发工作流中的角色 Agent。
 

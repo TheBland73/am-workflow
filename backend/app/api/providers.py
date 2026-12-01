@@ -7,10 +7,10 @@ from sqlalchemy import func
 from app.api.schemas import ModelImportIn, ProviderIn, ProviderPatch
 from app.db.base import session_scope
 from app.db.models import ModelEntry, ProviderConfig
-from app.models.crypto import decrypt_key, encrypt_key, mask_key
-from app.models.pool import pool
-from app.models.providers.presets import PRESETS
-from app.models.types import ProviderError
+from app.llm.crypto import decrypt_key, encrypt_key, mask_key
+from app.llm.pool import pool
+from app.llm.providers.presets import PRESETS
+from app.llm.types import ProviderError
 
 router = APIRouter(tags=["providers"])
 
