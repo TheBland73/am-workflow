@@ -13,10 +13,13 @@
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.db.models import Plan, PlanEdge, PlanNode, PlanTask
 from app.engine import plan_nodes as node_layer
+from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, to_graph_spec
 from app.engine.plan_graph import (
     COLUMN_WIDTH,
     EDGE_KINDS,
@@ -35,6 +38,7 @@ from app.engine.plan_graph import (
     Edge,
     EdgeState,
     NodeState,
+    PlannedGraph,
     TaskState,
     find_cycle,
     plan_graph,
@@ -58,8 +62,11 @@ __all__ = [
     "Edge",
     "GraphEdgeError",
     "compile_plan",
+    "graph_spec",
     "validate_edge",
 ]
+
+log = logging.getLogger("am-workflow.plan_compile")
 
 
 class GraphEdgeError(ValueError):
@@ -83,43 +90,8 @@ def compile_plan(
     force=False 只填空值，保留人工改动。
     """
     plan_id = plan.id
-    nodes = _plan_nodes(session, plan_id)
-    tasks = _plan_tasks(session, plan_id)
-    edges = _plan_edges(session, plan_id)
-
-    planned = plan_graph(
-        [
-            NodeState(
-                uid=node.node_uid,
-                type_key=node.type_key,
-                name=node.name,
-                role_key=node.role_key,
-                x=node.x,
-                y=node.y,
-            )
-            for node in nodes
-        ],
-        [
-            TaskState(
-                index=position,
-                node_uid=task.node_uid,
-                design_section=task.design_section,
-            )
-            for position, task in enumerate(tasks)
-        ],
-        [
-            EdgeState(
-                index=position,
-                from_node=edge.from_node,
-                to_node=edge.to_node,
-                kind=edge.kind,
-                label=edge.label or "",
-                condition=edge.condition or "",
-            )
-            for position, edge in enumerate(edges)
-        ],
-        layout=layout,
-    )
+    nodes, tasks, edges = _rows(session, plan_id)
+    planned = _planned(nodes, tasks, edges, layout=layout)
 
     # 1) 建节点。纯计算层按 next_node_uid 的规则预测了编号，这里核对一遍：
     #    正常情况下就是同一个号，万一库里有并发插入，用 uid_map 兜住。
@@ -184,12 +156,89 @@ def compile_plan(
     kinds = dict.fromkeys(EDGE_KINDS, 0)
     for edge in rows:
         kinds[edge.kind] = kinds.get(edge.kind, 0) + 1
+    # 同一份计划重编译不产生新结构时 hash 不变，日志里能直接看出来
+    log.info(
+        "compiled plan=%s nodes=%d edges=%d hash=%s",
+        plan_id,
+        len(rows),
+        sum(kinds.values()),
+        to_graph_spec(planned)["definition_hash"],
+    )
     return {
         "plan_id": plan_id,
         "nodes": session.query(PlanNode).filter(PlanNode.plan_id == plan_id).count(),
         "edges": len(rows),
         "kinds": kinds,
     }
+
+
+def graph_spec(
+    session: Session,
+    plan: Plan,
+    *,
+    template_key: str = DEFAULT_TEMPLATE_KEY,
+) -> dict:
+    """只读地导出图声明（与 ``am_contracts.GraphSpec`` 同构），不写库。
+
+    运行期要的只是「图 + 参数」，不必回库读 PlanNode/PlanEdge；这份声明就是那个
+    交接面。它是 ``compile_plan`` 的纯导出，同一份计划两次调用结果相同。
+    """
+    nodes, tasks, edges = _rows(session, plan.id)
+    planned = _planned(nodes, tasks, edges, layout=True)
+    return to_graph_spec(planned, template_key=template_key)
+
+
+def _rows(
+    session: Session, plan_id: str
+) -> tuple[list[PlanNode], list[PlanTask], list[PlanEdge]]:
+    return (
+        _plan_nodes(session, plan_id),
+        _plan_tasks(session, plan_id),
+        _plan_edges(session, plan_id),
+    )
+
+
+def _planned(
+    nodes: list[PlanNode],
+    tasks: list[PlanTask],
+    edges: list[PlanEdge],
+    *,
+    layout: bool,
+) -> PlannedGraph:
+    """把 ORM 行摊成纯数据，交给纯计算层。"""
+    return plan_graph(
+        [
+            NodeState(
+                uid=node.node_uid,
+                type_key=node.type_key,
+                name=node.name,
+                role_key=node.role_key,
+                x=node.x,
+                y=node.y,
+            )
+            for node in nodes
+        ],
+        [
+            TaskState(
+                index=position,
+                node_uid=task.node_uid,
+                design_section=task.design_section,
+            )
+            for position, task in enumerate(tasks)
+        ],
+        [
+            EdgeState(
+                index=position,
+                from_node=edge.from_node,
+                to_node=edge.to_node,
+                kind=edge.kind,
+                label=edge.label or "",
+                condition=edge.condition or "",
+            )
+            for position, edge in enumerate(edges)
+        ],
+        layout=layout,
+    )
 
 
 def validate_edge(

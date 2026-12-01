@@ -106,6 +106,7 @@ class NewNode:
 class PlannedGraph:
     """一次编译的全部结论——适配层照着它写库即可。"""
 
+    nodes: list[NodeState] = field(default_factory=list)
     new_nodes: list[NewNode] = field(default_factory=list)
     managed: list[Edge] = field(default_factory=list)
     manual: list[EdgeState] = field(default_factory=list)
@@ -157,6 +158,7 @@ def plan_graph(
     _validate_edges([*managed, *(edge.as_tuple() for edge in manual)])
 
     planned = PlannedGraph(
+        nodes=builder.all_nodes(),
         new_nodes=builder.created,
         managed=managed,
         manual=manual,
