@@ -1489,7 +1489,7 @@ def delete_plan(plan_id: str) -> dict:
 
 # 只有归档计划不允许再动图：提交过（committed）的计划在暂停/未运行时要能继续改，
 # 运行中由 _ensure_plan_structure_editable 先挡住（409 plan_running），不靠状态冻结。
-_GRAPH_LOCKED = {"archived"}
+_GRAPH_LOCKED = {"committed", "archived"}
 _GRAPH_BUSY = {"generating", "validating"}
 
 

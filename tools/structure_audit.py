@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {
     ".git", ".venv", "node_modules", "__pycache__", "dist", ".pytest_cache",
+    "_bak", "_archive",
     ".pytest-tmp", ".work", ".tmp", "pytest-of-PL-um", ".mypy_cache", ".ruff_cache",
 }
 CODE_ROOTS = [ROOT / "backend" / "app", ROOT / "frontend" / "src", ROOT / "packages"]

@@ -170,7 +170,7 @@ def test_overview_counts_and_success_rate() -> None:
         seed_run(status="waiting_human", created=base + timedelta(minutes=3))
         body = client.get(f"{_URL}/overview", params={"start": start, "end": end}).json()
     assert body["runs"] == {
-        "total": 4, "finished": 1, "failed": 1, "running": 1,
+        "total": 4, "finished": 1, "failed": 1, "running": 1, "paused": 0,
         "waiting_human": 1, "stopped": 0, "created": 0,
     }
     assert body["success_rate"] == 0.25
@@ -272,7 +272,7 @@ def test_status_distribution_matches_database() -> None:
     assert body["total"] == 3
     by_status = {item["status"]: item for item in body["items"]}
     assert list(by_status) == [
-        "created", "running", "waiting_human", "finished", "failed", "stopped",
+        "created", "running", "paused", "waiting_human", "finished", "failed", "stopped",
     ]
     assert by_status["finished"]["count"] == 2
     assert by_status["finished"]["ratio"] == pytest.approx(0.6667)
@@ -461,7 +461,7 @@ def test_status_distribution_hides_unknown_statuses() -> None:
         body = client.get(f"{_URL}/status-distribution", params={
             "start": start, "end": end,
         }).json()
-    assert all(item["status"] in {"created", "running", "waiting_human",
+    assert all(item["status"] in {"created", "running", "paused", "waiting_human",
                                   "finished", "failed", "stopped"}
                for item in body["items"])
     assert body["total"] == 0
@@ -515,7 +515,8 @@ def test_response_structure_matches_frontend_contract() -> None:
 
     assert set(overview) == {"window", "runs", "success_rate", "duration", "tokens", "cost"}
     assert set(overview["runs"]) == {
-        "total", "finished", "failed", "running", "waiting_human", "stopped", "created",
+        "total", "finished", "failed", "running", "paused", "waiting_human",
+        "stopped", "created",
     }
     assert set(overview["cost"]) >= {"available", "estimated_cost", "priced_models", "note"}
     assert set(trends) == {"window", "items", "totals"}
