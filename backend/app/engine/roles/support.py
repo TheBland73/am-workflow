@@ -72,7 +72,7 @@ _EXIT_RE = re.compile(r"(?:exit(?:\s*code)?|退出码|返回码)\s*[:=]?\s*(-?\d
 async def run_command(run_id: str, command: str, *, timeout_s: int = 180,
                       cwd: str = "") -> dict[str, Any]:
     """在工作区跑一条命令，返回结构化结果（不抛异常，让调用方决定成败语义）。"""
-    from app.tools.registry import ToolError, Toolbox
+    from app.toolkit.registry import ToolError, Toolbox
 
     if not command:
         return {"ok": False, "exit_code": None, "output": "缺少命令", "error": "缺少命令"}
