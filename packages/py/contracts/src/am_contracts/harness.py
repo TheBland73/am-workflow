@@ -15,9 +15,10 @@ Harness = 「把一张已经编译好的图跑完」的能力。
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Mapping, Protocol, runtime_checkable
+from enum import StrEnum
+from typing import Any, Protocol, runtime_checkable
 
 __all__ = [
     "GateDecision",
@@ -33,7 +34,7 @@ __all__ = [
 ]
 
 
-class NodeStatus(str, Enum):
+class NodeStatus(StrEnum):
     """节点一次尝试的终态。与现有 nodes.status 取值保持一致。"""
 
     DONE = "done"
@@ -43,7 +44,7 @@ class NodeStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
-class ReasonCode(str, Enum):
+class ReasonCode(StrEnum):
     """失败/干预的结构化原因。
 
     文本是给人看的，枚举是给统计与自动决策用的。

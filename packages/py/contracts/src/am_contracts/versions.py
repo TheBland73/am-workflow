@@ -11,10 +11,10 @@ Manifest 是这三个世界之间唯一的缝合线。
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
-from typing import Mapping
 
 __all__ = ["Manifest", "Snapshot", "content_hash", "file_hash"]
 

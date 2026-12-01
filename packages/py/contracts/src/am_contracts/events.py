@@ -10,15 +10,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
-from typing import Any, Mapping
+from enum import StrEnum
+from typing import Any
 
 __all__ = ["Decision", "Event", "EventType"]
 
 
-class EventType(str, Enum):
+class EventType(StrEnum):
     """与现有 SSE 事件名保持一致，新增只允许追加。"""
 
     RUN_CREATED = "run_created"

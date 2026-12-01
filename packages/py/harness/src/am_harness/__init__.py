@@ -4,7 +4,6 @@
 """
 
 from am_contracts import Harness
-
 from am_harness.langgraph import LangGraphHarness
 from am_harness.legacy import LegacyHarness
 from am_harness.registry import available, get_harness, register
@@ -12,4 +11,4 @@ from am_harness.registry import available, get_harness, register
 register("legacy", LegacyHarness)
 register("langgraph", LangGraphHarness)
 
-__all__ = ["Harness", "LegacyHarness", "LangGraphHarness", "available", "get_harness", "register"]
+__all__ = ["Harness", "LangGraphHarness", "LegacyHarness", "available", "get_harness", "register"]

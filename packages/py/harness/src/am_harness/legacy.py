@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 import time
 from dataclasses import dataclass, field
@@ -64,13 +65,13 @@ class _FallbackContext:
     type: str = ""
     name: str = ""
     phase: str = ""
-    config: dict = field(default_factory=dict)
-    assignee: dict = field(default_factory=dict)
+    config: dict[str, Any] = field(default_factory=dict)
+    assignee: dict[str, Any] = field(default_factory=dict)
     attempt_id: int = 0
     attempt_no: int = 1
     feedback: str | None = None
     idea: str = ""
-    extra: dict = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
     type_key: str = ""
 
 
@@ -80,7 +81,7 @@ class LegacyHarness:
     name = "legacy"
 
     def __init__(self) -> None:
-        self._runners = None
+        self._runners: Any = None
 
     # -- 惰性导入：不让 import am_harness 就把整个 backend 拖进来 ----------
     def _load(self) -> Any:
@@ -88,10 +89,14 @@ class LegacyHarness:
             return self._runners
         backend = _find_backend_root()
         if backend is None:
-            raise HarnessError("找不到 backend/app/engine/runners.py；LegacyHarness 需要旧内核在位。")
+            raise HarnessError(
+                "找不到 backend/app/engine/runners.py；LegacyHarness 需要旧内核在位。"
+            )
         if str(backend) not in sys.path:
             sys.path.insert(0, str(backend))
-        from app.engine import runners  # noqa: PLC0415  （延迟导入是刻意的）
+        # 旧内核是运行时才进 sys.path 的，静态 import 既让 mypy 找不到（backend 不在
+        # 我的根目录里），也会让 `import am_harness` 顺带拖起整个 backend。用 importlib。
+        runners = importlib.import_module("app.engine.runners")
 
         self._runners = runners
         return runners
@@ -123,7 +128,7 @@ class LegacyHarness:
 
         try:
             out = await runners.execute_node(ctx)
-        except Exception as exc:  # noqa: BLE001  （旧内核用异常表达失败，这里必须全接）
+        except Exception as exc:
             kind, _retryable = runners.classify_failure(exc)
             return NodeResult(
                 status=NodeStatus.FAILED,
