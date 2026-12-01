@@ -1,0 +1,392 @@
+/* 搜索、材料、抽屉与第二版覆盖 */
+
+.mc-gw-examples-label {
+  grid-column: 1 / -1;
+  margin-bottom: -2px;
+  font-size: 11px;
+  color: var(--mc-label-3);
+}
+
+.mc-gw-example {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--mc-sep);
+  border-radius: 10px;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.55;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--mc-dur-fast) var(--mc-ease),
+    border-color var(--mc-dur-fast) var(--mc-ease);
+}
+
+.mc-gw-example:hover {
+  border-color: var(--mc-sep-strong);
+  background: var(--mc-bg-raised);
+}
+
+.mc-gw-example:active {
+  transform: scale(0.995);
+}
+
+.mc-gw-example-n {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--mc-label-3);
+}
+
+.mc-gw-example-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- 底部推进条：与卡片同宽 ---------- */
+
+.mc-gw-foot {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px 30px 4px;
+  background: transparent;
+}
+
+/* ---------- 窄列下的排布：中间两步与确认页 ---------- */
+
+/* .mc-gw 是 flex 列，靠 align-items 才保证卡与推进条同心 */
+.mc-gw {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.mc-gw-sheet {
+  width: 100%;
+}
+
+/* 一行里挤着标签、数字框和说明，760px 下必然换行得乱七八糟。改成标签独占
+   一行、控件与说明留在下一行，读起来像系统设置里的分组行。 */
+.mc-gw-row {
+  gap: 6px 10px;
+}
+
+.mc-gw-row > span:first-child {
+  flex: 1 0 100%;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-gw-row > .mc-gw-note {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mc-gw-num {
+  width: 72px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--mc-sep);
+  border-radius: 8px;
+  background: var(--mc-bg-content);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-gw-num:focus {
+  outline: none;
+  border-color: var(--mc-accent);
+  box-shadow: 0 0 0 3.5px rgba(0, 122, 255, 0.18);
+}
+
+/* 分组：卡里再套一张描边卡会显得脏，改成浅底块 */
+.mc-gw-group {
+  padding: 12px 14px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--mc-bg-sunken);
+}
+
+.mc-gw-group-head {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mc-label-2);
+}
+
+/* 选项卡：标题一行、说明小字、取值退到最后 */
+.mc-gw-choice {
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--mc-bg-raised);
+}
+
+.mc-gw-choice > span:nth-child(1) {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.mc-gw-choice > span:nth-child(2) {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mc-label-3);
+}
+
+.mc-gw-choice-key {
+  margin-top: 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--mc-label-3);
+  opacity: 0.65;
+}
+
+.mc-gw-choice.is-on,
+.mc-gw-member.is-on {
+  border-color: var(--mc-accent);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.12);
+}
+
+.mc-gw-member {
+  border-radius: 10px;
+  background: var(--mc-bg-raised);
+}
+
+/* 确认页摘要：外框去掉，靠行分隔线就够 */
+.mc-gw-sum {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+/* 卡片只占内容高度：flex 列里默认的 stretch 会把表单拉成整页高的白板，
+   下面留一大片什么都没有的空白。 */
+.mc-gw-sheet {
+  align-self: flex-start;
+  height: min-content;
+}
+
+.mc-gw {
+  justify-content: flex-start;
+}
+
+/* ---------- 定稿：推进条进卡，投影明确 ---------- */
+
+.mc-gw {
+  padding-top: 38px;
+}
+
+.mc-gw-sheet {
+  border-color: var(--mc-sep-strong);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.05),
+    0 26px 64px -30px rgba(0, 0, 0, 0.32);
+}
+
+/* 推进条现在是表单卡的底栏：一条发丝分隔线 + 右侧按钮，像系统对话框的按钮区 */
+.mc-gw-foot {
+  position: static;
+  max-width: none;
+  width: 100%;
+  margin: 24px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--mc-sep);
+  background: transparent;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-gw-foot-right {
+  gap: 8px;
+}
+
+/* 这一页只要一张卡。滚动容器自己原来带白底、圆角描边和阴影，里面再放一张表单卡，
+   看上去就是「框里套框」。把容器让成透明，露出 #f5f5f7 的窗口底色，只留一张卡。 */
+.mc-gw {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/* ---------- 组员页：少一层框、多一个搜索 ---------- */
+
+/* 成员页的家族块不要底色：它里面每个成员已经是可点的卡，外面再套一层灰块就是两层框。
+   参数页的 .mc-gw-group 仍保留浅底，那里它是「一组选项」的容器。 */
+.mc-gw-group.is-plain {
+  padding: 0;
+  background: transparent;
+  gap: 8px;
+}
+
+.mc-gw-group.is-plain .mc-gw-group-head {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--mc-label-3);
+  font-weight: 500;
+}
+
+.mc-gw-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--mc-sep);
+  border-radius: 9px;
+  background: var(--mc-bg-content);
+  color: var(--mc-label-3);
+  transition:
+    border-color var(--mc-dur-fast) var(--mc-ease),
+    box-shadow var(--mc-dur-fast) var(--mc-ease);
+}
+
+.mc-gw-search:focus-within {
+  border-color: var(--mc-accent);
+  box-shadow: 0 0 0 3.5px rgba(0, 122, 255, 0.16);
+}
+
+.mc-gw-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--mc-label);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.mc-gw-search input:focus {
+  outline: none;
+}
+
+.mc-gw-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label-3);
+  cursor: pointer;
+}
+
+/* 成员卡再轻一点：一屏能多看两行 */
+.mc-gw-member {
+  gap: 3px;
+  padding: 10px 11px 11px;
+}
+
+.mc-gw-member-name {
+  font-size: 12.5px;
+}
+
+.mc-gw-member-desc {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mc-label-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 卡片浮得太高，投影收一点；空态那一格原来是 60px 的虚线大框，压成一行高。 */
+.mc-gw-sheet {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    0 16px 40px -24px rgba(0, 0, 0, 0.28);
+}
+
+.mc-gw-picked {
+  min-height: 40px;
+  padding: 7px 10px;
+}
+
+.mc-gw-empty-line {
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+/* 空态那一格连虚线框也去掉：它是「还没有」的提示，不是得填的槽位，
+   留个框反而让人以为要往里拖东西。有组员时框还在。 */
+.mc-gw-picked:has(.mc-gw-empty-line) {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+  box-shadow: none;
+}
+
+/* 背景材料这一块原来是「白卡里再套一个虚线槽」，两层框。外卡去掉，
+   只留标题行 + 按钮 + 槽位。 */
+.mc-gw-mat {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  gap: 8px;
+}
+
+/* 上面那条 :has() 在这台 Chrome 上没生效（截图里虚线框还在），改成无条件去掉：
+   有组员时这里只是一排 chips，chips 自己带描边，不需要外框；没组员时就是一行灰字。 */
+.mc-gw-picked {
+  border: 0;
+  background: transparent;
+  padding: 2px 0 0;
+  min-height: 0;
+  box-shadow: none;
+  flex-wrap: wrap;
+}
+
+/* 虚线框其实长在 .mc-gw-empty-line 自己身上，不在容器上。
+   空态就是一句提示，去掉壳子。 */
+.mc-gw-picked .mc-gw-empty-line {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+/* ========== 最后修两块「框里框」的根 ==========
+   1) .mc-main 是整块白底（rgb 255,255,255），表单卡浮在它上面就成了两层白。
+      组会这几页让它透明，露出 .mc-body 的 #f5f5f7 窗口灰，只留一张卡。
+   2) .mc-scroll 与 .mc-gw 是同一个元素（页面用 <PageScroll className="mc-gw">），
+      前面已把它的白底和描边让掉了，这里补一条更明确的。 */
+.mc-main:has(.mc-gw) {
+  background: transparent;
+}
+
+.mc-scroll.mc-gw {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: auto;
+}
+
+/* 组员这一步的一键补位：工程席默认缺人，给一颗明确的按钮而不是让人翻列表。 */
+.mc-gw-quick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+
+.mc-gw-quick-note {
+  flex: 1;
+  min-width: 220px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+}
