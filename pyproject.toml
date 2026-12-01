@@ -43,6 +43,9 @@ disallow_untyped_decorators = false
 # ---------------------------------------------------------------------------
 [tool.importlinter]
 root_packages = ["am_contracts", "am_harness"]
+# 契约 2 禁的是外部包 langgraph，import-linter 默认不分析外部包；
+# 不开这个开关会直接报「must have include_external_packages=True」。
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "1. 契约层不得依赖任何实现"

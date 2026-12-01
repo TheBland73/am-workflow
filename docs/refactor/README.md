@@ -1,154 +1,77 @@
 # 重构总纲
 
-> 目标不是"目录好看"，是**让改动可局部化**：改一个概念，只碰一个目录、一个测试文件。
-> 判断任何方案好坏都用这一条尺子——"改 X 要碰几个地方"。
+状态：草稿 ｜ 校准基线：`eb257cb`
 
-## 五条不变量
+重构的验收不在"目录变好看了"，而在**改一个概念要碰几个目录**。本文件定义目标形态、阶段、以及每一阶段的完成判据；具体搬迁清单见 [01-目录映射.md](01-目录映射.md)。
 
-跨阶段不变、破坏即回退的五条。每条都配了检查手段，不是口号。
+## 1. 五条不变量
 
-| # | 不变量 | 检查手段 |
-|---|---|---|
-| 1 | **依赖单向**：`api → domains → core`，`runtime` 只被 `domains` 调；`langgraph` 只被 `runtime` import | `lint-imports` 返回 0 |
-| 2 | **契约先行**：跨模块只经 `packages/py/contracts` 的类型说话，不 import 对方内部 | CI 里 `am_contracts` 零内部依赖；`mypy` strict |
-| 3 | **文档是事实源**：DB 只存索引（ADR-0001） | 删索引→重建→快照 diff 为空 |
-| 4 | **执行与判定分离**：内核不含业务判断（ADR-0002） | 双跑同输入，事件序列一致 |
-| 5 | **单文件 ≤ 600 行**，`util/helper` ≤ 200 行，顶层目录 ≤ 9 | `python tools/structure_audit.py --strict` |
+搬迁期间任何一次提交都不得破坏以下五条，破了就回滚这一块，不要"后面再修"：
 
-第 5 条现在有 40 项失败，这份清单就是 P2 的工作量清单，不是耻辱柱。
+1. **测试只增不减**。当前基线 `850 passed / 5 failed`（失败项是基线自带的两处契约不一致，见 §5）。每搬一块，全量测试的 passed 数不得下降，且不得新增失败。
+2. **对外行为不变**。前端调用的路由、SSE 事件名、`runs/` 与 `data/` 的目录形态，搬迁期间一律保持原样；要改就单独开一块，写进 ADR。
+3. **符号守恒**。拆分文件时，原文件的每个顶层符号（类、函数、常量）在拆分后必须仍然存在且源码语义不变，由 `ast` 比对脚本验证，不靠肉眼。
+4. **依赖单向**。`api → domains → core`，`harness` 只依赖 `contracts`，任何"下层 import 上层"的边一律视为未完成（`lint-imports` 会成为硬门）。
+5. **一步一回滚**。每一块独立成 PR，合并前 `git status` 必须干净，合并后 `main` 必须能全量跑测试。
 
-## 目标形态
+## 2. 目标形态
 
 ```
-am-workflow/
-├─ apps/                     可部署单元（每目录一个能跑起来的进程）
-│  ├─ api/                   FastAPI：HTTP/SSE 唯一入口
-│  ├─ web/                   Vite + React：唯一前端
-│  └─ worker/                独立执行进程（可后台、可多副本）
-├─ packages/
-│  ├─ py/
-│  │  ├─ contracts/          am-contracts：跨模块类型，零依赖
-│  │  ├─ harness/            am-harness：执行内核边界（只接口，见 ADR-0002）
-│  │  ├─ core/               DB、配置、日志、加密、事件总线
-│  │  └─ domains/
-│  │     ├─ runs/            运行生命周期与状态机
-│  │     ├─ plans/           模板→计划→图编译
-│  │     ├─ meetings/        讨论/评审/确认三种会议协议
-│  │     ├─ artifacts/       文档解析、校验、版本、文档即事实源
-│  │     ├─ roles/           角色契约、提示词、工具挂载
-│  │     ├─ llm/             provider 适配、池、预算
-│  │     └─ workflow/        节点语义与门禁规则
-│  └─ ts/
-│     ├─ contracts/          由 specs/openapi 生成，禁止手改
-│     ├─ ui-kit/             设计系统（现 ui/mac）
-│     └─ features/           按域切的页面与状态
-├─ specs/                    机器可读的对外契约（源，不是产物）
-│  ├─ openapi/  events/  workflows/  acceptance/
-├─ ops/                      部署与运维：compose、Dockerfile、脚本
-├─ docs/                     人的文档（ADR + 索引）
-├─ tools/                    开发者工具（结构审计、跑批、报告）
-└─ backend/ frontend/        过渡期双轨，P6 后删除
+apps/{api,web,worker}          可部署单元
+packages/py/{core,domains/*,runtime,observability}
+packages/ts/{contracts,ui-kit,features}
+specs/{workflows,openapi,events,acceptance,fixtures}   契约与黄金用例
+ops/{launcher,requirements,docker}                     运行与发布
+tools/                                                  开发者工具（启动器、审计、报表）
+docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 ```
 
-`apps/` 与 `packages/` 的分界只有一条：**能不能独立启动**。能启动 → apps；
-被 import 的库 → packages。`domains` 之间不允许互相 import 实体类，
-只允许经 `contracts` 或对方对外暴露的 service 接口。
+判定标准：一个"节点类型"或"角色"从新增到跑通，只应触及 `packages/py/domains/workflow/`（或 `roles/`）内**一个目录 + 一个测试文件**。做不到就说明边界还是错的。
 
-## 模块契约表
+## 3. 模块契约
 
-新增/改代码前先查这张表，答不上"归哪"说明方案还没想清楚。
+| 模块 | 允许依赖 | 禁止 |
+| --- | --- | --- |
+| `packages/py/contracts` | 标准库 | 任何本项目模块、`langgraph` |
+| `packages/py/harness` | `contracts` | 业务域、FastAPI、SQLAlchemy |
+| `packages/py/core` | `contracts` | 任何 `domains/*` |
+| `packages/py/domains/plans` | `core`、`contracts` | `api`、`meeting`、`harness` |
+| `packages/py/domains/runs` | `core`、`plans`、`harness` | `api` |
+| `packages/py/domains/meetings` | `core`、`contracts` | `engine`（当前是双向，P2 断开） |
+| `apps/api` | 任意 `domains/*` | 直接被前端 import |
 
-| 模块 | 一句话职责 | 拥有 | 明确不做 | 对外接口 |
-|---|---|---|---|---|
-| `core` | 技术底座 | DB session、settings、日志、加密、事件总线 | 任何业务规则 | `get_session()` `settings` `bus.publish()` |
-| `domains/runs` | 运行状态机 | run/node 状态迁移、attempt 收据、门挂起 | 图怎么跑（交 runtime） | `start/resume/cancel(run_id)` |
-| `domains/plans` | 计划生成与编译 | 模板→`Plan`→`GraphSpec`、确定性校验 | 执行 | `compile(template, params) -> GraphSpec` |
-| `domains/meetings` | 会议协议 | 讨论/评审/确认的轮次、收敛、阻塞计分 | 工件怎么写 | `run_meeting(ctx) -> MeetingResult` |
-| `domains/artifacts` | 文档治理 | 解析、EARS 校验、分段哈希、版本、`DocStore` | 谁决定内容 | `DocStore.read/write(ops)` `validate(kind, body)` |
-| `domains/roles` | 角色与工具 | 角色契约、提示词组装、工具挂载 | 调模型 | `build_prompt(role, ctx)` `tools_for(role)` |
-| `domains/llm` | 模型适配 | provider、池、预算、重试 | 提示词内容 | `complete(req) -> Resp` |
-| `domains/workflow` | 节点语义 | 节点类型、门禁判定、级联重置 | 调度 | `dispatch(ctx) -> NodeOutcome` |
-| `harness` | 执行内核 | super-step、并发、超时退避、checkpoint、恢复 | 任何业务判定 | `execute/resume/recover` |
+`contracts` 与 `harness` 两层已存在（`packages/py/`），其余仍是目标。`pyproject.toml` 的 `[tool.importlinter]` 目前只约束这两层，其余行随 P1–P4 逐步加严。
 
-`meetings` 依赖 `artifacts` 的校验、`roles` 的提示词、`llm` 的调用，
-但**不依赖** `runs`——会议不知道自己属于哪条 run，只收到一个已就绪的上下文。
-这条约束能挡住"会议协议里到处查 run 状态"的历史包袱重新长出来。
+## 4. 阶段
 
-## 阶段
+| 阶段 | 内容 | 判据 | 状态 |
+| --- | --- | --- | --- |
+| **P0 止血** | 基线提交、分支收敛、脏数据清理、文档重置、结构审计入 CI | `git status` 干净、单主干、审计脚本可跑 | **已完成**（`3ffe22b`、ADR 0001、本文档） |
+| **P1 改名与边界** | `app/models`→`llm`；`app/tools`→`toolkit`；`agents/templates/roles.py` 并入 `engine/roles/`；`db/models.py` 按域拆；给 `lint-imports` 加最小 3 条约束 | 三个命名撞车消失；`db/models.py` < 200 行/文件 | **进行中**：两个大文件拆分已完成（`handlers/gates.py`→9 文件 `3f75d32`、`plan_generation.py`→7 文件 `8451ba5`），两次改名因基线重建被回退，待重做 |
+| **P2 摘 planning** | `planner.py` / `plan_compile.py` 纯函数化（不碰 DB/IO），输出 `GraphSpec` | 可在无 DB 环境下单测；现有 62 个测试文件一个不改 | 未开始 |
+| **P3 文档即事实源** | `artifacts/store.py` 收口为唯一写者 `DocStore`，实现 `DocOp`；`task.md` 可全量重建 | 重建 diff = 0；前端改图只发命令不改正文 | 未开始（ADR 0003 待写） |
+| **P4 抽 use-case** | `api/*` 里的业务下沉到 `domains/*/service.py`；路由变成薄层 | 每个路由函数 ≤ 60 行；OpenAPI 快照比对无差异 | 未开始 |
+| **P5 换芯** | 接入 `LangGraphHarness`（当前是抛错的占位） | ADR 0002 的三项前置齐备 + 3 条黄金用例全绿 | 未开始 |
+| **P6 前端收口** | `api/types.ts` 由 `specs/openapi` 生成；`PlanPage` / `plan.css` 按功能拆包 | 前端单文件 ≤ 600 行；`types.ts` 出现"禁止手改"头注释 | 未开始 |
 
-每阶段结束必须可运行、测试全绿。**不允许"改到一半不能跑"。**
+阶段之间不是流水线：P1 与 P3 可并行，因为它们碰的文件不重叠。**P5 必须在最后**，理由见 ADR 0002 的"接 LangGraph 之前必须满足"。
 
-### P0 止血（半天）
-- 删 P0 残留：根目录 `_*.log`（6 个）、空目录 `am-probe/`
-- `.gitignore` 补 `pytest-of-*`、`.pytest-tmp/`、`packages/**/dist/`、`*.egg-info/`
-- `git rm --cached` 已删除的 4 个启动器脚本
-- 修正 README 里 18 节点 → 17 节点的数字
-- 产物：仓库干净，`structure_audit.py` 基线存档
+## 5. 现状度量（基线 `8451ba5`）
 
-### P1 改名与边界（1–2 天）
-- `app/models/` → `app/llm/`（现在这个名字天天被误认为 ORM）
-- `app/tools/` → `app/toolkit/`（与根 `tools/` 撞名）
-- `app/agents/templates/roles.py` 并入 `app/engine/roles/seed.py`
-- 拆 `app/db/models.py`：按域分文件，`base.py` 只放 `Base` 与公共 mixin
-- 加 `lint-imports` 最小配置（只约束 3 条：engine 不得 import api、api 不得 import engine 内部、llm 不得 import engine）
-- 产物：命名零歧义，依赖有一条可执行的线
+- 结构审计：**38 项失败 / 0 项警告 / 2 项通过**。通过的两项是"无垃圾桶目录"与"无膨胀 util"，说明**问题不在命名口味，而在文件体量与目录分层**。
+- 失败构成：1 项顶层目录过多（12 > 9）、37 项单文件超过 600 行。最大的五个：`frontend/src/pages/PlanPage.tsx` 3493、`frontend/src/ui/mac/plan.css` 2399、`frontend/src/ui/mac/graph/plan-canvas.tsx` 1849、`backend/app/api/plans.py` 1681、`frontend/src/pages/ProvidersPage.tsx` 1655。
+- 代码量：后端 127 个 py（含 62 个测试文件）、前端 51 个 ts/tsx、模板 2 份。
+- 测试：850 passed / 5 failed / 390s。5 个失败是**基线自带**：4 个 `tests/test_analytics.py` 的响应契约断言（`overview["runs"]` 多了一个 `paused` 状态）、1 个 `tests/test_plan_compile.py:311`（committed 计划 `force:true` 编译返回 200，断言期望 409）。
+- 已知命名撞车（P1 要消除）：`app/models/`（LLM 接入）vs `app/db/models.py`（ORM）；`app/tools/`（Agent 工具）vs 根 `tools/`（启动器）；`app/engine/roles/`（运行期角色）vs `app/agents/templates/roles.py`（提示词种子）。
 
-### P2 摘 planning（2–3 天）
-- `planner.py` + `plan_compile.py` → `domains/plans`，**纯函数**：不碰 DB、不碰 IO
-- 输入 `(template_json, params, artifacts_snapshot)`，输出 `GraphSpec`
-- 单测覆盖率 ≥ 85%，unit 组 < 3 秒
-- 拆超 600 行的 40 个文件（用 `structure_audit.py` 当清单，一次拆一个，每拆一个跑测试）
-- 产物：图可离线编译，为 harness 替换准备好输入
+## 6. 执行纪律
 
-### P3 文档即事实源（3–4 天）
-- `artifacts/parse.py` 严格/宽松双模；`DocStore` 单一写者
-- `rebuild_index()` + "删索引→重建→diff 为空" 的 CI 检查
-- 审批卡编辑、程序生成、画布拖拽三条写路径全部改走 `DocOp`
-- 产物：ADR-0001 的 6 条硬约束全部可验证
+1. **一块一 PR**：分支名 `chore/` 或 `refactor/` 前缀，标题写清"拆什么 → 几个文件"，正文列出符号守恒结果与测试数字，自审后 squash 合并，分支立即删除。
+2. **先立检查点**：拆分类改动先把原文件整段改名为包入口跑一次全量测试（证明包化本身零副作用），再往里切内容。这一步能省掉后面 80% 的排查。
+3. **不许顺手**：一块里只做一件事。发现别的坏味道记进 `## 待确认` 或新开 issue，不要在同一次提交里修。
+4. **不许把测试改绿**：测试是行为规范。要改断言，先在 PR 正文里写清"代码意图变了，证据是 X"，代码与测试分两个提交。
+5. **回滚方式**：每块一个 squash 提交，回滚就是 `git revert <sha>`；`_bak/` 里的文件不参与版本控制，不可作为回滚依据。
 
-### P4 抽 use-case（3–4 天）
-- `api/*.py` 只做参数校验与序列化，业务移入 `domains/*/service.py`
-- `runs.py`(886 行) / `plans.py`(1681 行) 拆到每接口 ≤ 60 行
-- 门禁逻辑从 `engine/gates.py` 收口到 `domains/workflow/gates`，
-  `LegacyHarness.resume` 才能真正实现
-- 产物：HTTP 层可被替换，业务可被直接调用测试
+## 7. 什么时候算重构结束
 
-### P5 换芯（5+ 天，可独立排期）
-前置：Manifest 表落地 + 3 条黄金用例（正常跑完 / 被驳回一次 / kill -9 恢复）+ `planner` 输出 `GraphSpec`。
-- `LangGraphHarness` 实现，`AM_HARNESS=langgraph` 切换
-- 双跑比对工具：同输入比对 `(node_key, status, summary, artifact_hash)` 序列
-- 通过后删 `legacy.py` 与 `app/engine`，`engine/` 目录消失
-- 产物：内核可替换的证明（删一个文件即可回退）
-
-### P6 前端收口（3–4 天）
-- `pages/PlanPage.tsx`(3493 行) 按域切到 `packages/ts/features/plan/*`
-- `api/types.ts`(1472 行) 改为由 `specs/openapi` 生成
-- `ui/mac/*.css`(合计 1 万行) 收进 `ui-kit` 的 token + 组件样式
-- 产物：前端与新目录同构
-
-## 验收：什么算"不乱了"
-
-打到这 6 条就可以停止重构，剩下的交给日常维护：
-
-1. `structure_audit.py --strict` 全绿（单文件 600 行、顶层 ≤ 9、无垃圾桶目录）
-2. `lint-imports` 0 违规，逆向依赖为零
-3. `pytest -m unit` < 3 秒，`domains/plans` 覆盖 ≥ 85%
-4. 索引重建后快照 diff 为空
-5. 新增「节点类型 / 角色 / provider」各只需 **1 个文件 + 1 个测试**
-6. `docs/` 有索引且 front-matter 完整，任何文档 2 跳内可达
-
-第 5 条是最硬的：它同时证明了契约、注册表、测试三件事都做对了。
-
-## 执行纪律
-
-- **一次只搬一个模块**，搬完跑测试，绿了再下一 个
-- 重构 PR 不带功能改动；功能 PR 不带搬家（review 时才看得懂 diff）
-- 每个阶段结束更新本文件的"阶段"段落，标注完成日期
-- 拿不准归属时看模块契约表；表里也没有 → 先加表再加代码
-
-## 相关文档
-
-- [ADR-0001 文档即事实源](../adr/0001-docs-as-source-of-truth.md)
-- [ADR-0002 Harness 边界](../adr/0002-harness-boundary.md)
-- [01 目录映射](01-目录映射.md) —— 现有文件逐个落到新位置
-- [项目结构总览与模块化方案](../项目结构总览与模块化方案.md) —— 现状完整盘点
+`docs/refactor/` 这个目录被删掉的那天。触发条件：§4 的 P0–P6 全部完成，且 §1 的五条不变量在 CI 里各有对应检查项（测试数、行为契约、符号守恒、依赖方向、主干可跑）。在那之前，任何"顺手重构一下"都应该回到本文档挑一行。

@@ -22,6 +22,18 @@ jobs:
       - name: 结构审计
         run: python tools/structure_audit.py
 
+  # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
+  # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 引用校验
+        run: python tools/docs_check.py --strict
+
   contracts:
     runs-on: ubuntu-latest
     steps:
@@ -29,11 +41,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # `am-harness` 声明了 `dependencies = ["am-contracts"]`，这条依赖只在 uv 的
+      # workspace 里有解（`[tool.uv.sources]`）。pip 不认这个表，会去 PyPI 找一个
+      # 不存在的包，所以先装 contracts，再对 harness 用 `--no-deps`。
       - name: 安装契约包
         run: |
           python -m pip install -U pip
           python -m pip install ruff mypy import-linter
-          python -m pip install -e packages/py/contracts -e packages/py/harness
+          python -m pip install -e packages/py/contracts
+          python -m pip install --no-deps -e packages/py/harness
       - name: 规范
         run: ruff check packages/py
       - name: 类型
@@ -63,13 +79,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
+      # 前端用的是 npm（`frontend/package-lock.json` 是唯一锁文件），不引 pnpm：
+      # 之前用 `pnpm/action-setup` + `cache: pnpm` 指向 package-lock.json，
+      # 构建全过了、却在 Post setup-node 存缓存时失败（缓存键对不上 pnpm store）。
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: pnpm
+          cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: 安装
         working-directory: frontend
