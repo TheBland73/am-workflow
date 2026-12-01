@@ -30,7 +30,7 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 | 原则 | 含义 | 代码位置 |
 | --- | --- | --- |
 | **引擎拥有控制流** | 调度、并发、超时、重试、门禁、恢复都由代码决定，模型不参与流程决策 | [`engine/orchestrator.py`](backend/app/engine/orchestrator.py) |
-| **模型只是节点** | 角色 = 提示词 + 工具集 + 步数上限；换模型不改流程 | [`agents/templates/roles.py`](backend/app/agents/templates/roles.py) · [`models/pool.py`](backend/app/llm/pool.py) |
+| **模型只是节点** | 角色 = 提示词 + 工具集 + 步数上限；换模型不改流程 | [`engine/roles/seed.py`](backend/app/engine/roles/seed.py) · [`models/pool.py`](backend/app/llm/pool.py) |
 | **人工审批是一等公民** | 门挂起不占协程、进程重启后门原样保留、驳回必须带目标节点与反馈 | [`engine/gates.py`](backend/app/engine/gates.py) |
 | **完成由证据判定** | 工件结构校验、命令退出码、评审结论；模型调用 `finish` 只是「声明」，不是「完成」 | [`engine/validate.py`](backend/app/engine/validate.py) · [`engine/runners.py`](backend/app/engine/runners.py) |
 
@@ -552,7 +552,7 @@ am-workflow/
 │   │   ├── meeting/                 会议执行器：protocols（discussion / review / confirm）·
 │   │   │                            calls · session · store · render · minutes · checkpoints
 │   │   ├── conversation/            会话装配与压缩（compact · policy · store · telemetry）
-│   │   └── agents/templates/roles.py 11 个内置角色提示词与工具集
+│   │   └── engine/roles/seed.py 17 个内置角色提示词与工具集
 │   ├── scripts/                     mock_provider · e2e_demo · drive_run · check_sse ·
 │   │                                smoke_plan · setup_real_model
 │   └── tests/                       core · gates · api · planner · plans_api · durability ·
