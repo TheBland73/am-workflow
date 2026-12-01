@@ -1,0 +1,578 @@
+/* plan.css 分片（第 1824-2399 行）：任务内容版本、节点面板、节点资源分配抽屉。原文顺序不可改。 */
+
+/* ------------------------------------------------------------------ */
+/* 任务内容版本：版本徽标 + 版本历史浮层                              */
+/* ------------------------------------------------------------------ */
+
+/* 徽标：小、灰、等宽。它是任务内容的次级信息，视线优先级必须低于标题。 */
+.mc-task-ver-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--mc-r-4);
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--mc-label-3);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mc-task-ver-badge:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--mc-label);
+}
+
+.mc-task-ver-badge:focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 1px;
+}
+
+/* 只读场景（浮层列表里的版本号）不该看起来能点 */
+.mc-task-ver-badge.is-static {
+  cursor: default;
+}
+
+.mc-task-ver-badge.is-static:hover {
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--mc-label-3);
+}
+
+/* 左栏卡片：uid · 角色 和版本号同一行，长 uid 先截断，徽标永远不被挤掉 */
+.mc-task-ver-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mc-task-ver-meta > .mc-plan-rail-task-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 浮层：左边版本列表，右边该版正文 */
+.mc-task-ver {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 220px;
+}
+
+.mc-task-ver-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(100vh - 300px);
+  padding-right: 12px;
+  border-right: 1px solid rgba(0, 0, 0, 0.07);
+  overflow: auto;
+}
+
+.mc-task-ver-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 7px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--mc-label-2);
+}
+
+.mc-task-ver-item:hover {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.mc-task-ver-item.is-on {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--mc-label);
+}
+
+.mc-task-ver-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mc-task-ver-by {
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-task-ver-when {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-task-ver-note {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-task-ver-body {
+  min-width: 0;
+  max-height: calc(100vh - 300px);
+  overflow: auto;
+}
+
+.mc-task-ver-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.mc-task-ver-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+/* 一句差异说明：不抢眼，但要能读 */
+.mc-task-ver-diff {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+}
+
+.mc-task-ver-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+  margin-top: 4px;
+}
+
+.mc-task-ver-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mc-task-ver-blank {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+.mc-task-ver-blank.is-bad {
+  color: var(--mc-plan-todo-fg);
+}
+
+/* ---------- 节点面板（点节点卡后看任务集） ---------- */
+.mc-node-panel { display: flex; flex-direction: column; gap: 10px; }
+.mc-node-panel-bar { display: flex; align-items: center; gap: 8px; }
+.mc-node-name-input {
+  flex: 0 1 260px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--mc-label);
+  background: var(--mc-bg-content);
+  border: none;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--mc-sep-strong);
+}
+.mc-node-name-input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--mc-accent); }
+.mc-node-panel-hint { font-size: 11px; color: var(--mc-label-3); }
+.mc-node-panel-empty { margin: 0; padding: 14px 2px; font-size: 12.5px; color: var(--mc-label-2); }
+.mc-node-task-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.mc-node-task-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.mc-node-task-row:hover { background: rgba(0, 0, 0, 0.045); }
+.mc-node-task-title { font-size: 13px; color: var(--mc-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-node-task-meta { font-size: 11px; color: var(--mc-label-3); font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------------ */
+/* 节点资源分配抽屉（停靠式，不盖画布）                                  */
+/* ------------------------------------------------------------------ */
+.mc-assign-dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 400px;
+  min-width: 380px;
+  max-width: 420px;
+  min-height: 0;
+  margin-left: 10px;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+  animation: mc-assign-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes mc-assign-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.mc-assign-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 14px 10px;
+  box-shadow: inset 0 -1px 0 var(--mc-sep);
+}
+
+.mc-assign-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-assign-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--mc-label);
+}
+
+.mc-assign-sub {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-assign-sub i {
+  margin: 0 5px;
+  font-style: normal;
+}
+
+.mc-assign-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.mc-assign-field {
+  display: grid;
+  gap: 4px;
+}
+
+.mc-assign-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mc-label-3);
+  word-break: break-word;
+}
+
+.mc-assign-empty {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 7px;
+  background: var(--mc-bg-sunken);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--mc-label-2);
+}
+
+.mc-assign-foot {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  box-shadow: inset 0 1px 0 var(--mc-sep);
+}
+
+.mc-assign-hetero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--mc-bg-sunken);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  color: var(--mc-label-2);
+  cursor: pointer;
+}
+
+.mc-assign-hetero:hover {
+  color: var(--mc-label);
+}
+
+.mc-assign-hetero.is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-assign-hetero i {
+  font-style: normal;
+  color: var(--mc-label-3);
+}
+
+.mc-assign-hetero-score {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-assign-hetero-go {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.mc-assign-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .mc-assign-dock {
+    width: 380px;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-assign-dock {
+    animation: none;
+  }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 运行检视抽屉（点画布节点打开：原来的运行页左栏收在这里）              */
+/* ------------------------------------------------------------------ */
+
+.mc-ni-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.mc-ni {
+  display: flex;
+  flex-direction: column;
+  width: 420px;
+  max-width: 92vw;
+  height: 100%;
+  background: var(--mc-bg-content, #fff);
+  border-left: 1px solid var(--mc-sep);
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.18);
+  animation: mc-drawer-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.mc-ni-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--mc-sep);
+}
+
+.mc-ni-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mc-ni-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mc-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-ni-sub {
+  font-family: var(--mc-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--mc-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-ni-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mc-ni-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mc-ni-stat {
+  font-size: 13px;
+  color: var(--mc-text);
+}
+
+.mc-ni-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--mc-text-3);
+}
+
+.mc-ni-err {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.08);
+  color: #b42318;
+  font-size: 12px;
+}
+
+.mc-ni-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mc-ni-sec-label {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-text-3);
+}
+
+.mc-ni-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mc-ni-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--mc-sep);
+  border-radius: 8px;
+  background: var(--mc-bg-sunken, #f6f7f9);
+}
+
+.mc-ni-key {
+  font-size: 10.5px;
+  color: var(--mc-text-3);
+}
+
+.mc-ni-val {
+  font-size: 13px;
+  color: var(--mc-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-ni-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--mc-bg-sunken, #f6f7f9);
+  border: 1px solid var(--mc-sep);
+  font-family: var(--mc-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.55;
+  color: #b42318;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.mc-ni-gate-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-text-2);
+}
+
+.mc-ni-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--mc-sep);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--mc-text);
+  background: var(--mc-bg-content, #fff);
+  resize: vertical;
+}
+
+.mc-ni-input:focus {
+  outline: 2px solid var(--mc-accent-ring, rgba(0, 113, 227, 0.35));
+  outline-offset: 1px;
+}
+
+.mc-ni-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mc-ni-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-ni {
+    animation: none;
+  }
+}

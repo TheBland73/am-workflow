@@ -1,0 +1,352 @@
+/* plan.css 分片（第 383-732 行）：错误/生成条、图画布容器、阶段与任务列表。原文顺序不可改。 */
+
+/* ---------- error / generation strip ---------- */
+
+.mc-plan-errbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 16px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.03);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+  word-break: break-word;
+}
+
+.mc-plan-errbar svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--mc-danger);
+}
+
+.mc-plan-errbar b {
+  color: var(--mc-danger);
+  font-weight: 500;
+  margin-right: 4px;
+}
+
+.mc-plan-stream {
+  margin: 0 16px;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  font-family: var(--mc-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--mc-label-2);
+}
+
+/* ---------- graph canvas ---------- */
+
+.mc-plan-canvas {
+  margin: 0 16px;
+  border-radius: 8px;
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  overflow: auto;
+}
+
+.mc-plan-canvas.is-actual {
+  max-height: 460px;
+}
+
+.mc-plan-svg {
+  display: block;
+}
+
+.mc-plan-canvas.is-fit .mc-plan-svg {
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+}
+
+.mc-plan-col-title {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-col-count {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-col-rule {
+  stroke: var(--mc-sep);
+  stroke-width: 0.5;
+}
+
+.mc-plan-node {
+  cursor: pointer;
+}
+
+.mc-plan-node-body {
+  fill: var(--mc-bg-raised);
+  stroke: var(--mc-sep-strong);
+  stroke-width: 0.5;
+  transition: fill 120ms var(--mc-ease), stroke 120ms var(--mc-ease);
+}
+
+.mc-plan-node:hover .mc-plan-node-body {
+  fill: var(--mc-bg-content);
+  stroke: var(--mc-label-3);
+}
+
+.mc-plan-node.is-on .mc-plan-node-body {
+  fill: var(--mc-bg-content);
+  stroke: var(--mc-label);
+  stroke-width: 1;
+}
+
+.mc-plan-node-strip {
+  fill: var(--mc-idle);
+}
+
+.mc-plan-node-strip.is-ok {
+  fill: var(--mc-plan-done-fg);
+}
+
+.mc-plan-node-strip.is-bad {
+  fill: var(--mc-danger);
+}
+
+.mc-plan-node-strip.is-wait {
+  fill: var(--mc-warn);
+}
+
+.mc-plan-node-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  fill: var(--mc-label-2);
+}
+
+.mc-plan-node-title {
+  font-family: var(--mc-font);
+  font-size: 11.5px;
+  fill: var(--mc-label);
+}
+
+.mc-plan-node-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 9.5px;
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-node-meta.is-crit {
+  fill: var(--mc-label-2);
+  font-weight: 600;
+}
+
+.mc-plan-node-flag {
+  fill: var(--mc-danger);
+}
+
+.mc-plan-edge {
+  fill: none;
+  stroke: var(--mc-stop);
+  stroke-width: 1;
+}
+
+.mc-plan-edge.is-handoff {
+  stroke-dasharray: 3 3;
+}
+
+.mc-plan-edge.is-critical {
+  stroke: var(--mc-label-3);
+  stroke-width: 1.2;
+}
+
+.mc-plan-edge.is-bad {
+  stroke: var(--mc-danger);
+  stroke-dasharray: 2 2;
+}
+
+.mc-plan-edge.is-hot {
+  stroke: var(--mc-accent);
+  stroke-width: 1;
+  stroke-dasharray: none;
+  opacity: 0.55;
+}
+
+.mc-plan-arrow {
+  fill: var(--mc-stop);
+}
+
+.mc-plan-arrow.is-critical {
+  fill: var(--mc-label-3);
+}
+
+.mc-plan-arrow.is-bad {
+  fill: var(--mc-danger);
+}
+
+.mc-plan-arrow.is-hot {
+  fill: var(--mc-accent);
+}
+
+.mc-plan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 2px 2px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mc-plan-legend i {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 1px solid currentColor;
+}
+
+.mc-plan-legend .is-handoff i {
+  border-top-style: dashed;
+}
+
+.mc-plan-legend .is-bad {
+  color: var(--mc-danger);
+}
+
+/* ---------- phase / task list ---------- */
+
+.mc-plan-groups {
+}
+
+.mc-plan-group + .mc-plan-group {
+  margin-top: 10px;
+}
+
+.mc-plan-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 2px 4px;
+}
+
+.mc-plan-group-index {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-group-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-plan-group-meta {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 74px 30px 12px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--mc-label);
+  /* 任务明细的行是可点选的（选中后编辑），没指针会被当成纯文本 */
+  cursor: pointer;
+}
+
+.mc-plan-row:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.mc-plan-row.is-on {
+  background: var(--mc-accent-soft);
+  box-shadow: none;
+}
+
+.mc-plan-row.is-on .mc-plan-row-title {
+  color: var(--mc-label);
+  font-weight: 500;
+}
+
+.mc-plan-row.is-on .mc-plan-row-uid {
+  color: var(--mc-accent-text);
+}
+
+.mc-plan-row-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-row.is-on .mc-plan-row-uid {
+  color: var(--mc-label);
+}
+
+.mc-plan-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.mc-plan-row-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+.mc-plan-row-pt {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  text-align: right;
+}
+
+.mc-plan-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  justify-self: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--mc-stop);
+}
+
+.mc-plan-mark.is-bad {
+  background: var(--mc-danger);
+  box-shadow: none;
+}
+
+.mc-plan-mark.is-ok {
+  background: var(--mc-plan-done-fg);
+  box-shadow: none;
+}
+
