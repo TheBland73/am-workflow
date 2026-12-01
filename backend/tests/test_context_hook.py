@@ -21,7 +21,7 @@ from app.engine.templates import seed_defaults
 from app.engine.usage import BudgetExceeded
 from app.llm.budget import ContextBudget
 from app.llm.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
-from app.tools.registry import Toolbox
+from app.toolkit.registry import Toolbox
 
 # 窗口 1200、输出上限 256：可用窗口取下限 1024 个 token，压缩阈值是它的 80%。
 # 不给模型编号：执行记录的 model_id 有外键，测试库里没有对应的模型行。

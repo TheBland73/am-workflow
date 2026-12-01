@@ -10,7 +10,7 @@ import asyncio
 import pytest
 
 from app.artifacts.store import workspace_dir
-from app.tools.registry import Toolbox
+from app.toolkit.registry import Toolbox
 
 
 def _box() -> Toolbox:
