@@ -27,7 +27,7 @@ from app.memory.store import memory_block, record_lesson
 from app.llm.budget import ContextBudget
 from app.llm.pool import pool
 from app.llm.types import ProviderError
-from app.tools.registry import Toolbox
+from app.toolkit.registry import Toolbox
 
 
 class NodeFailure(RuntimeError):
