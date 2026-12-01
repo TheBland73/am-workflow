@@ -21,8 +21,8 @@ from app.engine.params import apply_run_config
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
-from app.models.crypto import encrypt_key
-from app.models.pool import ModelInfo
+from app.llm.crypto import encrypt_key
+from app.llm.pool import ModelInfo
 from app.engine.runners import NodeContext
 from app.meeting.runner import run_meeting
 from tests.meeting_fakes import drive, install

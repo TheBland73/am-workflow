@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.engine import plan_generation as P
 from app.engine import planner as Planner
-from app.models.types import Message, ProviderError, StreamEvent, Usage
+from app.llm.types import Message, ProviderError, StreamEvent, Usage
 
 PART1 = (
     '{"product":"p","summary":"s","tasks":[{"uid":"T1","title":"a"},'

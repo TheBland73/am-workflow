@@ -15,8 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.models.budget import estimate_tokens, truncate_to_tokens
-from app.models.types import Message
+from app.llm.budget import estimate_tokens, truncate_to_tokens
+from app.llm.types import Message
 
 SegmentKind = Literal["frozen", "append", "tail"]
 _ORDER = {"frozen": 0, "append": 1, "tail": 2}

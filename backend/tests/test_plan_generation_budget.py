@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.engine import plan_generation as P
-from app.models.types import Message, ProviderError, StreamEvent, Usage
+from app.llm.types import Message, ProviderError, StreamEvent, Usage
 
 GOOD = (
     '{"product":"天气","summary":"s","tasks":['
@@ -231,7 +231,7 @@ def test_extract_json_strips_markdown_fence():
 
 def test_openai_adapter_captures_reasoning_and_finish_reason():
     """适配器必须把 reasoning_content 与 finish_reason 抬上来，否则上层无从诊断。"""
-    from app.models.providers.openai_chat import _parse_message
+    from app.llm.providers.openai_chat import _parse_message
 
     message = _parse_message({
         "choices": [{

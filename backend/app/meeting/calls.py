@@ -27,9 +27,9 @@ from app.engine.usage import BudgetExceeded
 from app.meeting import store
 from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
 from app.meeting.session import MeetingSession
-from app.models.budget import ContextBudget, estimate_tokens, truncate_to_tokens
-from app.models.pool import ProviderError, pool
-from app.models.types import Message
+from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
+from app.llm.pool import ProviderError, pool
+from app.llm.types import Message
 
 Validator = Callable[[dict], list[str]]
 

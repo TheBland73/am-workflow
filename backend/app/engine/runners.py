@@ -24,9 +24,9 @@ from app.engine.tasks import parse_tasks, validate_tasks
 from app.engine.validate import validate_artifact
 from app.engine.usage import BudgetExceeded
 from app.memory.store import memory_block, record_lesson
-from app.models.budget import ContextBudget
-from app.models.pool import pool
-from app.models.types import ProviderError
+from app.llm.budget import ContextBudget
+from app.llm.pool import pool
+from app.llm.types import ProviderError
 from app.tools.registry import Toolbox
 
 

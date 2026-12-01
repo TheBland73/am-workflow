@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.models.pool import pool
-from app.models.providers.openai_chat import list_models
-from app.models.types import ProviderError
+from app.llm.pool import pool
+from app.llm.providers.openai_chat import list_models
+from app.llm.types import ProviderError
 
 
 def test_preset_seeds_models() -> None:

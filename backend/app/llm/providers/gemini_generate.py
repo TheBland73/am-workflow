@@ -5,8 +5,8 @@ from typing import AsyncIterator
 
 import httpx
 
-from app.models.providers.base import ProtocolAdapter
-from app.models.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
+from app.llm.providers.base import ProtocolAdapter
+from app.llm.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
 
 
 class GeminiAdapter(ProtocolAdapter):

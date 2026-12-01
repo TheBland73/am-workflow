@@ -4,7 +4,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import AsyncIterator
 
-from app.models.types import GenParams, Message, StreamEvent, ToolCall, Usage
+from app.llm.types import GenParams, Message, StreamEvent, ToolCall, Usage
 
 
 class ProtocolAdapter(ABC):
@@ -26,7 +26,7 @@ class ProtocolAdapter(ABC):
                params: GenParams) -> AsyncIterator[StreamEvent]: ...
 
     def count_tokens_estimate(self, messages: list[Message]) -> int:
-        from app.models.budget import estimate_tokens
+        from app.llm.budget import estimate_tokens
 
         return sum(estimate_tokens(m.content or "") for m in messages)
 
