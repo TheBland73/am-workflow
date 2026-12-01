@@ -58,8 +58,8 @@ docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 
 ## 5. 现状度量（基线 `8451ba5`）
 
-- 结构审计：**28 项失败 / 0 项警告 / 2 项通过**。通过的两项是"无垃圾桶目录"与"无膨胀 util"，说明**问题不在命名口味，而在文件体量与目录分层**。
-- 失败构成：1 项顶层目录过多（11 > 9）、27 项单文件超过 600 行。最大的五个：`frontend/src/pages/PlanPage.tsx` 3493、`frontend/src/ui/mac/plan.css` 2399、`frontend/src/ui/mac/group.css` 1927、`frontend/src/ui/mac/graph/plan-canvas.tsx` 1849、`frontend/src/pages/ProvidersPage.tsx` 1655。
+- 结构审计：**23 项失败 / 0 项警告 / 2 项通过**。通过的两项是"无垃圾桶目录"与"无膨胀 util"，说明**问题不在命名口味，而在文件体量与目录分层**。
+- 失败构成：1 项顶层目录过多（13 > 9）、22 项单文件超过 600 行。最大的五个：`frontend/src/pages/PlanPage.tsx` 3493、`frontend/src/ui/mac/plan.css` 2399、`frontend/src/ui/mac/group.css` 1927、`frontend/src/ui/mac/graph/plan-canvas.tsx` 1849、`frontend/src/pages/ProvidersPage.tsx` 1655。
 - 代码量：后端 127 个 py（含 62 个测试文件）、前端 51 个 ts/tsx、模板 2 份。
 - 测试：881 passed / 0 failed / 约 5 分。5 个基线自带的失败已于 `eb257cb` 修掉（4 个 `tests/test_analytics.py` 的契约断言补 `paused`、1 个 `tests/test_plan_compile.py:311` 是 `_GRAPH_LOCKED` 常量漏了 `committed` 的真回归）。
 - 已知命名撞车（P1 要消除）：~~`app/models/`（LLM 接入）vs `app/db/models.py`（ORM）~~（已消除，`app/llm/`）；~~`app/tools/`（Agent 工具）vs 根 `tools/`（启动器）~~（已消除，`app/toolkit/`）；~~`app/engine/roles/`（运行期角色）vs `app/agents/templates/roles.py`（提示词种子）~~（已消除，统一在 `app/engine/roles/`，种子是 `seed.py`）。

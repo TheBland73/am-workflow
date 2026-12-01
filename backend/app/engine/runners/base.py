@@ -1,0 +1,78 @@
+"""执行基座：上下文、失败分类、教训与产物查询。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from app.artifacts.store import (
+    latest_artifact,
+)
+from app.engine.agent_loop import AgentExceeded
+from app.engine.usage import BudgetExceeded
+from app.llm.types import ProviderError
+from app.memory.store import record_lesson
+
+
+class NodeFailure(RuntimeError):
+    def __init__(self, message: str, *, fatal: bool = False) -> None:
+        super().__init__(message)
+        self.fatal = fatal
+
+
+@dataclass
+class NodeContext:
+    run_id: str
+    node_id: int
+    node_key: str
+    type: str
+    name: str
+    phase: str
+    config: dict
+    assignee: dict
+    attempt_id: int
+    attempt_no: int
+    feedback: str | None = None
+    idea: str = ""
+    extra: dict = field(default_factory=dict)
+    # 节点显式声明的类型键（node_types 表）。为空时按 type 走兼容表。
+    type_key: str = ""
+
+
+DEFAULT_INPUTS: dict[str, list[str]] = {
+    "discussion": ["idea"],
+    "proposal": ["idea", "discussion"],
+    "review": ["proposal"],
+    "requirement": ["proposal"],
+    "design": ["requirement", "proposal"],
+    "task": ["design"],
+    "test": ["design"],
+    "changelog": ["idea", "discussion", "proposal", "requirement", "design", "task"],
+}
+
+
+def classify_failure(exc: Exception) -> tuple[str, bool]:
+    message = str(exc) or exc.__class__.__name__
+    if isinstance(exc, BudgetExceeded):
+        return message, True
+    if isinstance(exc, ProviderError) and "尚未配置" in message:
+        return message, True
+    if isinstance(exc, NodeFailure):
+        return message, exc.fatal
+    if isinstance(exc, AgentExceeded):
+        return message, False
+    return message, False
+
+
+def lesson_for(ctx: NodeContext, message: str) -> None:
+    role = (ctx.assignee or {}).get("role") or ctx.node_key
+    try:
+        record_lesson(
+            role_key=role, run_id=ctx.run_id, subject=f"{ctx.node_key} 失败经验",
+            content=message[:600], created_by="orchestrator",
+        )
+    except Exception:  # 经验卡写入失败不应影响主流程
+        pass
+
+
+def latest_artifact_info(run_id: str, kind: str) -> dict | None:
+    return latest_artifact(run_id, kind)
