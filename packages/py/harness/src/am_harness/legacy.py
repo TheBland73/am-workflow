@@ -48,9 +48,13 @@ _REASON_MAP: dict[str, ReasonCode] = {
 
 
 def _find_backend_root() -> Path | None:
-    """向上找 ``backend/app/engine/runners.py``，避免硬编码仓库根。"""
+    """向上找 ``backend/app/main.py``，避免硬编码仓库根。
+
+    用 `main.py` 而不是某个实现文件做标记：实现会被拆分、改名（`runners.py`
+    已拆成 `runners/` 包），应用入口不会。
+    """
     for parent in Path(__file__).resolve().parents:
-        if (parent / "backend" / "app" / "engine" / "runners.py").is_file():
+        if (parent / "backend" / "app" / "main.py").is_file():
             return parent / "backend"
     return None
 
@@ -90,7 +94,7 @@ class LegacyHarness:
         backend = _find_backend_root()
         if backend is None:
             raise HarnessError(
-                "找不到 backend/app/engine/runners.py；LegacyHarness 需要旧内核在位。"
+                "找不到 backend/app/main.py；LegacyHarness 需要旧内核在位。"
             )
         if str(backend) not in sys.path:
             sys.path.insert(0, str(backend))
