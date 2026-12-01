@@ -1,0 +1,222 @@
+/* 工具条、缩放、图例、空状态、紧凑态、缩略图 */
+.pc-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pc-zoom {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.pc-zoom button {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mc-label-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pc-zoom button:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--mc-label);
+}
+
+.pc-zoom-val {
+  min-width: 38px;
+  text-align: center;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+}
+
+.pc-legend {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  font-size: 10.5px;
+  color: var(--mc-label-2);
+  pointer-events: none;
+}
+
+.pc-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mc-idle);
+}
+
+.pc-dot.is-ok { background: var(--mc-ok); }
+.pc-dot.is-run { background: var(--mc-accent); }
+.pc-dot.is-wait { background: var(--mc-warn); }
+.pc-dot.is-idle { background: #c7c7cc; }
+.pc-dot.is-bad { background: var(--mc-danger); }
+
+.pc-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--mc-label-3);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-node,
+  .pc-edge-line,
+  .pc-handle {
+    transition: none;
+  }
+}
+
+/* 画布变窄时工具条不换行 */
+.pc-toolbar {
+  white-space: nowrap;
+}
+
+.pc-zoom {
+  flex: none;
+}
+
+@media (max-width: 1180px) {
+  .mc-plan-canvas-hint {
+    display: none;
+  }
+}
+
+/* 粗颗粒卡片：只留家族小标 + 标题，内容居中，几何尺寸与细颗粒一致 */
+.pc-node.is-compact {
+  justify-content: center;
+  gap: 5px;
+}
+
+.pc-node.is-compact .pc-node-top {
+  justify-content: center;
+}
+
+.pc-node.is-compact .pc-node-tag {
+  flex: 0 1 auto;
+  text-align: center;
+}
+
+.pc-node.is-compact .pc-node-badge {
+  display: none;
+}
+
+/* ---------- 小地图：整体编排的缩略总览 ---------- */
+.pc-mini {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 32;
+  padding: 6px 6px 5px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+
+.pc-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--mc-label-3);
+}
+
+.pc-mini-close {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mc-label-3);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pc-mini-close:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--mc-label);
+}
+
+.pc-mini-map {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pc-mini-bg {
+  fill: var(--mc-bg-sunken);
+}
+
+/* 缩略节点与画布同一套状态色，但更饱和一点，小尺寸下才看得出来 */
+.pc-mini-node {
+  fill: #d8d8dd;
+}
+
+.pc-mini-node.is-idle { fill: #d8d8dd; }
+.pc-mini-node.is-ok { fill: #7cc196; }
+.pc-mini-node.is-run { fill: #7fb4ee; }
+.pc-mini-node.is-wait { fill: #dcb864; }
+.pc-mini-node.is-bad { fill: #e28a83; }
+.pc-mini-node.is-stop { fill: #cfcfd6; }
+
+.pc-mini-view {
+  fill: rgba(0, 113, 227, 0.1);
+  stroke: var(--mc-accent);
+  stroke-width: 1.2;
+  pointer-events: none;
+}
+
+/* 工具条里被按下的开关（小地图） */
+.pc-zoom button.is-on {
+  background: rgba(0, 113, 227, 0.12);
+  color: var(--mc-accent);
+}
+
+.pc-node.is-compact .pc-node-title {
+  font-size: 12.5px;
+  -webkit-line-clamp: 2;
+}
+
+/* ---------- 节点卡内的任务区（参考 LangGraph：容器内一格一格的任务） ---------- */
+/* 两列等宽，列宽可以被内容压窄（minmax(0,1fr)），长 uid 不会把卡片撑宽。
+   卡内 flex gap 已经是 3px，这里再补 3px = 标题与任务区之间正好 6px。 */

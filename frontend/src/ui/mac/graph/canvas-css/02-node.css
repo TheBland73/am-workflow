@@ -1,0 +1,381 @@
+/* 节点卡、端口、手柄 */
+.pc-node {
+  --pc-accent: #6b7280;
+  --pc-fill: #f1f2f4;
+  --pc-ink: var(--mc-label);
+  --pc-chip: rgba(107, 114, 128, 0.12);
+  --pc-ring: rgba(107, 114, 128, 0.3);
+  --pc-tone: var(--mc-idle);
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px 6px;
+  border-radius: 8px;
+  background: var(--pc-fill);
+  box-shadow:
+    0 0 0 1.25px var(--pc-accent),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+  cursor: move;
+  user-select: none;
+  /* 端口与连线把手压在卡片外侧，不能被裁掉 */
+  overflow: visible;
+  transition:
+    box-shadow 120ms var(--mc-ease),
+    background 120ms var(--mc-ease);
+}
+
+.pc-node.is-ok { --pc-tone: var(--mc-ok); }
+.pc-node.is-run { --pc-tone: var(--mc-accent); }
+.pc-node.is-wait { --pc-tone: var(--mc-warn); }
+.pc-node.is-bad { --pc-tone: var(--mc-danger); }
+.pc-node.is-stop { --pc-tone: var(--mc-stop); }
+
+.pc-node.is-run,
+.pc-node.is-wait,
+.pc-node.is-bad {
+  box-shadow:
+    inset 2px 0 0 var(--pc-tone),
+    0 0 0 1.25px var(--pc-accent),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.pc-node:hover {
+  outline: 1px solid var(--pc-ring);
+  outline-offset: 2px;
+}
+
+/* 已选中的卡：悬停不再叠一层 1px 细线（那就是用户说的双线） */
+.pc-node.is-on:hover {
+  outline: 2px solid var(--pc-accent);
+}
+
+/* 选中：只留一道 2px 外环。原来这里还有一层 1.25px 的内环，
+   选中并把挂载任务摊开时叠在卡片轮廓上就是「双细线」，看着像没对齐。 */
+.pc-node.is-on {
+  outline: 2px solid var(--pc-accent);
+  outline-offset: 2px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+}
+
+/* 展开且选中：轮廓只由 box-shadow 画一道，不要再叠 outline */
+.pc-node.is-on:has(.pc-node-tasks) {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--pc-accent),
+    var(--mc-shadow-2);
+}
+
+/* 展开 + 选中 + 运行态：状态细条和那一道环一起给，仍然只有一层轮廓 */
+.pc-node.is-on.is-run:has(.pc-node-tasks),
+.pc-node.is-on.is-wait:has(.pc-node-tasks),
+.pc-node.is-on.is-bad:has(.pc-node-tasks) {
+  box-shadow:
+    inset 2px 0 0 var(--pc-tone),
+    0 0 0 2px var(--pc-accent),
+    var(--mc-shadow-2);
+}
+
+.pc-node.is-target {
+  outline: 2px dashed var(--pc-ring);
+  outline-offset: 4px;
+}
+
+/* 展开：卡片向下生长（min-height 只是下限，内容多就自己长高），
+   并抬到同层卡片之上盖住下一行。压一层阴影说明「这张是浮起来的」，
+   颜色全走现有 token，不新增色值。样式放这儿是为了盖过上面的状态 / 选中阴影。
+   只有真的渲染了任务区才抬高 —— 粗颗粒模式没有任务区，别凭空浮一层。 */
+.pc-node.is-open {
+  z-index: 3;
+  height: auto;
+}
+
+.pc-node.is-open:has(.pc-node-tasks) {
+  box-shadow:
+    0 0 0 1.25px var(--pc-accent),
+    var(--mc-shadow-2);
+}
+
+/* 展开 + 运行态：左侧 2px 状态细条是内阴影，别被上面那层外阴影冲掉 */
+.pc-node.is-open.is-run:has(.pc-node-tasks),
+.pc-node.is-open.is-wait:has(.pc-node-tasks),
+.pc-node.is-open.is-bad:has(.pc-node-tasks) {
+  box-shadow:
+    inset 2px 0 0 var(--pc-tone),
+    0 0 0 1.25px var(--pc-accent),
+    var(--mc-shadow-2);
+}
+
+/* 卡长高了，但连线端点在排版里仍按 92px 卡身的中线算（46 = NODE_H / 2）：
+   端口和把手钉在这个高度上，展开后线不会跟卡片脱开 */
+.pc-node.is-open .pc-port,
+.pc-node.is-open .pc-handle {
+  top: 46px;
+}
+
+
+.pc-node-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 家族图标：22px 圆角小方块，底是 accent 的 12% 透明 */
+.pc-node-chip {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--pc-chip);
+  color: var(--pc-accent);
+}
+
+.pc-node-tag {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 类型标签用英文：小号大写 + 宽字距，和参考图上的 PASSNODE / VERIFYNODE 一致 */
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pc-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-node-badge {
+  flex: none;
+  max-width: 46px;
+  font-family: var(--mc-font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-node-eff {
+  flex: none;
+  font-family: var(--mc-font-mono);
+  font-size: 9px;
+  line-height: 14px;
+  padding: 0 4px;
+  border-radius: 5px;
+  color: var(--pc-ink);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 0.5px var(--pc-accent);
+}
+
+.pc-node-title {
+  font-size: 12.5px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--pc-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pc-node-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.pc-node-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-node-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--pc-tone);
+}
+
+/* ── 卡内运行结果行 ───────────────────────────────────────────────────── */
+/* 只有拿到本次运行的 badge 才渲染（plan-canvas.tsx 里是条件渲染，不是 hidden）：
+   DOM 不存在，卡片的 flex gap 就不作用在它身上，群聊页 / 计划编辑页复用时
+   高度与从前一分不差。行内一律单行 + 省略，绝不换行 —— 卡片最多长高一行。 */
+.pc-node-run {
+  display: flex;
+  align-items: center;
+  /* 间距全交给下面那条 padding-left：gap 会给「0 宽的 note」也留一份空档 */
+  gap: 0;
+  min-width: 0;
+  flex: none;
+  margin-top: 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--pc-chip);
+  color: var(--mc-label-2);
+  /* 画布是 transform 缩放的：10px 是缩放前字号，再小就糊了 */
+  font-size: 10px;
+  line-height: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: inherit;
+}
+
+/* 分隔：只留 6px 间距，不挂小点 —— 176px 宽的卡上，点数间距会让
+   「12.4k · 1m20s」读成一串散点，且每一颗都要吃掉文件名本来就不够的宽度 */
+.pc-node-run > * + * {
+  padding-left: 6px;
+}
+
+/* 状态点：running 脉冲，done 绿，failed 红，waiting_human 琥珀，skipped/pending 灰 */
+.pc-run-dot {
+  position: relative;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mc-idle);
+}
+.pc-run-dot.is-ok { background: var(--mc-ok); }
+.pc-run-dot.is-run { background: var(--mc-accent); }
+.pc-run-dot.is-bad { background: var(--mc-danger); }
+.pc-run-dot.is-wait { background: var(--mc-warn); }
+.pc-run-dot.is-skip { background: var(--mc-stop); }
+
+/* 脉冲只动 transform / opacity（合成层，不触发布局）；圆点本身不缩放 */
+.pc-run-dot.is-run::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--mc-accent);
+  animation: pc-run-ping 1.6s var(--mc-ease) infinite;
+}
+
+@keyframes pc-run-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.pc-run-tok {
+  flex: none;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--mc-label-2);
+}
+/* 耗时再降一档亮度：和 token 数同字号同色时，「12.4k 1m20s」会读成一串数字 */
+.pc-run-ms {
+  flex: none;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--mc-label-3);
+}
+
+/* 产出文件名：等宽小字 + 文件图标；摘要挤过来时它只让 0.35 的力 */
+.pc-run-art {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0.35 auto;
+  min-width: 0;
+  max-width: 62%;
+  overflow: hidden;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label);
+}
+.pc-run-art > svg {
+  flex: none;
+  opacity: 0.55;
+}
+.pc-run-art-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 一句话摘要：只吃「其余人都排完」的剩余宽度（basis 0），
+   挤不出位置就整段 0 宽、不可见，不会留一截「…」的空壳；
+   4px 左内距是它自己的最小间距，免得「design.md设计稿」粘在一起 */
+.pc-run-note {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mc-label-3);
+}
+
+/* 侧边小端口：常驻，标示「这头接线」，拖拽把手另算 */
+.pc-port {
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1.25px var(--pc-accent);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pc-port.is-in { left: -2.5px; }
+.pc-port.is-out { right: -2.5px; }
+
+.pc-node:hover .pc-port,
+.pc-node.is-on .pc-port {
+  opacity: 1;
+}
+
+/* 连线把手：平时隐形，悬停或选中卡片才浮出来，避免满屏蓝点 */
+.pc-handle {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1.5px var(--pc-accent);
+  opacity: 0;
+  transition: opacity 120ms var(--mc-ease), transform 120ms var(--mc-ease);
+  cursor: crosshair;
+  z-index: 2;
+}
+
+.pc-handle.is-out { right: -5.5px; }
+.pc-handle.is-in { left: -5.5px; }
+
+.pc-handle:hover {
+  transform: scale(1.25);
+}
+
+.pc-node:hover .pc-handle,
+.pc-node.is-on .pc-handle {
+  opacity: 0.85;
+}
+
+/* ── 工具条 / 图例 / 空态 ─────────────────────────────────────────────── */
