@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from app.db.base import session_scope
 from app.db.models import Plan
 from app.engine.plan_bus import plan_bus
-from app.models.pool import pool
-from app.models.types import GenParams, Message, ProviderError
+from app.llm.pool import pool
+from app.llm.types import GenParams, Message, ProviderError
 
 from .errors import _Aborted
 from .json_parse import _extract_json, _salvage_tasks

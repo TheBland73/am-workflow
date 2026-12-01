@@ -1,6 +1,6 @@
-from app.models.providers.anthropic_messages import AnthropicAdapter
-from app.models.providers.gemini_generate import GeminiAdapter
-from app.models.providers.openai_chat import OpenAIChatAdapter
+from app.llm.providers.anthropic_messages import AnthropicAdapter
+from app.llm.providers.gemini_generate import GeminiAdapter
+from app.llm.providers.openai_chat import OpenAIChatAdapter
 
 ADAPTERS = {
     "openai_chat": OpenAIChatAdapter,

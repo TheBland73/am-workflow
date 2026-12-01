@@ -13,9 +13,9 @@ from app.db.base import session_scope
 from app.db.models import Message as MessageRow
 from app.engine.events import emit, emit_token
 from app.engine.usage import BudgetExceeded, add_attempt_usage, consume_run_budget
-from app.models.budget import ContextBudget
-from app.models.pool import ModelInfo, pool
-from app.models.types import GenParams, Message, StreamEvent, Usage
+from app.llm.budget import ContextBudget
+from app.llm.pool import ModelInfo, pool
+from app.llm.types import GenParams, Message, StreamEvent, Usage
 from app.tools.registry import Toolbox, ToolOutcome
 
 _COMPACT_COOLDOWN_STEPS = 3      # 压完仍在触发线之上时，隔几步再试，不每一步都重压

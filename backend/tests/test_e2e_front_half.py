@@ -30,8 +30,8 @@ from app.engine import agent_loop
 from app.engine.orchestrator import Orchestrator, orchestrator
 from app.engine.templates import seed_defaults
 from app.main import app
-from app.models.crypto import encrypt_key
-from app.models.types import Message, Usage
+from app.llm.crypto import encrypt_key
+from app.llm.types import Message, Usage
 
 IDEA = ("做一个面向小团队的「客户反馈收集与归类」内部工具：成员提交反馈，"
         "系统按主题聚类并给出优先级建议，支持导出周报。")

@@ -9,8 +9,8 @@ from typing import AsyncIterator
 import httpx
 
 from app.conversation.telemetry import parse_cached_tokens
-from app.models.providers.base import ProtocolAdapter
-from app.models.types import (
+from app.llm.providers.base import ProtocolAdapter
+from app.llm.types import (
     GenParams,
     Message,
     ProviderError,

@@ -16,7 +16,7 @@ from app.engine.templates import seed_defaults
 from app.meeting import calls, store
 from app.meeting.calls import CallOutputError, speak, speak_many
 from app.meeting.session import MeetingSession
-from app.models.types import Usage
+from app.llm.types import Usage
 from tests.meeting_fakes import MODEL, install
 
 _counter = iter(range(1, 1000))
@@ -209,7 +209,7 @@ def test_turn_round_is_recorded_on_the_turn(monkeypatch) -> None:
 
 def test_meeting_input_budget_takes_the_smallest_participant(monkeypatch) -> None:
     """章程按会议里最小的可用窗口截：每个参会者都要装得下同一份章程。"""
-    from app.models.budget import ContextBudget
+    from app.llm.budget import ContextBudget
 
     mtg, _ = _meeting()
     small = SimpleNamespace(context_window=8192, max_output_tokens=1024)

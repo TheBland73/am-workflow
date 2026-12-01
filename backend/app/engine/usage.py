@@ -5,7 +5,7 @@ from sqlalchemy import func
 
 from app.db.base import session_scope
 from app.db.models import Node, NodeAttempt, Run
-from app.models.types import Usage
+from app.llm.types import Usage
 
 
 class BudgetExceeded(RuntimeError):

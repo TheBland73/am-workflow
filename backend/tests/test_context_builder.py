@@ -7,7 +7,7 @@ import pytest
 
 from app.conversation.builder import ContextBuilder, Segment, SegmentOrderError, capped
 from app.conversation.policy import ContextPolicy, validate_context_policy
-from app.models.budget import estimate_tokens
+from app.llm.budget import estimate_tokens
 
 
 def _cn(count: int) -> str:
@@ -169,7 +169,7 @@ def test_fit_artifacts_never_overruns_the_budget() -> None:
 
 def test_input_budget_never_exceeds_a_tiny_window() -> None:
     """极小窗口下 1024 的固定下限不再顶穿窗口；正常窗口不受影响。"""
-    from app.models.budget import ContextBudget
+    from app.llm.budget import ContextBudget
 
     tiny = ContextBudget(1200, 256)
     assert tiny.input_budget == 1020

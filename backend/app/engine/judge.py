@@ -21,8 +21,8 @@ from app.engine.events import emit
 from app.engine.gates import request_gate
 from app.engine.params import decider_for, definition_of, effective_params, run_of
 from app.meeting.prompts import call_tag
-from app.models.budget import ContextBudget, estimate_tokens, truncate_to_tokens
-from app.models.pool import ModelInfo, pool
+from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
+from app.llm.pool import ModelInfo, pool
 
 # 模型名 → 家族。认不出的家族就是模型名本身（详设 §5.3）。
 _FAMILIES = (

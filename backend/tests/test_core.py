@@ -7,7 +7,7 @@ from app.artifacts.store import parse_front_matter, render_front_matter, strip_o
 from app.engine.graph import GraphError, compute_waves, topological_order
 from app.engine.tasks import parse_tasks, validate_tasks
 from app.engine.validate import validate_artifact
-from app.models.budget import estimate_tokens, truncate_to_tokens
+from app.llm.budget import estimate_tokens, truncate_to_tokens
 
 
 def test_compute_waves_parallel_and_barrier() -> None:

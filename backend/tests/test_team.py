@@ -28,7 +28,7 @@ from app.db.models import (
     new_run_id,
 )
 from app.main import app
-from app.models.pool import pool
+from app.llm.pool import pool
 
 # 判定家族的两个节点类型：critic / gate 在 catalog 里都属于 judge
 JUDGE_TYPE = "agent.review"
