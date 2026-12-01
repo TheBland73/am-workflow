@@ -12,8 +12,8 @@ from app.engine import task_versions
 from app.engine.plan_bus import plan_bus
 from app.engine.plan_compile import compile_plan
 from app.engine.planner import extract_sections, normalize_node_key, task_bounds, validate_plan
-from app.models.pool import pool
-from app.models.types import GenParams, Message, ProviderError
+from app.llm.pool import pool
+from app.llm.types import GenParams, Message, ProviderError
 
 log = logging.getLogger("am-workflow.plan")
 

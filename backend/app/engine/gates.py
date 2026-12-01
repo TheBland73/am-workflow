@@ -16,7 +16,7 @@ from app.db.base import session_scope
 from app.db.models import Artifact, DecisionPoint, Gate, Meeting, Node, Run
 from app.engine.feedback import with_feedback
 from app.engine.node_actions import downstream_nodes
-from app.models.budget import truncate_to_tokens
+from app.llm.budget import truncate_to_tokens
 
 PENDING_TITLE = "待确认问题（需要你决定）"
 _MEETING_LABELS = {"discussion": "讨论会议", "review": "评审会议", "confirm": "需求确认会议"}

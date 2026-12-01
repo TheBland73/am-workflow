@@ -11,7 +11,7 @@ from app.engine.templates import seed_defaults
 from app.meeting import minutes, render
 from app.meeting.rules import (ABSTAIN, NEED_INFO, OPPOSE, RESERVED, SUPPORT, point_agreed,
                                rank_speakers, relax, settle, snapshot, to_rule)
-from app.models.budget import estimate_tokens
+from app.llm.budget import estimate_tokens
 
 
 def _stance(level: int, reason: str = "理由") -> dict:

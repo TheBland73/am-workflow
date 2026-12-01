@@ -11,8 +11,8 @@ from app.db.base import init_db, session_scope
 from app.db.models import NodeAttempt, Node, Run, Workflow
 from app.engine.templates import seed_defaults
 from app.engine.usage import add_attempt_usage
-from app.models.providers.openai_chat import OpenAIChatAdapter
-from app.models.types import GenParams, Message, StreamEvent, Usage
+from app.llm.providers.openai_chat import OpenAIChatAdapter
+from app.llm.types import GenParams, Message, StreamEvent, Usage
 
 
 def _make_attempt(run_id: str) -> int:

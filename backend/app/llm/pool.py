@@ -11,10 +11,10 @@ from dataclasses import dataclass, field
 
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, ModelEntry, ProviderConfig
-from app.models.crypto import decrypt_key
-from app.models.providers import ADAPTERS
-from app.models.providers.base import ProtocolAdapter
-from app.models.types import GenParams, Message, ProviderError
+from app.llm.crypto import decrypt_key
+from app.llm.providers import ADAPTERS
+from app.llm.providers.base import ProtocolAdapter
+from app.llm.types import GenParams, Message, ProviderError
 
 
 @dataclass
@@ -178,7 +178,7 @@ class ModelPool:
     async def list_models(self, provider_id: int) -> list[dict]:
         provider = self.load_provider(provider_id)
         if provider.protocol == "openai_chat":
-            from app.models.providers.openai_chat import list_models
+            from app.llm.providers.openai_chat import list_models
 
             return await list_models(provider.base_url, provider.api_key,
                                      provider.extra_headers, provider.timeout_s)
@@ -188,7 +188,7 @@ class ModelPool:
     async def test_connection(self, provider_id: int, model_id: int | None = None) -> dict:
         provider = self.load_provider(provider_id)
         if provider.protocol == "openai_chat":
-            from app.models.providers.openai_chat import test_connection
+            from app.llm.providers.openai_chat import test_connection
 
             model_name = None
             if model_id is not None:

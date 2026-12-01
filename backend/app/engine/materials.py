@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 from app.config import settings
-from app.models.budget import estimate_tokens, truncate_to_tokens
+from app.llm.budget import estimate_tokens, truncate_to_tokens
 
 _BAD_CHARS = re.compile(r'[\\/:*?"<>|\r\n]')
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

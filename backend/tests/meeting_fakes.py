@@ -5,7 +5,7 @@ import asyncio
 import re
 from types import SimpleNamespace
 
-from app.models.types import Usage
+from app.llm.types import Usage
 
 CALL_TAG = re.compile(r"【调用类型：([a-z_]+)】")
 MODEL = SimpleNamespace(id=1, model_name="mock-fast", display_name="Mock Fast",
