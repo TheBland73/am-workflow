@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from app.agents.templates.roles import ROLES
+from app.engine.roles.seed import ROLES
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Node, Workflow

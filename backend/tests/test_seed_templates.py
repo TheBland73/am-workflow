@@ -5,7 +5,7 @@ import copy
 
 import pytest
 
-from app.agents.templates.roles import ROLES
+from app.engine.roles.seed import ROLES
 from app.db.base import init_db, session_scope
 from app.db.models import AgentTemplate, ModelEntry, ProviderConfig
 from app.engine.templates import (
