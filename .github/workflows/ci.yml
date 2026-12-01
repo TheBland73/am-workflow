@@ -22,6 +22,18 @@ jobs:
       - name: 结构审计
         run: python tools/structure_audit.py
 
+  # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
+  # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 引用校验
+        run: python tools/docs_check.py --strict
+
   contracts:
     runs-on: ubuntu-latest
     steps:
