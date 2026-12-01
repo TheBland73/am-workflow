@@ -1,0 +1,123 @@
+/* 检视器、空状态、遮罩、抽屉、骨架屏 */
+
+.mc-inspector {
+  width: 288px;
+  flex: none;
+  border-radius: 12px;
+  overflow: auto;
+  padding: 12px 14px 18px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.mc-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.mc-empty-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label-3);
+  margin-bottom: 4px;
+}
+
+.mc-empty b {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mc-empty span {
+  font-size: 13px;
+  color: var(--mc-label-3);
+  max-width: 34ch;
+}
+
+/* ── modal sheet ──────────────────────────────────────────────────────── */
+.mc-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.26);
+  animation: mc-fade-in 160ms var(--mc-ease);
+}
+
+.mc-sheet {
+  width: 460px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 16px 18px 14px;
+  border-radius: var(--mc-r-12);
+  background: var(--mc-bg-content);
+  box-shadow: var(--mc-shadow-3);
+  animation: mc-sheet-in 220ms var(--mc-ease);
+}
+
+.mc-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.mc-sheet-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.mc-sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.mc-sheet-err {
+  margin-top: 10px;
+  padding: 7px 9px;
+  border-radius: var(--mc-r-6);
+  background: rgba(255, 59, 48, 0.08);
+  color: #a5251f;
+  font-size: 13px;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+@keyframes mc-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes mc-sheet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes mc-skeleton {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.mc-skel {
+  border-radius: var(--mc-r-4);
+  background: rgba(0, 0, 0, 0.07);
+  animation: mc-skeleton 1.5s var(--mc-ease-in-out) infinite;
+}

@@ -1,0 +1,349 @@
+/* 侧栏第二版（品牌行、分组导航、折叠）、页头第二版 */
+
+@media (max-width: 1120px) {
+  .mc-inspector {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .mc-rail {
+    width: 56px;
+    padding-inline: 6px;
+  }
+  .mc-rail .mc-brand-name,
+  .mc-rail .mc-nav-label,
+  .mc-rail .mc-rail-foot {
+    display: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   原生 macOS 观感（纯 Apple，无其它风格残留）
+   侧栏 232 分组导航、60px 白色标题栏、系统蓝强调、8/14 号字、6~12 圆角。
+   这里只覆盖数值，不动上面的结构，页面级样式继续生效。
+   ══════════════════════════════════════════════════════════════════════ */
+.mc-rail {
+  width: 232px;
+  padding: 12px 10px 10px;
+  gap: 1px;
+  background: var(--mc-material);
+}
+
+/* 品牌行：标识在左，折叠按钮在右（不再放到侧栏底部） */
+.mc-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 0 4px 0 2px;
+}
+
+.mc-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  gap: 9px;
+  padding: 0 2px;
+}
+
+.mc-brand-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--mc-label);
+  transition: transform 140ms var(--mc-ease);
+}
+
+.mc-brand:active .mc-brand-mark {
+  transform: scale(0.96);
+}
+
+.mc-brand-mark svg {
+  display: block;
+}
+
+.mc-brand-name {
+  position: relative;
+  top: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mc-label-2);
+  line-height: 1;
+  padding-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mc-brand-row .mc-rail-toggle {
+  flex: none;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+}
+
+.mc-rail.is-collapsed .mc-brand-row {
+  justify-content: center;
+  padding: 0;
+}
+
+.mc-rail.is-collapsed .mc-brand {
+  display: none;
+}
+
+/* ── 分组 ─────────────────────────────────────────────────────────────── */
+.mc-nav {
+  gap: 4px;
+}
+
+.mc-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mc-nav-grouphead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--mc-r-4);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--mc-label-3);
+  width: 100%;
+  text-align: left;
+}
+
+.mc-nav-grouphead:hover {
+  color: var(--mc-label-2);
+}
+
+.mc-nav-caret {
+  flex: none;
+  color: var(--mc-label-3);
+}
+
+.mc-nav-grouphead.is-closed .mc-nav-caret {
+  transform: rotate(0deg);
+}
+
+.mc-nav-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mc-nav-item {
+  height: 32px;
+  gap: 9px;
+  padding: 0 9px;
+  border-radius: 7px;
+  transition: background 110ms var(--mc-ease), box-shadow 110ms var(--mc-ease);
+}
+
+.mc-nav-item:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.mc-nav-item.is-on,
+.mc-nav-item.is-on:hover {
+  background: var(--mc-bg-raised);
+  box-shadow: var(--mc-shadow-1);
+  font-weight: 500;
+}
+
+.mc-nav-item svg {
+  color: var(--mc-label-2);
+}
+
+.mc-nav-item.is-on svg {
+  color: var(--mc-accent);
+}
+
+.mc-nav-label {
+  font-size: 14px;
+  letter-spacing: -0.005em;
+}
+
+.mc-nav-label b {
+  font-size: 14px;
+  font-weight: inherit;
+}
+
+.mc-nav-label small {
+  display: none;
+}
+
+.mc-rail.is-collapsed {
+  width: 58px;
+  padding-inline: 8px;
+}
+
+.mc-rail.is-collapsed .mc-nav-grouphead {
+  display: none;
+}
+
+.mc-rail-foot {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--mc-label-3);
+}
+
+.mc-foot-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mc-ok);
+}
+
+.mc-foot-ver {
+  margin-left: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  color: var(--mc-label-3);
+}
+
+.mc-rail-toggle {
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 2px 0 0 4px;
+  border-radius: 6px;
+  color: var(--mc-label-3);
+}
+
+.mc-rail-toggle:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label);
+}
+
+/* ── 标题栏 ───────────────────────────────────────────────────────────── */
+.mc-head {
+  min-height: 64px;
+  padding: 10px 20px;
+  background: var(--mc-bg-content);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.mc-head-lead {
+  gap: 2px;
+}
+
+.mc-eyebrow {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--mc-label-3);
+}
+
+.mc-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.2;
+}
+
+.mc-sub {
+  font-size: 13px;
+  color: var(--mc-label-2);
+  letter-spacing: -0.005em;
+}
+
+.mc-body {
+  background: var(--mc-bg-window);
+}
+
+.mc-pad {
+  padding: 20px 20px 28px;
+}
+
+/* ── 控件 ─────────────────────────────────────────────────────────────── */
+.mc-iconbtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.mc-iconbtn:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.mc-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.mc-btn:hover {
+  background: #f5f5f7;
+}
+
+.mc-seg {
+  height: 30px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #f0f0f3;
+}
+
+.mc-seg-item {
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 5px;
+  font-size: 13px;
+  color: var(--mc-label-2);
+}
+
+.mc-seg-item.is-on {
+  background: var(--mc-bg-raised);
+  box-shadow: var(--mc-shadow-1);
+  color: var(--mc-label);
+}
+
+.mc-search {
+  height: 30px;
+  border-radius: 7px;
+  background: #f5f5f7;
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+}
+
+.mc-search:focus-within {
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-accent), 0 0 0 3px rgba(0, 113, 227, 0.18);
+}
+
+.mc-field {
+  border-radius: 7px;
+}
+
+.mc-inspector {
+  width: 300px;
+}
+
+.mc-section {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--mc-label-3);
+}

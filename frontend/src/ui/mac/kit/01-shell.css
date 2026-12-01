@@ -1,0 +1,319 @@
+/* 侧栏、导航、主区、页头、滚动条 */
+/* Shared macOS shell + controls. Every value comes from tokens.css. */
+
+/* ── rail ─────────────────────────────────────────────────────────────── */
+.mc-rail {
+  width: 208px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px 8px;
+  background: var(--mc-material);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset -0.5px 0 0 var(--mc-sep);
+  transition: width var(--mc-dur) var(--mc-ease);
+}
+
+.mc-rail.is-collapsed {
+  width: 56px;
+  padding-inline: 6px;
+}
+
+.mc-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 2px;
+  margin-bottom: 6px;
+  border-radius: var(--mc-r-6);
+  width: 100%;
+  text-align: left;
+}
+
+.mc-brand:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.mc-brand-seal {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--mc-r-6);
+  display: grid;
+  place-items: center;
+  background: var(--mc-label);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.mc-brand-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.mc-rail.is-collapsed .mc-brand-name,
+.mc-rail.is-collapsed .mc-nav-label,
+.mc-rail.is-collapsed .mc-rail-foot {
+  display: none;
+}
+
+.mc-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mc-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: var(--mc-r-6);
+  color: var(--mc-label);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--mc-dur-fast) var(--mc-ease);
+}
+
+.mc-nav-item:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.mc-nav-item.is-on {
+  background: rgba(0, 0, 0, 0.08);
+  font-weight: 500;
+}
+
+.mc-nav-item svg {
+  flex: none;
+  color: var(--mc-label-2);
+}
+
+.mc-nav-item.is-on svg {
+  color: var(--mc-label);
+}
+
+.mc-nav-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.mc-nav-label b {
+  font-size: 13.5px;
+  font-weight: inherit;
+}
+
+.mc-nav-label small {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--mc-label-3);
+}
+
+.mc-rail-spacer {
+  flex: 1;
+}
+
+.mc-rail-foot {
+  padding: 6px 7px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-rail-toggle {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  margin-top: 4px;
+  border-radius: var(--mc-r-6);
+  color: var(--mc-label-3);
+}
+
+.mc-rail-toggle:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label);
+}
+
+.mc-rail-toggle svg.is-flipped {
+  transform: rotate(180deg);
+}
+
+/* ── main column ──────────────────────────────────────────────────────── */
+.mc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mc-bg-content);
+  /* 主列自己滚：整壳固定一屏，页面内容长了就在这一列里滚，
+     不再让内容直接溢出到看不见的地方（以前组会页就是被裁掉的）。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* ── 滚动条：整页一条粗的，子区域（表格、代码块、列表）细的 ─────────────
+   默认给壳里所有滚动条一条细的，再把主列改成粗的：
+   这样「页面滚到哪」和「这个小框滚到哪」在视觉上分得开。 */
+.mc-root ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.mc-root ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mc-root ::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.mc-root ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+/* 整页：14px 宽（滑块留 3px 内缩，实际看到 ~8px），带一条淡淡的内衬；
+   子区域那条只有 6px，粗细一眼分得开 */
+.mc-main::-webkit-scrollbar {
+  width: 14px;
+}
+
+.mc-main::-webkit-scrollbar-track {
+  background: var(--mc-bg-window);
+  border-left: 1px solid var(--mc-sep);
+}
+
+.mc-main::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.26);
+  background-clip: padding-box;
+}
+
+.mc-main::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.42);
+  background-clip: padding-box;
+}
+
+.mc-head {
+  flex: none;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  background: var(--mc-material-strong);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.mc-head-lead {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mc-eyebrow {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mc-sub {
+  font-size: 13px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 页头元信息带：状态点、版本、更新时间。允许换行，字号比标题小两档，
+   与 .mc-sub（一句话说明，nowrap 省略）分工：事实进 facts，叙述进 sub。 */
+.mc-head-facts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-head-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* 页头事实条里的状态：中性态也要看得见，否则「编辑中」只剩一团淡灰。 */
+.mc-head-facts .mc-run-status {
+  color: var(--mc-label);
+  font-weight: 500;
+}
+
+.mc-head-facts .mc-run-status .mc-dot.is-idle {
+  background: var(--mc-label-3);
+}
+
+.mc-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.mc-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 7px;
+  padding: 10px;
+  background: var(--mc-bg-window);
+  overflow: hidden;
+}
+
+.mc-scroll {
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep), 0 1px 2px rgba(0, 0, 0, 0.03);
+  overflow: auto;
+}
