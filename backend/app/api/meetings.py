@@ -7,10 +7,12 @@ from sqlalchemy import func
 
 from app.artifacts.store import artifact_version, parse_front_matter, read_record
 from app.db.base import session_scope
-from app.db.models import (MEETING_ABANDONED, MEETING_COMPLETED, AgentTemplate, Gate, Meeting,
+from app.db.models import (MEETING_ABANDONED, MEETING_COMPLETED, MEETING_SUSPENDED,
+                           MEETING_WAITING_REWORK, AgentTemplate, Gate, Meeting,
                            MeetingIntervention, ModelEntry, Node, Run)
 from app.engine.events import emit
 from app.engine.gates import gate_payload
+from app.engine.orchestrator import orchestrator
 from app.meeting import store
 
 router = APIRouter(tags=["meetings"])
@@ -253,6 +255,17 @@ def meeting_minutes(run_id: str, meeting_id: int) -> dict:
     return {"kind": kind, "version": record["version"], "body": body.strip()}
 
 
+def _checkpoint_ordinal(s, run_id: str) -> int:
+    """运行停在第几个确认点：按门 id 升序，取最后一个还开着的门的名次。"""
+    rows = (s.query(Gate.id, Gate.status).filter(Gate.run_id == run_id)
+            .order_by(Gate.id.asc()).all())
+    ordinal = 0
+    for index, (_gate_id, status) in enumerate(rows, start=1):
+        if status == "open":
+            ordinal = index
+    return ordinal or len(rows) or 1
+
+
 @router.post("/runs/{run_id}/meetings/{meeting_id}/intervene", status_code=201)
 async def intervene(run_id: str, meeting_id: int, payload: InterveneIn) -> dict:
     meeting = _meeting_or_404(run_id, meeting_id)
@@ -262,9 +275,21 @@ async def intervene(run_id: str, meeting_id: int, payload: InterveneIn) -> dict:
         queued = s.query(func.count(MeetingIntervention.id)).filter(
             MeetingIntervention.meeting_id == meeting_id,
             MeetingIntervention.status == "queued").scalar() or 0
+        run = s.get(Run, run_id)
+        run_status = run.status if run is not None else ""
+        checkpoint_no = _checkpoint_ordinal(s, run_id)
     if queued >= MAX_QUEUED_INTERVENTIONS:
         raise HTTPException(400, "排队中的插话过多，请等会议处理后再提交")
     intervention_id = store.queue_intervention(meeting_id, content=payload.content)
     await emit(run_id, "meeting_intervention_queued", meeting["node_id"],
                {"meeting_id": meeting_id, "intervention_id": intervention_id})
+    # 已经停在确认点上：插话先排队，恢复后由会议在下一段发言前取用。409 让前端提示，
+    # 而不是让用户点了没反应。
+    if meeting["status"] in (MEETING_SUSPENDED, MEETING_WAITING_REWORK) or \
+            run_status == "waiting_human":
+        raise HTTPException(
+            409, f"组会停在第 {checkpoint_no} 个确认点上，先处理确认点，插话会在恢复后生效")
+    if run_status == "running":
+        # 会议正在跑：叫醒编排器，下一次发言前就会取这条插话，不用等下一轮
+        orchestrator.kick(run_id)
     return {"id": intervention_id, "status": "queued"}

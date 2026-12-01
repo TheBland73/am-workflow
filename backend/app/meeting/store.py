@@ -5,9 +5,11 @@
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db.base import session_scope
 from app.db.models import (MEETING_ACTIVE, DecisionPoint, Meeting, MeetingIntervention,
@@ -166,21 +168,39 @@ def update_participant(participant_id: int, **fields) -> None:
 # ---------------- 发言 ----------------
 def add_turn(meeting_id: int, *, round: int, phase: str, speaker_id: int | None,
              speaker_name: str, kind: str, decision_point_id: int | None = None,
-             content: str = "", reply_to: int | None = None) -> int:
-    with session_scope() as s:
-        last = (
-            s.query(func.max(MeetingTurn.seq))
-            .filter(MeetingTurn.meeting_id == meeting_id)
-            .scalar() or 0
-        )
-        row = MeetingTurn(
-            meeting_id=meeting_id, seq=last + 1, round=round, phase=phase, speaker_id=speaker_id,
-            speaker_name=speaker_name, kind=kind, decision_point_id=decision_point_id,
-            content=content, reply_to=reply_to,
-        )
-        s.add(row)
-        s.flush()
-        return row.id
+             content: str = "", reply_to: int | None = None,
+             structured: dict | None = None, tokens_in: int = 0, tokens_out: int = 0,
+             cached_tokens: int = 0, model_id: int | None = None) -> int:
+    """追加一条发言；正文与用量可以一次写入，行出现时就是完整的。
+
+    并发发言（speak_many 同时写）时两条事务可能读到同一个 max(seq)，唯一约束会拒掉后一条：
+    这里重试一次即可拿到新的序号，不让一个序号竞争毁掉整场会议。
+    """
+    for attempt in range(4):
+        try:
+            with session_scope() as s:
+                last = (
+                    s.query(func.max(MeetingTurn.seq))
+                    .filter(MeetingTurn.meeting_id == meeting_id)
+                    .scalar() or 0
+                )
+                row = MeetingTurn(
+                    meeting_id=meeting_id, seq=last + 1, round=round, phase=phase,
+                    speaker_id=speaker_id, speaker_name=speaker_name, kind=kind,
+                    decision_point_id=decision_point_id, content=content,
+                    structured_json=structured or {}, reply_to=reply_to,
+                    tokens_in=tokens_in, tokens_out=tokens_out,
+                    cached_tokens=cached_tokens, model_id=model_id,
+                )
+                s.add(row)
+                s.flush()
+                return row.id
+        except (IntegrityError, OperationalError) as exc:
+            retryable = isinstance(exc, IntegrityError) or "locked" in str(exc).lower()
+            if attempt == 3 or not retryable:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+    raise RuntimeError("发言序号竞争重试耗尽")
 
 
 def turn_seq(meeting_id: int, turn_id: int) -> int | None:

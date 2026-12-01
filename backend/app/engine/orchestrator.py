@@ -16,12 +16,16 @@ from app.engine.events import emit
 from app.engine.feedback import with_feedback
 from app.engine.gates import GateError, decide_gate as _decide_gate, gate_payload
 from app.engine.roles import catalog as role_catalog
+from app.engine.run_status import set_run_status
 from app.engine.runners import NodeContext, NodeFailure, classify_failure, execute_node, lesson_for
 from app.engine.templates import phase_names
 from app.engine import judge
 from app.meeting import store
 
 TERMINAL = {"finished", "failed", "stopped"}
+
+# 暂停位轮询间隔（秒）：暂停期间不空转烧 CPU，恢复 / 停止最迟一个间隔被看到。
+PAUSE_POLL_S = 0.5
 
 
 def _now() -> datetime:
@@ -85,6 +89,13 @@ class Orchestrator:
                 if run["status"] == "stopped":
                     return
 
+                # 暂停只发生在节点边界：上面这一轮 gather 已经把上一批节点跑完，
+                # 此刻正在执行的节点不会被强杀，只是不再起新批。
+                if run["status"] == "paused":
+                    if not await self._wait_while_paused(run_id):
+                        return
+                    continue
+
                 if self._open_gate(run_id):
                     self._set_run(run_id, status="waiting_human")
                     return
@@ -126,6 +137,25 @@ class Orchestrator:
             self._set_run(run_id, status="failed", error=f"编排器异常：{exc}")
         finally:
             self._running.discard(run_id)
+
+    async def _wait_while_paused(self, run_id: str) -> bool:
+        """在节点边界等暂停解除；返回 False 表示 run 已结束，调度器该退出。
+
+        直接读库而不是靠进程内 Event：pause/resume 由别的请求写进来，
+        轮询数据库在多 worker、进程重启后同样成立，也不会丢唤醒。
+        """
+        while True:
+            with session_scope() as s:
+                run = s.get(Run, run_id)
+                if run is None:
+                    return False
+                status = run.status
+            if status in TERMINAL:
+                return False
+            if status != "paused":
+                return True
+            # 暂停期间不空转烧 CPU：0.5s 一轮，恢复 / 停止最迟一个轮询间隔被看到。
+            await asyncio.sleep(PAUSE_POLL_S)
 
     # ---------- 单个节点 ----------
     async def _run_node(self, run_id: str, node: dict,
@@ -324,6 +354,23 @@ class Orchestrator:
                 self._set_run(run_id, status="waiting_human")
         return result["action"]
 
+    def _escalation_repeated(self, node_id: int, message: str) -> bool:
+        """同一节点、同一条失败原因，人工已经处理过（同意/驳回）就说明再开同款门没用。"""
+        wanted = (message or "").strip()
+        if not wanted:
+            return False
+        with session_scope() as s:
+            rows = (s.query(Gate)
+                    .filter(Gate.node_id == node_id, Gate.status != "open")
+                    .order_by(Gate.id.desc()).limit(5).all())
+            for row in rows:
+                if (row.feedback or "").strip() != wanted:
+                    continue
+                action = str((row.decision_json or {}).get("action") or "")
+                if action in ("approve", "reject"):
+                    return True
+        return False
+
     async def _gate_to_human(self, run_id: str, node: dict, reason: str) -> str:
         """判不了就留给人：已有决定的不动，否则保证有一扇开着的门，原因写进 hint。"""
         with session_scope() as s:
@@ -381,6 +428,21 @@ class Orchestrator:
             return
 
         from app.engine.gates import request_gate
+
+        if self._escalation_repeated(node["id"], message):
+            # 同一节点、同一条原因，人已经点过「同意」了，还凑不齐就只能认账：
+            # 再开一扇一模一样的门，用户只会觉得「点同意没用」。
+            reason = (f"同一原因已由人工处理过，仍然无法推进：{message[:400]}"
+                      f"（要让这一步继续，先改配置或补组员，再点重试）")
+            self._update_node(node["id"], status="failed", feedback=reason,
+                              drop=["retry_at", "feedback_kind"],
+                              extra={"escalation": True, "escalation_reason": message,
+                                     "escalation_repeated": True})
+            self._set_run(run_id, status="failed")
+            await emit(run_id, "node_log", node["id"], {
+                "level": "error", "message": reason[:300]})
+            await emit(run_id, "run_error", None, {"error": reason[:500]})
+            return
 
         self._update_node(node["id"], status="waiting_human", feedback=message,
                           drop=["retry_at", "feedback_kind"],
@@ -597,6 +659,21 @@ class Orchestrator:
                              attempt_no: int, reason: str, result: dict,
                              event: str) -> None:
         from app.engine.gates import request_gate
+
+        # 供应商掉线、配置写错这类问题，人点一百次同意也没用：同一原因已经处理过一次，
+        # 说明再开一扇同款门只会把页面变成「点同意 → 又报错」的死循环，直接停下来。
+        if self._escalation_repeated(node["id"], reason):
+            message = (f"同一原因已经处理过一次，仍然失败：{reason[:300]}"
+                       f"（先修好供应商或配置，再在这一步点重试）")
+            self._update_node(node["id"], status="failed", feedback=reason,
+                              drop=["retry_at", "feedback_kind"],
+                              extra={"escalation": True, "escalation_reason": reason,
+                                     "escalation_repeated": True})
+            self._set_run(run_id, status="failed")
+            await emit(run_id, "node_log", node["id"], {
+                "level": "error", "message": message[:300]})
+            await emit(run_id, "run_error", None, {"error": message[:500]})
+            return
 
         self._update_node(node["id"], status="waiting_human", feedback=reason,
                           drop=["retry_at"],
@@ -1060,11 +1137,9 @@ class Orchestrator:
             run = s.get(Run, run_id)
             if run is None or run.status in TERMINAL:
                 return
-            run.status = status
-            if error is not None:
-                run.error = error
-            if status == "running":
-                run.error = None
+            # 暂停位优先交给带条件的 UPDATE：批次收尾写 running / waiting_human 不能把
+            # paused 抹掉，终止态（finished/failed/stopped）仍然照写。
+            set_run_status(s, run_id, status, error=error)
 
     async def _enter_phase(self, run_id: str, node: dict) -> None:
         with session_scope() as s:

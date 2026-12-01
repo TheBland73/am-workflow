@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from app.db.base import session_scope
+from app.engine.run_status import set_run_status
 from app.db.models import MEETING_SUSPENDED, Gate, Meeting, Node, Run
 from app.engine.events import emit
 from app.engine.gates import gate_payload
@@ -41,9 +42,8 @@ async def open_checkpoint(mtg: "MeetingSession", kind: str, *, title: str, descr
         node = s.get(Node, mtg.node_id)
         if node is not None:
             node.status = "waiting_human"
-        run = s.get(Run, mtg.run_id)
-        if run is not None:
-            run.status = "waiting_human"
+        # 暂停位优先：确认点挂起会议不解除用户暂停
+        set_run_status(s, mtg.run_id, "waiting_human")
         meeting = s.get(Meeting, mtg.meeting_id)
         if meeting is not None:
             meeting.status = MEETING_SUSPENDED

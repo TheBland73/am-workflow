@@ -26,7 +26,7 @@ const SCOPE_LABEL: Record<string, string> = {
 
 type Notice = { tone: "ok" | "bad"; text: string };
 
-/** 会议类型：与后端 meta.meeting_roles 的取值一致。 */
+/** 组会类型：与后端 meta.meeting_roles 的取值一致。 */
 const MEETING_ROLE_OPTIONS = [
   { value: "discussion", label: "讨论" },
   { value: "review", label: "评审" },
@@ -226,7 +226,7 @@ function EditSheet({
           </label>
 
           <div className="mc-prov-block">
-            <span className="mc-label">能参加哪种会议</span>
+            <span className="mc-label">能参加哪种组会</span>
             <div className="mc-roster-roles">
               {MEETING_ROLE_OPTIONS.map((option) => {
                 const on = meetingRoles.includes(option.value);
@@ -248,7 +248,7 @@ function EditSheet({
                 );
               })}
             </div>
-            <span className="mc-hint">不勾选表示不参加任何会议；讨论与评审分别对应讨论会与评审会。</span>
+            <span className="mc-hint">不勾选表示不参加任何组会；讨论与评价分别对应讨论与多方评价。</span>
           </div>
 
           <label className="mc-prov-block">
@@ -416,7 +416,7 @@ function CreateSheet({
           </label>
 
           <div className="mc-prov-block">
-            <span className="mc-label">能参加哪种会议</span>
+            <span className="mc-label">能参加哪种组会</span>
             <div className="mc-roster-roles">
               {MEETING_ROLE_OPTIONS.map((option) => {
                 const on = meetingRoles.includes(option.value);
@@ -735,7 +735,7 @@ export default function TemplatesPage() {
             <KV k="记忆作用域" v={scopeLabel(selected.memory_scope)} />
             <KV k="最大步数" v={<span className="mc-num">{selected.max_steps}</span>} />
             <KV
-              k="会议角色"
+              k="组会角色"
               v={
                 selected.meta?.meeting_roles?.length ? (
                   <span>{selected.meta.meeting_roles.map((role) => (role === "discussion" ? "讨论" : role === "review" ? "评审" : role)).join(" / ")}</span>

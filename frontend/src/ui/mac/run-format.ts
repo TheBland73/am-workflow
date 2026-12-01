@@ -3,6 +3,7 @@ import type { Run } from "../../api/types";
 export const STATUS_LABEL: Record<Run["status"], string> = {
   created: "已创建",
   running: "运行中",
+  paused: "已暂停",
   waiting_human: "等待人工",
   finished: "已完成",
   failed: "失败",
@@ -25,6 +26,7 @@ export type Tone = "idle" | "run" | "wait" | "ok" | "bad" | "stop";
 export function statusTone(status: Run["status"]): Tone {
   switch (status) {
     case "running": return "run";
+    case "paused": return "wait";
     case "waiting_human": return "wait";
     case "finished": return "ok";
     case "failed": return "bad";

@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from app.api.schemas import (
     PlanCommit,
@@ -256,15 +257,27 @@ def _section_index(sections: list[dict], section: dict | None) -> int | None:
     return None
 
 
-def _plan_phases(plan: Plan, tasks: list[PlanTask], snapshot: PlanSnapshot | None) -> dict:
+def _plan_phases(
+    plan: Plan,
+    tasks: list[PlanTask],
+    snapshot: PlanSnapshot | None,
+    live_edges: list[tuple[str, str]] | None = None,
+) -> dict:
     """按设计阶段（章节）聚合任务，给工作台左栏的阶段列与流程监控用。
 
     阶段是业务边界的容器（阶段 1、阶段 2……），任务上的 `node_key` 只是
     行为节点标签，写进 `nodes` 计数供节点视图使用，不参与分组。
+
+    `live_edges` 给的是画布上「此刻」的连线（plan_edges 表）。快照里的
+    dag_json 是上一次生成时冻结的，用户新连/删掉的边它不知道，所以只要调用方
+    能拿到实时边就优先用实时边，快照只在没有实时边时兜底。
     """
     sections = list(plan.sections_json or [])
     critical = set(snapshot.critical_path_json or []) if snapshot else set()
-    raw_edges = list((snapshot.dag_json or {}).get("edges") or []) if snapshot else []
+    if live_edges is not None:
+        raw_edges = [{"from": src, "to": dst} for src, dst in live_edges]
+    else:
+        raw_edges = list((snapshot.dag_json or {}).get("edges") or []) if snapshot else []
     buckets: dict[int, dict] = {}
     covered_sections: set[int] = set()
     unassigned: list[str] = []
@@ -479,7 +492,14 @@ def get_plan_phases(plan_id: str) -> dict:
             .order_by(PlanSnapshot.version.desc())
             .first()
         )
-        return _plan_phases(plan, tasks, snapshot)
+        live = (
+            s.query(PlanEdge.from_node, PlanEdge.to_node)
+            .filter(PlanEdge.plan_id == plan_id)
+            .all()
+        )
+        return _plan_phases(
+            plan, tasks, snapshot, [(row[0], row[1]) for row in live]
+        )
 
 
 @router.get("/plans/{plan_id}/activity")
@@ -509,6 +529,8 @@ async def start_generation(plan_id: str) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        # 重新生成会把任务图整个换掉，运行中的图同样锁住
+        _ensure_plan_structure_editable(s, plan)
         if plan.status == "generating":
             raise _error(409, "generating", "该计划正在生成，请等待完成")
         if plan.status in {"committed", "archived"}:
@@ -701,6 +723,28 @@ def get_task_version(plan_id: str, task_uid: str, version: int) -> dict:
         return task_versions.version_dict(row, include_body=True)
 
 
+# 结构写入的统一守卫：该计划还有运行中的 run 就把图锁住，paused 放行。
+# 只挡结构（节点 / 任务 / 依赖 / 边 / 布局 / 快照恢复 / 编译），
+# 只读 GET、校验、评审、门禁裁决都不走这里。
+_STRUCTURE_LOCK_RUN_STATUS = "running"
+
+
+def _ensure_plan_structure_editable(s: Session, plan: Plan) -> None:
+    running = (
+        s.query(Run)
+        .filter(Run.plan_id == plan.id, Run.status == _STRUCTURE_LOCK_RUN_STATUS)
+        .first()
+    )
+    if running is not None:
+        raise _error(
+            409,
+            "plan_running",
+            "运行中不能修改编排，请先暂停",
+            "到运行页暂停这次运行，改完图再继续；暂停只在节点边界生效。",
+            run_id=running.id,
+        )
+
+
 @router.get("/plans/{plan_id}/nodes")
 def list_plan_nodes(plan_id: str) -> dict:
     """节点层：每个节点带任务数与最新版本，画布与右栏都用它。"""
@@ -717,6 +761,7 @@ def create_plan_node(plan_id: str, payload: PlanNodeCreate) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑")
         node = plan_nodes.create_node(
@@ -739,6 +784,7 @@ def patch_plan_node(plan_id: str, node_uid: str, payload: PlanNodePatch) -> dict
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑")
         node = plan_nodes.get_node(s, plan_id, node_uid)
@@ -754,6 +800,10 @@ def patch_plan_node(plan_id: str, node_uid: str, payload: PlanNodePatch) -> dict
 @router.delete("/plans/{plan_id}/nodes/{node_uid}", status_code=204)
 def delete_plan_node(plan_id: str, node_uid: str) -> Response:
     with session_scope() as s:
+        plan = s.get(Plan, plan_id)
+        if plan is None:
+            raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         node = plan_nodes.get_node(s, plan_id, node_uid)
         if node is None:
             raise _error(404, "node_not_found", "节点不存在")
@@ -776,6 +826,7 @@ def patch_plan_task(plan_id: str, task_uid: str, payload: PlanTaskPatch) -> dict
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑")
         task = (
@@ -816,6 +867,7 @@ def add_plan_task(plan_id: str, payload: PlanTaskCreate) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑")
         existing = (
@@ -856,6 +908,7 @@ def delete_plan_task(plan_id: str, task_uid: str) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑")
         task = (
@@ -905,6 +958,7 @@ def save_plan_layout(plan_id: str, payload: PlanLayout) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status == "archived":
             raise _error(400, "plan_locked", "已归档的计划不能调整画布")
         plan.layout_json = cleaned
@@ -923,6 +977,7 @@ def add_plan_dep(plan_id: str, payload: PlanDep) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑依赖")
         tasks = s.query(PlanTask).filter(PlanTask.plan_id == plan_id).all()
@@ -958,6 +1013,7 @@ def delete_plan_dep(plan_id: str, source: str, target: str) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能编辑依赖")
         task = (
@@ -1045,6 +1101,7 @@ def restore_snapshot(plan_id: str, version: int) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "计划不存在")
+        _ensure_plan_structure_editable(s, plan)
         if plan.status in {"committed", "archived"}:
             raise _error(400, "plan_locked", "已提交或已归档的计划不能恢复快照")
         snapshot = (
@@ -1430,7 +1487,9 @@ def delete_plan(plan_id: str) -> dict:
 # 节点层之上的「边」：把串行任务列表编译成可并行、可回退的流程图。
 # 编译只认 draft/generated/valid/invalid/editing/failed，运行中或已提交的图必须冻结。
 
-_GRAPH_LOCKED = {"committed", "archived"}
+# 只有归档计划不允许再动图：提交过（committed）的计划在暂停/未运行时要能继续改，
+# 运行中由 _ensure_plan_structure_editable 先挡住（409 plan_running），不靠状态冻结。
+_GRAPH_LOCKED = {"archived"}
 _GRAPH_BUSY = {"generating", "validating"}
 
 
@@ -1458,8 +1517,9 @@ def _edge_dict(edge: PlanEdge) -> dict:
     }
 
 
-def _ensure_graph_editable(plan: Plan) -> None:
-    """手工改边沿用节点/依赖接口的规则：已提交、已归档就锁，状态码 400。"""
+def _ensure_graph_editable(s: Session, plan: Plan) -> None:
+    """手工改边沿用节点/依赖接口的规则：运行中先锁图，已提交、已归档就锁，状态码 400。"""
+    _ensure_plan_structure_editable(s, plan)
     if plan.status in _GRAPH_LOCKED:
         raise _error(
             400,
@@ -1469,8 +1529,9 @@ def _ensure_graph_editable(plan: Plan) -> None:
         )
 
 
-def _ensure_compilable(plan: Plan) -> None:
+def _ensure_compilable(s: Session, plan: Plan) -> None:
     """编译额外挡住运行中的状态，避免和生成线程抢同一张图。"""
+    _ensure_plan_structure_editable(s, plan)
     if plan.status in _GRAPH_LOCKED:
         raise _error(
             409,
@@ -1518,7 +1579,7 @@ def create_plan_edge(plan_id: str, payload: PlanEdgeCreate) -> dict:
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "Plan not found")
-        _ensure_graph_editable(plan)
+        _ensure_graph_editable(s, plan)
         kind = (payload.kind or "flow").strip()
         if kind not in plan_compile.EDGE_KINDS:
             raise _error(
@@ -1589,7 +1650,7 @@ def delete_plan_edge(
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "Plan not found")
-        _ensure_graph_editable(plan)
+        _ensure_graph_editable(s, plan)
         query = s.query(PlanEdge).filter(
             PlanEdge.plan_id == plan_id,
             PlanEdge.from_node == from_,
@@ -1611,7 +1672,7 @@ def compile_plan_graph(plan_id: str, payload: PlanCompileBody | None = None) -> 
         plan = s.get(Plan, plan_id)
         if plan is None:
             raise _error(404, "plan_not_found", "Plan not found")
-        _ensure_compilable(plan)
+        _ensure_compilable(s, plan)
         try:
             return plan_compile.compile_plan(
                 s, plan, force=body.force, layout=body.layout

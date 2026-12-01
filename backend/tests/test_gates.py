@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app.db.base import init_db, session_scope
-from app.db.models import Node, Run, Workflow, new_run_id
+from app.db.models import Gate, Node, Run, Workflow, new_run_id
 from app.engine.gates import decide_gate, request_gate
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 
@@ -84,3 +84,26 @@ def test_reject_requires_feedback_and_target() -> None:
     except Exception as exc:  # GateError
         assert "反馈" in str(exc)
     _finish(run_id)
+
+
+def test_second_request_for_the_same_node_reuses_the_open_gate() -> None:
+    """同一节点反复失败时只能有一扇 open 门，新的失败原因写回同一扇门。"""
+    run_id = _make_run()
+    node_id = _node_id(run_id, "verify")
+    first = request_gate(run_id, node_id, feedback="验证命令失败：exit code 5")
+    second = request_gate(run_id, node_id, feedback="验证命令失败：exit code 5，NO TESTS RAN")
+    assert second["id"] == first["id"]
+    assert "NO TESTS RAN" in second["feedback"]
+    with session_scope() as s:
+        opens = s.query(Gate).filter(Gate.run_id == run_id, Gate.status == "open").all()
+        assert len(opens) == 1
+    _finish(run_id)
+
+
+def test_gate_without_description_shows_the_failure_reason() -> None:
+    """没有配置 description 的门（如 verify 失败转人工）要把失败原因显示出来。"""
+    run_id = _make_run()
+    gate = request_gate(run_id, _node_id(run_id, "verify"), feedback="验证命令失败：exit code 1")
+    assert "验证命令失败" in gate["description"]
+    _finish(run_id)
+

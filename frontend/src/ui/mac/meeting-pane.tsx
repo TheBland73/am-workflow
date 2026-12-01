@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { MeetingDetail, MeetingSummary, MeetingTurn, ParticipantIn } from "../../api/types";
 import { Btn, Chip, Divider, KV } from "./kit";
+import { ChatStream } from "./chat-stream";
 
 const STATUS_LABEL: Record<string, string> = {
   active: "进行中",
@@ -440,23 +441,20 @@ export function MeetingPane({ runId }: { runId: string }) {
             ) : null}
 
             <Divider />
-            <div style={{ display: "grid", gap: 8, maxHeight: 300, overflow: "auto" }}>
-              {turns.length === 0 ? (
-                <span style={note}>还没有发言。</span>
-              ) : (
-                turns.map((t) => (
-                  <div key={t.id} style={{ display: "grid", gap: 2 }}>
-                    <div style={note}>
-                      #{t.seq} · {t.speaker_name || "—"} · {KIND_LABEL[t.kind] ?? t.kind}
-                      {t.round > 0 ? ` · R${t.round}` : ""}
-                    </div>
-                    <div style={{ fontSize: 12, lineHeight: 1.65, whiteSpace: "pre-wrap" }}>
-                      {t.content}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+            {/* 发言列表与组会页共用 ChatStream：群聊气泡、轮次分隔、自动滚底。
+                这里不给 onIntervene —— 插话框还在下面，保持原来的交互位置。 */}
+            <ChatStream
+              turns={turns.map((turn) => ({
+                id: turn.id,
+                seq: turn.seq,
+                round: turn.round,
+                kind: turn.kind,
+                speaker: turn.speaker_name || "—",
+                content: turn.content,
+              }))}
+              height={300}
+              emptyText="还没有发言"
+            />
 
             <Divider />
             <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>

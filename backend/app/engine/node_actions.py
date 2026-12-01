@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session, object_session
 
+from app.engine.run_status import set_run_status
 from app.db.models import (
     Artifact,
     Event,
@@ -156,8 +157,8 @@ def _resume_run(s: Session, run: Run) -> None:
     )
     if open_gates:
         return
-    run.status = "running"
-    run.error = None
+    # 暂停位优先：清空门只说明「没有卡点了」，不表示用户取消了暂停。
+    set_run_status(s, run.id, "running")
 
 
 # ---------------- 读取与投影 ----------------

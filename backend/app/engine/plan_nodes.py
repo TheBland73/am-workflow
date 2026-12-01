@@ -141,6 +141,7 @@ def node_dict(node: PlanNode, tasks: list[PlanTask]) -> dict:
         "type_key": node.type_key,
         "role_key": role_of(node),
         "role_explicit": bool(getattr(node, "role_key", None)),
+        "description": getattr(node, "description", "") or "",
         "order_index": node.order_index,
         "x": node.x,
         "y": node.y,
@@ -168,6 +169,7 @@ def create_node(
     name: str | None = None,
     type_key: str | None = None,
     role_key: str | None = None,
+    description: str | None = None,
     x: float | None = None,
     y: float | None = None,
 ) -> PlanNode:
@@ -178,6 +180,7 @@ def create_node(
         name=clean_name(name, f"节点 {count + 1}"),
         type_key=type_key or "agent.task",
         role_key=normalize_role(role_key),
+        description=(description or "").strip(),
         order_index=count,
         x=x,
         y=y,
@@ -206,6 +209,8 @@ def update_node(session: Session, node: PlanNode, changes: dict) -> PlanNode:
     if "role_key" in changes:
         # 显式传空串 = 回到「跟随类型默认」，而不是存一个空角色。
         node.role_key = normalize_role(changes["role_key"])
+    if "description" in changes and changes["description"] is not None:
+        node.description = str(changes["description"]).strip()
     if changes.get("order_index") is not None:
         node.order_index = int(changes["order_index"])
     if "x" in changes:

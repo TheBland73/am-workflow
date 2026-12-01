@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import time
 from typing import Callable
 
 from app.artifacts.store import strip_outer_fence
@@ -35,13 +36,26 @@ Validator = Callable[[dict], list[str]]
 
 
 class CallOutputError(RuntimeError):
-    """模型的输出不符合要求的结构。"""
+    """模型的输出不符合要求的结构。
+
+    unparsable 为真表示连 JSON 都没解析出来（可以按格式重发一次补救）；
+    为假表示 JSON 合法但内容不合要求（属于协议层判断，交给上层处理）。
+    """
+
+    def __init__(self, message: str, *, unparsable: bool = False) -> None:
+        super().__init__(message)
+        self.unparsable = unparsable
+
+
+JSON_REPAIR_INSTRUCTION = (
+    "你上一次的输出不是符合要求的 JSON。请只重新输出一个 JSON 对象："
+    "不要解释、不要 Markdown 围栏、不要任何前后缀文字，字段与示例完全一致。")
 
 
 def parse_structured(content: str, validator: Validator | None = None) -> dict:
     data = _extract_json(strip_outer_fence(content))
     if data is None:
-        raise CallOutputError("模型没有返回合法的 JSON 对象")
+        raise CallOutputError("模型没有返回合法的 JSON 对象", unparsable=True)
     issues = validator(data) if validator else []
     if issues:
         raise CallOutputError("；".join(issues))
@@ -246,6 +260,28 @@ async def _fit(mtg: MeetingSession, model, segments: list[Segment],
                 + kept + previous)
 
 
+THINK_HEARTBEAT_S = 2.0
+
+
+async def _thinking(mtg: MeetingSession, participant: dict, *, kind: str,
+                    turn_kind: str, since: float) -> None:
+    """模型在想的时候每两秒报一次心跳：前端据此显示「谁、哪一步、已经想了几秒」。"""
+    base = {
+        "meeting_id": mtg.meeting_id, "speaker": participant["display_name"],
+        "speaker_id": participant["id"], "call": kind, "turn_kind": turn_kind,
+        "phase": _phase(mtg), "round": int(mtg.round_no() or 1),
+    }
+    try:
+        while True:
+            await asyncio.sleep(THINK_HEARTBEAT_S)
+            await emit(mtg.run_id, "meeting_thinking", mtg.node_id, {
+                **base, "elapsed_s": round(time.monotonic() - since, 1)})
+    except asyncio.CancelledError:
+        return
+    except Exception:            # 心跳失败不该拖累这通发言
+        return
+
+
 async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind: str,
                 segments: list[Segment], instruction: str,
                 charter: list[Segment] | None = None,
@@ -285,24 +321,24 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                    {"meeting_id": mtg.meeting_id, "segments": built.frozen_changed})
     speaker_id = participant["id"]
     speaker_name = participant["display_name"]
-    turn_id = store.add_turn(
-        mtg.meeting_id, round=turn_round or mtg.round_no(), phase=_phase(mtg),
-        speaker_id=speaker_id, speaker_name=speaker_name, kind=turn_kind,
-        decision_point_id=decision_point_id)
-    await emit(mtg.run_id, "meeting_turn_started", mtg.node_id, {
-        "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
-        "speaker_id": speaker_id, "kind": turn_kind, "decision_point_id": decision_point_id,
-        "seq": store.turn_seq(mtg.meeting_id, turn_id),        # 会议内的序号，与发言增量接口同一套
-        "call": kind})
-    result = await run_agent(
-        run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
-        system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
-        temperature=temperature, quiet=True,
-        token_extra={"turn_id": turn_id, "meeting_id": mtg.meeting_id},
-        extra_messages=built.messages[1:])
+    started = time.monotonic()
+    heartbeat = asyncio.create_task(
+        _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
+    try:
+        result = await run_agent(
+            run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
+            system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
+            temperature=temperature, quiet=True,
+            token_extra={"meeting_id": mtg.meeting_id},
+            extra_messages=built.messages[1:])
+    except BaseException:
+        heartbeat.cancel()
+        raise
+    heartbeat.cancel()
+    await asyncio.gather(heartbeat, return_exceptions=True)
     if not result.content.strip():
-        # 思考型模型可能把输出额度全花在推理上：空正文不算说完，不落 finish_turn，
-        # 让这条发言行保持未完成，由节点级重试重新发言。
+        # 思考型模型可能把输出额度全花在推理上：空正文不算说完，一行都不落，
+        # 让节点级重试重新发言。不留空壳，前端也就永远看不到空气泡。
         raise CallOutputError("模型返回了空正文（可能把输出额度用在了推理上）")
     if result.usage.output_tokens >= cap:
         # 自由文本（如建设方案）被截断时供应商不会报错：只提示，由人决定是否调大上限
@@ -310,10 +346,51 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                    f"需要更长的输出，请在模型设置里调大最大输出")
         await emit(mtg.run_id, "node_log", mtg.node_id,
                    {"level": "warn", "message": message[:300]})
-    data = parse_structured(result.content, structured) if structured else None
-    store.finish_turn(turn_id, content=result.content, structured=data,
-                      tokens_in=result.usage.input_tokens, tokens_out=result.usage.output_tokens,
-                      cached_tokens=result.usage.cached_tokens, model_id=model.id)
+    if structured:
+        try:
+            data = parse_structured(result.content, structured)
+        except CallOutputError as exc:
+            if not exc.unparsable:
+                raise
+            # 连 JSON 都没解析出来：只重发这一句。节点级重试会把整场会议
+            # （前面所有轮次）推倒重来，代价是分钟级；补一次「按格式重发」通常就够。
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "warn",
+                "message": f"【{speaker_name}】的输出不合要求（{exc}），已要求按格式重发一次"[:300]})
+            started = time.monotonic()
+            heartbeat = asyncio.create_task(
+                _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
+            try:
+                result = await run_agent(
+                    run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
+                    model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
+                    toolbox=None, max_steps=1, temperature=temperature, quiet=True,
+                    token_extra={"meeting_id": mtg.meeting_id, "repair": True},
+                    extra_messages=built.messages[1:] + [
+                        Message(role="assistant", content=result.content[-4000:]),
+                        Message(role="user", content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}")])
+            except BaseException:
+                heartbeat.cancel()
+                raise
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+            if not result.content.strip():
+                raise CallOutputError("按格式重发时模型返回了空正文") from exc
+            data = parse_structured(result.content, structured)
+    else:
+        data = None
+    # 正文与用量同一次落盘：发言行一出现就是完整的，前端按 since_seq 增量拉取不会先拿到空行。
+    turn_id = store.add_turn(
+        mtg.meeting_id, round=turn_round or mtg.round_no(), phase=_phase(mtg),
+        speaker_id=speaker_id, speaker_name=speaker_name, kind=turn_kind,
+        decision_point_id=decision_point_id, content=result.content, structured=data,
+        tokens_in=result.usage.input_tokens, tokens_out=result.usage.output_tokens,
+        cached_tokens=result.usage.cached_tokens, model_id=model.id)
+    await emit(mtg.run_id, "meeting_turn_started", mtg.node_id, {
+        "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
+        "speaker_id": speaker_id, "kind": turn_kind, "decision_point_id": decision_point_id,
+        "seq": store.turn_seq(mtg.meeting_id, turn_id),        # 会议内的序号，与发言增量接口同一套
+        "call": kind})
     await emit(mtg.run_id, "meeting_turn_finished", mtg.node_id, {
         "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
         "kind": turn_kind, "tokens_in": result.usage.input_tokens,

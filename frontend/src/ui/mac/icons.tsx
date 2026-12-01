@@ -5,7 +5,7 @@ export type IconName =
   | "search" | "plus" | "close" | "refresh" | "open" | "chevron"
   | "back" | "right" | "down" | "play" | "stop" | "clock" | "alert"
   | "check" | "checkCircle" | "circle" | "copy" | "download" | "filter" | "more" | "terminal"
-  | "file" | "branch" | "gear" | "bolt" | "eye" | "trash" | "layers" | "chart";
+  | "file" | "branch" | "gear" | "bolt" | "eye" | "trash" | "layers" | "chart" | "send";
 
 /* 24-unit grid, 1.5 stroke, no fills — reads correctly from 12px to 24px. */
 const PATHS: Record<IconName, ReactNode> = {
@@ -41,6 +41,8 @@ const PATHS: Record<IconName, ReactNode> = {
   filter: <path d="M4 6.5h16M7 12h10M10 17.5h4" />,
   more: <><circle cx="6" cy="12" r="1.1" /><circle cx="12" cy="12" r="1.1" /><circle cx="18" cy="12" r="1.1" /></>,
   terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9.5 3 3-3 3M13 15.5h4" /></>,
+  /* 纸飞机：会话发送。机头一点 + 折线，12px 下仍能认出方向。 */
+  send: <><path d="M20.5 3.6 3.8 10.6l6.5 2.4 2.4 6.5z" /><path d="m20.5 3.6-10.2 9.4" /></>,
   file: <><path d="M14 4H7.5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5z" /><path d="M14 4v4.5h4.5" /></>,
   branch: <><circle cx="7" cy="6" r="2.1" /><circle cx="7" cy="18" r="2.1" /><circle cx="17" cy="12" r="2.1" /><path d="M7 8.1v7.8M9.1 6H13a4 4 0 0 1 4 4" /></>,
   gear: <><circle cx="12" cy="12" r="3" /><path d="M12 3.2v2.4M12 18.4v2.4M4.4 7.6l2.1 1.2M17.5 15.2l2.1 1.2M4.4 16.4l2.1-1.2M17.5 8.8l2.1-1.2" /></>,

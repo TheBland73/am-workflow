@@ -170,7 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <div className="mc-rail-foot">
           <span className="mc-foot-dot" aria-hidden="true" />
-          <span>本地 · 8099</span>
+          <span>{import.meta.env.DEV ? "本地 · dev" : "本地"}</span>
         </div>
       </aside>
 

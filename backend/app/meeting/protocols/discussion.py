@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import json
 from collections import Counter
 from typing import Callable
 
@@ -224,11 +225,87 @@ def _validate_agenda(data: dict) -> list[str]:
     return issues
 
 
+_INDEX_ALIASES = ("index", "point", "point_id", "id", "key", "decision_point", "决策点", "编号")
+_LEVEL_ALIASES = ("level", "stance_level", "立场等级")
+_LEVEL_WORDS = {
+    "1": 1, "同意": 1, "支持": 1, "赞成": 1, "agree": 1, "support": 1,
+    "2": 2, "有保留": 2, "保留": 2, "有保留支持": 2, "reserve": 2, "concern": 2,
+    "3": 3, "弃权": 3, "中立": 3, "abstain": 3,
+    "4": 4, "需要更多信息": 4, "需要信息": 4, "缺信息": 4, "need_info": 4, "need info": 4,
+    "5": 5, "反对": 5, "object": 5, "oppose": 5,
+}
+
+
+def _coerce_level(value) -> int | None:
+    """把模型写的等级归一成 1..5 的整数；归不了就返回 None（交给校验器报错）。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 1 <= value <= 5 else None
+    if isinstance(value, float) and value.is_integer():
+        number = int(value)
+        return number if 1 <= number <= 5 else None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text.isdigit():
+            number = int(text)
+            return number if 1 <= number <= 5 else None
+        word = _LEVEL_WORDS.get(text) or _LEVEL_WORDS.get(text.replace(" ", "_"))
+        if word is not None:
+            return word
+        # "同意（有保留）""反对：替代方案见 D3" 这类带后缀的写法：按最长前缀认
+        for key in sorted(_LEVEL_WORDS, key=len, reverse=True):
+            if text.startswith(key):
+                return _LEVEL_WORDS[key]
+    return None
+
+
+def _normalize_stances(data: dict) -> None:
+    """把模型常见的写法偏差归一，再交给严格校验。
+
+    实测里模型会把 stances 写成「编号 → 表态」的字典、把 index 写成 point/id、
+    把 level 写成 "支持"/"反对"/1.0 这类形式。这些都不改变语义，先在原地归一；
+    归一不掉的才判失败。
+    """
+    rows = data.get("stances")
+    if isinstance(rows, str):
+        # 有的模型把数组又 JSON 编码成字符串塞进来
+        try:
+            rows = json.loads(rows)
+        except (ValueError, TypeError):
+            rows = None
+        data["stances"] = rows
+    if isinstance(rows, dict):
+        rows = [{**value, "index": key} if isinstance(value, dict) else value
+                for key, value in rows.items()]
+        data["stances"] = rows
+    if not isinstance(rows, list):
+        return
+    if len(rows) == 1 and isinstance(rows[0], list):
+        rows = rows[0]
+        data["stances"] = rows
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if not str(row.get("index") or "").strip():
+            for alias in _INDEX_ALIASES[1:]:
+                value = row.get(alias)
+                if isinstance(value, (str, int)) and str(value).strip():
+                    row["index"] = str(value).strip()
+                    break
+        for alias in _LEVEL_ALIASES:
+            level = _coerce_level(row.get(alias))
+            if level is not None:
+                row["level"] = level
+                break
+
+
 def _validate_stances(required: list[str] | None = None) -> Validator:
     """表态的校验。required 给出时要求覆盖这些未了结决策点（复议后尤其重要）。"""
     required_indexes = list(required or [])
 
     def validate(data: dict) -> list[str]:
+        _normalize_stances(data)
         rows = data.get("stances")
         if not isinstance(rows, list):
             return ["stances 须是数组"]

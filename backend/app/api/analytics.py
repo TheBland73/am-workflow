@@ -34,7 +34,7 @@ DEFAULT_LIMIT = 10
 
 # 与前端 types.ts 的 RunStatus 一一对应；顺序即状态分布图的展示顺序。
 RUN_STATUSES = (
-    "created", "running", "waiting_human", "finished", "failed", "stopped",
+    "created", "running", "paused", "waiting_human", "finished", "failed", "stopped",
 )
 SUCCESS_STATUS = "finished"
 FAILED_STATUS = "failed"
@@ -349,6 +349,7 @@ def analytics_overview(days: int = 7, start: str | None = None, end: str | None 
             "finished": counts.get(SUCCESS_STATUS, 0),
             "failed": counts.get(FAILED_STATUS, 0),
             "running": counts.get("running", 0),
+            "paused": counts.get("paused", 0),
             "waiting_human": counts.get("waiting_human", 0),
             "stopped": counts.get("stopped", 0),
             "created": counts.get("created", 0),

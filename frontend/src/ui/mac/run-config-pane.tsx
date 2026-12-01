@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { Btn, Empty, Section } from "./kit";
+import { suitsDiscussion } from "./meeting-roles";
 import {
   RunConfigForm,
   configStateFrom,
@@ -25,7 +26,7 @@ export function RunConfigPane({ runId, templateKey }: { runId: string; templateK
   });
   const config = useQuery({ queryKey: ["run-config", runId], queryFn: () => api.runConfig(runId) });
   const materials = useQuery({ queryKey: ["materials", runId], queryFn: () => api.listMaterials(runId) });
-  const roles = useQuery({ queryKey: ["roles"], queryFn: api.roleCatalog });
+  const templates = useQuery({ queryKey: ["templates"], queryFn: api.templates });
 
   const [state, setState] = useState<ConfigFormState>(() => emptyConfigState());
   const [dirty, setDirty] = useState(false);
@@ -91,9 +92,12 @@ export function RunConfigPane({ runId, templateKey }: { runId: string; templateK
           setState(next);
           setDirty(true);
         }}
-        rosterOptions={(roles.data?.roles ?? [])
-          .filter((role) => !role.human)
-          .map((role) => ({ value: role.role_key, label: `${role.name}（${role.role_key}）` }))}
+        rosterOptions={(templates.data?.items ?? [])
+          .filter(suitsDiscussion)
+          .map((template) => ({
+            value: template.role_key,
+            label: `${template.name}（${template.role_key}）`,
+          }))}
       />
 
       <div className="mc-cfg-actions">

@@ -60,12 +60,32 @@ const listRow: CSSProperties = {
   borderTop: "1px solid var(--mc-line-1, #f0f0f0)",
 };
 
+/** 卡片顶部的「要你做的事」：先给动词，再给控件 —— 人扫一眼就知道该点哪儿。 */
+function instructionText(gate: Gate, questions: number, proposed: number, options: number): string {
+  const kind = (gate.kind ?? "").toLowerCase();
+  if (kind === "clarify") {
+    return questions > 0
+      ? `要你做的事：回答 ${questions} 个澄清问题（答不出的留空，按假设继续）`
+      : "要你做的事：回答澄清问题，或直接按假设继续";
+  }
+  if (kind === "roster") {
+    return proposed > 0 ? `要你做的事：确认 ${proposed} 位组员，要换人去运行页改名单` : "要你做的事：确认参会名单";
+  }
+  if (kind === "consensus") {
+    return options > 0 ? `要你做的事：从 ${options} 个选项里挑一个` : "要你做的事：裁决仍未了结的议题";
+  }
+  if (kind === "escalation") return "要你做的事：接受现状，或驳回意见并放宽一轮";
+  return "要你做的事：看一遍，通过或驳回给意见";
+}
+
 export function CheckpointCard({
-  gate, onDone,
+  gate, onDone, onEditRoster,
 }: {
   gate: Gate;
   /** 判定完成后重取快照：门状态、会议状态都可能变。 */
   onDone: () => void;
+  /** 名单类确认点的「改名单」：组会页给的是跳运行页，不在这里重做名单编辑。 */
+  onEditRoster?: () => void;
 }) {
   const payload = (gate.payload ?? {}) as Row;
   const questions = useMemo(() => asStrings(payload.questions), [payload.questions]);
@@ -118,6 +138,10 @@ export function CheckpointCard({
         <Chip tone="warn">{checkpointLabel(gate.kind)}</Chip>
       </div>
 
+      <p style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.7, margin: "4px 0 2px", color: "var(--mc-label, #1d1d1f)" }}>
+        {instructionText(gate, questions.length, proposed.length, options.length)}
+      </p>
+
       <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0" }}>
         <KV k="节点" v={gate.node_key} />
         {gate.decided_by ? <KV k="判定方" v={decidedByLabel(gate.decided_by)} /> : null}
@@ -125,14 +149,15 @@ export function CheckpointCard({
       </div>
 
       {gate.title ? <p style={{ fontSize: 12, fontWeight: 600, margin: "2px 0 4px" }}>{gate.title}</p> : null}
-      {gate.description ? (
+      {/* 澄清类的 description 就是问题清单本身，下面已经逐条给出输入框，别印两遍。 */}
+      {gate.description && !(gate.kind === "clarify" && questions.length) ? (
         <p style={{ ...note, whiteSpace: "pre-wrap", marginBottom: 8 }}>{gate.description}</p>
       ) : null}
       {sameFamily ? <p style={{ ...note, color: "var(--mc-warn, #b26a00)" }}>{SAME_FAMILY_HINT}</p> : null}
 
       {/* 澄清：逐条作答 */}
       {gate.kind === "clarify" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {questions.map((question, index) => (
             <label key={index} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <span style={{ fontSize: 12, lineHeight: 1.6 }}>
@@ -143,7 +168,7 @@ export function CheckpointCard({
                 style={input}
                 value={answers[index] ?? ""}
                 disabled={busy}
-                placeholder="答不出可以留空，会议会把空答案当假设继续"
+                placeholder="答不出的留空即可"
                 onChange={(event) => {
                   const next = [...answers];
                   next[index] = event.target.value;
@@ -223,21 +248,54 @@ export function CheckpointCard({
 
       {error ? <p style={{ ...note, color: "var(--mc-danger, #c0392b)" }}>{error}</p> : null}
 
-      {/* 通用动作：clarify / roster / escalation 用通过-驳回；consensus 已在上面的选项里 */}
-      {gate.kind !== "consensus" ? (
+      {/* 动作：按类型给动词明确的按钮。clarify 提交逐条回答或按假设放行；
+          roster 只确认名单；consensus 有选项时用上面的选项按钮，没选项才退回通过/驳回。 */}
+      {gate.kind === "clarify" ? (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingTop: 6 }}>
-          <Btn
-            primary
+          <Btn primary disabled={busy} onClick={() => decide("approve", clarifyData)}>
+            提交回答
+          </Btn>
+          <Btn disabled={busy} onClick={() => decide("approve", { answers: [] })}>
+            按假设继续
+          </Btn>
+          <Btn danger disabled={busy || !feedback.trim()} onClick={() => decide("reject", clarifyData)}>
+            驳回
+          </Btn>
+          <input
+            style={{ ...input, flex: "1 1 140px", width: "auto" }}
+            placeholder="驳回意见（必填）"
+            value={feedback}
             disabled={busy}
-            onClick={() => decide("approve", gate.kind === "clarify" ? clarifyData : {})}
-          >
+            onChange={(event) => setFeedback(event.target.value)}
+          />
+        </div>
+      ) : gate.kind === "roster" ? (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingTop: 6 }}>
+          <Btn primary disabled={busy} onClick={() => decide("approve", {})}>
+            确认名单
+          </Btn>
+          {onEditRoster ? (
+            <Btn disabled={busy} onClick={onEditRoster}>
+              改名单
+            </Btn>
+          ) : null}
+          <Btn danger disabled={busy || !feedback.trim()} onClick={() => decide("reject", {})}>
+            驳回
+          </Btn>
+          <input
+            style={{ ...input, flex: "1 1 140px", width: "auto" }}
+            placeholder="驳回意见（必填）"
+            value={feedback}
+            disabled={busy}
+            onChange={(event) => setFeedback(event.target.value)}
+          />
+        </div>
+      ) : gate.kind === "consensus" && options.length > 0 ? null : (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingTop: 6 }}>
+          <Btn primary disabled={busy} onClick={() => decide("approve", {})}>
             通过
           </Btn>
-          <Btn
-            danger
-            disabled={busy || !feedback.trim()}
-            onClick={() => decide("reject", gate.kind === "clarify" ? clarifyData : {})}
-          >
+          <Btn danger disabled={busy || !feedback.trim()} onClick={() => decide("reject", {})}>
             驳回
           </Btn>
           <input
@@ -248,7 +306,7 @@ export function CheckpointCard({
             onChange={(event) => setFeedback(event.target.value)}
           />
         </div>
-      ) : null}
+      )}
 
       <div style={{ display: "flex", gap: 8, paddingTop: 8, borderTop: "1px solid var(--mc-line-1, #f0f0f0)" }}>
         <Btn disabled={busy} onClick={() => act(() => api.delegateGate(gate.id))}>

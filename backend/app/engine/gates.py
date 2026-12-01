@@ -13,6 +13,7 @@ from pathlib import Path
 from app.artifacts.store import parse_front_matter
 from app.config import settings
 from app.db.base import session_scope
+from app.engine.run_status import set_run_status
 from app.db.models import Artifact, DecisionPoint, Gate, Meeting, Node, Run
 from app.engine.feedback import with_feedback
 from app.engine.node_actions import downstream_nodes
@@ -129,6 +130,39 @@ def _upstream_lines(s, node: Node | None, run_id: str) -> list[str]:
     return lines
 
 
+def _previous_done_key(s, run_id: str, node: Node | None) -> str:
+    """门前最近的一个已完成节点：驳回时「回到哪一段」的兜底目标。
+
+    人工门自身不能当目标，所以跳过 HUMAN_GATE；按 (order_index, id) 取门前的最后一个。
+    """
+    if node is None:
+        return ""
+    rows = s.query(Node).filter(Node.run_id == run_id).all()
+    earlier = [
+        item for item in rows
+        if item.id != node.id and item.type != "HUMAN_GATE"
+        and item.status in ("done", "skipped")
+        and (item.order_index, item.id) < (node.order_index, node.id)
+    ]
+    if not earlier:
+        return ""
+    return max(earlier, key=lambda item: (item.order_index, item.id)).node_key
+
+
+def reject_target_of(s, gate: Gate, node: Node | None) -> str:
+    """驳回要回到的节点键：门载荷 ``reject_target`` → 节点配置 ``reject_target`` → 门前一个完成节点。
+
+    decide_gate 与 gate_payload 共用同一份推断，前端拿到的建议目标就是驳回时真正生效的目标。
+    """
+    if node is None:
+        return ""
+    for candidate in (dict(gate.payload_json or {}).get("reject_target"),
+                      dict(node.config_json or {}).get("reject_target")):
+        if candidate:
+            return str(candidate)
+    return _previous_done_key(s, gate.run_id, node)
+
+
 def gate_payload(s, gate: Gate) -> dict:
     """门对外 payload：request_gate / get_gate / run 快照共用同一份字段。
 
@@ -152,7 +186,15 @@ def gate_payload(s, gate: Gate) -> dict:
     hint = str(config.get("hint") or "").strip()
     if hint:
         description = (description.rstrip() + "\n\n" + hint).strip()
+    if not description and gate.feedback and not gate.kind:
+        # 失败转人工的门没有配置说明：把失败原因写进描述，前端不至于只显示一个空「确认点」
+        description = f"这一步没能完成，原因：\n{gate.feedback}"
     title = (payload.get("title") if gate.kind else None) or config.get("title")
+    # 驳回时要回到哪一段：已判定的门给当时的目标，未判定的门给出建议目标（前端直接可用）。
+    reject_target = (str(dict(gate.decision_json or {}).get("target_node") or "")
+                     or str(payload.get("reject_target") or config.get("reject_target") or ""))
+    if not reject_target and not gate.kind and gate.status == "open":
+        reject_target = _previous_done_key(s, gate.run_id, node)
     return {
         "id": gate.id,
         "run_id": gate.run_id,
@@ -169,21 +211,36 @@ def gate_payload(s, gate: Gate) -> dict:
         "artifact": config.get("artifact"),
         "kind": gate.kind or "",
         "payload": payload,
+        "reject_target": reject_target,
         "decision": dict(gate.decision_json or {}),
     }
 
 
 def request_gate(run_id: str, node_id: int, feedback: str | None = None) -> dict:
+    """给节点开门；同一节点同时只保留一扇 open 门。
+
+    同一个节点反复失败时（尤其 verify 这种会连续重试的节点），每轮都新开一扇门会让前端
+    看到一串内容相同的「确认点」。这里改成复用：已有 open 门就把新的失败原因写回去，
+    没有才新建。返回值仍是同一份 payload，调用方无需区分。
+    """
     with session_scope() as s:
         node = s.get(Node, node_id)
         if node is None or node.run_id != run_id:
             raise GateError("节点不存在")
-        gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback)
-        s.add(gate)
+        gate = (
+            s.query(Gate)
+            .filter(Gate.run_id == run_id, Gate.node_id == node_id, Gate.status == "open")
+            .order_by(Gate.id.desc())
+            .first()
+        )
+        if gate is None:
+            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback)
+            s.add(gate)
+        elif feedback and feedback != gate.feedback:
+            gate.feedback = feedback
         node.status = "waiting_human"
-        run = s.get(Run, run_id)
-        if run:
-            run.status = "waiting_human"
+        # 暂停位优先：条件 UPDATE，暂停期间开出来的门只挂节点，不把 run 拽回 waiting_human
+        set_run_status(s, run_id, "waiting_human")
         s.flush()
         # 原返回字段（id/run_id/node_id/status/title/description/artifact）全部保留，
         # 其余字段为新增，向后兼容。
@@ -266,9 +323,8 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
             gate.status = "approved" if action == "approve" else "rejected"
             gate.decision_json = {"action": action, "feedback": feedback or "", "data": data or {}}
             gate_node.status = "pending"
-            if run:
-                run.status = "running"
-                run.error = None
+            # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
+            set_run_status(s, run_id, "running")
             s.flush()
             return {"gate_id": gate.id, "run_id": run_id, "status": gate.status, "action": action,
                     "feedback": feedback, "target_node": None, "reset_nodes": [],
@@ -288,14 +344,17 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 gate_node.status = "done"
                 approve_artifact = config.get("artifact")
             gate_node.config_json = config
-            if run:
-                run.status = "running"
-                run.error = None
+            # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
+            set_run_status(s, run_id, "running")
         else:
             if not feedback or not feedback.strip():
                 raise GateError("驳回必须填写反馈")
             if not target_node:
-                raise GateError("驳回必须指定目标节点 target_node")
+                target_node = reject_target_of(s, gate, gate_node) or None
+            if not target_node:
+                raise GateError(
+                    "这次驳回需要指定回到哪一段：门载荷与该门节点配置里都没有 reject_target，"
+                    "门前也没有已完成的节点，请在驳回时带上 target_node")
             nodes = s.query(Node).filter(Node.run_id == gate.run_id).all()
             target = next((n for n in nodes if n.node_key == target_node), None)
             if target is None:
@@ -304,7 +363,7 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 raise GateError("目标节点不能是人工门自身")
             gate.status = "rejected"
             gate.decision_json = {"action": "reject", "feedback": feedback or "",
-                                  "data": data or {}}
+                                  "data": data or {}, "target_node": target_node}
             gate_node.status = "pending"
             target.status = "pending"
             target.config_json = with_feedback(target.config_json, feedback, "reject")
@@ -315,9 +374,8 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 if downstream.status in ("done", "failed", "waiting_human", "running", "ready"):
                     _reset(downstream)
                     reset_keys.append(downstream.node_key)
-            if run:
-                run.status = "running"
-                run.error = None
+            # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
+            set_run_status(s, run_id, "running")
 
         s.flush()
         result = {

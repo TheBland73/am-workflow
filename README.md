@@ -174,7 +174,7 @@ flowchart LR
   subgraph Client["浏览器 / 脚本"]
     UI["终末地控制台<br/>运行 · 编排 · 供应商 · 角色"]
   end
-  subgraph API["接入层 · FastAPI :8099"]
+  subgraph API["接入层 · 网关 :8099 → FastAPI / Vite"]
     REST["REST API"]
     SSE["SSE 事件流"]
   end
@@ -264,7 +264,7 @@ flowchart LR
 | --- | --- | --- |
 | Python | 3.11+ | 本机验证 3.13 |
 | Node.js | 18+ | 本机验证 24，需 npm |
-| 操作系统 | Windows / Linux / macOS | 一键脚本为 Windows 专用，其他平台手动启动 |
+| 操作系统 | Windows / Linux / macOS | `am` 直接跑 `node tools/am.mjs`，非 Windows 平台用 `node tools/am.mjs start` |
 
 ### 1. 克隆与安装
 
@@ -286,29 +286,72 @@ npm run build
 
 > 若本机 `pip` 的 resolver 长时间空转，推荐 `uv`；若 npm 跳过了 esbuild 的安装脚本，构建前执行 `npm rebuild esbuild`。
 
-### 2. 一键启动（Windows）
+### 2. 一键启动
 
-双击根目录的 `start-am-workflow.bat`：脚本会在后台拉起 Mock 供应商（`127.0.0.1:8100`）与应用（`127.0.0.1:8099`），健康检查通过后自动打开浏览器。停止时双击 `stop-am-workflow.bat`。
+**双击根目录的 `AM-Workflow.bat`** 就行（命令行等价：`am start`）：
 
-- 日志：`logs\api.log`、`logs\api.err.log`、`logs\mock.log`
-- 已在运行时重复双击只会打开新标签页，不会重复起进程
-- 实际逻辑在 [`launcher.ps1`](launcher.ps1) / [`stopper.ps1`](stopper.ps1)，Windows 专用
+```bat
+AM-Workflow.bat
+```
 
-### 3. 手动启动（跨平台）
+窗口里依次打印网关 / 后端 / 前端三行状态，就绪后给出唯一地址并自动开浏览器，停 5 秒自己关掉 —— **关掉窗口不影响服务**（都是 detached 进程），已经在跑时再双击只开界面、不重启（`start` 幂等）。想换模式用 `am restart --dev` / `am restart --prod`。
 
-两个进程，都在 `backend` 目录下：
+启动失败不会一闪而过：窗口停在「退出码 + 日志目录 + `logs\last-error.txt`」，按任意键才关。退出码 3 表示另一个启动流程还在进行（`logs\.start.lock` 互斥），这时直接开 <http://127.0.0.1:8099/> 就能看实时进度。
+
+`AM-Workflow.bat --dev` / `--prod` / `--rebuild` / `--no-browser` 这些参数原样透传给 `am start`。`am.cmd` 是同一个 CLI 入口，逻辑全在 [`tools/am.mjs`](tools/am.mjs)。
+
+#### 只有一个端口
+
+浏览器只跟 **8099** 说话，其他端口都在内部、只绑 `127.0.0.1`：
+
+| 端口 | 谁 | 干什么 |
+| --- | --- | --- |
+| 8099 | [`tools/gateway.mjs`](tools/gateway.mjs) | 对外唯一入口：`/api`、`/docs`、`/redoc`、`/openapi.json` 转内部 uvicorn，其余（页面、静态资源、HMR 的 WebSocket）转内部 Vite；prod 全转 uvicorn |
+| 18099 | uvicorn | 只给网关用；dev 下由 supervisor 盯着 `backend/app` 自动重起 |
+| 15173 | Vite | 只给网关用；dev 才有，HMR 经网关透传 |
+
+于是 `http://127.0.0.1:8099` 既是界面、也是 `/api/health`、也是 `/docs` —— 少记一个地址，前端也变成同源（不再靠 CORS）。
+
+#### 中途刷新会看到引导页
+
+服务没就绪时（冷启动、后端重载中），网关对页面请求直接返回内置引导页（`tools/boot.html`，还是同一个 8099），页面每 0.4 秒问一次 `/__gw/state`，好了自己 `location.reload()` 回到原地址（深链接也一样）；这期间接口请求返回 503 + 一句「稍后重试」，不会把连接挂死。
+
+- **常驻**：网关 / API / 前端都是 detached 进程。关掉窗口、关掉终端、关掉浏览器都不会带走它们；再执行 `am start` 只打开界面，不重启（`start` 幂等，已在跑就直接报地址）
+- **模式自选**：`am start` 默认 `--auto` —— 装了前端依赖（`frontend\node_modules`）走 dev（Vite HMR + 后端自动重起）；只有构建产物走 prod（网关 + 单 uvicorn）；两者都没有就报错并给出该装的命令
+- **热更新是代码级的**：dev 下前端走 Vite HMR（改 `.tsx` / `.css` 浏览器里直接变，不刷新、不丢页面状态），后端由 [`tools/supervisor.mjs`](tools/supervisor.mjs) 盯着 `backend/app`，`.py` 一变就整进程重起（实测约 2 秒；uvicorn 自带的 `--reload` 在脱离终端 + 日志重定向时会卡在 `Reloading...`，所以不用它），连续崩溃按 1s→2s→…→15s 退避重起。**正在跑的运行会被打断**，重起后照日志与事件流里记下的进度继续 —— 不是「不打断运行」的那种热更新
+- **就绪判定**：只认对外端口上 `GET /` 返回 `<div id="root">`（引导页没有这串，不会假就绪）且 `/api/health` 200；启动中再执行 `am start` 会等前一个流程（最多 120 秒）
+- **停得干净**：`am stop` 除了 `logs\run.json` 里的 pid 与 `logs\supervisor.pid`，还会按命令行扫一遍本项目拉起但没登记在案的 gateway / supervisor / vite / uvicorn（只匹配本项目绝对路径，不误杀别的项目），杀完连续复查 3 秒确认端口没被重新占用才返回 —— 否则 supervisor 会立刻把服务重新拉起来
+- **端口自适**：8099 被占（含僵尸 socket）时对外端口往后顺延，内部端口（18099 / 15173）各自顺延，实际端口以 `am status` 或 `logs\run.json` 的 `url` 为准（8100 留给手动起的 Mock，自动分配不会占用）
+- **prod**：`am start --prod` 复用已有构建产物（`frontend\src` 比 `frontend\dist` 新时才重新构建，`--rebuild` 强制重建），网关 + 一个 uvicorn，对外仍然只有一个端口
+
+```bat
+am start            启动（自动选模式：有前端依赖走 dev，只有构建产物走 prod）
+am start --dev      启动 dev（Vite HMR + 后端自动重起）
+am start --prod     启动 prod（构建产物；--rebuild 强制重建）
+am stop             全部停掉
+am restart          重启（可带 --dev / --prod 换模式）
+am status           看状态、对外端口与内部端口（--json 给机器读）
+am url              只打印界面地址（没有实例时退出码 1）
+am open             打开界面
+am logs api         跟踪日志（gateway | api | web | supervisor）
+```
+
+- 日志：`logs\gateway.log`、`logs\api.log`、`logs\api.err.log`、`logs\web.log`、`logs\supervisor.log`
+- 运行态：`logs\run.json` 记录本次的模式、端口（`ports` = 对外 `public` + 内部 `api` / `web`）、pid、`url`、`ready`、`phase`（`starting` / `ready` / `failed`），git 忽略；`am status --json` 退出码 0=就绪 / 1=未就绪 / 3=启动中
+
+### 3. 手动启动（跨平台，不起网关）
+
+想临时单跑后端（类似 `--prod`，但没有网关与热更新），在 `backend` 目录下：
 
 ```bash
-# 终端 1：离线 Mock 模型供应商（OpenAI 兼容，:8100）
-../.venv/bin/python -m uvicorn scripts.mock_provider:app --host 127.0.0.1 --port 8100
-
-# 终端 2：AM-Workflow（API + 前端静态站点，:8099）
 ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8099
 ```
 
-浏览器打开 <http://127.0.0.1:8099/>，健康检查：`curl http://127.0.0.1:8099/api/health`。
+浏览器打开 <http://127.0.0.1:8099/>（需先 `npm run build` 生成 `frontend/dist`），健康检查：`curl http://127.0.0.1:8099/api/health`。模型供应商在界面「供应商」页配置，不需要再起一个本地 Mock 服务。
 
 ### 4. 前端开发模式
+
+平时不用它 —— `am start` 已经是一端口 + HMR。只有想单独调 Vite（自己另起后端）时才用：
 
 ```bash
 cd frontend
@@ -326,7 +369,7 @@ cd backend
 
 脚本会创建「Mock 供应商 + mock-fast 模型」→ 建 run → 自动过门；在需求门先驳回一次（要求补一条导出周报），验证退回重做，再依次通过其余门，最后打印工件、任务、节点与 token 用量。
 
-想离线看会议：把「Mock 供应商」启用（Base URL 指到 `http://127.0.0.1:8100/v1`）→ 角色都绑 `mock-fast` → 起一个用会议模板的运行，运行详情页的「会议」页签就能看到逐条发言与议点账本。
+想离线看会议：先手动起一份 Mock（`cd backend && ../.venv/Scripts/python.exe scripts/mock_provider.py --port 8100`），把「Mock 供应商」启用（Base URL 指到 `http://127.0.0.1:8100/v1`）→ 角色都绑 `mock-fast` → 起一个用会议模板的运行，运行详情页的「组会」页签就能看到逐条发言与议点账本。
 
 其他脚本：
 
@@ -406,10 +449,11 @@ cd backend
 | `AM_STREAM_TOKENS` | `1` | 设为 `0` 关闭 token 级流式事件（`node_token`） |
 | `AM_MAX_REWORK_ROUNDS` | `3` | 预留；当前返工上限由节点 `max_attempts` / `review.max_rounds` 决定 |
 | `AM_MEMORY_EXTRACT` | `1` | 预留；记忆抽取尚未接入执行链路 |
-| `AM_CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 开发模式允许的前端来源 |
+| `AM_PORT` | `8099` | 对外首选端口；被占自动顺延，实际值看 `am status` |
+| `AM_CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 允许的前端来源；经过网关时前后端同源，用不上 |
 | `AM_DEMO_BASE_URL` | `http://127.0.0.1:8100/v1` | 预留；`e2e_demo.py` 当前写死同一地址 |
-| `AM_API_TARGET` | `http://127.0.0.1:8099` | Vite 开发代理目标（仅 `npm run dev`） |
-| `AM_NO_BROWSER` | 未设置 | 设为 `1` 时一键启动不自动开浏览器 |
+| `AM_API_TARGET` | `http://127.0.0.1:8099` | Vite 开发代理目标（仅 `am start` 之外单跑 `npm run dev` 时） |
+| `AM_DISABLE_DIST` | 未设置 | `1` 时不托管 `frontend/dist`，`/` 返回指路 JSON（`am start` 在 dev 模式下自动设置） |
 | `VITE_API_BASE` | `/api` | 前端构建期 API 前缀 |
 
 ### 数据落盘
@@ -417,7 +461,7 @@ cd backend
 ```
 data/            # SQLite（am.db / -wal / -shm）与 secret.key，已 git 忽略
 runs/<run_id>/   # artifacts/<kind>.vN.md · workspace/ · 运行产物，已 git 忽略
-logs/            # 一键启动的 api/mock 日志与 pids.json
+logs/            # 一键启动的 gateway/api/web/supervisor 日志与 run.json（git 忽略）
 ```
 
 ### 端口被占用
@@ -428,7 +472,13 @@ Windows 的端口排除范围可能占用 8099/8100，检查：
 netsh int ipv4 show excludedportrange protocol=tcp
 ```
 
-可改用 8375/8376：启动命令加 `--port 8375` / `--port 8376`，并把供应商 Base URL 与 `AM_API_TARGET` 同步改到对应端口。
+被占着也不用管：`am start` 会把对外端口往后顺延（内部端口同样），真实地址看 `am status` 或 `logs\run.json` 的 `url`。想让首选端口换个值（比如 8375）：
+
+```bat
+set AM_PORT=8375 && AM-Workflow.bat
+```
+
+内部端口固定跟着对外端口 +10000（18099 / 15173），同样会顺延，不需要手动配。
 
 ### SQLite 约束（重要）
 
@@ -516,7 +566,8 @@ am-workflow/
 ├── docs/                            设计规格、选型调研、评审体系、团队配置与图编译、迭代记录
 ├── data/                            SQLite 与密钥（git 忽略）
 ├── runs/                            运行产物与工作区（git 忽略）
-└── launcher.ps1 / stopper.ps1       一键启动 / 停止（Windows）
+├── AM-Workflow.bat                 双击启动（进度窗口 → 就绪后开浏览器；关窗口不影响服务）
+└── am.cmd / tools/                 `am start / stop / status / url / open / logs`；tools 里是 am.mjs、gateway.mjs（一端口网关）、supervisor.mjs（后端热重起）、boot.html（引导页）
 ```
 
 ---
@@ -625,7 +676,7 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 
 > **本项目的默认形态是「本机单人工具」，不是多用户服务。**
 
-- 服务默认只监听 `127.0.0.1:8099`；**没有任何认证、授权、CSRF 防护、速率限制或请求体大小限制**，不要把端口暴露到公网或共享网络。
+- 服务默认只监听 `127.0.0.1:8099`（内部 18099 / 15173 也只绑 127.0.0.1）；**没有任何认证、授权、CSRF 防护、速率限制或请求体大小限制**，不要把端口暴露到公网或共享网络。
 - `run_command` 工具会在工作区以 `create_subprocess_shell` 执行模型给出的任意命令（`read_file` / `write_file` / `list_files` 有工作区路径约束，但 shell 不受此约束）。因此**只应接入可信的模型与可信的输入文本**，并假设工作区内的文件可能被执行。
 - API Key 使用 Fernet 加密落盘（`data/secret.key` 或 `AM_SECRET_KEY`），接口只回显末四位；仍建议使用最小权限、可随时吊销的密钥。
 - 若要对外部署，至少补齐：身份认证、按租户隔离数据目录、命令白名单或容器沙箱、审计日志、出站网络策略。
@@ -634,8 +685,8 @@ npm run build        # 产物 dist/，由 FastAPI 托管
 
 ## 常见问题
 
-**Q：启动后打开页面一片空白？**
-先看 `logs/api.err.log`；确认 `frontend/dist` 已构建（`npm run build`），且 8099 未被端口排除范围占用。
+**Q：启动后打开页面一片空白 / 一直停在「正在启动」？**
+先看 `logs\gateway.log` 与 `logs\api.err.log`；页面停在引导页说明网关还探不到后端（`/__gw/state` 会写明 api / web 哪一步没 ok），`am status` 看 phase。prod 模式还要确认 `frontend/dist` 已构建（`npm run build`），dev 模式确认 `frontend\node_modules` 在。
 
 **Q：运行一创建就失败，提示「尚未配置可用模型」？**
 到「供应商」页添加供应商并至少启用一个模型；可用 `scripts/setup_real_model.py` 一步完成，或先启动 Mock 供应商做离线演练。

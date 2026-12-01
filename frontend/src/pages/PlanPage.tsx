@@ -8,6 +8,8 @@ import { api, subscribePlan } from "../api/client";
 import type {
   PlanActivityItem,
   PlanEdgeKind,
+  PlanEdges,
+  PlanNodes,
   PlanPhase,
   PlanSnapshot,
   PlanSnapshotTask,
@@ -20,7 +22,6 @@ import type {
   TaskPriority,
   TaskRole,
   TeamAssignment,
-  TeamConfig,
 } from "../api/types";
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
@@ -43,6 +44,7 @@ import {
   PlanCanvas,
   type CanvasEdge,
   type CanvasNode,
+  type NodeEditPatch,
   type Point,
 } from "../ui/mac/graph/plan-canvas";
 import { FAMILY_ORDER, FAMILY_STYLE, nodeFamily, type NodeFamily } from "../ui/mac/graph/node-visual";
@@ -58,6 +60,8 @@ import { RolePanel } from "../ui/mac/role-panel";
 import { NodeTypePicker } from "../ui/mac/node-type-picker";
 import { SnapshotPicker } from "../ui/mac/snapshot-picker";
 import { PlanTeamPanel } from "../ui/mac/team/plan-team-panel";
+import { RunNodeInspector } from "../ui/mac/run-node-inspector";
+import type { RunNodeBadge } from "../ui/mac/graph/plan-canvas";
 import { clamp, readSize, writeSize, SplitHandle } from "../ui/mac/split";
 import "../ui/mac/plan.css";
 import "../ui/mac/graph/plan-canvas.css";
@@ -783,6 +787,8 @@ export default function PlanPage() {
   const overlayRunId = new URLSearchParams(location.search).get("run") ?? "";
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  /* 运行态点开的那张卡：检视抽屉跟着它走，跟结构编辑的选中态分开存 */
+  const [inspectUid, setInspectUid] = useState<string | null>(null);
   const [genText, setGenText] = useState("");
   const [note, setNote] = useState<Note | null>(null);
   const [sheet, setSheet] = useState<SheetKind>("none");
@@ -810,9 +816,6 @@ export default function PlanPage() {
   const [assignUid, setAssignUid] = useState<string | null>(null);
   const [teamPanelOpen, setTeamPanelOpen] = useState(false);
   /* 团队条的选项浮层：开合只影响这一行，关掉即还原，不参与页面上其他浮层的状态。 */
-  const [teamMenuOpen, setTeamMenuOpen] = useState(false);
-  const teamMenuRef = useRef<HTMLDivElement | null>(null);
-  const teamMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const noteTimer = useRef<number | null>(null);
   const validateTimer = useRef<number | null>(null);
@@ -942,13 +945,36 @@ export default function PlanPage() {
   });
   const overlayRun = overlayQuery.data?.run ?? null;
 
+  /* 暂停/继续：暂停在节点边界生效，运行中的那批节点会先跑完。 */
+  const pauseRun = useMutation({
+    mutationFn: () => api.pauseRun(overlayRunId as string),
+    onSuccess: () => {
+      void overlayQuery.refetch();
+      notify("ok", "已暂停：现在可以改图，改完点「继续运行」");
+    },
+    onError: (error: Error) => notify("bad", error.message),
+  });
+  const resumeRun = useMutation({
+    mutationFn: () => api.resumeRun(overlayRunId as string),
+    onSuccess: () => {
+      void overlayQuery.refetch();
+      notify("ok", "已继续运行");
+    },
+    onError: (error: Error) => notify("bad", error.message),
+  });
+
   /* ---------- derived ---------- */
 
   /* 历史版本回看按「锁定」处理：编辑、生成、校验、提交一律不可用。 */
-  const locked = plan?.status === "committed" || plan?.status === "archived" || readOnly;
+  /* 运行态是唯一的硬锁：run 正在跑就不许改图，暂停或没在跑都能改（后端同口径 409 plan_running）。 */
+  const runRunning = overlayRun?.status === "running";
+  const runPaused = overlayRun?.status === "paused";
+  const locked = plan?.status === "archived" || readOnly || runRunning;
   const snapshotOk = viewSnapshot?.is_valid === true;
   const generating = plan?.status === "generating" || plan?.status === "validating";
-  const canCommit = (plan?.status === "valid" || plan?.status === "editing") && !readOnly;
+  const canCommit =
+    (plan?.status === "valid" || plan?.status === "editing" || plan?.status === "committed") &&
+    !readOnly && !runRunning;
   const empty = tasks.length === 0;
 
   const toneOf = (uid: string): Tone => {
@@ -1043,6 +1069,10 @@ export default function PlanPage() {
     () => ({ ...savedLayout(plan?.layout), ...layoutDraft }),
     [plan?.layout, layoutDraft],
   );
+  /* 撤销一次拖动要拿「按下前」的坐标：layout 是派生值，用 ref 存最新快照，
+     这样撤销时不会把之后别的节点的移动一起抹掉。 */
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
 
   const canvasNodes = useMemo<CanvasNode[]>(
     () => graphColumns.flatMap((column) =>
@@ -1091,6 +1121,65 @@ export default function PlanPage() {
   });
   const planNodes = nodeQuery.data?.items ?? [];
 
+  /* 运行节点 ↔ 计划节点对位表：dev 节点自带 config.node_uid（提交时写进 config），
+     其余按类型对位（QA 门 ↔ verify、交叉判定 ↔ review、验收门 ↔ gate_accept）。
+     对不上的节点没有结果行 —— 编排行只画它真的跑过的东西。 */
+  const runNodeOf = useMemo(() => {
+    const rows = overlayQuery.data?.nodes ?? [];
+    const planRows = planNodes;
+    const map = new Map<string, (typeof rows)[number]>();
+    if (rows.length === 0) return map;
+    for (const row of rows) {
+      const uid = (row.config as { node_uid?: string } | null | undefined)?.node_uid;
+      if (uid && !map.has(uid)) map.set(uid, row);
+    }
+    const verify = rows.find((row) => row.type === "VERIFY");
+    const review = rows.find((row) => row.node_key === "review");
+    const gate = rows.find((row) => row.type === "HUMAN_GATE");
+    for (const planNode of planRows) {
+      if (map.has(planNode.node_uid)) continue;
+      if (planNode.type_key === "judge.sqa" && verify) map.set(planNode.node_uid, verify);
+      else if (planNode.type_key === "judge.senior" && review) map.set(planNode.node_uid, review);
+      else if (planNode.type_key === "human.gate" && gate) map.set(planNode.node_uid, gate);
+    }
+    return map;
+  }, [overlayQuery.data, planNodes]);
+
+  const runBadges = useMemo(() => {
+    const artifacts = overlayQuery.data?.artifacts ?? [];
+    const out: Record<string, RunNodeBadge> = {};
+    for (const [uid, row] of runNodeOf) {
+      const attempt = (
+        row as {
+          attempt?: {
+            started_at: string | null;
+            finished_at: string | null;
+            tokens_in: number;
+            tokens_out: number;
+            error: string | null;
+          } | null;
+        }
+      ).attempt;
+      const ms =
+        attempt?.started_at && attempt.finished_at
+          ? Math.max(
+              0,
+              new Date(attempt.finished_at).getTime() - new Date(attempt.started_at).getTime(),
+            )
+          : undefined;
+      const artifact = artifacts.find((item) => item.created_by_node === row.node_key);
+      out[uid] = {
+        status: row.status,
+        tokens: attempt ? attempt.tokens_in + attempt.tokens_out : undefined,
+        ms,
+        artifact: artifact ? artifact.kind : undefined,
+        note: attempt?.error || undefined,
+      };
+    }
+    return out;
+  }, [runNodeOf, overlayQuery.data]);
+
+
   /* 编译后的计划图：边自带 kind（flow / parallel / join / rework / reject / approve），
      端点用 node_uid 指代，加 `node:` 前缀才是画布 uid。 */
   const edgeQuery = useQuery({
@@ -1103,11 +1192,12 @@ export default function PlanPage() {
   /* 图例过滤只是「看图的视角」，纯前端状态，不落后端 */
   const [hiddenKinds, setHiddenKinds] = useState<PlanEdgeKind[]>([]);
 
-  /* 节点类型注册表：只在节点抽屉打开时拉，变化极慢，缓存和角色目录一个量级。 */
+  /* 节点类型注册表：节点抽屉要它，画布的就地编辑也要它——只按抽屉开关，
+     用户双击节点时下拉会是空的，所以图视图常开。 */
   const nodeTypesQuery = useQuery({
     queryKey: ["node-types", "enabled"],
     queryFn: () => api.nodeTypes(),
-    enabled: Boolean(planId) && sheet === "node",
+    enabled: Boolean(planId) && (sheet === "node" || (!readOnly && tab === "graph")),
     staleTime: 5 * 60_000,
   });
 
@@ -1172,89 +1262,6 @@ export default function PlanPage() {
     teamAssignments.forEach((item) => map.set(item.node_uid, item));
     return map;
   }, [teamAssignments]);
-
-  /* ---------------- 团队条（页头与进度之间的常驻入口） ----------------
-     「这张图由谁执行」要能一眼看到，所以做成一行常驻信息；
-     换绑与团队配置都是低频操作，统一收进右侧那一个「选项」菜单，不再散成按钮。 */
-  const [bindBusy, setBindBusy] = useState(false);
-  const teams = useMemo(() => teamsQuery.data?.items ?? [], [teamsQuery.data]);
-
-  /* 摘要：分配数直接取列表项自带的 assignment_count（不为一个数字再拉一次团队详情），
-     判定节点数与异构度来自体检报告。还没拿到的那一格显示「—」而不是整段消失，
-     这样载入完成时数字是在原位出现，不会把这一行从右往左重排一次。 */
-  const teamSummary = useMemo(() => {
-    if (!planTeam) return null;
-    const report = heterogeneityQuery.data;
-    return {
-      assigned: String(planTeam.assignment_count),
-      judged: report ? String(report.judge_nodes) : "—",
-      score: report ? String(report.score) : "—",
-    };
-  }, [planTeam, heterogeneityQuery.data]);
-
-  /* 换绑：一个计划只挂一个团队。后端的 patch 只写被点的那一行，不会顺手摘掉旧绑定，
-     所以这里自己把此前指向本计划的其它团队解绑——否则列表里会同时存在两个 plan_id 相同的
-     团队，条上显示哪个取决于各自的创建时间，用户会以为没换成功。
-     解绑是附带动作，失败了也不该把这次换绑说成失败，所以单独 catch 掉。 */
-  async function bindTeam(next: TeamConfig) {
-    if (locked || bindBusy) return;
-    if (next.plan_id === planId) {
-      setTeamMenuOpen(false);
-      return;
-    }
-    setBindBusy(true);
-    try {
-      await api.patchTeam(next.id, { plan_id: planId });
-      void client.invalidateQueries({ queryKey: ["teams"] });
-      void client.invalidateQueries({ queryKey: ["team", next.id] });
-      notify("ok", `已绑定团队 ${next.name}`);
-      setTeamMenuOpen(false);
-    } catch (error) {
-      /* 失败就留在菜单里：用户还能换个团队再试，不用重新点开 */
-      notify("bad", (error as Error).message);
-    } finally {
-      setBindBusy(false);
-    }
-  }
-
-  /* 菜单的键盘行为：Esc 关闭并把焦点还给触发按钮，↑↓ 在项之间循环，Tab 自然进出。 */
-  useEffect(() => {
-    if (!teamMenuOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (!teamMenuRef.current?.contains(event.target as Node)) setTeamMenuOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setTeamMenuOpen(false);
-      teamMenuBtnRef.current?.focus();
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [teamMenuOpen]);
-
-  function focusTeamMenuItem(edge: "first" | "last") {
-    const items = teamMenuRef.current?.querySelectorAll<HTMLElement>(
-      ".mc-plan-teambar-pop button:not([disabled])",
-    );
-    if (!items || items.length === 0) return;
-    (edge === "first" ? items[0] : items[items.length - 1]).focus();
-  }
-
-  function onTeamMenuKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled])"),
-    );
-    if (items.length === 0) return;
-    event.preventDefault();
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const step = event.key === "ArrowDown" ? 1 : -1;
-    items[(at + step + items.length) % items.length].focus();
-  }
 
   const selectedNode = useMemo(
     () => planNodes.find((node) => node.node_uid === selectedNodeUid) ?? null,
@@ -1325,6 +1332,7 @@ export default function PlanPage() {
           /* 家族视觉：type_key 决定颜色 / 图标 / 小标签，role_key 兜底 */
           typeKey: node.type_key,
           roleKey: node.role_key,
+          description: node.description ?? "",
           open,
           tasks: open
             ? members.map((task) => ({
@@ -1370,18 +1378,21 @@ export default function PlanPage() {
   }, [viewTasks, nodeOfTask, criticalPath]);
 
   /* 后端编译出的边优先（带 kind：扇出 / 汇聚 / 返工 / 驳回 / 通过）；
-     还没编译过、图为空时退回按任务依赖推导的边，至少不会是一片空白。
-     端点必须落在画布上确实存在的节点卡上，否则会拉出一条指向 (0,0) 的杂线。 */
+     编译边没覆盖到的节点对，再按任务依赖补一条纯 flow —— 手工加一条边时
+     不能把其余「还没编译进图」的依赖线全弄丢。端点必须落在画布上确实存在的
+     节点卡上，否则会拉出一条指向 (0,0) 的杂线。 */
   const graphEdges = useMemo<CanvasEdge[]>(() => {
-    if (planEdges.length === 0) return nodeEdges;
     const known = new Set(orderedNodeCards.map((card) => card.uid));
     /* 同一对节点可能同时有 flow 与 rework，但同类型重复只画一次（后端重编译时会有旧边残留） */
     const seen = new Set<string>();
+    /* 编译边已经覆盖的节点对：同一对不再补依赖线，否则一根线画两遍 */
+    const covered = new Set<string>();
     const edges: CanvasEdge[] = [];
     planEdges.forEach((edge) => {
       const from = `node:${edge.from_node}`;
       const to = `node:${edge.to_node}`;
       if (!known.has(from) || !known.has(to)) return;
+      covered.add(`${from}->${to}`);
       const key = `${from}->${to}->${edge.kind}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -1392,6 +1403,12 @@ export default function PlanPage() {
         label: edge.label ?? undefined,
         condition: edge.condition ?? undefined,
       });
+    });
+    /* 编译边没覆盖到的节点对，补上依赖推导的纯 flow 线 */
+    nodeEdges.forEach((edge) => {
+      if (covered.has(`${edge.from}->${edge.to}`)) return;
+      if (!known.has(edge.from) || !known.has(edge.to)) return;
+      edges.push(edge);
     });
     return edges;
   }, [planEdges, nodeEdges, orderedNodeCards]);
@@ -1458,50 +1475,296 @@ export default function PlanPage() {
     onError: (error: Error) => notify("bad", `布局保存失败：${error.message}`),
   });
 
-  const connectDep = useMutation({
-    mutationFn: (edge: { from: string; to: string }) => api.addPlanDep(planId, edge.from, edge.to),
+  /* 图上新建一条连线：走编译边接口（带 kind）。RunPage 复用画布时只给 deps，
+     但这里的目标是节点级编排，node:N1 → N1 的转换在下面 connectNodes 统一做。 */
+  const connectEdge = useMutation({
+    mutationFn: (edge: { from: string; to: string; kind: PlanEdgeKind }) =>
+      api.addPlanEdge(planId, { from_node: edge.from, to_node: edge.to, kind: edge.kind }),
     onSuccess: (_result, edge) => {
-      notify("ok", `已建立依赖 ${edge.from} → ${edge.to}`);
-      refreshAll();
-      scheduleValidate();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
-  const dropDep = useMutation({
-    mutationFn: (edge: { from: string; to: string }) => api.removePlanDep(planId, edge.from, edge.to),
-    onSuccess: (_result, edge) => {
-      notify("ok", `已删除依赖 ${edge.from} → ${edge.to}`);
-      refreshAll();
-      scheduleValidate();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
-  /* 图上删一条编译边（扇出 / 汇聚 / 返工 / 驳回 / 通过）：走后端 edges 接口 */
-  const removeEdge = useMutation({
-    mutationFn: (vars: { from: string; to: string; kind: string }) =>
-      api.removePlanEdge(planId, vars.from, vars.to, vars.kind),
-    onSuccess: () => {
+      notify("ok", `已建立 ${edge.kind.toUpperCase()} 连线 ${edge.from} → ${edge.to}`);
       void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
+      refreshAll();
+      scheduleValidate();
     },
     onError: (error: Error) => notify("bad", error.message),
   });
 
-  /* 画布按 Delete 删边：是编译边就删编译边，否则仍旧按任务依赖删 */
-  function removeGraphEdge(from: string, to: string) {
+  /* ---------- 图改动的撤销栈 ----------
+     只回滚「边 / 节点属性 / 依赖」这三类可重放操作，栈上限 20 条。
+     删节点不进栈：uid 由后端重建，撤销会得到一个同名不同 id 的新节点，
+     看着像撤销实际把引用全断了，不如不做（画布和面板都写明了这一点）。 */
+  type UndoEntry = { label: string; run: () => Promise<void> };
+  const undoStack = useRef<UndoEntry[]>([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const undoing = useRef(false);
+  const undoRef = useRef<() => void>(() => {});
+
+  function pushUndo(entry: UndoEntry) {
+    undoStack.current = [...undoStack.current.slice(-19), entry];
+    setUndoCount(undoStack.current.length);
+  }
+
+  async function undoLast() {
+    if (undoing.current || readOnly) return;
+    const entry = undoStack.current[undoStack.current.length - 1];
+    if (!entry) {
+      notify("bad", "没有可撤销的图改动");
+      return;
+    }
+    undoing.current = true;
+    try {
+      await entry.run();
+      undoStack.current = undoStack.current.slice(0, -1);
+      setUndoCount(undoStack.current.length);
+      notify("ok", `已撤销：${entry.label}`);
+      void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
+      void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
+      refreshAll();
+      scheduleValidate();
+    } catch (error) {
+      notify("bad", `撤销失败：${(error as Error).message}`);
+    } finally {
+      undoing.current = false;
+    }
+  }
+  undoRef.current = () => {
+    void undoLast();
+  };
+
+  /* Ctrl/⌘+Z 撤销最近一次图改动：输入框里不拦（那是文本撤销） */
+  useEffect(() => {
+    function onUndoKey(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+      event.preventDefault();
+      undoRef.current();
+    }
+    window.addEventListener("keydown", onUndoKey);
+    return () => window.removeEventListener("keydown", onUndoKey);
+  }, []);
+
+  /* A 节点下所有任务 → B 节点下所有任务：能删的依赖全删，返回删成功的对。
+     画布上「依赖推导出来的线」是 task.deps 推的（见 nodeEdges），拿不到它的 id，
+     只能按端点两两试删；本来就没依赖的那几对会 404，直接跳过。 */
+  async function dropTaskDepsBetween(fromNode: string, toNode: string) {
+    const sources = planNodes.find((node) => node.node_uid === fromNode)?.task_uids ?? [];
+    const targets = planNodes.find((node) => node.node_uid === toNode)?.task_uids ?? [];
+    const removed: { source: string; target: string }[] = [];
+    /* 一对节点底下可能各有几十个任务，两两试删会打出上百个 404：
+       最多试 36 对，够覆盖常见的 3×3 以内编排，剩下的等 Compile 重建。 */
+    let attempts = 0;
+    for (const target of targets) {
+      for (const source of sources) {
+        if (attempts >= 36) return removed;
+        attempts += 1;
+        try {
+          await api.removePlanDep(planId, source, target);
+          removed.push({ source, target });
+        } catch {
+          /* 这对任务本来就没依赖：跳过，不打断整批 */
+        }
+      }
+    }
+    return removed;
+  }
+
+  /* 删一条连线：编译边按 kind 精确删（同一对节点可以并存 flow + rework）；
+     没有编译边时说明这根线是任务依赖推导出来的，就去删底层依赖。
+     先做本地乐观更新（线立刻消失），失败回滚并刷一次真数据兜底。 */
+  async function removeGraphEdge(from: string, to: string, kind?: PlanEdgeKind) {
+    if (readOnly) return;
     const fromNode = from.startsWith("node:") ? from.slice(5) : from;
     const toNode = to.startsWith("node:") ? to.slice(5) : to;
     const matched = planEdges.filter(
-      (edge) => edge.from_node === fromNode && edge.to_node === toNode,
+      (edge) =>
+        edge.from_node === fromNode &&
+        edge.to_node === toNode &&
+        (!kind || edge.kind === kind),
     );
     if (matched.length === 0) {
-      dropDep.mutate({ from, to });
+      const removed = await dropTaskDepsBetween(fromNode, toNode);
+      if (removed.length === 0) {
+        notify("bad", "这条线来自任务依赖，但没找到可删的依赖；试试先 Compile 成编排边");
+        return;
+      }
+      notify("ok", `已删除 ${removed.length} 条任务依赖 ${fromNode} → ${toNode}`);
+      pushUndo({
+        label: `${fromNode} → ${toNode} 的任务依赖`,
+        run: async () => {
+          for (const item of removed) await api.addPlanDep(planId, item.source, item.target);
+        },
+      });
+      refreshAll();
+      scheduleValidate();
       return;
     }
-    matched.forEach((edge) => {
-      removeEdge.mutate({ from: fromNode, to: toNode, kind: edge.kind });
-    });
+    const cacheKey = ["plan-edges", planId] as const;
+    const before = client.getQueryData<PlanEdges>(cacheKey);
+    client.setQueryData<PlanEdges>(cacheKey, (current) =>
+      current
+        ? {
+            ...current,
+            total: Math.max(0, current.total - matched.length),
+            items: current.items.filter(
+              (edge) =>
+                !matched.some(
+                  (hit) =>
+                    hit.from_node === edge.from_node &&
+                    hit.to_node === edge.to_node &&
+                    hit.kind === edge.kind,
+                ),
+            ),
+          }
+        : current,
+    );
+    try {
+      for (const edge of matched) {
+        await api.removePlanEdge(planId, fromNode, toNode, edge.kind);
+      }
+      /* 顺手清掉同一对节点的任务依赖：不清的话依赖线会立刻把删掉的边补回来，
+         用户看到的就是「点了 × 线还在」。清不掉不算失败。 */
+      let depRemoved: { source: string; target: string }[] = [];
+      try {
+        depRemoved = await dropTaskDepsBetween(fromNode, toNode);
+      } catch {
+        depRemoved = [];
+      }
+      notify(
+        "ok",
+        `已删除 ${matched.length} 条连线 ${fromNode} → ${toNode}` +
+          (depRemoved.length > 0 ? `，同时清掉 ${depRemoved.length} 条任务依赖` : ""),
+      );
+      pushUndo({
+        label: `${fromNode} → ${toNode} 的 ${matched.length} 条连线`,
+        run: async () => {
+          for (const edge of matched) {
+            await api.addPlanEdge(planId, {
+              from_node: edge.from_node,
+              to_node: edge.to_node,
+              kind: edge.kind,
+              label: edge.label,
+              condition: edge.condition,
+            });
+          }
+          for (const item of depRemoved) await api.addPlanDep(planId, item.source, item.target);
+        },
+      });
+      void client.invalidateQueries({ queryKey: cacheKey });
+      refreshAll();
+      scheduleValidate();
+    } catch (error) {
+      if (before) client.setQueryData(cacheKey, before);
+      notify("bad", `删除连线失败：${(error as Error).message}`);
+      void client.invalidateQueries({ queryKey: cacheKey });
+    }
+  }
+
+  /* 画布上把 A 的把手拖到 B：节点 uid 去掉 node: 前缀再落库，
+     同一对节点已经有线就不重复建（后端会回 409）。 */
+  function connectNodes(from: string, to: string) {
+    if (readOnly || from === to) return;
+    const fromNode = from.startsWith("node:") ? from.slice(5) : from;
+    const toNode = to.startsWith("node:") ? to.slice(5) : to;
+    const exists = graphEdges.some((edge) => edge.from === from && edge.to === to);
+    if (exists) {
+      notify("bad", `${fromNode} → ${toNode} 已经有连线了`);
+      return;
+    }
+    connectEdge.mutate({ from: fromNode, to: toNode, kind: "flow" });
+  }
+
+  /* 就地编辑节点：先乐观改缓存（标题/类型/描述立刻反映到卡片和右侧详情），
+     失败回滚；成功后失效节点与计划缓存，让计数、阶段统计、校验都重算。 */
+  async function saveNodeEdit(uid: string, patch: NodeEditPatch) {
+    if (readOnly) throw new Error("计划已提交或归档，节点只读");
+    const nodeUid = uid.startsWith("node:") ? uid.slice(5) : uid;
+    const cacheKey = ["plan-nodes", planId, taskFingerprint] as const;
+    const before = client.getQueryData<PlanNodes>(cacheKey);
+    const prev = before?.items.find((node) => node.node_uid === nodeUid);
+    client.setQueryData<PlanNodes>(cacheKey, (current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((node) =>
+              node.node_uid === nodeUid
+                ? {
+                    ...node,
+                    name: patch.title ?? node.name,
+                    type_key: patch.typeKey ?? node.type_key,
+                    ...(patch.roleKey !== undefined ? { role_key: patch.roleKey || null } : {}),
+                    ...(patch.description !== undefined ? { description: patch.description } : {}),
+                  }
+                : node,
+            ),
+          }
+        : current,
+    );
+    try {
+      await api.patchPlanNode(planId, nodeUid, {
+        name: patch.title,
+        type_key: patch.typeKey,
+        role_key: patch.roleKey,
+        description: patch.description,
+      });
+      notify("ok", `已更新节点 ${nodeUid}`);
+      if (prev) {
+        pushUndo({
+          label: `${nodeUid} 的属性`,
+          run: () =>
+            api
+              .patchPlanNode(planId, nodeUid, {
+                name: prev.name,
+                type_key: prev.type_key,
+                role_key: prev.role_key ?? "",
+                description: prev.description ?? "",
+              })
+              .then(() => undefined),
+        });
+      }
+      void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
+      void client.invalidateQueries({ queryKey: ["plan"] });
+      void client.invalidateQueries({ queryKey: ["plan-phases", planId] });
+      scheduleValidate();
+    } catch (error) {
+      if (before) client.setQueryData(cacheKey, before);
+      notify("bad", `节点保存失败：${(error as Error).message}`);
+      throw error;
+    }
+  }
+
+  /* 批量删节点：后端在节点下还挂任务时会拒绝，所以逐个别删、统计成败，
+     不让一个失败把整批回滚掉（用户框选十张卡，能删几张是几张）。 */
+  async function deleteNodes(uids: string[]) {
+    if (readOnly || uids.length === 0) return;
+    const plain = uids.map((uid) => (uid.startsWith("node:") ? uid.slice(5) : uid));
+    const failed: string[] = [];
+    let done = 0;
+    for (const uid of plain) {
+      try {
+        await api.deletePlanNode(planId, uid);
+        done += 1;
+      } catch {
+        failed.push(uid);
+      }
+    }
+    if (done === 0) {
+      notify("bad", `没删掉：${failed.join("、")} 下面还挂着任务，先移走任务再删节点`);
+      return;
+    }
+    notify(
+      failed.length ? "bad" : "ok",
+      failed.length
+        ? `已删 ${done} 个节点；${failed.join("、")} 有任务，未删`
+        : `已删除 ${done} 个节点`,
+    );
+    setSelectedUid((current) =>
+      current && plain.includes(current.startsWith("node:") ? current.slice(5) : current) ? null : current,
+    );
+    if (sheet === "node") setSheet("none");
+    refreshAll();
+    scheduleValidate();
   }
 
   const quickPatch = useMutation({    mutationFn: (patch: Record<string, unknown>) => {
@@ -1657,6 +1920,7 @@ export default function PlanPage() {
   function refreshAll() {
     void client.invalidateQueries({ queryKey: ["plan", planId] });
     void client.invalidateQueries({ queryKey: ["plan-phases"] });
+    void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
     void client.invalidateQueries({ queryKey: ["plan-activity"] });
     void client.invalidateQueries({ queryKey: ["plan-snapshots", planId] });
     void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
@@ -2097,7 +2361,7 @@ export default function PlanPage() {
               </Btn>
             ) : null}
             {plan.run_id ? (
-              <Btn onClick={() => navigate(`/runs/${plan.run_id}`)}>
+              <Btn onClick={() => navigate(`/plans/${planId}?run=${plan.run_id}`)}>
                 <Icon name="play" size={12} />打开运行
               </Btn>
             ) : null}
@@ -2153,10 +2417,27 @@ export default function PlanPage() {
                 : "载入中…"}
             {overlayRun?.plan_version ? ` · 来自 v${overlayRun.plan_version}` : " · 非编排产生"}
           </span>
+          {runRunning ? (
+            <span className="mc-plan-runbar-hint">运行中不能改图，先暂停</span>
+          ) : runPaused ? (
+            <span className="mc-plan-runbar-hint is-ok">已暂停，可以改图</span>
+          ) : null}
           <span className="mc-plan-runbar-tools">
-            <button type="button" className="mc-plan-link" onClick={() => navigate(`/runs/${overlayRunId}`)}>
-              运行详情
-            </button>
+            {overlayRun && (runRunning || runPaused) ? (
+              <button
+                type="button"
+                className="mc-plan-link is-strong"
+                disabled={pauseRun.isPending || resumeRun.isPending}
+                onClick={() => (runPaused ? resumeRun.mutate() : pauseRun.mutate())}
+                title={runPaused ? "继续执行剩下的节点" : "在节点边界暂停，改完再继续"}
+              >
+                {pauseRun.isPending || resumeRun.isPending
+                  ? "处理中…"
+                  : runPaused
+                    ? "继续运行"
+                    : "暂停改图"}
+              </button>
+            ) : null}
             <button
               type="button"
               className="mc-plan-link"
@@ -2167,116 +2448,6 @@ export default function PlanPage() {
           </span>
         </div>
       ) : null}
-
-      {/* 团队条：这张图由谁执行。常驻一行、点开才展开，
-          所以不占页头的按钮位，也不跟下面的运行态条抢视线。 */}
-      <div className="mc-plan-teambar">
-        <Dot tone={planTeam ? "ok" : "idle"} />
-        <span className="mc-plan-teambar-title">团队</span>
-        <div className="mc-plan-teambar-main">
-          <b className={`mc-plan-teambar-name${planTeam ? "" : " is-empty"}`}>
-            {teamsQuery.isPending ? "载入中…" : (planTeam?.name ?? "未配置")}
-          </b>
-          {teamSummary ? (
-            <span className="mc-plan-teambar-meta">
-              <span className="mc-plan-teambar-kv">
-                <span className="mc-plan-teambar-key">分配</span>
-                {teamSummary.assigned}
-              </span>
-              <span className="mc-plan-teambar-kv">
-                <span className="mc-plan-teambar-key">判定节点</span>
-                {teamSummary.judged}
-              </span>
-              <span className="mc-plan-teambar-kv">
-                <span className="mc-plan-teambar-key">异构</span>
-                {teamSummary.score}
-              </span>
-            </span>
-          ) : teamsQuery.isPending ? null : (
-            <span className="mc-plan-teambar-meta">未绑定团队，节点按各类型默认策略执行</span>
-          )}
-          {locked ? <span className="mc-plan-teambar-flag">只读</span> : null}
-        </div>
-        <div className="mc-plan-teambar-tools" ref={teamMenuRef}>
-          <button
-            type="button"
-            ref={teamMenuBtnRef}
-            className="mc-plan-teambar-btn"
-            aria-haspopup="menu"
-            aria-expanded={teamMenuOpen}
-            title={teamMenuOpen ? "收起团队选项" : "团队选项"}
-            onClick={() => setTeamMenuOpen((open) => !open)}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowDown" || teamMenuOpen) return;
-              event.preventDefault();
-              setTeamMenuOpen(true);
-              /* 等菜单挂上再送焦点，否则这一刻还查不到菜单项 */
-              window.requestAnimationFrame(() => focusTeamMenuItem("first"));
-            }}
-          >
-            <Icon name="gear" size={11} />
-            选项
-            <Icon name="down" size={10} />
-          </button>
-
-          {teamMenuOpen ? (
-            <div
-              className="mc-plan-teambar-pop"
-              role="menu"
-              aria-label="团队选项"
-              onKeyDown={onTeamMenuKey}
-            >
-              <div className="mc-plan-teambar-pophead" role="presentation">
-                绑定到本计划
-              </div>
-              <div className="mc-plan-teambar-list" role="group" aria-label="全部团队">
-                {teamsQuery.isPending ? (
-                  <div className="mc-plan-teambar-hint">载入中…</div>
-                ) : teams.length === 0 ? (
-                  <div className="mc-plan-teambar-hint">还没有团队，先在团队配置里建一个</div>
-                ) : (
-                  teams.map((item) => {
-                    const on = item.id === planTeam?.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={on}
-                        className={`mc-plan-teambar-item${on ? " is-on" : ""}`}
-                        disabled={locked || bindBusy}
-                        onClick={() => void bindTeam(item)}
-                      >
-                        <span className="mc-plan-teambar-tick" aria-hidden="true">
-                          {on ? <Icon name="check" size={11} /> : null}
-                        </span>
-                        <span className="mc-plan-teambar-itemname">{item.name}</span>
-                        <span className="mc-plan-teambar-itemmeta">
-                          {item.assignment_count} 分配
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-              <div className="mc-plan-teambar-sep" role="separator" />
-              {/* 配置不再按节点开：菜单里只留 session 级的团队配置，节点卡片只负责展开任务 */}
-              <button
-                type="button"
-                role="menuitem"
-                className="mc-plan-teambar-act"
-                onClick={() => {
-                  setTeamMenuOpen(false);
-                  openPanel();
-                }}
-              >
-                <Icon name="gear" size={11} />
-                团队配置
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </div>
 
       <div className="mc-plan-body">
         <aside className="mc-plan-rail" style={{ width: railW }}>
@@ -2628,6 +2799,7 @@ export default function PlanPage() {
                   <PlanCanvas
                     nodes={orderedNodeCards}
                     edges={graphEdges}
+                    runNodes={overlayRunId ? runBadges : undefined}
                     hiddenKinds={hiddenKinds}
                     positions={nodeLayout}
                     fitKey={canvasFull ? "full" : "inline"}
@@ -2636,8 +2808,17 @@ export default function PlanPage() {
                       if (readOnly) return;
                       if (!uid) {
                         setSelectedUid(null);
+                        setInspectUid(null);
                         if (sheet === "node") setSheet("none");
                         closeAssign();
+                        return;
+                      }
+                      /* 画布里 Shift 多选后点中的那张卡就是主选中：右侧详情跟它走 */
+                      setSelectedUid(uid);
+                      if (sheet === "node") setSheet("none");
+                      /* 运行态：单击节点直接打开运行检视（就是原来的运行页左栏） */
+                      if (overlayRunId && uid.startsWith("node:")) {
+                        setInspectUid(uid.slice("node:".length));
                       }
                     }}
                     onOpen={(uid) => {
@@ -2653,20 +2834,45 @@ export default function PlanPage() {
                       openTaskByUid(uid);
                     }}
                     onMove={(uid, point) => {
+                      const previous = layout[uid];
                       const next = { ...layout, [uid]: point };
                       setLayoutDraft(next);
                       saveLayout.mutate(withLayoutStamp(next));
+                      /* 拖动落点也进撤销栈：Ctrl+Z 把这张卡放回原位 */
+                      if (previous && (previous.x !== point.x || previous.y !== point.y)) {
+                        const before = { x: previous.x, y: previous.y };
+                        pushUndo({
+                          label: `${uid.replace(/^node:/, "")} 的位置`,
+                          run: async () => {
+                            const back = { ...layoutRef.current, [uid]: before };
+                            setLayoutDraft(back);
+                            await api.savePlanLayout(planId, withLayoutStamp(back));
+                          },
+                        });
+                      }
                     }}
-                    onConnect={(from, to) => {
-                      if (from === to) return;
-                      connectDep.mutate({ from, to });
-                    }}
+                    onConnect={connectNodes}
                     onEdgeDelete={removeGraphEdge}
+                    onNodeEdit={saveNodeEdit}
+                    onNodesDelete={deleteNodes}
+                    onAddNode={addNode}
+                    nodeTypes={nodeTypesQuery.data?.items ?? []}
+                    roles={roleCatalogQuery.data?.roles ?? []}
                     readonly={locked}
                     toolbarExtra={
                       <>
                         {locked ? null : (
                           <>
+                            <button
+                              type="button"
+                              className="mc-plan-canvas-full"
+                              onClick={() => undoRef.current()}
+                              disabled={undoCount === 0}
+                              title="撤销最近一次图改动（Ctrl/⌘+Z）：删连线、节点属性、布局"
+                            >
+                              <Icon name="back" size={12} />
+                              撤销{undoCount > 0 ? ` ${undoCount}` : ""}
+                            </button>
                             <button
                               type="button"
                               className="mc-plan-canvas-compile"
@@ -3037,6 +3243,25 @@ export default function PlanPage() {
           </div>
         </Sheet>
       ) : null}
+
+      {overlayRun && overlayRunId && inspectUid
+        ? (() => {
+            const runNode = runNodeOf.get(inspectUid);
+            if (!runNode) return null;
+            const gate = overlayQuery.data?.gates.find(
+              (item) => item.node_id === runNode.id && item.status === "pending",
+            );
+            return (
+              <RunNodeInspector
+                runId={overlayRunId}
+                node={runNode}
+                gateHint={gate?.title || gate?.description || null}
+                onClose={() => setInspectUid(null)}
+                onNotice={notify}
+              />
+            );
+          })()
+        : null}
 
       {sheet === "node" && selectedNodeUid ? (
         <Sheet

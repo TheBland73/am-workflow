@@ -10,7 +10,7 @@ from app.db.base import session_scope
 from app.db.models import AgentTemplate, Node, Workflow
 from app.engine.graph import compute_waves
 
-WORKFLOW_FILES = {"sdlc_v1": "sdlc_workflow.json"}
+WORKFLOW_FILES = {"sdlc_v1": "sdlc_workflow.json", "group_meeting": "group_meeting.json"}
 
 # 参与「内置指纹」的字段：用户可通过 PATCH /agent-templates/{id} 编辑，
 # 变化即视为自定义。default_model_id 是本机模型绑定、created_at 是行元数据，
@@ -131,8 +131,36 @@ def _sync_builtin_row(row: AgentTemplate, role: dict) -> None:
         row.builtin_hash = target
 
 
+def _sync_workflow_row(s, definition: dict) -> None:
+    """把一个模板定义同步进 ``workflows``（三条规则见 ``seed_defaults``）。
+
+    调用方负责开事务与 flush：种子逻辑一次事务里要处理多份模板。
+    """
+    target = definition_fingerprint(definition)
+    row = s.query(Workflow).filter(Workflow.template_key == definition["key"]).one_or_none()
+    if row is None:
+        s.add(Workflow(name=definition.get("name", definition["key"]),
+                       template_key=definition["key"], definition_json=definition,
+                       builtin_hash=target))
+    elif row.builtin_hash is None:
+        if int(row.version or 1) > 1:
+            row.builtin_hash = target
+        else:
+            row.name = definition.get("name", row.name)
+            row.definition_json = definition
+            row.builtin_hash = target
+    elif definition_fingerprint(dict(row.definition_json or {})) == row.builtin_hash:
+        if row.builtin_hash != target:
+            row.name = definition.get("name", row.name)
+            row.definition_json = definition
+            row.builtin_hash = target
+            # 模板升级也是一次定义变更：version 记「被写入过的次数」，
+            # 不区分是界面 PUT 还是代码升级 —— 否则看不出这一版从哪来。
+            row.version = int(row.version or 1) + 1
+
+
 def seed_defaults() -> None:
-    """启动时确保默认工作流与角色模板存在。
+    """启动时确保内置工作流（``WORKFLOW_FILES`` 里每一份）与角色模板存在。
 
     工作流定义的三条规则（与角色模板的内置指纹同一套思路）：
     1. 库里没有 → 连同 ``builtin_hash`` 一起插入；
@@ -141,29 +169,9 @@ def seed_defaults() -> None:
     老库首次迁移时 ``builtin_hash`` 为空：``version`` 仍为 1 视为未改并接管，
     已经被 PUT 过（version > 1）则只认领基线、不动内容。
     """
-    definition = load_definition()
-    target = definition_fingerprint(definition)
     with session_scope() as s:
-        row = s.query(Workflow).filter(Workflow.template_key == definition["key"]).one_or_none()
-        if row is None:
-            s.add(Workflow(name=definition.get("name", definition["key"]),
-                           template_key=definition["key"], definition_json=definition,
-                           builtin_hash=target))
-        elif row.builtin_hash is None:
-            if int(row.version or 1) > 1:
-                row.builtin_hash = target
-            else:
-                row.name = definition.get("name", row.name)
-                row.definition_json = definition
-                row.builtin_hash = target
-        elif definition_fingerprint(dict(row.definition_json or {})) == row.builtin_hash:
-            if row.builtin_hash != target:
-                row.name = definition.get("name", row.name)
-                row.definition_json = definition
-                row.builtin_hash = target
-                # 模板升级也是一次定义变更：version 记「被写入过的次数」，
-                # 不区分是界面 PUT 还是代码升级 —— 否则看不出这一版从哪来。
-                row.version = int(row.version or 1) + 1
+        for template_key in WORKFLOW_FILES:
+            _sync_workflow_row(s, load_definition(template_key))
         for role_key in RETIRED_ROLES:
             retired = s.query(AgentTemplate).filter(AgentTemplate.role_key == role_key).first()
             if retired is None:

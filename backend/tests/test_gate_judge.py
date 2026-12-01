@@ -761,3 +761,26 @@ def test_human_approval_during_the_model_judgment_is_not_pulled_back(monkeypatch
     with session_scope() as s:
         assert s.get(Run, run_id).status == "running"
     assert _open_gates(run_id) == []
+
+def test_escalation_gate_of_a_failed_node_is_left_to_the_human() -> None:
+    """失败转人工的门不交给模型判：否则模型「通过」空门，等于把同一个失败重放一遍。"""
+    run_id = _make_run()
+    _, nodes = orchestrator._load(run_id)
+    node = next(item for item in nodes if item["node_key"] == "verify")
+    with session_scope() as s:
+        row = s.get(Node, node["id"])
+        row.status = "waiting_human"
+        row.config_json = {**dict(row.config_json or {}), "escalation": True,
+                           "escalation_reason": "验证命令失败：exit code 1"}
+        node = {**node, "config": dict(row.config_json)}
+    request_gate(run_id, node["id"], feedback="验证命令失败：exit code 1")
+
+    result = asyncio.run(judge.judge_gate(run_id, node, [], attempt_id=0))
+
+    assert result["action"] == "open"
+    assert "失败转人工" in result["reason"]
+    with session_scope() as s:
+        gate = (s.query(Gate)
+                .filter(Gate.node_id == node["id"], Gate.status == "open")
+                .order_by(Gate.id.desc()).first())
+        assert gate is not None and gate.decided_by is None

@@ -12,6 +12,7 @@ import re
 import threading
 from pathlib import Path
 
+from app import storage
 from app.config import settings
 from app.models.budget import estimate_tokens, truncate_to_tokens
 
@@ -31,7 +32,7 @@ def _lock(run_id: str) -> threading.Lock:
 
 
 def _dir(run_id: str) -> Path:
-    return settings.runs_dir / run_id / "materials"
+    return storage.run_dir(run_id) / "materials"
 
 
 def _entries(run_id: str) -> list[tuple[int, str, Path]]:

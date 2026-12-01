@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -175,10 +176,15 @@ class Toolbox:
         if command.startswith("python "):
             command = f'"{sys.executable}" ' + command[len("python "):]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-        proc = await asyncio.create_subprocess_shell(
-            command, cwd=str(self.workspace), stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT, env=env,
-        )
+        try:
+            proc = await asyncio.create_subprocess_shell(
+                command, cwd=str(self.workspace), stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT, env=env,
+            )
+        except NotImplementedError:
+            # Windows 的 SelectorEventLoop（uvicorn --reload 下常见）不支持子进程，
+            # 退回线程里跑同步 subprocess，保证 VERIFY / 开发节点照样能执行命令。
+            return await asyncio.to_thread(self._run_sync, command, timeout, env)
         try:
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError:
@@ -189,3 +195,21 @@ class Toolbox:
         code = proc.returncode or 0
         body = _truncate(output) or "（无输出）"
         return ToolOutcome(f"[exit code: {code}]\n{body}", code != 0)
+
+    def _run_sync(self, command: str, timeout: int, env: dict) -> ToolOutcome:
+        """不支持子进程的事件循环里跑命令（同步实现，供 asyncio.to_thread 调用）。"""
+        try:
+            done = subprocess.run(
+                command, cwd=str(self.workspace), shell=True, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.output or b"").decode("utf-8", errors="replace")
+            return ToolOutcome(f"命令超时（>{timeout}s）：{command}\n{_truncate(output)}", True)
+        except OSError as exc:
+            return ToolOutcome(f"命令无法执行：{exc}", True)
+        output = (done.stdout or b"").decode("utf-8", errors="replace")
+        code = done.returncode or 0
+        body = _truncate(output) or "（无输出）"
+        return ToolOutcome(f"[exit code: {code}]\n{body}", code != 0)
+

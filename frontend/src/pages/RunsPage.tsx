@@ -20,6 +20,7 @@ import {
 import {
   STATUS_LABEL, absTime, ideaTitle, phaseLabel, progress, relTime, statusTone, tokens,
 } from "../ui/mac/run-format";
+import { suitsDiscussion } from "../ui/mac/meeting-roles";
 import "../ui/mac/runs.css";
 
 type Filter = "all" | "active" | "human";
@@ -367,7 +368,7 @@ function CreateSheet({
   const [budget, setBudget] = useState("200000");
   const [materials, setMaterials] = useState<Array<{ name: string; content: string }>>([]);
   const definition = useQuery({ queryKey: ["template", "sdlc_v1"], queryFn: () => api.templateDefinition("sdlc_v1") });
-  const roles = useQuery({ queryKey: ["roles"], queryFn: api.roleCatalog });
+  const templates = useQuery({ queryKey: ["templates"], queryFn: api.templates });
   const [config, setConfig] = useState(() => emptyConfigState());
 
   // 模板到手后把默认值灌进来一次：用户已经改过的项不覆盖。
@@ -473,9 +474,12 @@ function CreateSheet({
             definition={definition.data}
             state={config}
             onChange={setConfig}
-            rosterOptions={(roles.data?.roles ?? [])
-              .filter((role) => !role.human)
-              .map((role) => ({ value: role.role_key, label: `${role.name}（${role.role_key}）` }))}
+            rosterOptions={(templates.data?.items ?? [])
+              .filter(suitsDiscussion)
+              .map((template) => ({
+                value: template.role_key,
+                label: `${template.name}（${template.role_key}）`,
+              }))}
           />
 
           <div className="mc-cfg-label">背景材料</div>
@@ -498,7 +502,7 @@ function CreateSheet({
                 className="mc-field"
                 rows={3}
                 value={item.content}
-                placeholder="粘一段需求原文、接口文档或报错日志，会议会把它当背景材料。"
+                placeholder="粘一段需求原文、接口文档或报错日志，组会会把它当背景材料。"
                 onChange={(event) => {
                   const next = [...materials];
                   next[index] = { ...next[index], content: event.target.value };

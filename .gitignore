@@ -55,3 +55,6 @@ packages/**/.venv/
 # 缁撴瀯瀹¤杈撳嚭
 structure-audit.txt
 structure-audit.json
+
+# 清理备份（本地可回滚，不入库）
+_bak/

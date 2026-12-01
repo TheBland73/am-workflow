@@ -156,6 +156,7 @@ class PlanNodeCreate(BaseModel):
     type_key: str | None = None
     # 不填 = 跟随 type_key 的默认角色；填了就在计划期锁定这个位置的角色。
     role_key: str | None = None
+    description: str | None = None
     x: float | None = None
     y: float | None = None
 
@@ -164,6 +165,7 @@ class PlanNodePatch(BaseModel):
     name: str | None = None
     type_key: str | None = None
     role_key: str | None = None
+    description: str | None = None
     order_index: int | None = None
     x: float | None = None
     y: float | None = None

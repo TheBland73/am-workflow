@@ -1,10 +1,11 @@
 """数据库连接与会话。
 
-设计规格 §5.1「DB 并发（M0 开发期配置）」红线：
-1. SQLAlchemy 连接池 size=1 —— 单连接天然串行写；
+设计规格 §5.1「DB 并发」红线（M0 之后放宽：并发发言不再互等一条连接）：
+1. SQLite 用 NullPool + connect_args={"timeout": 30} —— 每个会话一条短连接，
+   写事务靠 busy_timeout 排队；非 SQLite 用常规连接池，size=5；
 2. connect_args={"check_same_thread": False} —— FastAPI 线程池跨线程借还；
-3. busy_timeout=5000 + WAL + synchronous=NORMAL；
-4. pool_timeout 调大，避免多线程等单连接偶发超时。
+3. busy_timeout=30000 + WAL + synchronous=NORMAL；
+4. 序号竞争与偶发写锁由上层短事务 + 重试兜住（见 app/meeting/store.py:add_turn）。
 **SSE 生成器绝不持有 session，node_token 不落库。**
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Iterator
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-from sqlalchemy.pool import QueuePool
+from sqlalchemy.pool import NullPool, QueuePool
 
 from app.config import settings
 from app.engine.versioning import definition_hash
@@ -25,13 +26,18 @@ class Base(DeclarativeBase):
     pass
 
 
+_SQLITE = settings.db_url.startswith("sqlite")
+
 engine = create_engine(
     settings.db_url,
-    poolclass=QueuePool,
-    pool_size=1,
-    max_overflow=0,
-    pool_timeout=60,
-    connect_args={"check_same_thread": False, "timeout": 5},
+    # SQLite 走 NullPool：每个会话一条短连接，写事务之间靠 busy_timeout 排队，
+    # 不再被 pool_size=1 串成「并发发言互等 60s」；非 SQLite 用常规连接池，size=5。
+    **(
+        {"poolclass": NullPool,
+         "connect_args": {"check_same_thread": False, "timeout": 30}}
+        if _SQLITE else
+        {"poolclass": QueuePool, "pool_size": 5, "max_overflow": 0, "pool_timeout": 60}
+    ),
     future=True,
 )
 
@@ -43,7 +49,7 @@ def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:  # pragma
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA synchronous=NORMAL")
-    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.execute("PRAGMA busy_timeout=30000")
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
 
@@ -116,7 +122,7 @@ def _ensure_columns() -> None:
         "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER"},
         "plans": {"layout_json": "JSON"},
         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
-        "plan_nodes": {"role_key": "VARCHAR(32)"},
+        "plan_nodes": {"role_key": "VARCHAR(32)", "description": "TEXT"},
         "plan_snapshots": {
             "coverage_json": "JSON",
             "definition_hash": "VARCHAR(64)",

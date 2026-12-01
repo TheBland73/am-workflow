@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -13,9 +14,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import (agent_templates, analytics, artifacts, gates, meetings, memories,
-                     model_entries, node_types, nodes, plans, providers, roles, runs, tasks,
-                     team, workflows)
+from app.api import (agent_templates, analytics, artifacts, gates, group_meetings, meetings,
+                     memories, model_entries, node_types, nodes, plans, providers, roles, runs,
+                     storage as storage_api, tasks, team, workflows)
 from app.config import settings
 from app.db.base import init_db
 from app.engine.node_types import seed_builtin_types
@@ -64,8 +65,8 @@ async def cache_headers(request, call_next):
 
 API_PREFIX = "/api"
 for module in (providers, model_entries, agent_templates, runs, artifacts, gates,
-               tasks, nodes, memories, plans, meetings, node_types, workflows, roles,
-               team, analytics):
+               group_meetings, tasks, nodes, memories, plans, meetings, node_types,
+               workflows, roles, team, analytics, storage_api):
     app.include_router(module.router, prefix=API_PREFIX)
 
 
@@ -77,7 +78,12 @@ def health() -> dict:
 # 生产模式：若已构建前端，则同源托管（开发模式由 Vite 代理 /api）。
 # 前端是单页应用：/runs/:id 这类深链接要回退到 index.html，静态目录托管做不到。
 dist = Path(settings.base_dir) / "frontend" / "dist"
-if dist.exists():
+# 开发模式（tools/am.mjs start）会设 AM_DISABLE_DIST=1：此时 8099 只当 API 用，
+# 界面统一走 Vite 的 5173。否则「改了代码却看到上次构建的旧页面」这种情况会反复发生 ——
+# dist 目录一直在，用户又习惯开 8099，看起来就像改动没生效。
+serve_dist = dist.exists() and os.environ.get("AM_DISABLE_DIST") != "1"
+
+if serve_dist:
     assets = dist / "assets"
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
@@ -95,3 +101,16 @@ if dist.exists():
             if "." in full_path.rsplit("/", 1)[-1]:
                 raise HTTPException(404, "Not Found")
         return FileResponse(root / "index.html", headers=no_cache)
+
+else:
+
+    @app.get("/", include_in_schema=False)
+    def dev_root() -> dict:
+        """没有托管前端时的根路径：直接告诉你界面在哪，省得对着 404 猜。"""
+        return {
+            "app": settings.app_name,
+            "mode": "dev",
+            "ui": "http://127.0.0.1:5173",
+            "api": "/api",
+            "docs": "/docs",
+        }

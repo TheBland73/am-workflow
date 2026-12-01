@@ -14,6 +14,7 @@ from sqlalchemy import func
 from app.api.schemas import MaterialIn, RunConfigPatch, RunIn
 from app.artifacts.store import (latest_artifact, list_artifacts, parse_front_matter,
                                  read_artifact, read_record, write_artifact)
+from app import storage
 from app.config import settings
 from app.conversation.policy import reset_policy_cache
 from app.db.base import session_scope
@@ -21,7 +22,9 @@ from app.db.models import (
     AgentTemplate, Artifact, Event, Gate, Meeting, MeetingTurn, ModelEntry, Node, NodeAttempt,
     Run, Task, Workflow, new_run_id,
 )
-from app.engine.events import bus, emit, load_events, sse_format
+from app.engine.events import (
+    EVENT_RUN_PAUSED, EVENT_RUN_RESUMED, bus, emit, load_events, sse_format,
+)
 from app.engine.gates import GateError, gate_payload
 from app.engine.materials import (
     check_materials, free_material_name, list_materials, read_material, save_material, total_chars,
@@ -166,7 +169,7 @@ async def create_run(payload: RunIn) -> dict:
             if row is not None:
                 row.status = "failed"
                 row.error = f"创建运行失败：{exc}"[:2000]
-        shutil.rmtree(settings.runs_dir / run_id, ignore_errors=True)
+        shutil.rmtree(storage.run_dir(run_id), ignore_errors=True)
         try:
             await emit(run_id, "run_error", None, {"error": f"创建运行失败：{exc}"[:500]})
         except Exception:
@@ -773,6 +776,39 @@ async def stream_events(run_id: str, request: Request) -> StreamingResponse:
 async def stop_run(run_id: str) -> dict:
     await orchestrator.stop(run_id)
     return {"id": run_id, "status": "stopped"}
+
+
+@router.post("/runs/{run_id}/pause")
+async def pause_run(run_id: str) -> dict:
+    """暂停运行：只把状态改成 paused，正在跑的节点照旧跑完。
+
+    调度器在节点边界轮询这个状态，所以暂停不会强杀节点，也不会丢事件。
+    """
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        if run is None:
+            raise HTTPException(404, "run 不存在")
+        if run.status != "running":
+            raise HTTPException(409, f"只有运行中的 run 能暂停，当前状态是 {run.status}")
+        run.status = "paused"
+    await emit(run_id, EVENT_RUN_PAUSED, None, {"reason": "用户暂停"})
+    return {"id": run_id, "status": "paused"}
+
+
+@router.post("/runs/{run_id}/resume")
+async def resume_run(run_id: str) -> dict:
+    """继续暂停中的运行；暂停期间改过图，这里恢复调度。"""
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        if run is None:
+            raise HTTPException(404, "run 不存在")
+        if run.status != "paused":
+            raise HTTPException(409, f"只有已暂停的 run 能继续，当前状态是 {run.status}")
+        run.status = "running"
+    await emit(run_id, EVENT_RUN_RESUMED, None, {"reason": "用户继续"})
+    # 进程重启后暂停的 run 没有调度协程，靠 kick 把它重新拉起来。
+    orchestrator.kick(run_id)
+    return {"id": run_id, "status": "running"}
 
 
 @router.get("/runs/{run_id}/events/history")

@@ -233,8 +233,30 @@ export function PlanTeamPanel({
     onError: (error: Error) => toast("bad", error.message),
   });
 
+  /* 换绑：横幅删掉后，这里是唯一能把已有团队挂到本计划 / 从别的计划挪过来的地方。
+     先解绑旧的再绑新的，中途失败只会落成"暂时没有团队"，重选一次即可恢复。 */
+  const bindTeam = useMutation({
+    mutationFn: async (nextTeamId: string) => {
+      if (nextTeamId === teamId) return;
+      if (teamId) await api.patchTeam(teamId, { plan_id: null });
+      await api.patchTeam(nextTeamId, { plan_id: planId });
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["team-configs"] });
+      void client.invalidateQueries({ queryKey: ["team-configs", "all"] });
+      void client.invalidateQueries({ queryKey: ["team-summaries"] });
+      reload();
+      toast("ok", "已换绑团队");
+    },
+    onError: (error: Error) => toast("bad", error.message),
+  });
+
   const assignments = team?.assignments ?? [];
   const disabled = readOnly || !teamId;
+  const teamOptions = (teams.data?.items ?? []).map((item) => ({
+    value: item.id,
+    label: item.plan_id && item.plan_id !== planId ? `${item.name} · 已绑其它计划` : item.name,
+  }));
 
   return (
     <div className="mc-pteam" role="dialog" aria-modal="true" aria-label="团队配置">
@@ -259,6 +281,17 @@ export function PlanTeamPanel({
             </div>
           </div>
           <div className="mc-pteam-head-acts">
+            <Select
+              size="small"
+              className="mc-pteam-bind"
+              placeholder="选择团队"
+              value={teamId}
+              disabled={readOnly || bindTeam.isPending || teams.isPending}
+              onChange={(value) => {
+                if (value) bindTeam.mutate(String(value));
+              }}
+              options={teamOptions}
+            />
             {copySources.length > 0 ? (
               <Select
                 size="small"

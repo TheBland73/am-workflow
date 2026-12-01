@@ -1068,6 +1068,31 @@ def test_structured_output_validators_reject_the_remaining_bad_shapes() -> None:
     assert _validate_reopen({"points": [{"question": "只有问题"}]})
 
 
+def test_stance_validator_normalizes_dicts_and_aliases() -> None:
+    """模型把 stances 写成字典、把 index 写成 point/id、level 写成字符串：先归一，不判失败。"""
+    from app.meeting.protocols.discussion import _validate_stances
+
+    as_dict = {"stances": {"D1": {"level": 1}, "D2": {"level": 3, "reason": "信息不足"}}}
+    assert _validate_stances(["D1", "D2"])(as_dict) == []
+    assert [row["index"] for row in as_dict["stances"]] == ["D1", "D2"]
+
+    aliased = {"stances": [{"point": "D1", "level": "1"},
+                           {"id": "D2", "level": "3", "reason": "信息不足"}]}
+    assert _validate_stances(["D1", "D2"])(aliased) == []
+    assert aliased["stances"][0]["index"] == "D1"
+    assert aliased["stances"][0]["level"] == 1
+
+    # 归一不掉的仍然报错：没有编号也没有任何别名
+    assert _validate_stances(["D1"])({"stances": [{"level": 1}]})
+
+    # 等级写成中文或带后缀的写法也认；1.0 这种整数浮点也认
+    words = {"stances": [{"index": "D1", "level": "支持"},
+                         {"index": "D2", "level": "反对：替代方案见 D3", "reason": "理由"},
+                         {"index": "D3", "level": 3.0, "reason": "信息不足"}]}
+    assert _validate_stances(["D1", "D2", "D3"])(words) == []
+    assert [row["level"] for row in words["stances"]] == [1, 5, 3]
+
+
 def test_roster_validator_rejects_bad_rosters_and_accepts_a_temporary_role() -> None:
     """名单校验：空表、重复、非对象、不存在的角色、不完整的临时角色都报错。"""
     from app.meeting.protocols.discussion import _validate_roster

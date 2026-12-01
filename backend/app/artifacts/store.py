@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import func
 
+from app import storage
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Artifact
@@ -27,19 +28,16 @@ _META_KEYS = ("id", "kind", "status", "version", "inputs", "created")
 
 
 def run_dir(run_id: str) -> Path:
-    return settings.runs_dir / run_id
+    """一条 run 的落盘目录：存储根目录可在界面上改（见 app.storage）。"""
+    return storage.run_dir(run_id)
 
 
 def artifacts_dir(run_id: str) -> Path:
-    path = run_dir(run_id) / "artifacts"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return storage.artifacts_dir(run_id)
 
 
 def workspace_dir(run_id: str) -> Path:
-    path = run_dir(run_id) / "workspace"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return storage.workspace_dir(run_id)
 
 
 def render_front_matter(meta: dict, body: str) -> str:

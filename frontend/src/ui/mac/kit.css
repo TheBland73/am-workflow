@@ -161,6 +161,55 @@
   display: flex;
   flex-direction: column;
   background: var(--mc-bg-content);
+  /* 主列自己滚：整壳固定一屏，页面内容长了就在这一列里滚，
+     不再让内容直接溢出到看不见的地方（以前组会页就是被裁掉的）。 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* ── 滚动条：整页一条粗的，子区域（表格、代码块、列表）细的 ─────────────
+   默认给壳里所有滚动条一条细的，再把主列改成粗的：
+   这样「页面滚到哪」和「这个小框滚到哪」在视觉上分得开。 */
+.mc-root ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.mc-root ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mc-root ::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.mc-root ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+/* 整页：14px 宽（滑块留 3px 内缩，实际看到 ~8px），带一条淡淡的内衬；
+   子区域那条只有 6px，粗细一眼分得开 */
+.mc-main::-webkit-scrollbar {
+  width: 14px;
+}
+
+.mc-main::-webkit-scrollbar-track {
+  background: var(--mc-bg-window);
+  border-left: 1px solid var(--mc-sep);
+}
+
+.mc-main::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.26);
+  background-clip: padding-box;
+}
+
+.mc-main::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.42);
+  background-clip: padding-box;
 }
 
 .mc-head {

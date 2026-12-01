@@ -32,8 +32,8 @@ import "../ui/mac/graph/plan-canvas.css";
 type RunPane = "nodes" | "graph" | "events" | "review" | "artifacts" | "meetings" | "config" | "overview";
 
 const ARTIFACT_LABELS: Record<string, string> = {
-  // discussion 现在由讨论会议写（会议纪要），review 由评审会议写（评审与确认报告）
-  idea: "想法", discussion: "会议纪要", proposal: "方案", review: "评审与确认报告",
+  // discussion 现在由讨论会写（组会纪要），review 由多方评价写（评审与确认报告）
+  idea: "想法", discussion: "组会纪要", proposal: "方案", review: "评审与确认报告",
   requirement: "需求", design: "设计", task: "任务", test: "测试", changelog: "交付日志",
 };
 const ARTIFACT_KINDS = Object.keys(ARTIFACT_LABELS);
@@ -147,7 +147,7 @@ export default function RunPage() {
   const [reviewSheet, setReviewSheet] = useState(false);
   const [reworkUids, setReworkUids] = useState<string[]>([]);
   const [reworkNote, setReworkNote] = useState("");
-  // 会议总览页跳过来时带 ?pane=meetings，首次进页就停在会议面板
+  // 组会列表页跳过来时带 ?pane=meetings，首次进页就停在会议面板
   const [pane, setPane] = useState<RunPane>(() => {
     const want = new URLSearchParams(window.location.search).get("pane");
     const panes: RunPane[] = ["nodes", "graph", "events", "review", "artifacts", "meetings", "config", "overview"];
@@ -596,7 +596,7 @@ export default function RunPage() {
               { value: "events", label: "事件", count: events.length },
               { value: "review", label: "评审" },
               { value: "artifacts", label: "工件", count: activeArtifacts.length },
-              { value: "meetings", label: "会议" },
+              { value: "meetings", label: "组会" },
               { value: "config", label: "参数" },
               { value: "overview", label: "概览" },
             ]}
@@ -814,7 +814,7 @@ export default function RunPage() {
 
           <section className="mc-sec" data-pane="meetings">
             <div className="mc-sec-head">
-              <span className="mc-sec-title">会议</span>
+              <span className="mc-sec-title">组会</span>
               <span className="mc-sec-note">discuss / review / confirm 的实例与议点账本</span>
             </div>
             <MeetingPane runId={runId} />

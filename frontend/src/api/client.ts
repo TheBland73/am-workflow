@@ -13,12 +13,17 @@ import type {
   Run, RunMetrics, RunReview, Snapshot, StreamEvent, Task, TestResult,
   TeamConfig, TeamDetail, TeamAssignment, TeamStrategy, TeamFamily, FamilyDefault, TeamSummary,
   HeterogeneityReport, ModelCandidate,
+  GroupCreateIn,
+  GroupDetail,
+  GroupListItem,
+  GroupTurn,
   MaterialIn,
   MaterialRecord,
   ParamSpec,
   RunConfig,
   TemplateDefinition,
 } from "./types";
+import type { RunStorage, StorageInfo } from "./storage";
 
 const BASE = import.meta.env.VITE_API_BASE || "/api";
 
@@ -83,6 +88,12 @@ export const api = {
       body: JSON.stringify({ task_uids: taskUids, feedback: feedback ?? null }),
     }),
   stopRun: (runId: string) => request<{ id: string; status: string }>(`/runs/${runId}/stop`),
+
+  /* 运行中改图前先暂停：暂停在节点边界生效，正在跑的那一批会跑完。 */
+  pauseRun: (runId: string) =>
+    request<{ id: string; status: string }>(`/runs/${runId}/pause`, { method: "POST" }),
+  resumeRun: (runId: string) =>
+    request<{ id: string; status: string }>(`/runs/${runId}/resume`, { method: "POST" }),
 
   history: (runId: string, since = 0) =>
     request<{ items: StreamEvent[] }>(`/runs/${runId}/events/history?since=${since}`),
@@ -311,6 +322,8 @@ export const api = {
       y?: number | null;
       /** 空字符串表示清空覆盖，回到类型默认 */
       role_key?: string | null;
+      /** 节点的一句话说明（画布就地编辑写回） */
+      description?: string | null;
     },
   ) =>
     request<PlanNode>(`/plans/${planId}/nodes/${nodeUid}`, {
@@ -338,9 +351,11 @@ export const api = {
     planId: string,
     body: { from_node: string; to_node: string; kind?: PlanEdgeKind; label?: string; condition?: string },
   ) => request<PlanEdge>(`/plans/${planId}/edges`, { method: "POST", body: JSON.stringify(body) }),
-  removePlanEdge: (planId: string, from: string, to: string, kind: string) =>
+  removePlanEdge: (planId: string, from: string, to: string, kind?: string) =>
     request<{ removed: number }>(
-      `/plans/${planId}/edges?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&kind=${encodeURIComponent(kind)}`,
+      `/plans/${planId}/edges?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${
+        kind ? `&kind=${encodeURIComponent(kind)}` : ""
+      }`,
       { method: "DELETE" },
     ),
   /** 从设计规格 + 任务生成初步节点编排与连线（非串行：扇出/汇聚/返工/驳回）。 */
@@ -457,6 +472,79 @@ export const api = {
       { method: "PATCH", body: JSON.stringify(body) },
     ),
 
+  /* ---------- 组会（一次组会 = 一次 run，template_key = "group_meeting"） ---------- */
+
+  /** 组会列表：run 粒度，带四段进度、组员数、发言数与议题进度。 */
+  listGroupMeetings: (params: {
+    status?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.q) query.set("q", params.q);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    const tail = query.toString();
+    return request<{ items: GroupListItem[]; total: number }>(
+      `/group-meetings${tail ? `?${tail}` : ""}`,
+    );
+  },
+  /** 发起组会：idea + 组员 + 参数交给后端组装 run 的 config。 */
+  createGroupMeeting: (body: GroupCreateIn) =>
+    request<{ run_id: string; stage: string; meeting_id: number | null }>("/group-meetings", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  /** 组会详情聚合：run + 六段流水线 + 会议 + 收敛度 + 门 + 工件。 */
+  groupDetail: (runId: string) => request<GroupDetail>(`/group-meetings/${runId}`),
+  groupTurns: (runId: string, sinceSeq = 0, limit = 200) =>
+    request<{
+      meeting_id: number | null;
+      status: string;
+      round: number;
+      items: GroupTurn[];
+    }>(`/group-meetings/${runId}/turns?since_seq=${sinceSeq}&limit=${limit}`),
+  /** 删掉一场组会：会议、发言、议点、确认点、工件与磁盘目录一起走；计划只解绑不删。 */
+  deleteGroupMeeting: (runId: string) =>
+    request<{ deleted: boolean; run_id: string; removed: Record<string, number> }>(
+      `/group-meetings/${runId}`,
+      { method: "DELETE" },
+    ),
+
+  /* ---------- 存储目录与组会记录 ---------- */
+
+  /** 存储根目录：所有 run 的工件/记录/工作区都落在它下面。 */
+  getStorage: () => request<StorageInfo>("/storage"),
+  /** 改根目录；migrate=true 时把现有 run 文件夹搬过去（同名跳过）。 */
+  putStorage: (root: string, migrate = false) =>
+    request<StorageInfo>("/storage", {
+      method: "PUT", body: JSON.stringify({ root, migrate }),
+    }),
+  resetStorage: () => request<StorageInfo>("/storage/reset", { method: "POST" }),
+  /** 在资源管理器里打开目录（只允许存储目录内部）。 */
+  revealPath: (path?: string) =>
+    request<{ opened: boolean; path: string }>("/storage/reveal", {
+      method: "POST", body: JSON.stringify({ path: path ?? null }),
+    }),
+  /** 单条 run 的落盘情况：目录、工件文件、组会记录文件。 */
+  groupStorage: (runId: string) => request<RunStorage>(`/group-meetings/${runId}/storage`),
+  /** 把组会的任务图交接成一条编排计划（幂等，已有就复用并重新编译）。 */
+  groupPlan: (runId: string) =>
+    request<{ plan_id: string; created: boolean; task_count: number; compiled: boolean; nodes?: number; edges?: number; kinds?: Record<string, number>; error?: string }>(
+      `/group-meetings/${runId}/plan`,
+      { method: "POST" },
+    ),
+  /** 强制把组会记录重算写盘（平时发言/门决定后会自动写）。 */
+  exportRecords: (runId: string) =>
+    request<RunStorage & { changed: string[] }>(`/group-meetings/${runId}/records/export`, {
+      method: "POST",
+    }),
+  readRecord: (runId: string, name: string) =>
+    request<{ name: string; path: string; content: string }>(
+      `/group-meetings/${runId}/records/${encodeURIComponent(name)}`,
+    ),
+
   /* ---------- 人工确认点 ---------- */
 
   /** 把判定交给模型：delegate 后由 judge 给结论，人不必逐条点。 */
@@ -485,6 +573,8 @@ export function subscribeRun(
   runId: string,
   onEvent: (event: StreamEvent) => void,
   since = 0,
+  /** 额外要监听的事件名（会议类事件不在基础清单里，由订阅方按需追加）。 */
+  extraTypes: string[] = [],
 ): () => void {
   const source = new EventSource(`${BASE}/runs/${runId}/events?since=${since}`);
   const types = [
@@ -509,6 +599,7 @@ export function subscribeRun(
     }
   };
   types.forEach((type) => source.addEventListener(type, handler as EventListener));
+  extraTypes.forEach((type) => source.addEventListener(type, handler as EventListener));
   source.onerror = () => {
     // EventSource 自带重连；后端关闭终态连接后浏览器会重试，这里不主动报错。
   };

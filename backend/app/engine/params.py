@@ -26,8 +26,11 @@ VALID_DECIDERS: dict[str, tuple[str, ...]] = {
     "roster": ("human", "auto"),
     "consensus": ("human", "program", "program_fallback"),
     "proposal": ("human", "auto"),
-    "review": ("human", "model"),
+    "review": ("human", "model", "auto"),
     "requirement": ("human", "model"),
+    # 组会模板后半段（设计/任务图）的确认点：默认 auto，可按需改成 human/model
+    "design_gate": ("human", "model", "auto"),
+    "tasks_gate": ("human", "model", "auto"),
 }
 
 _KIND_LABEL = {"int": "整数", "float": "数字", "bool": "布尔值"}

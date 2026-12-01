@@ -332,6 +332,8 @@ class PlanNode(Base):
     # 角色是「位置」：类型只决定端口与配置，角色决定判据、证据与任务槽。
     # 空值 = 跟随 type_key 的默认角色（老库由 db/base.py 补列，读取时兜底）。
     role_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 一句话说明这个位置要做什么；画布的就地编辑与详情面板共用。
+    description: Mapped[str] = mapped_column(Text, default="")
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     x: Mapped[float | None] = mapped_column(Float, nullable=True)
     y: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -702,3 +704,15 @@ class MeetingIntervention(Base):
     created_by: Mapped[str] = mapped_column(String(80), default="user")
     injected_turn_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppSetting(Base):
+    """全局键值设置：目前只放存储根目录（app.storage）。"""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

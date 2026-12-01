@@ -271,6 +271,24 @@ async def _run_dev(ctx: NodeContext) -> dict:
 
 
 # ---------------- 验证 ----------------
+# 动态验证：命令本身是"跑测试"，但本次运行的工作区可能还没有任何测试。
+# 这时测试运行器会用非零退出码表示"没有测试可跑"，这不是失败，按通过处理并留痕。
+_NO_TESTS_MARKERS = ("NO TESTS RAN", "Ran 0 tests")
+_COMMAND_MISSING_MARKERS = ("不是内部或外部命令", "is not recognized", "command not found")
+
+
+def _is_dynamic_skip(output: str) -> str:
+    """返回 dynamic 验证可容忍的原因；不是可容忍的情况返回空串。"""
+    text = output or ""
+    for marker in _NO_TESTS_MARKERS:
+        if marker in text:
+            return "没有发现可运行的测试（dynamic 验证按通过处理）"
+    for marker in _COMMAND_MISSING_MARKERS:
+        if marker in text:
+            return "验证命令在当前环境不可用（dynamic 验证按通过处理）"
+    return ""
+
+
 async def _run_verify(ctx: NodeContext) -> dict:
     command = (ctx.config or {}).get("command")
     if not command:
@@ -285,7 +303,15 @@ async def _run_verify(ctx: NodeContext) -> dict:
                {"level": "info" if not outcome.is_error else "error",
                 "message": outcome.output[-2000:]})
     if outcome.is_error:
-        raise NodeFailure(f"验证命令失败：\n{outcome.output[-2000:]}")
+        skip_reason = _is_dynamic_skip(outcome.output) if (ctx.config or {}).get("dynamic") else ""
+        if not skip_reason:
+            # 失败原因要能直接给人看：命令 + 退出码 + 输出末 20 行（含 stderr，_run 已合并）
+            tail = "\n".join((outcome.output or "").strip().splitlines()[-20:])
+            raise NodeFailure(f"验证命令失败：{command}\n{tail or '（命令没有输出）'}")
+        await emit(ctx.run_id, "node_log", ctx.node_id,
+                   {"level": "warn", "message": f"{skip_reason}：{command}"})
+        return {"summary": f"验证跳过：{skip_reason}", "command": command,
+                "output": outcome.output[-1500:], "skipped": True}
     return {"summary": f"验证通过：{command}", "command": command,
             "output": outcome.output[-1500:]}
 

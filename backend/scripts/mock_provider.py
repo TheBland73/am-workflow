@@ -10,7 +10,9 @@ r"""离线 OpenAI 兼容 Mock 服务（仅用于本地演示与端到端测试�
 - 开发者角色模拟 write_file → write_file → run_command → finish 的工具调用序列，
   让平台无需真实 API Key 也能跑通完整的 SDLC 流程。
 
-生产使用真实供应商时不需要启动本服务。
+生产使用真实供应商时不需要启动本服务；`am start` 也不再把它拉起来。
+它现在的用途是：后端测试直接 import 这里的 `_pick` / `_meeting_reply` 做进程内替换，
+以及 `scripts/e2e_demo.py` 需要手动起一份（那条路才需要 8100）。
 """
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 import type { IconName } from "./icons";
 
 export type NavName =
-  | "runs" | "meetings" | "plans" | "providers" | "agents" | "nodeTypes" | "analytics";
+  | "group" | "runs" | "plans" | "providers" | "agents" | "nodeTypes" | "analytics" | "storage";
 export type NavItem = {
   name: NavName;
   /** Real router path — the shell never invents routes. */
@@ -25,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "工作台",
     items: [
-      { name: "meetings", to: "/meetings", label: "会议", en: "MEETINGS", icon: "meetings" },
+      { name: "group", to: "/group", label: "组会", en: "GROUP MEETINGS", icon: "meetings" },
       { name: "agents", to: "/templates", label: "角色", en: "AGENTS", icon: "agents" },
       { name: "plans", to: "/plans", label: "编排", en: "PLANS", icon: "plans" },
       { name: "analytics", to: "/analytics", label: "统计", en: "ANALYTICS", icon: "chart" },
@@ -36,6 +36,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { name: "providers", to: "/providers", label: "供应商", en: "PROVIDERS", icon: "providers" },
       { name: "nodeTypes", to: "/node-types", label: "节点类型", en: "NODE TYPES", icon: "layers" },
+      { name: "storage", to: "/settings", label: "存储目录", en: "STORAGE", icon: "file" },
     ],
   },
 ];

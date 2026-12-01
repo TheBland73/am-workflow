@@ -94,11 +94,41 @@ def test_speak_validates_structured_output(monkeypatch) -> None:
 
 
 def test_speak_rejects_bad_structured_output(monkeypatch) -> None:
-    install(monkeypatch, {"position": '{"must": "不是数组"}'})
+    seen: list[dict] = []
+    install(monkeypatch, {"position": '{"must": "不是数组"}'}, seen)
     mtg, (_, speaker) = _meeting()
     with pytest.raises(CallOutputError):
         _speak(mtg, speaker, segments=[], instruction="请写立场",
                structured=_is_list_of_strings)
+    # JSON 能解析、只是内容不合要求：属于协议层判断，不重发
+    assert len(seen) == 1
+
+
+def test_speak_repairs_unparsable_output_with_one_resend(monkeypatch) -> None:
+    replies = iter(["我的立场是先保证可验证性。", '{"must": ["可验证"]}'])
+    seen: list[dict] = []
+    install(monkeypatch, {"position": lambda text: next(replies)}, seen)
+    mtg, (_, speaker) = _meeting()
+    result = _speak(mtg, speaker, segments=[], instruction="请写立场",
+                    structured=_is_list_of_strings)
+    assert result["data"] == {"must": ["可验证"]}
+    assert len(seen) == 2
+    # 第二次调用带上了「只输出 JSON」的纠正指令，并回放了上一次的输出
+    assert "请只重新输出一个 JSON 对象" in seen[1]["text"]
+    assert "我的立场是先保证可验证性" in seen[1]["text"]
+    # 落盘的是修好的那一版，不是坏的那一版
+    turns = store.list_turns(mtg.meeting_id)
+    assert turns[0]["structured"] == {"must": ["可验证"]}
+
+
+def test_speak_gives_up_after_one_repair(monkeypatch) -> None:
+    seen: list[dict] = []
+    install(monkeypatch, {"position": "还是不给 JSON"}, seen)
+    mtg, (_, speaker) = _meeting()
+    with pytest.raises(CallOutputError):
+        _speak(mtg, speaker, segments=[], instruction="请写立场",
+               structured=_is_list_of_strings)
+    assert len(seen) == 2
 
 
 def test_call_tag_is_appended_after_segments(monkeypatch) -> None:
@@ -371,7 +401,8 @@ def test_speak_many_cancels_siblings_on_failure(monkeypatch) -> None:
         asyncio.run(speak_many(mtg, [{**call, "participant": speaker},
                                      {**call, "participant": other}]))
     assert finished == []                                     # 同组任务已在后台被取消
-    assert all(t["content"] == "" for t in store.list_turns(mtg.meeting_id))
+    # 失败的发言一行都不落：不再插入空正文占位，前端也就不会看到空气泡
+    assert store.list_turns(mtg.meeting_id) == []
 
 
 # ---------------- 断点评审的回归用例 ----------------
@@ -524,8 +555,8 @@ def test_intervention_without_facilitator_or_chair_has_no_ack(monkeypatch) -> No
 
 
 # ---------------- 模型返回空正文：不算说完 ----------------
-def test_speak_rejects_blank_content_and_leaves_the_turn_unfinished(monkeypatch) -> None:
-    """思考型模型可能把输出额度花在推理上、正文为空：这种发言不能当成说完落盘。"""
+def test_speak_rejects_blank_content_without_leaving_a_turn(monkeypatch) -> None:
+    """思考型模型可能把输出额度花在推理上、正文为空：这种发言一行都不落（也就不会留空气泡）。"""
     install(monkeypatch, {"position": "  \n\t "})
     mtg, (_, speaker) = _meeting()
 
@@ -533,8 +564,6 @@ def test_speak_rejects_blank_content_and_leaves_the_turn_unfinished(monkeypatch)
         _speak(mtg, speaker, segments=[], instruction="请写立场")
 
     types = [e["type"] for e in load_events(mtg.run_id)]
-    assert "meeting_turn_started" in types
+    assert "meeting_turn_started" not in types
     assert "meeting_turn_finished" not in types
-    turns = store.list_turns(mtg.meeting_id)
-    assert len(turns) == 1
-    assert turns[0]["content"] == ""
+    assert store.list_turns(mtg.meeting_id) == []

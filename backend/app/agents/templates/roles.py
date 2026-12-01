@@ -182,7 +182,7 @@ ROLES: list[dict] = [
         "memory_scope": "agent",
         "max_steps": 3,
         "meta": {"description": "从方案与账本拆出带追踪矩阵的需求规格",
-                 "tags": ["需求"], "meeting_roles": []},
+                 "tags": ["需求"], "meeting_roles": ["discussion"]},
     },
     {
         "role_key": "design",
@@ -197,7 +197,8 @@ ROLES: list[dict] = [
         "tools_json": DOC_TOOLS,
         "memory_scope": "agent",
         "max_steps": 3,
-        "meta": {"description": "产出编号章节的设计规格", "tags": ["设计"], "meeting_roles": []},
+        "meta": {"description": "产出编号章节的设计规格", "tags": ["设计"],
+                 "meeting_roles": ["discussion", "review"]},
     },
     {
         "role_key": "task_breaker",
@@ -217,7 +218,8 @@ ROLES: list[dict] = [
         "tools_json": DOC_TOOLS,
         "memory_scope": "agent",
         "max_steps": 3,
-        "meta": {"description": "把设计规格拆成带依赖的任务清单", "tags": ["任务"], "meeting_roles": []},
+        "meta": {"description": "把设计规格拆成带依赖的任务清单", "tags": ["任务"],
+                 "meeting_roles": ["discussion", "review"]},
     },
     {
         "role_key": "pm",
@@ -231,7 +233,8 @@ ROLES: list[dict] = [
         "tools_json": DOC_TOOLS,
         "memory_scope": "agent",
         "max_steps": 2,
-        "meta": {"description": "从设计规格提议任务候选清单", "tags": ["任务"], "meeting_roles": []},
+        "meta": {"description": "从设计规格提议任务候选清单", "tags": ["任务"],
+                 "meeting_roles": ["discussion"]},
     },
     {
         "role_key": "review",
@@ -250,7 +253,7 @@ ROLES: list[dict] = [
         "memory_scope": "agent",
         "max_steps": 2,
         "meta": {"description": "评审代码实现与测试，只评审不改代码",
-                 "tags": ["评审"], "meeting_roles": []},
+                 "tags": ["评审"], "meeting_roles": ["discussion"]},
     },
     {
         "role_key": "dev",
@@ -267,7 +270,7 @@ ROLES: list[dict] = [
         "memory_scope": "agent",
         "max_steps": 16,
         "meta": {"description": "在隔离工作区实现任务并跑通测试",
-                 "tags": ["开发"], "meeting_roles": []},
+                 "tags": ["开发"], "meeting_roles": ["discussion", "review"]},
     },
     {
         "role_key": "delivery",
@@ -282,6 +285,6 @@ ROLES: list[dict] = [
         "memory_scope": "agent",
         "max_steps": 3,
         "meta": {"description": "汇总工件链与证据产出 changelog",
-                 "tags": ["交付"], "meeting_roles": []},
+                 "tags": ["交付"], "meeting_roles": ["discussion"]},
     },
 ]

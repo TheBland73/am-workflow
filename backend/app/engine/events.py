@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 from datetime import datetime, timezone
 
@@ -14,6 +15,19 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.base import session_scope
 from app.db.models import Event
+
+log = logging.getLogger(__name__)
+
+# 这些事件之后把组会记录同步到磁盘（records/ 下的 md + jsonl）
+_RECORD_EVENTS = {
+    "meeting_started", "meeting_finished", "meeting_suspended",
+    "meeting_turn_finished", "gate_requested", "gate_decided",
+}
+
+# run 级暂停/继续的控制事件名：暂停位由 orchestrator 在节点边界轮询读取，
+# 前端与运维脚本靠这对事件看出「图被锁住 / 已解开」的时间点。
+EVENT_RUN_PAUSED = "run_paused"
+EVENT_RUN_RESUMED = "run_resumed"
 
 _locks: dict[str, threading.Lock] = {}
 # 进程内 seq 游标：避免每个事件都做一次 max(seq) 查询（事件密集型 run 的主要 DB 热点）。
@@ -110,7 +124,22 @@ async def emit(run_id: str, type_: str, node_id: int | None = None,
             "payload": payload or {},
         }
     bus.publish(run_id, event)
+    if type_ in _RECORD_EVENTS:
+        mirror_records(run_id)
     return event
+
+
+def mirror_records(run_id: str) -> None:
+    """把这条 run 的组会记录重新算一遍写进 records/。
+
+    记录是派生物：写盘失败只记日志，不能反过来打断组会本身。
+    """
+    try:
+        from app import records
+
+        records.sync_run(run_id)
+    except Exception:  # pragma: no cover - 磁盘满/权限之类的环境问题
+        log.warning("同步组会记录失败：run=%s", run_id, exc_info=True)
 
 
 def load_events(run_id: str, since: int = 0, limit: int = 5000) -> list[dict]:

@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.schemas import GateDecision
 from app.db.base import session_scope
+from app.engine.run_status import set_run_status
 from app.db.models import Gate, Node, Run
 from app.engine.events import emit
 from app.engine.gates import GateError, get_gate
@@ -92,10 +93,8 @@ async def _delegate_checkpoint(gate: dict) -> None:
         node = s.get(Node, gate["node_id"])
         if node is not None:
             node.status = "pending"
-        run = s.get(Run, gate["run_id"])
-        if run is not None:
-            run.status = "running"
-            run.error = None
+        # 暂停位优先：代点确认点不等于取消暂停，跑不跑由 resume 决定。
+        set_run_status(s, gate["run_id"], "running")
     await emit(gate["run_id"], "checkpoint_decided", gate["node_id"], {
         "gate_id": gate["id"], "kind": kind, "decided_by": "user-delegated",
         "decision": decision})

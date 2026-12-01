@@ -199,6 +199,11 @@ export function RunConfigForm({
       ) : null}
       {state.rosterMode === "roles" ? (
         <div className="mc-roster-roles">
+          {rosterOptions.length === 0 ? (
+            <span className="mc-cfg-note">
+              角色目录里没有能参加讨论会的角色：到「角色」页把「能参加哪种组会」勾上「讨论」。
+            </span>
+          ) : null}
           {rosterOptions.map((option) => {
             const on = state.rosterRoles.includes(option.value);
             return (

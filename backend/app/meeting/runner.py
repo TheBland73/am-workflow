@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from app.db.base import session_scope
+from app.engine.run_status import set_run_status
 from app.db.models import (MEETING_ABANDONED, MEETING_ACTIVE, MEETING_COMPLETED,
                            MEETING_SUSPENDED, MEETING_WAITING_REWORK, Gate, Node, Run)
 from app.engine.events import emit
@@ -61,9 +62,8 @@ def _keep_waiting(ctx: NodeContext, meeting_id: int, state: dict) -> dict:
             config = dict(node.config_json or {})
             if config.get("feedback_kind") == "auto_retry":
                 node.config_json = with_feedback(config, None)
-        run = s.get(Run, ctx.run_id)
-        if run is not None:
-            run.status = "waiting_human"
+        # 暂停位优先：会议挂到确认点只挂节点，run 的 paused 由用户 resume 解除。
+        set_run_status(s, ctx.run_id, "waiting_human")
         body = gate_payload(s, s.get(Gate, state["awaiting_gate_id"]))
     return {"suspended": True, "already_waiting": True, "meeting_id": meeting_id,
             "checkpoint": body, "summary": ""}

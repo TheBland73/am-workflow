@@ -280,6 +280,32 @@ def _proxy(mtg) -> dict | None:
     return next(iter(_by_mode(mtg, "proxy")), None)
 
 
+# 补齐评审者时的偏好顺序：工程视角先上，能挑刺的排前面。
+_FILL_ORDER = ("dev", "design", "task_breaker", "qa", "security", "ops_cost",
+               "architect", "business", "ux")
+
+
+def _fill_reviewers(library: dict, reviewers: list[dict], *, taken: set[str],
+                    limit: int, minimum: int) -> list[dict]:
+    """评审者不够时按角色库补齐，凑到 minimum（有 limit 就封顶）。"""
+    picked = {row["role_key"] for row in reviewers}
+    room = (limit - len(reviewers)) if limit else max(minimum, len(reviewers) + 1) - len(reviewers)
+    if room <= 0:
+        return reviewers
+
+    def rank(key: str) -> tuple[int, str]:
+        return (_FILL_ORDER.index(key) if key in _FILL_ORDER else len(_FILL_ORDER), key)
+
+    candidates = [row for row in library.values()
+                  if row["role_key"] not in picked and row["role_key"] not in taken
+                  and "review" in ((row.get("meta") or {}).get("meeting_roles") or [])]
+    for row in sorted(candidates, key=lambda item: rank(item["role_key"]))[:room]:
+        reviewers.append({"role_key": row["role_key"], "display_name": row["name"],
+                          "mode": "reviewer", "system_prompt": row["system_prompt"],
+                          "model_id": None})
+    return reviewers
+
+
 def _discussion(mtg) -> dict | None:
     return store.latest_meeting(mtg.run_id, "discussion")
 
@@ -646,10 +672,20 @@ class ReviewProtocol(MeetingProtocol):
                           "model_id": None} for row in suitable[:3]]
             if count:
                 reviewers = reviewers[:count]
-        minimum = int(mtg.params().get("reviewers_min") or 0)
-        if len(reviewers) < max(1, minimum):
-            raise NodeFailure(f"评审者人数不足：需要至少 {max(1, minimum)} 名，"
-                              f"当前只有 {len(reviewers)} 名", fatal=True)
+        minimum = max(1, int(mtg.params().get("reviewers_min") or 0))
+        if len(reviewers) < minimum:
+            # 讨论班底常常只有一两位（比如只点了架构师），直接报「人数不足」会让人
+            # 一头雾水：这里先从角色库补足，凑不齐才报错。
+            reviewers = _fill_reviewers(library, reviewers,
+                                        taken={row["role_key"] for row in desired},
+                                        limit=limit, minimum=minimum)
+            if count:
+                reviewers = reviewers[:count]
+        if len(reviewers) < minimum:
+            raise NodeFailure(
+                f"评审者人数不足：需要至少 {minimum} 名，当前只有 {len(reviewers)} 名。"
+                f"要么在讨论会里多添一位能评审的组员，要么到「角色」页给工程角色勾上「评审」，"
+                f"要么把这次运行的评审人数下限降到 {max(1, len(reviewers))}。", fatal=True)
         desired += reviewers[:limit or None]
 
         proxy = next((row for row in base if row["mode"] == "proxy"), None)
