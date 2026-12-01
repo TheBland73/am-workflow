@@ -1,0 +1,222 @@
+/* 页面骨架、正文 / Markdown、等待态 */
+/* 缁勪細璇︽儏椤碉細鍏娴佹按绾?/ 璁ㄨ瀹ょ兢鑱?/ 鐩戣鐩?/ 椤甸潰楠ㄦ灦銆?
+ * 鍙 GroupPage.tsx 涓?chat-stream / group-monitor / group-stage-bar 寮曠敤锛?
+ * 绫诲悕鍓嶇紑 gp- gsb- gcs- gmn- 涓庤繍琛岄〉鐨?run.css 瀹屽叏闅斿紑銆?*/
+
+/* ============================ 椤甸潰楠ㄦ灦 ============================ */
+
+/* 浜旀鍚勬槸涓€寮犵嫭绔嬬殑鍗★細杈规鎶娿€屾兂娉?/ 璁ㄨ / 鏂规 / 璇勪环 / 闇€姹傘€嶉殧寮€锛?
+ * 涓嶅啀闈犱竴鏉＄粏鍒嗛殧绾跨硦鍦ㄤ竴璧枫€?*/
+.gp-sec {
+  padding: 14px 16px 18px;
+  margin-bottom: 14px;
+  border-radius: var(--mc-r-12);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--mc-sep-strong), 0 1px 2px rgba(0, 0, 0, 0.03);
+  scroll-margin-top: 64px; /* 鍚搁《鐨勯樁娈垫潯楂樺害锛岃烦杞椂鍒妸鏍囬钘忚捣鏉?*/
+}
+
+.gp-sec + .gp-sec {
+  border-top: none;
+}
+
+/* 娈靛ご鍋氭垚鍗＄墖鐨勬爣棰樻爮锛氫竴鏉℃祬鑹插垎闅旂嚎锛岃璧锋潵鍍?杩欏潡鏄嫭绔嬬殑涓€娈?銆?*/
+.gp-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--mc-sep);
+  min-height: 22px;
+}
+
+.gp-sec-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mc-label);
+  letter-spacing: -0.01em;
+}
+
+.gp-sec-note {
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.gp-sec-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.gp-gates {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.gp-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--mc-r-10);
+  background: rgba(255, 59, 48, 0.08);
+  color: #a5251f;
+  font-size: 12.5px;
+}
+
+.gp-error span {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* ============================ 姝ｆ枃 / Markdown ============================ */
+
+.gp-md {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--mc-label);
+  max-width: 78ch;
+}
+
+.gp-md > * + * {
+  margin-top: 8px;
+}
+
+.gp-h {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 14px;
+  color: var(--mc-label);
+}
+
+.gp-p {
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gp-ul,
+.gp-ol {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gp-ul {
+  list-style: disc outside;
+}
+
+.gp-ol {
+  list-style: decimal outside;
+}
+
+.gp-ul li,
+.gp-ol li {
+  font-size: 13px;
+  line-height: 1.75;
+  word-break: break-word;
+}
+
+.gp-quote {
+  padding: 6px 10px;
+  border-left: 2px solid var(--mc-sep-strong);
+  color: var(--mc-label-2);
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.gp-pre {
+  padding: 10px 12px;
+  border-radius: var(--mc-r-6);
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  overflow: auto;
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.gp-table {
+  width: 100%;
+  margin: 4px 0;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.gp-table th,
+.gp-table td {
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--mc-sep);
+}
+
+.gp-table th {
+  font-weight: 600;
+  color: var(--mc-label);
+  background: var(--mc-bg-sunken);
+  white-space: nowrap;
+}
+
+.gp-table td:first-child,
+.gp-table th:first-child {
+  color: var(--mc-label-2);
+  white-space: nowrap;
+}
+
+.gp-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.gp-code-inline {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.055);
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+}
+
+.gp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.gp-material {
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+/* ============================ 绛夊緟鎬?============================ */
+
+.gp-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 14px;
+  border-radius: var(--mc-r-10);
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+.gp-wait b {
+  font-size: 12.5px;
+  color: var(--mc-label);
+}
+
+.gp-wait span {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--mc-label-2);
+}

@@ -1,0 +1,434 @@
+/* 监视器 */
+/* ============================ 鐩戣鐩?============================ *
+ * 璁ㄨ瀹ゅ彸杈圭殑甯搁┗浠〃锛氭敹鏁?/ 杞锛坙oop锛? 娑堣€楋紙token锛? 缁勫憳銆?
+ * 鍏ㄩ儴璇诲悗绔凡鏈夊瓧娈碉紙GroupConvergence銆乺un.spent_tokens銆佸彂瑷€鐨?tokens_*锛夛紝
+ * 鍓嶇鍙仛姹傚拰涓庣櫨鍒嗘瘮锛屼笉鏀瑰彛寰勩€?
+ */
+
+.gmn {
+  position: sticky;
+  top: 64px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 84px);
+  overflow-y: auto;
+  /* 监视盘自己滚，但滚到底要把滚轮交回外层，别在角落再吃一次 */
+  overscroll-behavior: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+  border-radius: var(--mc-r-12);
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--mc-sep);
+}
+
+.gmn::-webkit-scrollbar { width: 8px; }
+
+.gmn::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.16);
+}
+
+.gmn:hover::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, 0.28); }
+
+/* 收起来只留标题行：讨论段就只剩聊天室一处滚动，滚轮不再打架 */
+.gmn.is-folded {
+  max-height: none;
+  overflow: hidden;
+}
+
+.gmn.is-folded > :not(.gmn-head) { display: none; }
+
+.gmn-fold {
+  flex: none;
+  border: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.gmn-fold:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--mc-label);
+}
+
+.gmn-fold:active { transform: scale(0.96); }
+
+.gmn-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  background: #fff;
+  border-bottom: 1px solid var(--mc-sep);
+}
+
+.gmn-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.gmn-stage {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.gmn-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 13px;
+}
+
+.gmn-sec + .gmn-sec { border-top: 1px solid var(--mc-sep); }
+
+.gmn-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+}
+
+.gmn-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--mc-label-2);
+}
+
+.gmn-note {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 鏀舵暃锛氳鏁扮幆 + 璁璁℃暟 */
+.gmn-gauge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.gmn-ring {
+  flex: 0 0 auto;
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.gmn-ring.is-done { box-shadow: 0 0 0 3px rgba(52, 199, 89, 0.12); }
+
+.gmn-ring-in {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #fff;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  padding-top: 15px;
+  box-sizing: border-box;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mc-label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.gmn-ring-in i {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--mc-label-3);
+  margin-left: 1px;
+}
+
+.gmn-gauge-nums {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+}
+
+.gmn-gauge-nums b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mc-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmn-stance {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gmn-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.gmn-bar span {
+  height: 100%;
+  transition: width 220ms var(--mc-ease);
+}
+
+.gmn-bar .is-agree,
+.gmn-legend .is-agree { background: var(--mc-ok); }
+
+.gmn-bar .is-reserve,
+.gmn-legend .is-reserve { background: var(--mc-warn); }
+
+.gmn-bar .is-oppose,
+.gmn-legend .is-oppose { background: var(--mc-danger); }
+
+.gmn-legend {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  color: var(--mc-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmn-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+
+.gmn-points {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mc-sep);
+}
+
+.gmn-points-title {
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.gmn-point {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--mc-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 杞锛氬ぇ鏁板瓧 + 娈电偣 + 鏄庣粏 */
+.gmn-loop {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.gmn-loop-now {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: var(--mc-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmn-loop-of {
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+}
+
+.gmn-loop-rest {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.gmn-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.gmn-dot {
+  flex: 1 1 0;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.08);
+  transition: background 200ms var(--mc-ease);
+}
+
+.gmn-dot.is-done { background: var(--mc-ok); }
+
+.gmn-dot.is-now {
+  background: var(--mc-accent);
+  box-shadow: 0 0 0 2px var(--mc-accent-soft);
+}
+
+.gmn-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gmn-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+}
+
+.gmn-row b {
+  color: var(--mc-label);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 娑堣€楋細run 绾ч绠楁潯 + 璁ㄨ绾ф槑缁?*/
+.gmn-budget {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gmn-budget-top {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.gmn-budget-top b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mc-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmn-budget-top span {
+  font-size: 11px;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.gmn-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.07);
+  overflow: hidden;
+}
+
+.gmn-track span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--mc-accent);
+  transition: width 240ms var(--mc-ease);
+}
+
+.gmn-track.is-warn span { background: var(--mc-warn); }
+
+.gmn-hint {
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--mc-label-3);
+}
+
+/* 缁勫憳锛氳皝璇翠簡鍑犲彞銆佽姳浜嗗灏?*/
+.gmn-people {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gmn-person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.gmn-person-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mc-label);
+}
+
+.gmn-dot-color {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.gmn-mode {
+  font-size: 9.5px;
+  line-height: 13px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label-3);
+}
+
+/* 瑙掕壊妯℃澘 key锛氳浜轰竴鐪肩湅鍑鸿繖浣嶆槸銆屽紑鍙戙€嶃€岃璁°€嶈繕鏄€屾灦鏋勩€嶃€?*/
+.gmn-role {
+  font-size: 9.5px;
+  line-height: 13px;
+  font-family: var(--mc-font-mono);
+  color: var(--mc-label-3);
+  opacity: 0.75;
+}
+
+.gmn-person-nums {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gmn-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 13px 12px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(52, 199, 89, 0.12);
+  color: #1b7f3b;
+  font-size: 11.5px;
+  font-weight: 500;
+}

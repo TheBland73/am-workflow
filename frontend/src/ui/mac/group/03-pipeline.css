@@ -1,0 +1,87 @@
+/* 五段流水线（含顶） */
+/* ============================ 浜旀娴佹按绾匡紙鍚搁《锛?============================ */
+
+.gsb {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: saturate(1.6) blur(10px);
+  border-bottom: 1px solid var(--mc-sep);
+}
+
+.gsb-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mc-label-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms var(--mc-ease), color 120ms var(--mc-ease);
+}
+
+.gsb-item:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.gsb-item.is-active {
+  background: var(--mc-accent-soft);
+  color: var(--mc-accent-text);
+}
+
+.gsb-item.is-done {
+  color: var(--mc-label);
+}
+
+.gsb-item.is-blocked {
+  background: rgba(255, 59, 48, 0.08);
+  color: #a5251f;
+}
+
+.gsb-mark {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 9.5px;
+  color: var(--mc-label-3);
+  box-shadow: inset 0 0 0 1px var(--mc-sep-strong);
+}
+
+.gsb-item.is-done .gsb-mark {
+  background: var(--mc-ok);
+  color: #fff;
+  box-shadow: none;
+}
+
+.gsb-item.is-active .gsb-mark {
+  background: var(--mc-accent);
+  color: #fff;
+  box-shadow: none;
+}
+
+.gsb-item.is-blocked .gsb-mark {
+  background: var(--mc-danger);
+  color: #fff;
+  box-shadow: none;
+}
+
+.gsb-label {
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
