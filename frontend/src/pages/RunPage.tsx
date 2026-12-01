@@ -9,7 +9,6 @@ import type {
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
 import { Btn, Divider, Dot, IconButton, KV, PageHeader, Tabs } from "../ui/mac/kit";
-import { CheckpointCard } from "../ui/mac/checkpoint-card";
 import { MeetingPane } from "../ui/mac/meeting-pane";
 import { RunConfigPane } from "../ui/mac/run-config-pane";
 import { Icon } from "../ui/mac/icons";
@@ -30,8 +29,9 @@ import "../ui/mac/run.css";
 import "../ui/mac/graph/plan-canvas.css";
 
 
-import { GateCard } from "./run/gate-card";
 import { Sheet } from "./run/sheet";
+import { ArtifactSheet, LogSheet, NodeDetailSheet, ReviewSheet } from "./run/drawers";
+import { SideRail } from "./run/side-rail";
 import {
   ArtifactsPane,
   ConfigPane,
@@ -44,14 +44,10 @@ import {
 } from "./run/panes";
 import {
   ARTIFACT_KINDS,
-  ARTIFACT_LABELS,
   NODE_LABEL,
-  SEV_LABEL,
   durationText,
-  eventText,
   heldKeys,
   nodeTone,
-  plainText,
   type RunPane,
 } from "./run/format";
 export default function RunPage() {
@@ -420,88 +416,19 @@ export default function RunPage() {
 
       <div className="mc-run-cols">
         <aside className="mc-run-left" style={{ width: leftW }}>
-          {openGate?.kind ? (
-            <CheckpointCard
-              gate={openGate}
-              onDone={() => client.invalidateQueries({ queryKey: ["snapshot", runId] })}
-            />
-          ) : (
-            <GateCard
-              snapshot={snapshot}
-              gate={openGate}
-              heldCount={held.size}
-              onDecided={() => client.invalidateQueries({ queryKey: ["snapshot", runId] })}
-            />
-          )}
-
-          <section className="mc-side-sec">
-            <div className="mc-side-head">
-              <span className="mc-side-title">进度</span>
-              <span className="mc-mono">{Math.round((doneCount / Math.max(1, nodes.length)) * 100)}%</span>
-            </div>
-            <div className="mc-prog">
-              <i style={{ width: `${Math.round((doneCount / Math.max(1, nodes.length)) * 100)}%` }} />
-            </div>
-            <p className="mc-side-note">
-              {doneCount} / {nodes.length} 节点完成
-              {held.size ? ` · ${held.size} 被暂停` : ""}
-            </p>
-          </section>
-
-          <section className="mc-side-sec">
-            <div className="mc-side-head">
-              <span className="mc-side-title">阶段</span>
-              <span className="mc-side-note">
-                {phaseCells.filter((cell) => cell.total > 0 && cell.done === cell.total).length} / {phaseCells.length} 完成
-              </span>
-            </div>
-            <div className="mc-phase-groups">
-              {phaseCells.map((cell, index) => {
-                const expanded = !closedPhases.includes(cell.phase);
-                const list = nodes.filter((node) => node.phase === cell.phase);
-                return (
-                  <div className="mc-phase-group" key={cell.phase}>
-                    <button
-                      type="button"
-                      className={`mc-phase-card${cell.here ? " is-here" : ""}`}
-                      aria-expanded={expanded}
-                      onClick={() => setClosedPhases((previous) => (previous.includes(cell.phase)
-                        ? previous.filter((item) => item !== cell.phase)
-                        : [...previous, cell.phase]))}
-                    >
-                      <Icon name={expanded ? "down" : "right"} size={10} className="mc-phase-caret" />
-                      <span className="mc-phase-card-name">
-                        {String(index + 1).padStart(2, "0")}
-                        {" "}
-                        {cell.label}
-                      </span>
-                      <span className={`mc-phase-count${cell.total > 0 && cell.done === cell.total ? " is-done" : ""}`}>
-                        {cell.done}/{cell.total || "—"}
-                      </span>
-                    </button>
-                    {expanded ? (
-                      <div className="mc-phase-tasks">
-                        {list.length === 0 ? (
-                          <p className="mc-side-note">这个阶段还没有节点。</p>
-                        ) : list.map((node) => (
-                          <button
-                            key={node.id}
-                            type="button"
-                            className="mc-phase-task"
-                            onClick={() => openNode(node)}
-                          >
-                            <Dot tone={nodeTone(node.status)} />
-                            <span className="mc-phase-task-code">{numbered(node)}</span>
-                            <span className="mc-phase-task-name">{node.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+        <SideRail
+          openGate={openGate}
+          snapshot={snapshot}
+          held={held}
+          doneCount={doneCount}
+          nodes={nodes}
+          phaseCells={phaseCells}
+          closedPhases={closedPhases}
+          setClosedPhases={setClosedPhases}
+          numbered={numbered}
+          openNode={openNode}
+          onRefresh={() => client.invalidateQueries({ queryKey: ["snapshot", runId] })}
+        />
         </aside>
 
         <SplitHandle
@@ -590,224 +517,29 @@ export default function RunPage() {
         </div>
       </div>
 
-      {nodeDetail || nodeLoading ? (
-        <Sheet
-          title={nodeDetail ? nodeDetail.name : "节点详情"}
-          sub={nodeDetail ? `${nodeDetail.node_key} · ${nodeDetail.type} · ${NODE_LABEL[nodeDetail.status] ?? nodeDetail.status}` : "读取中…"}
-          onClose={() => {
-            setNodeDetail(null);
-            setNodeLoading(false);
-          }}
-          wide
-        >
-          {nodeDetail ? (
-            <div className="mc-sheet-body">
-              {nodeDetail.can_retry || nodeDetail.can_reset || nodeDetail.can_skip || nodeDetail.can_feedback ? (
-                <div className="mc-node-actions">
-                  <div className="mc-node-actions-row">
-                    {nodeDetail.can_retry ? (
-                      <Btn
-                        primary
-                        disabled={Boolean(nodeBusy)}
-                        onClick={() => actOnNode("retry")}
-                      >
-                        {nodeBusy === "retry" ? "重试中…" : "重试"}
-                      </Btn>
-                    ) : null}
-                    {nodeDetail.can_reset ? (
-                      <Btn disabled={Boolean(nodeBusy)} onClick={() => actOnNode("reset")}>
-                        {nodeBusy === "reset" ? "重置中…" : "重置（含下游）"}
-                      </Btn>
-                    ) : null}
-                    {nodeDetail.can_skip ? (
-                      <Btn disabled={Boolean(nodeBusy)} onClick={() => actOnNode("skip")}>
-                        {nodeBusy === "skip" ? "跳过中…" : "跳过"}
-                      </Btn>
-                    ) : null}
-                    {nodeDetail.open_gate ? (
-                      <span className="mc-node-actions-note">
-                        挂起人工门 #{nodeDetail.open_gate.id}
-                      </span>
-                    ) : null}
-                  </div>
-                  {nodeDetail.can_feedback ? (
-                    <div className="mc-node-actions-row">
-                      <input
-                        className="mc-node-feedback"
-                        value={nodeFeedback}
-                        onChange={(event) => setNodeFeedback(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && !nodeBusy) actOnNode("feedback");
-                        }}
-                        placeholder="给这个节点注入一句反馈（追加到它的下一轮上下文）"
-                        maxLength={2000}
-                      />
-                      <Btn
-                        disabled={Boolean(nodeBusy) || !nodeFeedback.trim()}
-                        onClick={() => actOnNode("feedback")}
-                      >
-                        {nodeBusy === "feedback" ? "注入中…" : "注入"}
-                      </Btn>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="mc-muted" style={{ margin: "0 0 10px", fontSize: 12 }}>
-                  这个节点当前没有可用动作（{NODE_LABEL[nodeDetail.status] ?? nodeDetail.status}）。
-                </p>
-              )}
-              <div className="mc-review-metric" style={{ marginTop: 0, marginBottom: 12 }}>
-                <span>相位 {nodeDetail.phase}</span>
-                <span>尝试 {nodeDetail.attempts.length}/{nodeDetail.max_attempts}</span>
-                <span>用量 {tokens(nodeDetail.attempts.reduce((sum, item) => sum + item.tokens_in + item.tokens_out, 0))}</span>
-              </div>
-              {nodeDetail.upstream.length || nodeDetail.downstream.length ? (
-                <div className="mc-node-lineage">
-                  {nodeDetail.upstream.length ? (
-                    <div className="mc-node-lineage-row">
-                      <span className="mc-node-lineage-tag">上游</span>
-                      {nodeDetail.upstream.map((item) => (
-                        <button
-                          key={`up-${item.node_key}`}
-                          type="button"
-                          className="mc-link"
-                          onClick={() => {
-                            const target = nodes.find((node) => node.node_key === item.node_key);
-                            if (target) openNode(target);
-                          }}
-                        >
-                          {item.name}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                  {nodeDetail.downstream.length ? (
-                    <div className="mc-node-lineage-row">
-                      <span className="mc-node-lineage-tag">下游</span>
-                      {nodeDetail.downstream.map((item) => (
-                        <button
-                          key={`down-${item.node_key}`}
-                          type="button"
-                          className="mc-link"
-                          onClick={() => {
-                            const target = nodes.find((node) => node.node_key === item.node_key);
-                            if (target) openNode(target);
-                          }}
-                        >
-                          {item.name}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              <table className="mc-attempts">
-                <thead>
-                  <tr><th>#</th><th>状态</th><th>开始</th><th>结束</th><th>用量</th></tr>
-                </thead>
-                <tbody>
-                  {nodeDetail.attempts.map((attempt) => (
-                    <tr key={attempt.id}>
-                      <td className="mono">{attempt.attempt_no}</td>
-                      <td>{attempt.status}</td>
-                      <td className="mono">{absTime(attempt.started_at)}</td>
-                      <td className="mono">{absTime(attempt.finished_at)}</td>
-                      <td className="mono">{(attempt.tokens_in + attempt.tokens_out).toLocaleString()}</td>
-                    </tr>
-                  ))}
-                  {nodeDetail.attempts.length === 0 ? (
-                    <tr><td colSpan={5} className="mc-muted">还没有尝试记录。</td></tr>
-                  ) : null}
-                </tbody>
-              </table>
-              {nodeDetail.attempts.some((item) => item.error) ? (
-                <>
-                  <Divider />
-                  <p className="mc-plain">{nodeDetail.attempts.map((item) => item.error).filter(Boolean).join("\n\n")}</p>
-                </>
-              ) : null}
-              <Divider />
-              {nodeDetail.messages.slice(-8).map((item, index) => (
-                <div key={index} className="mc-msg">
-                  <b>{item.role}</b>
-                  <pre>{item.content.slice(0, 1600)}</pre>
-                </div>
-              ))}
-              {nodeDetail.messages.length === 0 ? (
-                <p className="mc-muted" style={{ fontSize: 12 }}>没有留存消息。</p>
-              ) : null}
-            </div>
-          ) : (
-            <div className="mc-sheet-body">
-              <div className="mc-skel" style={{ height: 14, marginBottom: 10 }} />
-              <div className="mc-skel" style={{ height: 14, width: "70%" }} />
-            </div>
-          )}
-        </Sheet>
-      ) : null}
+      <NodeDetailSheet
+        nodeDetail={nodeDetail}
+        nodeLoading={nodeLoading}
+        nodeBusy={nodeBusy}
+        nodeFeedback={nodeFeedback}
+        setNodeDetail={setNodeDetail}
+        setNodeLoading={setNodeLoading}
+        setNodeFeedback={setNodeFeedback}
+        actOnNode={actOnNode}
+        nodes={nodes}
+        openNode={openNode}
+      />
 
-      {artifact ? (
-        <Sheet
-          title={`${ARTIFACT_LABELS[artifact.kind] ?? artifact.kind} · ${artifact.kind}.md`}
-          sub={`v${artifact.version} · 保存后写入 reviewed 版本，不覆盖历史`}
-          onClose={() => setArtifact(null)}
-          wide
-          footer={(
-            <>
-              <Btn onClick={() => setArtifact(null)}>关闭</Btn>
-              <Btn primary disabled={savingArtifact || artifact.body === artifact.original} onClick={saveArtifact}>
-                {savingArtifact ? "保存中…" : "保存为新版本"}
-              </Btn>
-            </>
-          )}
-        >
-          <div className="mc-sheet-body">
-            <textarea
-              className="mc-editor"
-              value={artifact.body}
-              onChange={(event) => setArtifact({ ...artifact, body: event.target.value })}
-            />
-          </div>
-        </Sheet>
-      ) : null}
+      <ArtifactSheet
+        artifact={artifact}
+        savingArtifact={savingArtifact}
+        saveArtifact={saveArtifact}
+        setArtifact={setArtifact}
+      />
 
-      {logSheet ? (
-        <Sheet
-          title="运行事件流"
-          sub={`${events.length ? `本次打开已收 ${events.length} 条` : "还没有事件"} · 时间 类型 说明`}
-          onClose={() => setLogSheet(false)}
-          wide
-        >
-          <div className="mc-sheet-body">
-            <div className="mc-events">
-              {events.slice(-300).reverse().map((event, index) => (
-                <div
-                  key={`${event.seq ?? index}-${event.type}`}
-                  className={`mc-event${event.type.includes("fail") || event.type.includes("error") ? " is-error" : ""}`}
-                >
-                  <time>{event.ts?.slice(11, 19) ?? "--:--:--"}</time>
-                  <span className="mc-event-type">{event.type}</span>
-                  <span className="mc-event-text">{eventText(event)}</span>
-                </div>
-              ))}
-              {events.length === 0 ? <p className="mc-muted" style={{ fontSize: 12 }}>暂无事件。</p> : null}
-            </div>
-          </div>
-        </Sheet>
-      ) : null}
+      {logSheet ? <LogSheet events={events} setLogSheet={setLogSheet} /> : null}
 
-      {reviewSheet ? (
-        <Sheet
-          title="评审报告"
-          sub={`第 ${review?.round ?? 0}/${review?.max_rounds ?? 0} 轮 · ${review?.reviewed_at ? absTime(review.reviewed_at) : "—"}`}
-          onClose={() => setReviewSheet(false)}
-          wide
-        >
-          <div className="mc-sheet-body">
-            <p className="mc-plain">{review?.body || "报告内容为空。"}</p>
-          </div>
-        </Sheet>
-      ) : null}
+      {reviewSheet ? <ReviewSheet review={review} setReviewSheet={setReviewSheet} /> : null}
     </Shell>
   );
 }
