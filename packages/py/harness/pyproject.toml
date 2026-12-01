@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "am-harness"
+version = "0.1.0"
+description = "AM-Workflow 执行内核边界：把编译好的图跑完"
+requires-python = ">=3.11"
+dependencies = ["am-contracts"]
+
+[tool.uv.sources]
+am-contracts = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/am_harness"]

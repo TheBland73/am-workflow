@@ -1,0 +1,75 @@
+[tool.uv.workspace]
+members = ["packages/py/*", "apps/*"]
+exclude = ["backend", "frontend"]
+
+# ---------------------------------------------------------------------------
+# 代码规范：这些阈值就是「不混乱」的可执行定义，超过即 CI 红
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["packages/py", "apps", "backend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "PL", "RUF"]
+ignore = [
+    "PLR0913",  # 参数多：dataclass 装配场景可接受
+    "PLR2004",  # 魔法值：配置类常量较多
+    "RUF001", "RUF002", "RUF003",  # 中文注释里的全角标点
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-branches = 12
+max-returns = 8
+
+[tool.ruff.lint.isort]
+known-first-party = ["am_contracts", "am_harness", "am_core", "am_runtime"]
+
+# ---------------------------------------------------------------------------
+# 类型检查：先只对契约与新包开 strict，存量逐步纳入
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["packages/py"]
+warn_unused_ignores = true
+disallow_untyped_decorators = false
+
+# ---------------------------------------------------------------------------
+# 依赖方向：模块化的唯一硬保证
+# ---------------------------------------------------------------------------
+[tool.importlinter]
+root_packages = ["am_contracts", "am_harness"]
+
+[[tool.importlinter.contracts]]
+name = "1. 契约层不得依赖任何实现"
+type = "forbidden"
+source_modules = ["am_contracts"]
+forbidden_modules = ["am_harness", "app"]
+
+[[tool.importlinter.contracts]]
+name = "2. 只有 runtime/harness 能导入 langgraph"
+type = "forbidden"
+source_modules = ["am_contracts"]
+forbidden_modules = ["langgraph"]
+
+[[tool.importlinter.contracts]]
+name = "3. 依赖方向单向"
+type = "layers"
+layers = [
+    "am_harness",
+    "am_contracts",
+]
+
+# ---------------------------------------------------------------------------
+# 结构审计阈值（tools/structure_audit.py 读取）
+# ---------------------------------------------------------------------------
+[tool.amworkflow.structure]
+max_top_level_dirs = 9
+max_file_lines = 600
+max_file_bytes = 200_000
+max_utils_lines = 200
+forbid_dir_names = ["common", "utils", "shared", "misc", "helpers"]

@@ -39,3 +39,19 @@ am-type-*
 /tmp*/
 *.db-shm
 *.db-wal
+
+# pytest 在仓库根留下的 tmpdir 残留
+pytest-of-*/
+pytest-of-*
+pytest-tmp/
+
+# packages/ 新增后的构建产物
+packages/**/dist/
+packages/**/build/
+packages/**/.venv/
+*.egg-info/
+**/*.egg-info/
+
+# 结构审计输出
+structure-audit.txt
+structure-audit.json
