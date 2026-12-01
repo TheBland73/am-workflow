@@ -1,0 +1,130 @@
+/* 画布骨架、世界层、列头、连线 */
+/* 计划图谱画布：网格纸底 + 阶段容器 + 卡片节点 + 贝塞尔依赖边 */
+.pc-canvas {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  /* 不用 grab/grabbing：部分 Windows 指针方案缺这两个位图，会显示成空白指针 */
+  cursor: default;
+  background-color: var(--mc-bg-content);
+  touch-action: none;
+  /* 拖拽时不要选中文字，也别让浏览器起原生 drag */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pc-canvas.is-panning {
+  cursor: move;
+}
+
+.pc-canvas.is-linking {
+  cursor: crosshair;
+}
+
+.pc-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  /* 世界层自成一个层叠上下文：节点之间的 z-index（展开卡抬高）只在图内比较，
+     不会漏到画布外面跟工具条 / 图例 / 小地图抢层 */
+  isolation: isolate;
+}
+
+.pc-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  color: #c7c7cc;
+}
+
+/* ── 阶段列头（一行小字，不画容器） ────────────────────────────────────── */
+.pc-col-head {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pc-col-count {
+  font-family: var(--mc-font-mono);
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--mc-label-3);
+}
+
+.pc-col-head.is-done .pc-col-count {
+  color: var(--mc-ok);
+}
+
+.pc-col-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+/* ── 依赖边 ───────────────────────────────────────────────────────────── */
+/* 颜色 / 线宽 / 虚线节奏全由边类型决定，见 plan-canvas.tsx 的 EDGE_LOOK：
+   flow 实线、parallel 长虚、join 密点、rework 红、reject 琥珀、approve 绿。
+   这里只管交互——悬停加粗、选中换成主题色。CSS 优先于 SVG 的 presentation
+   attribute，所以加粗不会被内联 stroke-width 顶回去。 */
+.pc-edge-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition:
+    stroke 120ms var(--mc-ease),
+    stroke-width 120ms var(--mc-ease);
+}
+
+.pc-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.pc-edge:hover .pc-edge-line {
+  stroke-width: 2.6px;
+}
+
+/* 选中：只加粗，不改色 —— 边类型的颜色本身就是信息（返工红 / 驳回琥珀 / 通过绿） */
+.pc-edge.is-on .pc-edge-line {
+  stroke-width: 2.4px;
+}
+
+/* 线上的类型药丸：白底 + 同色 1px 描边，压在导线中点上；文字由标签决定 */
+.pc-edge-chip-bg {
+  fill: #ffffff;
+  stroke-width: 1;
+}
+
+.pc-edge-chip {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  fill: var(--mc-label-2);
+  pointer-events: none;
+}
+
+.pc-edge-temp {
+  fill: none;
+  stroke: var(--mc-accent);
+  stroke-width: 2;
+  stroke-dasharray: 4.4 3.2;
+}
+
+/* ── 节点 ─────────────────────────────────────────────────────────────── */
+/* 身份 = 家族（--pc-accent / --pc-fill / --pc-ink，由 node-visual.ts 注入）；
+   状态 = 左下小圆点 + 左侧 2px 细条。两套语义分开，底色永远是家族的浅色，
+   只有「进行中 / 等待 / 失败」才额外压一条状态细条。 */
