@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "am-contracts"
+version = "0.1.0"
+description = "AM-Workflow 跨模块契约：纯数据与协议，零依赖"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/am_contracts"]

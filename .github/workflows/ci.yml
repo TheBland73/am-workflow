@@ -1,0 +1,82 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 结构门禁：把「不混乱」变成数字。P0~P1 期间只报告不拦截，
+  # 待大文件拆分完成（P2 之后）改为 `--strict`。
+  structure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 结构审计
+        run: python tools/structure_audit.py
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装契约包
+        run: |
+          python -m pip install -U pip
+          python -m pip install ruff mypy import-linter
+          python -m pip install -e packages/py/contracts -e packages/py/harness
+      - name: 规范
+        run: ruff check packages/py
+      - name: 类型
+        run: mypy packages/py
+      - name: 依赖方向
+        run: lint-imports
+      - name: 契约自检
+        run: |
+          python -c "from am_harness import get_harness; print(get_harness('legacy').name)"
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装
+        run: |
+          python -m pip install -U pip
+          python -m pip install -r backend/requirements.txt pytest pytest-asyncio
+      - name: 测试
+        working-directory: backend
+        run: python -m pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装
+        working-directory: frontend
+        run: npm ci
+      - name: 类型
+        working-directory: frontend
+        run: npm run typecheck
+      - name: 构建
+        working-directory: frontend
+        run: npm run build
