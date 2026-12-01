@@ -1,0 +1,296 @@
+/* 门禁 / 意见账本 */
+/* ============================ 闂ㄧ / 鎰忚璐︽湰 ============================ */
+
+.gp-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: var(--mc-r-10);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--mc-sep-strong);
+}
+
+.gp-gate-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.gp-gate-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.gp-gate-desc {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--mc-label-2);
+  white-space: pre-wrap;
+}
+
+/* 姣忓紶纭鐐瑰崱椤堕儴閭ｈ鍔ㄨ瘝鏄庣‘鐨勬寚浠わ細鍏堣鍋氫粈涔堬紝鍐嶇粰鎺т欢銆?*/
+.gp-gate-do {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--mc-label);
+}
+
+/* 鎸傝捣鏉★細缁勪細纭疄鍋滅潃锛岀敤涓€鍙ヨ瘽鍜屼竴棰楁寜閽彇浠ｃ€屾鍦ㄦ帹杩涖€嶇殑绛夊緟鍔ㄧ敾銆?*/
+.gp-halt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: var(--mc-r-10);
+  background: rgba(255, 159, 10, 0.12);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 159, 10, 0.4);
+  font-size: 12px;
+  line-height: 1.7;
+  color: #8a5a00;
+}
+
+.gp-halt .mc-btn {
+  margin-left: auto;
+}
+
+/* 姝ｅ湪鎬濊€冿細蹇冭烦鏉°€備笁涓偣鍋氬懠鍚革紝涓嶅仛鏃嬭浆鈥斺€旀棆杞儚鍔犺浇澶辫触鐨勯噸璇曞浘鏍囥€?*/
+.gp-think {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--mc-r-10);
+  background: rgba(0, 113, 227, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 113, 227, 0.28);
+  font-size: 12px;
+  line-height: 1.6;
+  color: #0a4b8c;
+}
+
+/* 心跳：一条窄轨道里跑光带 + 三个点错峰点亮。要的是「在流动」，不是「在闪」 */
+.gp-think-flow {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(0, 113, 227, 0.14);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 113, 227, 0.24);
+  overflow: hidden;
+}
+
+/* 光带：渐变从左扫到右，循环衔接不跳帧 */
+.gp-think-flow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 113, 227, 0) 0%,
+    rgba(0, 113, 227, 0.5) 42%,
+    rgba(0, 113, 227, 0.95) 50%,
+    rgba(0, 113, 227, 0.5) 58%,
+    rgba(0, 113, 227, 0) 100%
+  );
+  transform: translateX(-100%);
+  animation: gp-flow-run 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* 三个点被光带推着走：错峰缩放，读起来是脉冲在前进 */
+.gp-think-flow i {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 113, 227, 0.35);
+  animation: gp-flow-pop 1.5s ease-in-out infinite;
+}
+
+.gp-think-flow i:nth-child(1) { left: 18%; animation-delay: 0s; }
+.gp-think-flow i:nth-child(2) { left: 48%; animation-delay: 0.15s; }
+.gp-think-flow i:nth-child(3) { left: 78%; animation-delay: 0.3s; }
+
+@keyframes gp-flow-run {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes gp-flow-pop {
+  0%, 100% { transform: scale(0.7); opacity: 0.5; }
+  35% { transform: scale(1.4); opacity: 1; }
+}
+
+.gp-think-hint {
+  color: var(--mc-label-2);
+  margin-left: auto;
+}
+
+/* 娈佃惤缈婚〉锛氫竴娆″彧鐢讳竴娈碉紝闈犺繖鏉¤蛋璺?*/
+
+
+.gp-input {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.65;
+  padding: 7px 9px;
+  border-radius: var(--mc-r-6);
+  border: 1px solid var(--mc-sep-strong);
+  background: #fff;
+  color: inherit;
+  outline: none;
+}
+
+.gp-input:focus {
+  border-color: var(--mc-accent);
+  box-shadow: 0 0 0 3px var(--mc-accent-soft);
+}
+
+.gp-art-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gp-note {
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.gp-mono {
+  font-family: var(--mc-font-mono);
+}
+
+.gp-err {
+  font-size: 11.5px;
+  color: var(--mc-danger);
+}
+
+.gp-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.gp-ledger {
+  display: flex;
+  flex-direction: column;
+}
+
+.gp-issue {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--mc-sep);
+}
+
+.gp-issue:first-child {
+  border-top: 0;
+}
+
+.gp-issue-id {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  color: var(--mc-label-3);
+  padding-top: 2px;
+}
+
+.gp-issue-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.gp-issue-problem {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--mc-label);
+  word-break: break-word;
+}
+
+.gp-issue-fix {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--mc-label-2);
+  word-break: break-word;
+}
+
+.gp-issue-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mc-sep);
+}
+
+/* 缁勪細杩樻病寮€鍦烘椂涓嶈鍗犵潃 520px 鐨勭┖鎴块棿锛岀敤涓€寮犵獎绾歌鏄庝笅涓€姝ャ€?*/
+.gp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 30px 16px;
+  border-radius: var(--mc-r-10);
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  color: var(--mc-label-2);
+  font-size: 12px;
+  text-align: center;
+}
+
+.gp-empty b {
+  color: var(--mc-label);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.gp-empty-mark {
+  color: var(--mc-label-3);
+}
+
+/* 鎯虫硶鏄竴浠芥枃妗ｏ紝涓嶆槸涓€琛?KV锛氱粰瀹冭嚜宸辩殑绾搁潰锛屾鏂囧乏瀵归綈銆?*/
+.gp-idea {
+  margin-top: 10px;
+  padding: 12px 16px;
+  border-radius: var(--mc-r-10);
+  background: var(--mc-bg-content);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  max-width: 760px;
+}
+
+.gp-idea-label {
+  margin-bottom: 6px;
+  color: var(--mc-label-3);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
