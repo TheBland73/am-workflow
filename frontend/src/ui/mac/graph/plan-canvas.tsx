@@ -12,6 +12,73 @@ import {
 import { Icon } from "../icons";
 import type { PlanEdgeKind } from "../../../api/types";
 import { nodeVisual } from "./node-visual";
+/** ------------------------------------------------------------------
+ * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
+ * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
+ * ------------------------------------------------------------------ */
+import {
+  EDGE_KINDS,
+  EDGE_LOOK,
+  MARKER_FILL,
+  MARKERS,
+  backPoints,
+  edgeKeyOf,
+  edgeLook,
+  forwardPoints,
+  ortho,
+  pathMidpoint,
+  roundPath,
+} from "./canvas/edges";
+import {
+  BAND_GAP,
+  COL_GAP,
+  DOUBLE_PRESS_MS,
+  FIT_MIN_K,
+  GRID,
+  HEAD_H,
+  MAX_K,
+  MAX_NODE_TASKS,
+  MAX_ROWS,
+  MIN_K,
+  NODE_H,
+  NODE_W,
+  PAD_X,
+  PAD_Y,
+  ROW_GAP,
+  autoLayout,
+  clamp,
+} from "./canvas/layout";
+import { RUN_LABEL, badgeOf, runTone, shortMs, shortTokens } from "./canvas/metrics";
+import type {
+  CanvasEdge,
+  CanvasNode,
+  EditDraft,
+  EdgeRef,
+  LinkSide,
+  MenuState,
+  NodeEditPatch,
+  NodeTone,
+  PlanCanvasProps,
+  Point,
+  RunNodeBadge,
+  View,
+} from "./canvas/types";
+
+export type {
+  CanvasEdge,
+  CanvasNode,
+  EditDraft,
+  EdgeRef,
+  LinkSide,
+  MenuState,
+  NodeEditPatch,
+  NodeTone,
+  PlanCanvasProps,
+  Point,
+  RunNodeBadge,
+  View,
+} from "./canvas/types";
+export { EDGE_KINDS, EDGE_LOOK } from "./canvas/edges";
 
 /**
  * 可编辑的计划图谱画布。
@@ -27,476 +94,6 @@ import { nodeVisual } from "./node-visual";
  *   - 节点：双击或 Enter 就地编辑（标题 / 类型 / 角色 / 描述），Esc 取消、⌘/Ctrl+Enter 保存；
  *   - 选择：Shift 点选、Shift 拖框选，Delete 批量删；Ctrl+Z 的撤销栈在 PlanPage（图改动统一入口）。
  */
-
-export type NodeTone = "idle" | "run" | "wait" | "ok" | "bad" | "stop";
-
-export interface CanvasNode {
-  uid: string;
-  title: string;
-  /** 第二行小字：角色 */
-  meta: string;
-  /** 右上角工作量徽标（S/M/L/XL） */
-  effort?: string;
-  /** 左上角 mono 编号，缺省用 uid */
-  badge?: string;
-  phase: string;
-  phaseTitle: string;
-  phaseIndex: number;
-  tone: NodeTone;
-  /** 是否算作「已完成」；不给就按 tone === "ok" 判（列头计数用） */
-  done?: boolean;
-  critical?: boolean;
-  /** 节点卡 = 容器：展开时在下方列出它的任务（点行打开任务抽屉） */
-  open?: boolean;
-  tasks?: { uid: string; title: string; version?: string }[];
-  /** 后端节点类型（`judge.review`、`agent.task`…）：决定卡片家族、图标与小标签 */
-  typeKey?: string | null;
-  /** 后端角色键（dev / review / qa…）：type_key 缺失或未知时的家族线索 */
-  roleKey?: string | null;
-  /** 一句话说明；就地编辑会写回后端 */
-  description?: string | null;
-  /** 后端 `config.task_uid`：运行结果徽标按它反查（见 runNodes） */
-  taskUid?: string | null;
-}
-
-export interface CanvasEdge {
-  from: string;
-  to: string;
-  critical?: boolean;
-  label?: string;
-  /** 边语义；缺省 flow（RunPage 的依赖边不带 kind） */
-  kind?: PlanEdgeKind;
-  /** 悬停时作为 tooltip 的判定条件 */
-  condition?: string;
-}
-
-export interface Point {
-  x: number;
-  y: number;
-}
-
-/**
- * 节点卡上的「这次运行」结果徽标：由 PlanPage 从 run.nodes 折算出来。
- * 只描述结果，不改结构 —— 没有 badge 的节点卡与从前完全一样。
- */
-export type RunNodeBadge = {
-  /** pending / running / done / failed / skipped / waiting_human…；只用来挑状态点的颜色 */
-  status: string;
-  /** 该节点已用 token（cached 的部分算在这里面，一起显示） */
-  tokens?: number;
-  /** 耗时毫秒 */
-  ms?: number;
-  /** 产出文件名，如 task_T1.py / design.md */
-  artifact?: string;
-  /** 一句话摘要，可选 */
-  note?: string;
-};
-
-/** 就地编辑保存的增量：只带用户真正改过的字段，避免把默认值写死。 */
-export interface NodeEditPatch {
-  title?: string;
-  typeKey?: string;
-  roleKey?: string | null;
-  description?: string;
-}
-
-export interface PlanCanvasProps {
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
-  /** 由后端 layout 提供的坐标；缺省时自动排版 */
-  positions?: Record<string, Point>;
-  selected: string | null;
-  onSelect: (uid: string | null) => void;
-  onMove?: (uid: string, point: Point) => void;
-  onConnect?: (from: string, to: string) => void;
-  /** 删一条边；kind 有值时只删这一种语义的边 */
-  onEdgeDelete?: (from: string, to: string, kind?: PlanEdgeKind) => void;
-  /** 就地编辑节点（PlanPage 负责 PATCH + 失效查询 + 撤销栈） */
-  onNodeEdit?: (uid: string, patch: NodeEditPatch) => Promise<void> | void;
-  /** Delete 批量删节点；PlanPage 负责确认之外的 API 调用与 toast */
-  onNodesDelete?: (uids: string[]) => void;
-  /** 画布右键菜单里的「新建节点」 */
-  onAddNode?: () => void;
-  /** 就地编辑的类型下拉（缺省只读展示 type_key） */
-  nodeTypes?: { type_key: string; name: string }[];
-  /** 就地编辑的角色下拉（缺省不出现角色选择） */
-  roles?: { role_key: string; name: string }[];
-  /** 双击节点（打开详情 / 编辑抽屉）——保留给旧调用方，双击优先进就地编辑 */
-  onOpen?: (uid: string) => void;
-  /** 点节点卡里列出的任务：打开那条任务 */
-  onTaskOpen?: (uid: string) => void;
-  readonly?: boolean;
-  /** 粗颗粒：卡片只留编号与标题（节点几何保持一致，两个视图的坐标可以互认） */
-  compact?: boolean;
-  /** 每行最多排几列：给了就把列折成多行（阶段多的时候避免一条超长的横带） */
-  wrap?: number;
-  /** 顶部工具条右侧的补充内容 */
-  toolbarExtra?: React.ReactNode;
-  emptyHint?: string;
-  /** 值变化时强制重新适配视口（进/出全屏、切换数据源时用） */
-  fitKey?: string | number;
-  /** 初始是否显示小地图 */
-  minimap?: boolean;
-  /** 被页头过滤掉的边类型：整条不画（也能省掉无用的连线计算） */
-  hiddenKinds?: PlanEdgeKind[];
-  /**
-   * 这次运行的结果：key 先按画布 uid（`node:<node_uid>`）命中，再依次退回
-   * node_uid / `task_uid` / 展开列表里的任务 / 卡上编号 —— 调用方不用统一口径。
-   * 不给（或以群聊页、计划编辑页的身份复用画布）时卡片高度一分不差。
-   */
-  runNodes?: Record<string, RunNodeBadge>;
-}
-
-const NODE_W = 176;
-const NODE_H = 92;
-/* 排版只认 NODE_H：展开卡向下长出来的那截是「浮」在下一行上的（z-index + 阴影），
-   不参与 autoLayout，所以点开一张卡不会把别的卡顶走。 */
-const PAD_X = 48;
-const PAD_Y = 48;
-/** 展开卡里最多列几条任务：再多卡片就长得比屏幕还高，剩下用一个只读的 +N 小格收尾 */
-const MAX_NODE_TASKS = 8;
-/** 列头一行小字占据的高度 */
-const HEAD_H = 26;
-const COL_GAP = 36;
-const ROW_GAP = 18;
-const MIN_K = 0.3;
-const MAX_K = 1.6;
-/** 自动适配时的最小缩放：再小卡片文字就看不清了，宁可留给用户拖动 */
-const FIT_MIN_K = 0.5;
-/** 拖动吸附：和画布 16px 网格纸对齐，卡片边缘不会落在半格 */
-const GRID = 16;
-/** 双击判定窗口（ms）：两次单击落在同一张卡内就进编辑，不再展开/收起 */
-const DOUBLE_PRESS_MS = 320;
-
-interface View {
-  x: number;
-  y: number;
-  k: number;
-}
-
-type LinkSide = "out" | "in";
-
-interface EdgeRef {
-  from: string;
-  to: string;
-  kind: PlanEdgeKind;
-}
-
-type MenuState =
-  | { kind: "edge"; x: number; y: number; edge: EdgeRef }
-  | { kind: "node"; x: number; y: number; uid: string }
-  | { kind: "canvas"; x: number; y: number }
-  | null;
-
-interface EditDraft {
-  title: string;
-  typeKey: string;
-  roleKey: string;
-  description: string;
-}
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/* ── 运行结果行：数字缩写 ─────────────────────────────────────────────── */
-/** 卡片只有 176px：token 一律缩到 4 个字符内（842 / 1.2k / 12.4k / 1.2M）。 */
-function shortTokens(value: number): string {
-  const n = Math.max(0, Math.round(value));
-  if (n < 1000) return String(n);
-  const trim = (x: number) => (x >= 100 ? String(Math.round(x)) : x.toFixed(1).replace(/\.0$/, ""));
-  const k = n / 1000;
-  /* 999_999 四舍五入后是 1000k：直接进位到 M，别让卡上出现「1000k」 */
-  if (k < 999.5) return `${trim(k)}k`;
-  return `${trim(n / 1_000_000)}M`;
-}
-
-/** 耗时：400 → 0.4s，12000 → 12s，80000 → 1m20s，3_900_000 → 1h5m。 */
-function shortMs(value: number): string {
-  const ms = Math.max(0, Math.round(value));
-  if (ms === 0) return "0s";
-  if (ms < 1000) return `${(ms / 1000).toFixed(1).replace(/\.0$/, "")}s`;
-  const sec = Math.round(ms / 1000);
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return sec % 60 ? `${min}m${sec % 60}s` : `${min}m`;
-  const hour = Math.floor(min / 60);
-  return min % 60 ? `${hour}h${min % 60}m` : `${hour}h`;
-}
-
-type RunTone = "run" | "ok" | "bad" | "wait" | "skip" | "idle";
-
-const RUN_LABEL: Record<string, string> = {
-  pending: "排队中",
-  ready: "就绪",
-  running: "运行中",
-  done: "完成",
-  failed: "失败",
-  skipped: "跳过",
-  waiting_human: "等待人工",
-};
-
-/** 状态字符串 → 状态点的颜色语义。未知状态按灰点处理，不猜。 */
-function runTone(status: string): RunTone {
-  switch (status.trim().toLowerCase()) {
-    case "done":
-    case "completed":
-    case "succeeded":
-    case "passed":
-    case "ok":
-      return "ok";
-    case "running":
-    case "in_progress":
-    case "started":
-      return "run";
-    case "failed":
-    case "error":
-    case "timeout":
-    case "bad":
-      return "bad";
-    case "waiting_human":
-    case "waiting":
-    case "waiting_rework":
-    case "held":
-      return "wait";
-    case "skipped":
-    case "canceled":
-    case "stopped":
-      return "skip";
-    default:
-      return "idle";
-  }
-}
-
-/**
- * 反查某张卡这次运行的结果。键的优先级：画布 uid（PlanPage 的 `node:<node_uid>`）
- * → node_uid → 后端 task_uid → 卡上编号 → 展开列表里的第一条任务。
- * 一个都没命中就返回 null，调用方据此整行不渲染。
- */
-function badgeOf(node: CanvasNode, map?: Record<string, RunNodeBadge>): RunNodeBadge | null {
-  if (!map) return null;
-  const keys = [
-    node.uid,
-    node.uid.startsWith("node:") ? node.uid.slice("node:".length) : null,
-    node.taskUid,
-    node.badge,
-    node.tasks?.[0]?.uid,
-  ];
-  for (const key of keys) {
-    if (!key) continue;
-    const hit = map[key];
-    if (hit) return hit;
-  }
-  return null;
-}
-
-/** 单列最多容纳的节点数：超过就折成下一列，避免一列被拉成一条长线 */
-const MAX_ROWS = 5;
-/** 折行后，上下两条列带之间的行距 */
-const BAND_GAP = 34;
-
-/** 一阶段一列；组内任务超过 MAX_ROWS 时折行成多列，列头留在组首列上方。
-    给了 wrap 时，列排到 wrap 就换行，块与块之间留出 BAND_GAP 的行距。 */
-function autoLayout(nodes: CanvasNode[], wrap?: number): Record<string, Point> {
-  const groups = new Map<number, CanvasNode[]>();
-  for (const node of nodes) {
-    const list = groups.get(node.phaseIndex) ?? [];
-    list.push(node);
-    groups.set(node.phaseIndex, list);
-  }
-  const out: Record<string, Point> = {};
-  const ordered = [...groups.entries()].sort((a, b) => a[0] - b[0]);
-  let column = 0;
-  let bandY = PAD_Y;
-  let bandRows = 0;
-  ordered.forEach(([, list]) => {
-    const cols = Math.max(1, Math.ceil(list.length / MAX_ROWS));
-    if (wrap && column > 0 && column + cols > wrap) {
-      bandY += HEAD_H + bandRows * (NODE_H + ROW_GAP) + BAND_GAP;
-      column = 0;
-      bandRows = 0;
-    }
-    list.forEach((node, index) => {
-      out[node.uid] = {
-        x: PAD_X + (column + Math.floor(index / MAX_ROWS)) * (NODE_W + COL_GAP),
-        y: bandY + HEAD_H + (index % MAX_ROWS) * (NODE_H + ROW_GAP),
-      };
-    });
-    const rows = Math.min(Math.max(list.length, 1), MAX_ROWS);
-    column += cols;
-    bandRows = Math.max(bandRows, rows);
-  });
-  return out;
-}
-
-export const EDGE_KINDS: PlanEdgeKind[] = ["flow", "parallel", "join", "rework", "reject", "approve"];
-
-interface EdgeLook {
-  color: string;
-  width: number;
-  dash?: string;
-  /** 箭头颜色：critical 的 flow/parallel/join 走琥珀，其余跟自己的 kind 同色 */
-  marker: PlanEdgeKind | "critical";
-}
-
-const FLOW_INK = "#8b87e8";
-const CRITICAL_INK = "#d8a44a";
-
-/** 每种边一套线型。虚线节奏不同，缩到 60% 也能一眼分出「主干 / 并行 / 汇合 / 回退 / 驳回 / 通过」。 */
-export const EDGE_LOOK: Record<PlanEdgeKind, EdgeLook> = {
-  flow: { color: FLOW_INK, width: 1.6, marker: "flow" },
-  parallel: { color: FLOW_INK, width: 1.6, dash: "6 4", marker: "parallel" },
-  join: { color: FLOW_INK, width: 2, dash: "2 3", marker: "join" },
-  rework: { color: "#d94f4f", width: 1.8, dash: "5 4", marker: "rework" },
-  reject: { color: "#c8961e", width: 1.8, dash: "5 4", marker: "reject" },
-  approve: { color: "#34a853", width: 1.8, marker: "approve" },
-};
-
-/** 关键路径的强调色只盖在结构边上：rework / reject / approve 的颜色本身是语义，不能被改掉 */
-function edgeLook(kind: PlanEdgeKind, critical?: boolean): EdgeLook {
-  const base = EDGE_LOOK[kind];
-  if (critical && (kind === "flow" || kind === "parallel" || kind === "join")) {
-    return { ...base, color: CRITICAL_INK, width: base.width + 0.4, marker: "critical" };
-  }
-  return base;
-}
-
-const MARKER_FILL: Record<EdgeLook["marker"], string> = {
-  flow: FLOW_INK,
-  parallel: FLOW_INK,
-  join: FLOW_INK,
-  rework: EDGE_LOOK.rework.color,
-  reject: EDGE_LOOK.reject.color,
-  approve: EDGE_LOOK.approve.color,
-  critical: CRITICAL_INK,
-};
-
-const MARKERS: EdgeLook["marker"][] = ["flow", "parallel", "join", "rework", "reject", "approve", "critical"];
-
-/* 连线一律直角折线：出右侧 → 竖走 → 回到目标左侧。
-   目标在源左侧（依赖回指）时，先向右让出一小段，再绕到源节点上下方的通道折回。
-   这里只算折点，倒圆角交给 roundPath —— 两处分开，拖拽预览与成品线共用同一套拐点。*/
-function forwardPoints(from: Point, to: Point, seed = 0): Point[] {
-  const { x: x1, y: y1 } = from;
-  const { x: x2, y: y2 } = to;
-  if (x2 >= x1 + 32) {
-    // 竖段走两列之间的空隙（靠近目标列），横段只在行的中间穿行；多条边再按序号错开几像素
-    const stagger = ((seed % 4) - 1.5) * 6;
-    const gutter = x2 - 44 + stagger;
-    const mid = Math.max(x1 + 22, Math.min(gutter, x2 - 18));
-    return [
-      { x: x1, y: y1 },
-      { x: mid, y: y1 },
-      { x: mid, y: y2 },
-      { x: x2, y: y2 },
-    ];
-  }
-  const out = x1 + 22;
-  const lane = y2 > y1 ? y1 + NODE_H / 2 + 18 : y1 - NODE_H / 2 - 18;
-  return [
-    { x: x1, y: y1 },
-    { x: out, y: y1 },
-    { x: out, y: lane },
-    { x: x2 - 22, y: lane },
-    { x: x2 - 22, y: y2 },
-    { x: x2, y: y2 },
-  ];
-}
-
-/* 回退边（rework / reject）一律走卡片下方：底边出 → 左侧列间缝隙下落 → 走廊横穿 →
-   目标左侧缝隙上抬 → 底边进。走廊取两端底边里更低的那条再 +28，所以不会横穿任何卡片；
-   走廊本身可能从别的列的卡片下方经过，但那是空白区，视觉上仍是「绕过去」而不是「穿过去」。*/
-const BACK_STUB = 12;
-const BACK_LANE_GAP = 10;
-/** 走廊离卡片底边的距离 */
-const BACK_OFFSET = 28;
-/** 回退边在卡片左侧列间缝隙里下落 / 上抬的水平偏移 */
-const BACK_GUTTER = 14;
-
-function backPoints(from: Point, to: Point, lane = 0): Point[] {
-  const start = { x: from.x + NODE_W / 2, y: from.y + NODE_H };
-  const end = { x: to.x + NODE_W / 2, y: to.y + NODE_H };
-  const dropX = from.x - BACK_GUTTER;
-  const riseX = to.x - BACK_GUTTER;
-  const corridor = Math.max(start.y, end.y) + BACK_OFFSET + lane * BACK_LANE_GAP;
-  return [
-    start,
-    { x: start.x, y: start.y + BACK_STUB },
-    { x: dropX, y: start.y + BACK_STUB },
-    { x: dropX, y: corridor },
-    { x: riseX, y: corridor },
-    { x: riseX, y: end.y + BACK_STUB },
-    { x: end.x, y: end.y + BACK_STUB },
-    end,
-  ];
-}
-
-/** 折线中点（按弧长）：标签药丸压在线上，长边短边都不会跑到线外 */
-function pathMidpoint(points: Point[]): Point {
-  if (points.length === 0) return { x: 0, y: 0 };
-  if (points.length === 1) return points[0];
-  const spans: number[] = [];
-  let total = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    const span = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    spans.push(span);
-    total += span;
-  }
-  let walk = total / 2;
-  for (let i = 0; i < spans.length; i += 1) {
-    if (walk <= spans[i] || i === spans.length - 1) {
-      const t = spans[i] > 0 ? clamp(walk / spans[i], 0, 1) : 0;
-      return {
-        x: points[i].x + (points[i + 1].x - points[i].x) * t,
-        y: points[i].y + (points[i + 1].y - points[i].y) * t,
-      };
-    }
-    walk -= spans[i];
-  }
-  return points[points.length - 1];
-}
-
-/** 拐角圆角半径；实际取值再按相邻段长收敛，短线段不会被弧掉 */
-const CORNER_R = 8;
-
-/** 把折线折点倒成圆角：每个拐点用半径 r 的二次贝塞尔切角，
-    r = min(CORNER_R, 进段/2, 出段/2)，所以密集小拐角也不会互相吃掉。 */
-function roundPath(points: Point[], radius = CORNER_R): string {
-  if (points.length < 2) return "";
-  const n = (value: number) => Math.round(value * 100) / 100;
-  let d = `M ${n(points[0].x)} ${n(points[0].y)}`;
-  for (let i = 1; i < points.length - 1; i += 1) {
-    const prev = points[i - 1];
-    const corner = points[i];
-    const next = points[i + 1];
-    const inLen = Math.hypot(corner.x - prev.x, corner.y - prev.y);
-    const outLen = Math.hypot(next.x - corner.x, next.y - corner.y);
-    if (!inLen || !outLen) continue;
-    const r = Math.min(radius, inLen / 2, outLen / 2);
-    if (r < 0.5) {
-      d += ` L ${n(corner.x)} ${n(corner.y)}`;
-      continue;
-    }
-    const enter = {
-      x: corner.x + ((prev.x - corner.x) / inLen) * r,
-      y: corner.y + ((prev.y - corner.y) / inLen) * r,
-    };
-    const exit = {
-      x: corner.x + ((next.x - corner.x) / outLen) * r,
-      y: corner.y + ((next.y - corner.y) / outLen) * r,
-    };
-    d += ` L ${n(enter.x)} ${n(enter.y)} Q ${n(corner.x)} ${n(corner.y)} ${n(exit.x)} ${n(exit.y)}`;
-  }
-  const last = points[points.length - 1];
-  return `${d} L ${n(last.x)} ${n(last.y)}`;
-}
-
-function ortho(from: Point, to: Point, seed = 0): string {
-  return roundPath(forwardPoints(from, to, seed));
-}
-
-/** 边的稳定键：同一对节点可以并存多种 kind，删除/悬停都要能分清。 */
-function edgeKeyOf(edge: CanvasEdge): string {
-  return `${edge.from}->${edge.to}->${edge.kind ?? "flow"}`;
-}
 
 export function PlanCanvas({
   nodes,
