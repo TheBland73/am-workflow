@@ -1,0 +1,348 @@
+/* plan.css 分片（第 1027-1372 行）：抽屉（sheets）、空状态、可编辑画布容器与图例条、Compile 按钮。原文顺序不可改。 */
+
+/* ---------- sheets ---------- */
+
+.mc-plan-sheet-body {
+  display: block;
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+  padding: 2px 0 4px;
+}
+
+.mc-plan-sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.mc-plan-grow {
+  flex: 1;
+}
+
+.mc-plan-sheet-sub {
+  margin-left: 8px;
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-form {
+  display: grid;
+  gap: 10px;
+}
+
+.mc-plan-form-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.mc-plan-form-row.is-top {
+  align-items: start;
+}
+
+.mc-plan-form-label {
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mc-plan-form-grid > label {
+  display: block;
+  min-width: 0;
+}
+
+.mc-plan-form-grid .mc-plan-form-label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.mc-plan-input,
+.mc-plan-select {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-size: 12.5px;
+  color: var(--mc-label);
+}
+
+.mc-plan-input:disabled,
+.mc-plan-select:disabled {
+  color: var(--mc-label-3);
+  background: var(--mc-bg-sunken);
+}
+
+.mc-plan-textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mc-bg-raised);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep-strong);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-label);
+  resize: vertical;
+}
+
+.mc-plan-pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 300px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--mc-bg-sunken);
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-check input {
+  accent-color: var(--mc-accent);
+}
+
+.mc-plan-sheet-err {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--mc-danger);
+}
+
+.mc-plan-danger {
+  color: var(--mc-danger);
+  font-size: 12.5px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.mc-plan-danger:disabled {
+  color: var(--mc-label-3);
+  cursor: default;
+}
+
+.mc-plan-build {
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+/* ---------- empty / skeleton / status bar ---------- */
+
+.mc-plan-empty {
+  padding: 18px 0 10px;
+}
+
+.mc-plan-skel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.mc-plan-skel-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 74px;
+  gap: 10px;
+  align-items: center;
+}
+
+.mc-plan-foot {
+  height: 26px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: var(--mc-bg-window);
+  font-size: 12px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.mc-plan-foot-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mc-plan-foot code {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--mc-label-3);
+}
+
+@media (max-width: 1080px) {
+  .mc-plan-body {
+    flex-direction: column;
+  }
+
+  .mc-plan-side {
+    width: auto;
+    max-height: 320px;
+  }
+}
+
+/* ── 可编辑画布容器 ──────────────────────────────────────────────────── */
+.mc-plan-canvas-wrap {
+  height: clamp(520px, calc(100vh - 300px), 920px);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px var(--mc-sep);
+}
+
+/* ── 图例条：左边家族、右边边类型开关，一行读完这张图的构成 ────────────── */
+.mc-plan-gbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 8px;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-gbar-title {
+  flex: none;
+  color: var(--mc-label);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mc-plan-gbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-plan-gbar-note {
+  color: var(--mc-label-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mc-plan-gbar-fam {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 5px 0 4px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.035);
+  color: var(--mc-label-2);
+  font-family: var(--mc-font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.mc-plan-gbar-famdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.mc-plan-gbar-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.045);
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.mc-plan-gbar-kind:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--mc-label);
+}
+
+.mc-plan-gbar-kind.is-off {
+  opacity: 0.4;
+}
+
+/* 小短横 = 这条边在图里的线型提示（实线 / 虚线一眼对上） */
+.mc-plan-gbar-kinddot {
+  width: 9px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.mc-plan-gbar-count {
+  margin-left: auto;
+  color: var(--mc-label-3);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* 「Compile」：把编排重算成非串行的图，比旁边的次要按钮重半档 */
+.mc-plan-canvas-compile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 113, 227, 0.1);
+  color: var(--mc-accent);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.mc-plan-canvas-compile:hover {
+  background: rgba(0, 113, 227, 0.16);
+}
+
+.mc-plan-canvas-compile:disabled {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--mc-label-3);
+  cursor: default;
+}
+

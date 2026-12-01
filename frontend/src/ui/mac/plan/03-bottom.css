@@ -1,0 +1,296 @@
+/* plan.css 分片（第 733-1026 行）：底部活动与快照、右侧检视器。原文顺序不可改。 */
+
+/* ---------- bottom: activity + snapshots ---------- */
+
+.mc-plan-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+  padding: 0 10px 10px;
+}
+
+.mc-plan-lower > section {
+  min-height: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--mc-bg-content);
+  box-shadow: 0 0 0 1px var(--mc-sep);
+  overflow: auto;
+}
+
+@media (max-width: 1180px) {
+  .mc-plan-lower {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+.mc-plan-act-row {
+  display: grid;
+  grid-template-columns: 62px 34px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 0;
+}
+
+.mc-plan-act-time {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+}
+
+.mc-plan-act-kind {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-act-main {
+  min-width: 0;
+  display: block;
+}
+
+.mc-plan-act-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--mc-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-act-sub {
+  display: block;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-snap-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 46px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+}
+
+.mc-plan-snap-v {
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mc-label);
+}
+
+.mc-plan-snap-meta {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-snap-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--mc-label-2);
+  white-space: nowrap;
+}
+
+/* ---------- inspector ---------- */
+
+.mc-plan-insp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mc-plan-insp-uid {
+  font-family: var(--mc-font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.mc-plan-insp-title {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-kicker {
+  display: block;
+  margin: 14px 0 4px;
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-desc {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mc-label-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mc-plan-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.mc-plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.05);
+  font-family: var(--mc-font-mono);
+  font-size: 11px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-chip:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.mc-plan-chip.is-bad {
+  color: var(--mc-danger);
+}
+
+.mc-plan-chip.is-static {
+  cursor: default;
+}
+
+.mc-plan-chip.is-static:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.mc-plan-acc {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mc-plan-acc li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 4px;
+  padding: 3px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-acc li::before {
+  content: attr(data-index);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  color: var(--mc-label-3);
+  padding-top: 2px;
+}
+
+.mc-plan-insp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.mc-plan-insp-actions .mc-btn.is-grow {
+  flex: 1;
+  justify-content: center;
+}
+
+.mc-plan-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+.mc-plan-section-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  padding: 4px 0;
+  text-align: left;
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-section-row.is-off {
+  color: var(--mc-label-3);
+}
+
+.mc-plan-section-row.is-on {
+  color: var(--mc-label);
+}
+
+.mc-plan-section-row.is-focus {
+  background: var(--mc-accent-soft);
+  color: var(--mc-label);
+}
+
+.mc-plan-section-line {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-section-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-plan-section-count {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
+.mc-plan-error-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+  width: 100%;
+  padding: 5px 0;
+  text-align: left;
+  font-size: 12px;
+  color: var(--mc-label-2);
+}
+
+.mc-plan-error-row:hover {
+  color: var(--mc-danger);
+}
+
+.mc-plan-error-code {
+  font-family: var(--mc-font-mono);
+  font-size: 10.5px;
+  color: var(--mc-label-3);
+}
+
