@@ -520,8 +520,6 @@ export default function PlanPage() {
      前缀键与精确键各给一个工厂（名字带 All 的是前缀），手抄才是粒度写串的来源。 */
   const KEY = {
     plan: (id: string) => ["plan", id] as const,
-    /* 唯一一处「所有计划」的宽键，收窄另起一刀 */
-    planAll: () => ["plan"] as const,
     plans: () => ["plans"] as const,
     /* ["plan-phases"] 扫所有计划的前缀，["plan-phases", id] 只扫本计划 */
     phasesAll: () => ["plan-phases"] as const,
@@ -1462,7 +1460,7 @@ export default function PlanPage() {
               .then(() => undefined),
         });
       }
-      invalidate(KEY.nodes(planId), KEY.planAll(), KEY.phases(planId));
+      invalidate(KEY.nodes(planId), KEY.plan(planId), KEY.phases(planId));
       scheduleValidate();
     } catch (error) {
       if (before) client.setQueryData(cacheKey, before);
