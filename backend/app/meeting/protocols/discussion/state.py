@@ -75,11 +75,12 @@ def _accounted_points(mtg) -> list[dict]:
     floors = {str(index): int(round_no)
               for index, round_no in (mtg.state().get("reopen_rounds") or {}).items()}
     accounted = []
-    for point in _points(mtg):
-        floor = floors.get(point["index"])
+    for raw_point in _points(mtg):
+        floor = floors.get(raw_point["index"])
+        point = raw_point
         if floor:
-            point = {**point, "stances": {
-                pid: stance for pid, stance in (point.get("stances") or {}).items()
+            point = {**raw_point, "stances": {
+                pid: stance for pid, stance in (raw_point.get("stances") or {}).items()
                 if int((stance or {}).get("round") or 0) >= floor}}
         accounted.append(point)
     return accounted

@@ -343,13 +343,13 @@ class ConfirmSteps:
                     for item in state.get("items") or []
                     if item.get("origin") == "program" and int(item.get("round") or 0) == flow}
         merged: list[dict] = []
-        for item in program:
-            hit = existing.get((item.get("requirement") or "", item.get("index") or "",
-                                item.get("problem") or ""))
+        for raw_item in program:
+            hit = existing.get((raw_item.get("requirement") or "", raw_item.get("index") or "",
+                                raw_item.get("problem") or ""))
             if hit is not None:
                 merged.append(hit)
                 continue
-            item = {**item, "id": f"C{number}", "origin": "program", "round": flow}
+            item = {**raw_item, "id": f"C{number}", "origin": "program", "round": flow}
             number += 1
             merged.append(item)
         _finish_step(mtg, "merge", items=list(intake_items) + merged)

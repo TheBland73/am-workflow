@@ -2,12 +2,16 @@
 #
 # 根 pyproject.toml 的 [tool.ruff.lint] 是给 packages/py 契约包用的 11 族全开；后端存量
 # 一次全开等于把门关掉。ruff 没有「按目录设 select」的语法（per-file-ignores 只能做减法），
-# 所以规则集落在子目录配置里，按族分三批往回加：
+# 所以规则集落在子目录配置里，按族分四批往回加：
 #
 #   第一批（W2c-1）：F（未定义名/无用名）、E9（语法错）、I（导入排序）
 #   第二批（W2c-2）：UP（pyupgrade）、B（bugbear）、SIM（化简）、RUF（ruff 自有规则）
-#   第三批（W2c-3，本次）：E501 全量 —— 行宽从继承来的 100 提到 120 后只剩 9 条，已手工折行；
-#                        E 族其余规则一并打开。PL（复杂度 63 条）与 N（命名 11 条）仍未开。
+#   第三批（W2c-3）：E501 全量 —— 行宽从继承来的 100 提到 120 后只剩 9 条，已手工折行；
+#                     E 族其余规则一并打开
+#   第四批（W2c-4，本次）：PL（Pylint 移植族）。族里有四条按本仓实情忽略（见下），
+#                     剩下真正能抓问题的 PLW2901 / PLW1510 等 7 条已逐个修好
+#   N（命名 11 条）仍未开：N818 要改 4 个公开异常名（NodeFailure / BudgetExceeded /
+#   AgentExceeded / _Aborted），N812 是 `import runners as R` 的既有别名，都是独立一轮的活。
 #
 # extend 继承根配置的 target-version / isort 分组等公共项，两处不漂移。
 extend = "../pyproject.toml"
@@ -18,13 +22,36 @@ extend = "../pyproject.toml"
 line-length = 120
 
 [lint]
-select = ["F", "E", "I", "UP", "B", "SIM", "RUF"]
+select = ["F", "E", "I", "UP", "B", "SIM", "RUF", "PL"]
 ignore = [
     # 中文全角标点在注释与字符串里是刻意的排版手段，误报量 6946 条（RUF001/002/003）。
     "RUF001",
     "RUF002",
     "RUF003",
+    # 数字字面量比较（74 条）：门禁状态、超时秒数、轮次阈值都是自解释的常量，
+    # 抽成模块级常量会把"就地能读懂的判断"拆成两处。
+    "PLR2004",
+    # 参数个数上限（位置参数与总数两条）：handler 与协议步骤的签名长是有意的——它们把上下文
+    # 摊开成显式参数，而不是塞一个 dict 进去再猜键名。
+    "PLR0913",
+    "PLR0917",
+    # `from x import y as y` 是本仓的显式再导出写法（包门面），PLC0414 会把它当无用别名。
+    "PLC0414",
+    # 函数内 import（65 条）：engine↔meeting、orchestrator↔judge 的既有破环手法，
+    # 逐条提到顶层会让循环依赖复活。W3 已经把能搬的搬走了，剩下的都是破环用的。
+    "PLC0415",
+    # 模块级单例缓存（storage 的 _cache、crypto 的 _fernet、dispatch 的 _handlers）：
+    # 用 global 声明是最直白的写法，换成类容器只是把同一件事换个名字。
+    "PLW0603",
 ]
+
+[lint.pylint]
+# 这两条按本仓实测定阈值：branches 30 / statements 100 时 backend/app 恰好 0 条。
+# 门限再低就会逼着把已经拆过一轮的函数继续切碎（P2 那一轮已经把超 600 行的文件全拆了），
+# 收益不抵风险。依据见 docs/refactor/02-执行方案.md 的 W2c 一节。
+max-branches = 30
+max-statements = 100
+max-returns = 20
 
 [lint.per-file-ignores]
 # 测试允许长函数与内联 import：这一轮不量测试的体量，只要求它不引入新的 F/I 问题。

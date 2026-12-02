@@ -157,8 +157,8 @@ def import_models(provider_id: int, payload: ModelImportIn) -> dict:
         }
         created: list[dict] = []
         skipped: list[str] = []
-        for name in dict.fromkeys(payload.models):
-            name = name.strip()
+        for raw_name in dict.fromkeys(payload.models):
+            name = raw_name.strip()
             if not name:
                 continue
             if name in existing:

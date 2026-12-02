@@ -1,6 +1,8 @@
 """task.md 的唯一写者内核（ADR 0003）：七个 patch 操作 + 解析 + 渲染 + 逆操作。
 
-纯函数层：进去 ``str`` 出来 ``str``，不碰数据库、文件系统与 run 目录，落盘全部交给 doc_store_file；先做纯函数是因为"文档只由 patch 生成"这条约束只能靠穷举单测守住，而穷举要求每次只喂一段字符串。
+纯函数层：进去 ``str`` 出来 ``str``，不碰数据库、文件系统与 run 目录，落盘全部交给
+doc_store_file；先做纯函数是因为"文档只由 patch 生成"这条约束只能靠穷举单测守住，
+而穷举要求每次只喂一段字符串。
 文档形态与 :func:`app.engine.tasks.parse_tasks` 一致::
 
     - [ ] 实现接口 <!-- id: T1; deps: ; design-section: 2; test-cases: TC-01; assignee: dev -->
@@ -249,8 +251,8 @@ def _check_meta(value: str, *, what: str, reason: str, forbid_comma: bool = Fals
 
 def _dedupe(items: Iterable[str]) -> list[str]:
     out: list[str] = []
-    for item in items:
-        item = item.strip()
+    for raw in items:
+        item = raw.strip()
         if item and item not in out:
             out.append(item)
     return out

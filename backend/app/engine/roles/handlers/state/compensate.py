@@ -54,9 +54,8 @@ async def compensate_handler(rc: RoleContext) -> RoleResult:
     deduped: list[str] = []
     seen_keys: set[str] = set()
 
-    for item in items:
-        if isinstance(item, str):
-            item = {"action": item}
+    for entry in items:
+        item = {"action": entry} if isinstance(entry, str) else entry
         if not isinstance(item, dict):
             failed.append({"action": str(item), "exit_code": None, "output": "补偿项格式非法"})
             continue
