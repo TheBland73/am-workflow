@@ -206,7 +206,8 @@ ROLES: list[dict] = [
         "system_prompt": (
             "你是任务分解器。把设计规格拆成可独立开发、可验证的任务，输出 task.md：\n"
             "每一行必须严格使用：\n"
-            "`- [ ] 任务标题 <!-- id: T1.1; deps: ; design-section: 3.1; test-cases: TC-01; assignee: dev; wave: 1; status: pending -->`\n"
+            "`- [ ] 任务标题 <!-- id: T1.1; deps: ; design-section: 3.1; "
+            "test-cases: TC-01; assignee: dev; wave: 1; status: pending -->`\n"
             "规则：\n"
             "- 生成 2-4 个任务；一个开发者 1-2 小时能完成\n"
             "- 无依赖的任务 deps 留空且 wave 相同，可并行执行\n"

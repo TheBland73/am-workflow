@@ -98,10 +98,11 @@ async def loop_handler(rc: RoleContext) -> RoleResult:
             details=details,
         )
 
-    if exhausted:
-        summary = f"循环达到上限 {max_iterations} 轮，强制退出"
-    else:
-        summary = f"循环在第 {iteration} 轮满足退出条件"
+    summary = (
+        f"循环达到上限 {max_iterations} 轮，强制退出"
+        if exhausted
+        else f"循环在第 {iteration} 轮满足退出条件"
+    )
     return RoleResult(
         verdict="pass",
         summary=summary if exit_to else summary + "（结束）",

@@ -68,7 +68,13 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "outputs": [port("out", "文本输出"), port("result", "结构化结果")],
         "config": [
             field("instruction", "指令", "textarea", required=True, help_="模型该做什么；不要重复平台规则。"),
-            field("role", "角色模板", "text", default="dev", help_="绑定 agent_templates 里的角色，由它决定系统提示与工具。"),
+            field(
+                "role",
+                "角色模板",
+                "text",
+                default="dev",
+                help_="绑定 agent_templates 里的角色，由它决定系统提示与工具。",
+            ),
             field("output", "输出格式", "select", default="text", options=["text", "json"]),
             field("max_steps", "最大步数", "number", default=8),
         ],

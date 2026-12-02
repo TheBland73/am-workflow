@@ -119,7 +119,11 @@ def _positions(mtg) -> list[Segment]:
 
 def _stance_view(mtg) -> list[Segment]:
     """表态的上下文：账本 + 第 1 轮的全体立场 + 用户反馈（复议轮同样看得到原始立场）。"""
-    return ([render.ledger_segment(_points(mtg), round_no=mtg.meeting_round()), *_positions(mtg), *_feedback_segments(mtg)])
+    return [
+        render.ledger_segment(_points(mtg), round_no=mtg.meeting_round()),
+        *_positions(mtg),
+        *_feedback_segments(mtg),
+    ]
 
 
 async def _ledger_updated(mtg) -> None:

@@ -107,10 +107,11 @@ def run_metrics(run_id: str) -> dict:
         node_ms = 0
         n_in = n_out = 0
         for a in rows:
-            if a.status == "running":
-                dur = _span_ms(a.started_at, now)
-            else:
-                dur = _span_ms(a.started_at, a.finished_at)
+            dur = (
+                _span_ms(a.started_at, now)
+                if a.status == "running"
+                else _span_ms(a.started_at, a.finished_at)
+            )
             node_ms += dur
             durations.append(dur)
             a_in, a_out = int(a.tokens_in or 0), int(a.tokens_out or 0)

@@ -69,10 +69,11 @@ def serialize_team(row: TeamConfig, counts: int | dict | None = 0) -> dict:
 def summaries(session: Session, plan_ids: list[str] | None = None) -> list[dict]:
     """计划列表用的小结：判定节点数、有效模型数、体检分。"""
     query = session.query(TeamConfig)
-    if plan_ids:
-        query = query.filter(TeamConfig.plan_id.in_(plan_ids))
-    else:
-        query = query.filter(TeamConfig.plan_id.isnot(None))
+    query = (
+        query.filter(TeamConfig.plan_id.in_(plan_ids))
+        if plan_ids
+        else query.filter(TeamConfig.plan_id.isnot(None))
+    )
     out: list[dict] = []
     for team in query.order_by(TeamConfig.created_at.desc()).all():
         rows = (

@@ -371,7 +371,14 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                     model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
                     toolbox=None, max_steps=1, temperature=temperature, quiet=True,
                     token_extra={"meeting_id": mtg.meeting_id, "repair": True},
-                    extra_messages=[*built.messages[1:], Message(role="assistant", content=result.content[-4000:]), Message(role="user", content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}")])
+                    extra_messages=[
+                        *built.messages[1:],
+                        Message(role="assistant", content=result.content[-4000:]),
+                        Message(
+                            role="user",
+                            content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}",
+                        ),
+                    ])
             except BaseException:
                 heartbeat.cancel()
                 raise
