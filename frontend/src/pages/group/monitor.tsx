@@ -1,0 +1,88 @@
+import type { GroupConvergence, GroupTurn, Participant } from "../../api/types";
+import { GroupMonitor } from "../../ui/mac/group-monitor";
+import type { MonitorPoint } from "../../ui/mac/group-monitor";
+import type { Thinking } from "./shared";
+import { CALL_LABEL } from "./shared";
+
+/* ---------- 实时监看：心跳条 + 讨论室监视盘 ---------- */
+
+/**
+ * 这一段正在发生什么：心跳优先（模型正在算），其次看引擎给的段落状态。
+ * 两条都说不出来就不占位。
+ */
+export function ThinkingStrip({
+  thinking,
+  stageActive,
+  halted,
+  stageLabel,
+}: {
+  thinking: Thinking | null;
+  stageActive: boolean;
+  halted: boolean;
+  stageLabel: string;
+}) {
+  if (thinking) {
+    return (
+      <div className="gp-think">
+        <span className="gp-think-flow" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span>
+          <b>{thinking.speaker}</b> 正在{CALL_LABEL[thinking.call] ?? "思考"}
+          {thinking.round ? ` · 第 ${thinking.round} 轮` : ""} · 已 {Math.max(1, Math.round(thinking.elapsed_s))} 秒
+        </span>
+        <span className="gp-think-hint">模型在算，这期间不产生新发言</span>
+      </div>
+    );
+  }
+  if (stageActive && !halted) {
+    return (
+      <div className="gp-think">
+        <span className="gp-think-flow" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span>引擎正在推进「{stageLabel}」这一段</span>
+        <span className="gp-think-hint">没有心跳时说明在排队或准备上下文</span>
+      </div>
+    );
+  }
+  return null;
+}
+
+/** 讨论室右侧的监视盘：收敛 / 轮次 / 消耗 / 组员。数据由父层统一订阅后传入。 */
+export function MonitorPanel({
+  convergence,
+  turns,
+  members,
+  spentTokens,
+  budgetTokens,
+  live,
+  stageLabel,
+  openPoints,
+}: {
+  convergence: GroupConvergence;
+  turns: GroupTurn[];
+  members: Participant[];
+  spentTokens: number;
+  budgetTokens: number;
+  live: boolean;
+  stageLabel: string;
+  openPoints: MonitorPoint[];
+}) {
+  return (
+    <GroupMonitor
+      convergence={convergence}
+      turns={turns}
+      members={members}
+      spentTokens={spentTokens}
+      budgetTokens={budgetTokens}
+      live={live}
+      stageLabel={stageLabel}
+      openPoints={openPoints}
+    />
+  );
+}
