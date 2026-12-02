@@ -29,6 +29,7 @@
 | [architecture/04-节点与角色体系.md](architecture/04-节点与角色体系.md) | 节点类型注册、角色契约、处理器分派、新增流程 | 现行 |
 | [guides/01-本地开发与运维.md](guides/01-本地开发与运维.md) | 启动、配置、运维脚本、故障排查 | 现行 |
 | [guides/02-测试与质量门.md](guides/02-测试与质量门.md) | 测试分层、命令、CI、结构审计、写测试骨架 | 现行 |
+| [guides/03-工程约定.md](guides/03-工程约定.md) | 六组工程约定与守卫命令 | 现行 |
 | [refactor/README.md](refactor/README.md) | 重构总纲：五条不变量、阶段 P0–P6、验收标准 | 进行中 |
 | [refactor/01-目录映射.md](refactor/01-目录映射.md) | 现有文件 → 目标位置的逐项映射 | 进行中 |
 | [refactor/02-执行方案.md](refactor/02-执行方案.md) | W1–W6 六批排期、每刀判据、度量看板、待拍板决策 | 草稿 |
