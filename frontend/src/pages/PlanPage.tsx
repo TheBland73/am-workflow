@@ -514,6 +514,29 @@ export default function PlanPage() {
   /* 编排运行一体化：运行是编排的叠加层。?run=<runId> 时画布按运行状态染色。 */
   const overlayRunId = new URLSearchParams(location.search).get("run") ?? "";
 
+  /* ---------- 缓存键 / 失效 ---------- */
+
+  /* 失效键表：键只在这里拼一次，各 mutation 只挑自己要失效的那几条。
+     前缀键与精确键各给一个工厂（名字带 All 的是前缀），手抄才是粒度写串的来源。 */
+  const KEY = {
+    plan: (id: string) => ["plan", id] as const,
+    plans: () => ["plans"] as const,
+    /* ["plan-phases"] 扫所有计划的前缀，["plan-phases", id] 只扫本计划 */
+    phasesAll: () => ["plan-phases"] as const,
+    phases: (id: string) => ["plan-phases", id] as const,
+    nodes: (id: string) => ["plan-nodes", id] as const,
+    edges: (id: string) => ["plan-edges", id] as const,
+    activityAll: () => ["plan-activity"] as const,
+    snapshots: (id: string) => ["plan-snapshots", id] as const,
+    nodeRole: (id: string, nodeUid: string) => ["plan-node-role", id, nodeUid] as const,
+    taskVersions: (id: string) => ["task-versions", id] as const,
+  };
+
+  /* 逐条失效：入参顺序即发送顺序，全 void，不串行等 Promise。 */
+  function invalidate(...keys: ReadonlyArray<readonly unknown[]>) {
+    for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+  }
+
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   /* 运行态点开的那张卡：检视抽屉跟着它走，跟结构编辑的选中态分开存 */
   const [inspectUid, setInspectUid] = useState<string | null>(null);
@@ -1197,7 +1220,7 @@ export default function PlanPage() {
       api.addPlanEdge(planId, { from_node: edge.from, to_node: edge.to, kind: edge.kind }),
     onSuccess: (_result, edge) => {
       notify("ok", `已建立 ${edge.kind.toUpperCase()} 连线 ${edge.from} → ${edge.to}`);
-      void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
+      invalidate(KEY.edges(planId));
       refreshAll();
       scheduleValidate();
     },
@@ -1232,8 +1255,7 @@ export default function PlanPage() {
       undoStack.current = undoStack.current.slice(0, -1);
       setUndoCount(undoStack.current.length);
       notify("ok", `已撤销：${entry.label}`);
-      void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
-      void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
+      invalidate(KEY.edges(planId), KEY.nodes(planId));
       refreshAll();
       scheduleValidate();
     } catch (error) {
@@ -1366,13 +1388,13 @@ export default function PlanPage() {
           for (const item of depRemoved) await api.addPlanDep(planId, item.source, item.target);
         },
       });
-      void client.invalidateQueries({ queryKey: cacheKey });
+      invalidate(KEY.edges(planId));
       refreshAll();
       scheduleValidate();
     } catch (error) {
       if (before) client.setQueryData(cacheKey, before);
       notify("bad", `删除连线失败：${(error as Error).message}`);
-      void client.invalidateQueries({ queryKey: cacheKey });
+      invalidate(KEY.edges(planId));
     }
   }
 
@@ -1438,9 +1460,7 @@ export default function PlanPage() {
               .then(() => undefined),
         });
       }
-      void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
-      void client.invalidateQueries({ queryKey: ["plan"] });
-      void client.invalidateQueries({ queryKey: ["plan-phases", planId] });
+      invalidate(KEY.nodes(planId), KEY.plan(planId), KEY.phases(planId));
       scheduleValidate();
     } catch (error) {
       if (before) client.setQueryData(cacheKey, before);
@@ -1490,8 +1510,7 @@ export default function PlanPage() {
     onSuccess: (_saved, vars) => {
       const type = (nodeTypesQuery.data?.items ?? []).find((item) => item.type_key === vars.typeKey);
       notify("ok", `节点类型已切到 ${type?.name ?? vars.typeKey}`);
-      void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
-      void client.invalidateQueries({ queryKey: ["plan-node-role", planId, vars.nodeUid] });
+      invalidate(KEY.nodes(planId), KEY.nodeRole(planId, vars.nodeUid));
       refreshAll();
       scheduleValidate();
     },
@@ -1545,17 +1564,15 @@ export default function PlanPage() {
       void api
         .compilePlan(planId, { force: true })
         .then(() => {
-          void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
-          void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
+          invalidate(KEY.nodes(planId), KEY.edges(planId));
         })
         .catch(() => undefined);
-      void client.invalidateQueries({ queryKey: ["plan", planId] });
-      void client.invalidateQueries({ queryKey: ["plans"] });
+      invalidate(KEY.plan(planId), KEY.plans());
       return;
     }
     resetGenText();
     setNote({ tone: "bad", text: "生成失败，查看计划错误信息" });
-    void client.invalidateQueries({ queryKey: ["plan", planId] });
+    invalidate(KEY.plan(planId));
   }), [planId, client, flushGenText, resetGenText]);
 
   useEffect(() => {
@@ -1577,13 +1594,15 @@ export default function PlanPage() {
   /* ---------- mutations ---------- */
 
   function refreshAll() {
-    void client.invalidateQueries({ queryKey: ["plan", planId] });
-    void client.invalidateQueries({ queryKey: ["plan-phases"] });
-    void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
-    void client.invalidateQueries({ queryKey: ["plan-activity"] });
-    void client.invalidateQueries({ queryKey: ["plan-snapshots", planId] });
-    void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
-    void client.invalidateQueries({ queryKey: ["plans"] });
+    invalidate(
+      KEY.plan(planId),
+      KEY.phasesAll(),
+      KEY.nodes(planId),
+      KEY.activityAll(),
+      KEY.snapshots(planId),
+      KEY.edges(planId),
+      KEY.plans(),
+    );
   }
 
   function scheduleValidate() {
@@ -1591,9 +1610,7 @@ export default function PlanPage() {
     validateTimer.current = window.setTimeout(async () => {
       try {
         await api.validatePlan(planId);
-        void client.invalidateQueries({ queryKey: ["plan", planId] });
-        void client.invalidateQueries({ queryKey: ["plan-phases"] });
-        void client.invalidateQueries({ queryKey: ["plan-activity"] });
+        invalidate(KEY.plan(planId), KEY.phasesAll(), KEY.activityAll());
       } catch (error) {
         notify("bad", (error as Error).message);
       }
@@ -1631,9 +1648,7 @@ export default function PlanPage() {
     mutationFn: () => api.compilePlan(planId, { force: true }),
     onSuccess: (result) => {
       notify("ok", `已编译图 · ${result.nodes} 个节点 / ${result.edges} 条边`);
-      void client.invalidateQueries({ queryKey: ["plan-nodes", planId] });
-      void client.invalidateQueries({ queryKey: ["plan-edges", planId] });
-      void client.invalidateQueries({ queryKey: ["plan", planId] });
+      invalidate(KEY.nodes(planId), KEY.edges(planId), KEY.plan(planId));
     },
     onError: (error: Error) => notify("bad", `编译失败：${error.message}`),
   });
@@ -1642,7 +1657,7 @@ export default function PlanPage() {
     mutationFn: () => api.cancelPlan(planId),
     onSuccess: () => {
       notify("ok", "已取消生成");
-      void client.invalidateQueries({ queryKey: ["plan", planId] });
+      invalidate(KEY.plan(planId));
     },
     onError: (error: Error) => notify("bad", error.message),
   });
@@ -1720,7 +1735,7 @@ export default function PlanPage() {
       );
       refreshAll();
       /* 版本变了，浮层里那份历史也就旧了 */
-      void client.invalidateQueries({ queryKey: ["task-versions", planId] });
+      invalidate(KEY.taskVersions(planId));
       scheduleValidate();
     } catch (error) {
       notify("bad", (error as Error).message);
