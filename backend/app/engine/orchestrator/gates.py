@@ -75,10 +75,10 @@ class GateMixin:
         try:
             result = await judge.judge_gate(run_id, node, deps, attempt_id)
         except asyncio.CancelledError:
-            self._fail_attempt(attempt_id, "模型判定被取消")
+            self._fail_attempt(attempt_id, "模型判定被取消", reason_code="cancelled")
             raise
         except Exception as exc:                      # 判不了就留给人，不拖垮整场运行
-            self._fail_attempt(attempt_id, f"模型判定失败：{exc}"[:2000])
+            self._fail_attempt(attempt_id, f"模型判定失败：{exc}"[:2000], reason_code="model_error")
             return await self._gate_to_human(run_id, node, f"模型判定失败：{exc}")
         self._finish_attempt(attempt_id)
         await emit(run_id, "node_log", node["id"], {

@@ -3,15 +3,31 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Node, NodeAttempt, Run, Workflow
+from app.engine.manifest import content_hash, record
 from app.engine.run_status import set_run_status
 from app.engine.templates import phase_names
 
 from .base import TERMINAL, _now
 from .runtime import emit
+
+
+def _artifact_versions(node: Node, result: dict | None) -> dict[str, str]:
+    """从 runner 结果里抽 artifact_kind -> version；结果里没有产物信息就返回空。"""
+    if not isinstance(result, dict):
+        return {}
+    artifact = result.get("artifact")
+    if isinstance(artifact, dict) and artifact.get("kind") is not None:
+        version = artifact.get("version")
+        return {str(artifact["kind"]): str(version)} if version is not None else {}
+    version = result.get("artifact_version")
+    if version is not None:
+        return {node.type.lower(): str(version)}
+    return {}
 
 
 class PersistenceMixin:
@@ -85,20 +101,64 @@ class PersistenceMixin:
             if row and row.status == "running":
                 row.heartbeat_at = _now()
 
-    def _finish_attempt(self, attempt_id: int) -> None:
+    def _finish_attempt(self, attempt_id: int, result: dict | None = None) -> None:
         with session_scope() as s:
             row = s.get(NodeAttempt, attempt_id)
             if row:
                 row.status = "done"
                 row.finished_at = _now()
+                self._record_manifest(s, row, verdict="done", result=result)
 
-    def _fail_attempt(self, attempt_id: int, error: str) -> None:
+    def _fail_attempt(self, attempt_id: int, error: str, *, reason_code: str | None = None) -> None:
         with session_scope() as s:
             row = s.get(NodeAttempt, attempt_id)
             if row:
                 row.status = "failed"
                 row.error = error[:2000]
                 row.finished_at = _now()
+                self._record_manifest(s, row, verdict="failed", reason_code=reason_code)
+
+    def _record_manifest(self, s, row: NodeAttempt, *, verdict: str,
+                         reason_code: str | None = None, result: dict | None = None) -> None:
+        """给一次尝试落 Manifest 账本（ADR 0002）。只追加，不改 attempt 自身的状态。
+
+        账本不参与调度：`record()` 自己吞异常，这里也把取值过程包住，任何坏数据都只
+        丢这一次写入，不能让一次运行因此失败。
+        """
+        node = s.get(Node, row.node_id)
+        if node is None or not node.run_id:
+            return
+        inputs_hash = None
+        outputs_hash = None
+        try:
+            inputs_hash = content_hash(json.dumps(
+                {
+                    "node_key": node.node_key,
+                    "type": node.type,
+                    "assignee": node.assignee_json or {},
+                    "deps": sorted(node.deps_json or []),
+                    "config": node.config_json or {},
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+                default=str,
+            ))
+            versions = _artifact_versions(node, result)
+            if versions:
+                outputs_hash = content_hash(json.dumps(versions, sort_keys=True, ensure_ascii=False))
+        except Exception:
+            inputs_hash = None
+            outputs_hash = None
+        record(
+            s,
+            run_id=node.run_id,
+            node_key=node.node_key,
+            attempt=row.attempt_no,
+            inputs_hash=inputs_hash,
+            outputs_hash=outputs_hash,
+            verdict=verdict,
+            reason_code=reason_code,
+        )
 
     def _update_node(self, node_id: int, *, status: str, feedback: str | None = None,
                      clear_feedback: bool = False, extra: dict | None = None,
