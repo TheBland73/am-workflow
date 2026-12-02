@@ -11,6 +11,9 @@ line-length = 100
 src = ["packages/py", "apps", "backend"]
 
 [tool.ruff.lint]
+# 下面这组 select 是 packages/py（契约包）的口径。backend/ 下的文件由 backend/ruff.toml
+# 接管（extend 本文件，这一轮只开 F/E9/I，其余族按族分批往回加，见
+# docs/refactor/02-执行方案.md §4 W2c）；ruff 没有「按目录设 select」的语法，所以拆成子配置。
 select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "PL", "RUF"]
 ignore = [
     "PLR0913",  # 参数多：dataclass 装配场景可接受

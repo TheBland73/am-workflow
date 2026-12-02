@@ -1,0 +1,20 @@
+# 后端（backend/）的 ruff 规则集。
+#
+# 根 pyproject.toml 的 [tool.ruff.lint] 是给 packages/py 契约包用的 11 族全开；后端存量
+# 还有 447 条（E501 148、PLC0415 65，其余在 N/UP/B/C4/SIM/PL/RUF），一次全开等于把门
+# 关掉。ruff 没有「按目录设 select」的语法（per-file-ignores 只能做减法），所以规则集
+# 落在子目录配置里：这一轮只开 F（未定义名/无用名）、E9（语法错）、I（导入排序），
+# 其余族按族分批往回加，进度与剩余清单见 docs/refactor/02-执行方案.md §4 W2c。
+#
+# extend 继承根配置的 target-version / line-length / isort 分组等公共项，两处不漂移。
+extend = "../pyproject.toml"
+
+[lint]
+select = ["F", "E9", "I"]
+
+[lint.per-file-ignores]
+# 测试允许长函数与内联 import：这一轮不量测试的体量，只要求它不引入新的 F/I 问题。
+"tests/**" = []
+# backend/app 的行长这轮先不拦：E501 全量 148 条另立一批。E501 目前不在 select 里，
+# 这条是下一批打开 E 族时的挡板（开 E 之后仍不该由它挡住 backend/app）。
+"app/**" = ["E501"]
