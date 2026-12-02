@@ -27,7 +27,7 @@ from app.artifacts.store import (
     workspace_dir,
 )
 from app.db.base import session_scope
-from app.db.models import Artifact, Node, PlanNode, PlanTask, Run, Task
+from app.db.models import Node, PlanNode, PlanTask, Run, Task
 from app.engine.roles.spec import RoleError
 
 # 节点「算作有产出」的状态：回滚时这些要作废。
@@ -72,7 +72,7 @@ _EXIT_RE = re.compile(r"(?:exit(?:\s*code)?|退出码|返回码)\s*[:=]?\s*(-?\d
 async def run_command(run_id: str, command: str, *, timeout_s: int = 180,
                       cwd: str = "") -> dict[str, Any]:
     """在工作区跑一条命令，返回结构化结果（不抛异常，让调用方决定成败语义）。"""
-    from app.toolkit.registry import ToolError, Toolbox
+    from app.toolkit.registry import Toolbox, ToolError
 
     if not command:
         return {"ok": False, "exit_code": None, "output": "缺少命令", "error": "缺少命令"}

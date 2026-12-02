@@ -9,7 +9,6 @@ from app.engine.roles.spec import RoleContext, RoleResult
 
 from .common import _int_cfg, _tail
 
-
 # ==================== 5. verifier：独立验证 ====================
 
 

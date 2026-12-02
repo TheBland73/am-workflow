@@ -10,10 +10,10 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from app.db.base import session_scope
-from app.engine.run_status import set_run_status
-from app.db.models import MEETING_SUSPENDED, Gate, Meeting, Node, Run
+from app.db.models import MEETING_SUSPENDED, Gate, Meeting, Node
 from app.engine.events import emit
 from app.engine.gates import gate_payload
+from app.engine.run_status import set_run_status
 
 if TYPE_CHECKING:
     from app.meeting.session import MeetingSession

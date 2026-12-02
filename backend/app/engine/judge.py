@@ -349,7 +349,7 @@ async def _decide(run_id: str, node_id: int, gate_id: int, model: ModelInfo, con
     same_family_judge：裁决模型与全部参会者同家族。决定照常生效，但在决定、事件与日志里标注，
     提示用户复核（详设 §5.3 的"异构默认"：标注并提示，不静默通过，也不阻断）。
     """
-    from app.engine.orchestrator import orchestrator       # 延迟导入：避免与编排器循环导入
+    from app.engine.orchestrator import orchestrator  # 延迟导入：避免与编排器循环导入
 
     decider = decided_by or f"model:{model.display_name}"
     decision: dict = {"action": action, "feedback": feedback or "",

@@ -5,8 +5,8 @@
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -14,9 +14,26 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import (agent_templates, analytics, artifacts, gates, group_meetings, meetings,
-                     memories, model_entries, node_types, nodes, plans, providers, roles, runs,
-                     storage as storage_api, tasks, team, workflows)
+from app.api import (
+    agent_templates,
+    analytics,
+    artifacts,
+    gates,
+    group_meetings,
+    meetings,
+    memories,
+    model_entries,
+    node_types,
+    nodes,
+    plans,
+    providers,
+    roles,
+    runs,
+    tasks,
+    team,
+    workflows,
+)
+from app.api import storage as storage_api
 from app.config import settings
 from app.db.base import init_db
 from app.engine.node_types import seed_builtin_types

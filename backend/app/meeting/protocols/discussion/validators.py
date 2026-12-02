@@ -1,13 +1,13 @@
 """结构化输出的校验与归一：模型说了什么，先捏成形再判断。"""
 from __future__ import annotations
 
-from .constants import Validator
-
 import json
 
 from app.meeting.rules import (
     LEVEL_NAMES,
 )
+
+from .constants import Validator
 
 
 def _need(ok: bool, message: str) -> list[str]:

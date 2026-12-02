@@ -7,9 +7,19 @@ from sqlalchemy import func
 
 from app.artifacts.store import artifact_version, parse_front_matter, read_record
 from app.db.base import session_scope
-from app.db.models import (MEETING_ABANDONED, MEETING_COMPLETED, MEETING_SUSPENDED,
-                           MEETING_WAITING_REWORK, AgentTemplate, Gate, Meeting,
-                           MeetingIntervention, ModelEntry, Node, Run)
+from app.db.models import (
+    MEETING_ABANDONED,
+    MEETING_COMPLETED,
+    MEETING_SUSPENDED,
+    MEETING_WAITING_REWORK,
+    AgentTemplate,
+    Gate,
+    Meeting,
+    MeetingIntervention,
+    ModelEntry,
+    Node,
+    Run,
+)
 from app.engine.events import emit
 from app.engine.gates import gate_payload
 from app.engine.orchestrator import orchestrator

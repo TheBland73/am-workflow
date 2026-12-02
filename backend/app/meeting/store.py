@@ -12,8 +12,14 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db.base import session_scope
-from app.db.models import (MEETING_ACTIVE, DecisionPoint, Meeting, MeetingIntervention,
-                           MeetingParticipant, MeetingTurn)
+from app.db.models import (
+    MEETING_ACTIVE,
+    DecisionPoint,
+    Meeting,
+    MeetingIntervention,
+    MeetingParticipant,
+    MeetingTurn,
+)
 
 
 def _now() -> datetime:

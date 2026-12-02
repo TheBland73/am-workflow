@@ -13,10 +13,10 @@ from pathlib import Path
 from app.artifacts.store import parse_front_matter
 from app.config import settings
 from app.db.base import session_scope
-from app.engine.run_status import set_run_status
-from app.db.models import Artifact, DecisionPoint, Gate, Meeting, Node, Run
+from app.db.models import Artifact, DecisionPoint, Gate, Meeting, Node
 from app.engine.feedback import with_feedback
 from app.engine.node_actions import downstream_nodes
+from app.engine.run_status import set_run_status
 from app.llm.budget import truncate_to_tokens
 
 PENDING_TITLE = "待确认问题（需要你决定）"
@@ -308,7 +308,6 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
             if "auto_rejects" in config:
                 config.pop("auto_rejects", None)
                 gate_node.config_json = config
-        run = s.get(Run, gate.run_id)
         run_id = gate.run_id
         approve_artifact: str | None = None
         now = datetime.now(timezone.utc)

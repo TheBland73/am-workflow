@@ -13,12 +13,12 @@ from app.llm.types import GenParams, Message, ProviderError
 from .errors import _Aborted
 from .json_parse import _extract_json, _salvage_tasks
 from .prompts import (
-    CONTINUE_PROMPT,
     _CONTINUATION_INPUT,
     _CONTINUATION_ROUNDS,
     _GENEROUS_OUTPUT_TOKENS,
     _INPUT_TOKEN_ESTIMATE,
     _MIN_OUTPUT_TOKENS,
+    CONTINUE_PROMPT,
 )
 
 log = logging.getLogger("am-workflow.plan")

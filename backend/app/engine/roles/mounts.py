@@ -172,8 +172,8 @@ def plan_task_set(plan_id: str, node_uid: str, role_key: str = "") -> dict[str, 
 
     角色解析顺序与运行期一致：显式 role_key 参数 → 节点自身声明 → type_key 默认。
     """
-    from app.engine import plan_nodes
     from app.db.base import session_scope
+    from app.engine import plan_nodes
 
     spec = catalog.get_role(role_key) if role_key else None
     node_role = ""

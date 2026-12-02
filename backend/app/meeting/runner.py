@@ -13,12 +13,19 @@
 from __future__ import annotations
 
 from app.db.base import session_scope
-from app.engine.run_status import set_run_status
-from app.db.models import (MEETING_ABANDONED, MEETING_ACTIVE, MEETING_COMPLETED,
-                           MEETING_SUSPENDED, MEETING_WAITING_REWORK, Gate, Node, Run)
+from app.db.models import (
+    MEETING_ABANDONED,
+    MEETING_ACTIVE,
+    MEETING_COMPLETED,
+    MEETING_SUSPENDED,
+    MEETING_WAITING_REWORK,
+    Gate,
+    Node,
+)
 from app.engine.events import emit
 from app.engine.feedback import REOPEN_KINDS, with_feedback
 from app.engine.gates import gate_payload
+from app.engine.run_status import set_run_status
 from app.engine.runners import NodeContext, NodeFailure
 from app.meeting import store
 from app.meeting.checkpoints import get_decision

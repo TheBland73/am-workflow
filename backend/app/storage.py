@@ -17,8 +17,6 @@ import shutil
 import time
 from pathlib import Path
 
-from sqlalchemy import select
-
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AppSetting
