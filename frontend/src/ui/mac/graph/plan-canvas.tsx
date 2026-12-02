@@ -9,8 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Icon } from "../icons";
-import { nodeVisual } from "./node-visual";
+import { PlanNodeCard } from "./canvas/node-card";
 /** ------------------------------------------------------------------
  * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
  * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
@@ -31,7 +30,6 @@ import {
   FIT_MIN_K,
   GRID,
   MAX_K,
-  MAX_NODE_TASKS,
   MIN_K,
   NODE_H,
   NODE_W,
@@ -40,7 +38,6 @@ import {
   autoLayout,
   clamp,
 } from "./canvas/layout";
-import { RUN_LABEL, badgeOf, runTone, shortMs, shortTokens } from "./canvas/metrics";
 import type {
   CanvasEdge,
   EditDraft,
@@ -560,6 +557,17 @@ export function PlanCanvas({
     }
   }
 
+  /** 编辑表单把改动回抛：只合并被改的字段，其余保持原样 */
+  function patchDraft(patch: Partial<EditDraft>) {
+    setEditing((current) => (current ? { ...current, draft: { ...current.draft, ...patch } } : current));
+  }
+
+  /** 节点卡 DOM 登记：展开卡「滚进视野」要拿它算真实矩形 */
+  function registerNodeRef(uid: string, el: HTMLDivElement | null) {
+    if (el) nodeRefs.current.set(uid, el);
+    else nodeRefs.current.delete(uid);
+  }
+
   function deleteEdgeRef(edge: EdgeRef) {
     if (!onEdgeDelete) return;
     onEdgeDelete(edge.from, edge.to, edge.kind);
@@ -916,271 +924,33 @@ export function PlanCanvas({
           />
         ) : null}
 
-        {nodes.map((node) => {
-          const point = positionOf(node.uid);
-          const isSel = selSet.includes(node.uid);
-          const isPrimary = selected === node.uid;
-          const visual = nodeVisual(node.typeKey, node.roleKey);
-          const isEditing = editing?.uid === node.uid;
-          /* 运行结果：没有 badge 时这里是 null，下面整行不渲染（高度不变的关键） */
-          const run = isEditing ? null : badgeOf(node, runNodes);
-          const runToneClass = run ? runTone(run.status) : "idle";
-          const runTitle = run
-            ? [
-                RUN_LABEL[run.status] ?? run.status,
-                run.tokens != null ? `${shortTokens(run.tokens)} tokens` : "",
-                run.ms != null ? shortMs(run.ms) : "",
-                run.artifact ?? "",
-                run.note ?? "",
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : "";
-          return (
-            <div
-              key={node.uid}
-              data-node
-              ref={(el) => {
-                if (el) nodeRefs.current.set(node.uid, el);
-                else nodeRefs.current.delete(node.uid);
-              }}
-              draggable={false}
-              className={`pc-node is-${node.tone}${node.open ? " is-open" : ""}${isSel ? " is-on" : ""}${isPrimary ? " is-primary" : ""}${isEditing ? " is-editing" : ""}${link?.over === node.uid ? " is-target" : ""}${compact ? " is-compact" : ""}`}
-              style={
-                {
-                  left: point.x,
-                  top: point.y,
-                  width: NODE_W,
-                  minHeight: NODE_H,
-                  "--pc-accent": visual.accent,
-                  "--pc-fill": visual.fill,
-                  "--pc-ink": visual.ink,
-                  "--pc-chip": visual.chip,
-                  "--pc-ring": visual.ring,
-                } as React.CSSProperties
-              }
-              onPointerDown={(event) => onNodeDown(event, node.uid)}
-              onContextMenu={(event) => onNodeContextMenu(event, node.uid)}
-              role="button"
-              tabIndex={0}
-              aria-pressed={isSel}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  beginEdit(node.uid);
-                } else if (event.key === " ") {
-                  event.preventDefault();
-                  onSelect(node.uid);
-                }
-              }}
-            >
-              <span className="pc-node-top">
-                <span className="pc-node-chip" aria-hidden="true">
-                  <Icon name={visual.icon} size={10} />
-                </span>
-                <span className="pc-node-tag" title={node.typeKey ?? node.title}>
-                  {visual.tag}
-                </span>
-                <span className="pc-node-badge">{node.badge ?? node.uid}</span>
-                {node.effort && !compact ? <span className="pc-node-eff">{node.effort}</span> : null}
-              </span>
-              {isEditing && editing ? (
-                <div
-                  className="pc-node-edit"
-                  data-ui
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      cancelEdit();
-                    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                      event.preventDefault();
-                      void commitEdit();
-                    } else if (event.key === "Enter" && !(event.target instanceof HTMLTextAreaElement)) {
-                      event.preventDefault();
-                      void commitEdit();
-                    }
-                  }}
-                >
-                  <input
-                    ref={editTitleRef}
-                    className="pc-edit-input"
-                    value={editing.draft.title}
-                    autoFocus
-                    placeholder="节点名称"
-                    onChange={(event) =>
-                      setEditing((current) =>
-                        current ? { ...current, draft: { ...current.draft, title: event.target.value } } : current,
-                      )
-                    }
-                  />
-                  <div className="pc-edit-row">
-                    {nodeTypes && nodeTypes.length > 0 ? (
-                      <select
-                        className="pc-edit-select"
-                        value={editing.draft.typeKey}
-                        title="节点类型"
-                        onChange={(event) =>
-                          setEditing((current) =>
-                            current
-                              ? { ...current, draft: { ...current.draft, typeKey: event.target.value } }
-                              : current,
-                          )
-                        }
-                      >
-                        {nodeTypes.map((type) => (
-                          <option key={type.type_key} value={type.type_key}>
-                            {type.name || type.type_key}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="pc-edit-static">{node.typeKey ?? "agent.task"}</span>
-                    )}
-                    {roles && roles.length > 0 ? (
-                      <select
-                        className="pc-edit-select"
-                        value={editing.draft.roleKey}
-                        title="节点角色（空 = 跟随类型默认）"
-                        onChange={(event) =>
-                          setEditing((current) =>
-                            current
-                              ? { ...current, draft: { ...current.draft, roleKey: event.target.value } }
-                              : current,
-                          )
-                        }
-                      >
-                        <option value="">跟随类型</option>
-                        {roles.map((role) => (
-                          <option key={role.role_key} value={role.role_key}>
-                            {role.name || role.role_key}
-                          </option>
-                        ))}
-                      </select>
-                    ) : null}
-                  </div>
-                  <textarea
-                    className="pc-edit-area"
-                    rows={2}
-                    value={editing.draft.description}
-                    placeholder="这个位置要做什么（可选）"
-                    onChange={(event) =>
-                      setEditing((current) =>
-                        current ? { ...current, draft: { ...current.draft, description: event.target.value } } : current,
-                      )
-                    }
-                  />
-                  <div className="pc-edit-actions">
-                    <button type="button" className="pc-edit-btn" onClick={cancelEdit} disabled={editBusy}>
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      className="pc-edit-btn is-primary"
-                      onClick={() => void commitEdit()}
-                      disabled={editBusy || !editing.draft.title.trim()}
-                    >
-                      {editBusy ? "保存中…" : "保存"}
-                    </button>
-                  </div>
-                  <span className="pc-edit-hint">⌘/Ctrl+Enter 保存 · Esc 取消</span>
-                </div>
-              ) : (
-                <>
-                  <span className="pc-node-title" title={node.title}>
-                    {node.title}
-                  </span>
-                  {compact ? null : (
-                    <span className="pc-node-meta">
-                      <i className="pc-node-dot" />
-                      <span className="pc-node-meta-text">{node.meta}</span>
-                    </span>
-                  )}
-                  {node.description && !compact ? (
-                    <span className="pc-node-desc" title={node.description}>
-                      {node.description}
-                    </span>
-                  ) : null}
-                </>
-              )}
-              {/* 运行结果行：单行、可省略；run 为 null 时整段不渲染，卡片高度与从前一致 */}
-              {run ? (
-                <span className="pc-node-run" title={runTitle}>
-                  <i className={`pc-run-dot is-${runToneClass}`} aria-hidden="true" />
-                  {run.tokens != null ? <span className="pc-run-tok">{shortTokens(run.tokens)}</span> : null}
-                  {run.ms != null ? <span className="pc-run-ms">{shortMs(run.ms)}</span> : null}
-                  {run.artifact ? (
-                    <span className="pc-run-art">
-                      <Icon name="file" size={10} />
-                      <span className="pc-run-art-text" title={run.artifact}>
-                        {run.artifact}
-                      </span>
-                    </span>
-                  ) : null}
-                  {run.note ? (
-                    <span className="pc-run-note" title={run.note}>
-                      {run.note}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-              <span className="pc-port is-in" aria-hidden="true" />
-              <span className="pc-port is-out" aria-hidden="true" />
-              {node.open && !compact && node.tasks?.length && !isEditing ? (
-                <span
-                  className="pc-node-tasks"
-                  onPointerDown={(event) => event.stopPropagation()}
-                >
-                  {node.tasks.slice(0, MAX_NODE_TASKS).map((task) => (
-                    <button
-                      key={task.uid}
-                      type="button"
-                      className="pc-node-task"
-                      title={task.title}
-                      onClick={() => onTaskOpen?.(task.uid)}
-                    >
-                      <span className="pc-node-task-id">
-                        <i className="pc-node-task-dot" />
-                        {task.uid}
-                      </span>
-                      <span className="pc-node-task-sub">
-                        {task.version ? `v${task.version}` : "未建档"}
-                      </span>
-                    </button>
-                  ))}
-                  {/* 超过 8 条只报个总数：只读、不进 Tab 顺序、点不动 */}
-                  {node.tasks.length > MAX_NODE_TASKS ? (
-                    <span
-                      className="pc-node-task-more"
-                      aria-hidden="true"
-                      title={`还有 ${node.tasks.length - MAX_NODE_TASKS} 条任务`}
-                    >
-                      +{node.tasks.length - MAX_NODE_TASKS}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-              {readonly || isEditing ? null : (
-                <>
-                  <span
-                    data-handle="out"
-                    className="pc-handle is-out"
-                    onPointerDown={(event) => onHandleDown(event, node.uid, "out")}
-                    title="从右侧拉出新连线（拖到目标节点）"
-                  />
-                  <span
-                    data-handle="in"
-                    className="pc-handle is-in"
-                    onPointerDown={(event) => onHandleDown(event, node.uid, "in")}
-                    title="从左侧接入：拖到上游节点，建立 上游 → 本节点"
-                  />
-                </>
-              )}
-            </div>
-          );
-        })}
+        {nodes.map((node) => (
+          <PlanNodeCard
+            key={node.uid}
+            node={node}
+            point={positionOf(node.uid)}
+            selected={selSet.includes(node.uid)}
+            primary={selected === node.uid}
+            editing={editing}
+            linkTarget={link?.over === node.uid}
+            compact={compact}
+            readonly={readonly}
+            editBusy={editBusy}
+            runNodes={runNodes}
+            nodeTypes={nodeTypes}
+            roles={roles}
+            onPointerDown={onNodeDown}
+            onContextMenu={onNodeContextMenu}
+            onEnterEdit={beginEdit}
+            onSelect={onSelect}
+            onHandleDown={onHandleDown}
+            onTaskOpen={onTaskOpen}
+            onDraftChange={patchDraft}
+            onCommit={commitEdit}
+            onCancel={cancelEdit}
+            registerRef={registerNodeRef}
+          />
+        ))}
       </div>
 
       {menu ? (
