@@ -1,0 +1,14 @@
+# 结构审计的已知例外
+#
+# 格式：路径 | 上限行数 | 理由 | 复核日期
+#   - 路径：相对仓库根，POSIX 分隔符
+#   - 上限行数：这个文件当前允许的最大行数（只许往下调，不许往上调；要调高请在 PR 里说明）
+#   - 理由：为什么现在降不下来，一句话讲清"卡在哪"
+#   - 复核日期：过期即失败（`exception-expired`），过期后要么拆掉、要么续期并重写理由
+#
+# 这份表不是免死金牌：`tools/structure_audit.py --strict` 会把它报成 WARN 而不是 PASS，
+# 数字永远在输出里。目标是让门一直开着，同时把欠账写在明面上。
+#
+# 当前阈值（pyproject.toml 的 [tool.amworkflow.structure]）：max_file_lines = 600
+
+frontend/src/pages/PlanPage.tsx | 1790 | 剩余体量是 29 个父层回调（431 行，多数直接调 api）+ 11 个 mutation（107 行）+ 326 行 JSX；再降需要放开"pages/plan 子文件不得出现 api."这条红线并重排 mutation 的 onSuccess 顺序，属下一批 | 2027-03-01

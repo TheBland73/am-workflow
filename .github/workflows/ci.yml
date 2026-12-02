@@ -11,7 +11,9 @@ concurrency:
 
 jobs:
   # 结构门禁：把「不混乱」变成数字。P0~P1 期间只报告不拦截，
-  # 待大文件拆分完成（P2 之后）改为 `--strict`。
+  # 结构审计已进硬门（W2b）：超阈值即红。
+  # 暂时降不下来的文件走 `specs/structure-exceptions.txt` 的显式例外（报 WARN、带复核日期，
+  # 过期即失败），所以门可以一直开着，而不是"因为过不去就把门关掉"。
   structure:
     runs-on: ubuntu-latest
     steps:
@@ -20,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: 结构审计
-        run: python tools/structure_audit.py
+        run: python tools/structure_audit.py --strict
 
   # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
   # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。

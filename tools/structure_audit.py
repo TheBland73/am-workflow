@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import subprocess
 import sys
 import tomllib
@@ -94,19 +95,77 @@ def check_top_level(th: dict) -> list[Finding]:
     return [Finding("FAIL", "top-level", f"{len(dirs)} 个目录 > 上限 {limit}：{', '.join(dirs)}")]
 
 
+def load_exceptions() -> dict[str, dict]:
+    """读 `specs/structure-exceptions.txt` 里的已知例外。
+
+    格式（`#` 开头是注释，`|` 分隔）：
+        路径 | 上限行数 | 理由 | 复核日期 YYYY-MM-DD
+
+    为什么要有这个文件：`--strict` 一旦打开，任何一个暂时降不下来的文件都会把门堵死，
+    于是门就会被关掉。显式的例外表让门可以一直开着，同时把"欠账"和"谁在什么时候复核"
+    写在明面上——过期的例外直接算失败，不能靠遗忘混过去。
+    """
+    path = ROOT / "specs" / "structure-exceptions.txt"
+    if not path.is_file():
+        return {}
+    out: dict[str, dict] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 4:
+            continue
+        rel, limit, reason, review_by = parts[0], parts[1], parts[2], parts[3]
+        out[rel] = {"limit": int(limit), "reason": reason, "review_by": review_by}
+    return out
+
+
 def check_big_files(th: dict) -> list[Finding]:
     out: list[Finding] = []
+    exceptions = load_exceptions()
+    today = datetime.date.today().isoformat()
     for base in CODE_ROOTS:
         for path in walk(base):
             if path.suffix not in {".py", ".ts", ".tsx", ".css", ".mjs"}:
                 continue
             lines = count_lines(path)
             rel = path.relative_to(ROOT).as_posix()
-            if lines > th["max_file_lines"]:
-                out.append(Finding("FAIL", "file-lines", f"{rel}  {lines} 行"))
             if path.stat().st_size > th["max_file_bytes"]:
                 out.append(Finding("WARN", "file-bytes", f"{rel}  {path.stat().st_size // 1024} KB"))
-    return out or [Finding("PASS", "file-lines", f"无文件超过 {th['max_file_lines']} 行")]
+            if lines <= th["max_file_lines"]:
+                continue
+            exc = exceptions.get(rel)
+            if exc is None:
+                out.append(Finding("FAIL", "file-lines", f"{rel}  {lines} 行"))
+            elif exc["review_by"] < today:
+                out.append(
+                    Finding(
+                        "FAIL",
+                        "exception-expired",
+                        f"{rel}  {lines} 行，例外已于 {exc['review_by']} 过期（理由：{exc['reason']}）",
+                    )
+                )
+            elif lines > exc["limit"]:
+                out.append(
+                    Finding(
+                        "FAIL",
+                        "exception-overflow",
+                        f"{rel}  {lines} 行 > 例外上限 {exc['limit']}（理由：{exc['reason']}）",
+                    )
+                )
+            else:
+                out.append(
+                    Finding(
+                        "WARN",
+                        "exception",
+                        f"{rel}  {lines} 行（例外，上限 {exc['limit']}，{exc['review_by']} 前复核）",
+                    )
+                )
+    if not any(f.level == "FAIL" for f in out):
+        if not any(f.rule in {"exception", "file-bytes"} for f in out):
+            out.append(Finding("PASS", "file-lines", f"无文件超过 {th['max_file_lines']} 行"))
+    return out
 
 
 def check_forbidden_dirs(th: dict) -> list[Finding]:
