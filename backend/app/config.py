@@ -43,6 +43,8 @@ class Settings:
         self.default_budget_tokens = int(os.environ.get("AM_RUN_BUDGET_TOKENS", "1200000"))
         self.stream_tokens = os.environ.get("AM_STREAM_TOKENS", "1") != "0"
         self.memory_extract = os.environ.get("AM_MEMORY_EXTRACT", "1") != "0"
+        # 返工轮数的运维上限：节点 config 的 max_rounds 只能往下调，不能突破它。
+        # 人显式放行的 extra_round 不受限（那是人的决定，不是配置默认值）。
         self.max_rework_rounds = int(os.environ.get("AM_MAX_REWORK_ROUNDS", "3"))
         self.secret_key_file = self.data_dir / "secret.key"
         self.secret_key_env = os.environ.get("AM_SECRET_KEY")
