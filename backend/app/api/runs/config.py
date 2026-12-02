@@ -8,12 +8,11 @@ from app.api.schemas import RunConfigPatch
 from app.conversation.policy import reset_policy_cache
 from app.db.base import session_scope
 from app.db.models import (
-    AgentTemplate,
     Run,
 )
 from app.engine.params import apply_run_config, run_of, validate_run_config
+from app.engine.roster import roster_errors
 from app.engine.templates import (
-    role_suits_meeting,
     workflow_definition,
 )
 
@@ -24,41 +23,14 @@ from .common import (
     router,
 )
 
-_ROSTER_MEETINGS = {"participants": "discussion", "reviewers": "review"}
-
-
-_MEETING_LABELS = {"discussion": "讨论", "review": "评审"}
-
 
 def _roster_errors(config: dict) -> list[str]:
-    """名单里点名的角色必须存在，并且适合这一组对应的会议（参会者→讨论、评审者→评审）。
+    """名单校验：实现已搬到 `backend/app/engine/roster.py`（W3-2 下沉的配套）。
 
-    结构不合法时交给 validate_rosters，这里不再二次崩溃。
+    保留这个名字与本模块的再导出，因为 `backend/app/api/group_meetings/create.py:83`
+    与 `backend/app/api/runs/__init__.py:38` 都以 `_roster_errors` 引用它。
     """
-    rosters = config.get("rosters")
-    if not isinstance(rosters, dict):
-        return []
-    wanted = [key for group in rosters.values() if isinstance(group, dict)
-              for key in (group.get("role_keys") if isinstance(group.get("role_keys"), list) else [])
-              if isinstance(key, str) and key]
-    if not wanted:
-        return []
-    with session_scope() as s:
-        metas = {row[0]: (row[1] or {}) for row in
-                 s.query(AgentTemplate.role_key, AgentTemplate.meta_json)
-                 .filter(AgentTemplate.role_key.in_(wanted)).all()}
-    errors = [f"角色模板不存在：{key}" for key in wanted if key not in metas]
-    for group, meeting in _ROSTER_MEETINGS.items():
-        item = rosters.get(group)
-        keys = item.get("role_keys") if isinstance(item, dict) else None
-        if not (isinstance(keys, list) and keys):
-            continue
-        for key in keys:
-            if not isinstance(key, str) or not key or key not in metas:
-                continue                       # 不存在已单独报告
-            if not role_suits_meeting({"meta": metas[key]}, meeting):
-                errors.append(f"不适合参加{_MEETING_LABELS[meeting]}会议：{key}")
-    return errors
+    return roster_errors(config)
 
 
 @router.get("/templates/{template_key}")
