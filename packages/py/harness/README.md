@@ -25,10 +25,16 @@
 
 ```
 am_harness/
-├─ registry.py     按名字取实现（AM_HARNESS=legacy|langgraph）
-├─ legacy.py       包装 app.engine.runners.execute_node（行为逐字等价）
-└─ langgraph.py    LangGraph 实现（逐节点 + 门挂起；可选依赖，缺包即抛错）
+├─ registry.py        按名字取实现（AM_HARNESS=legacy|langgraph）
+├─ legacy.py          包装 app.engine.runners.execute_node（行为逐字等价）
+├─ langgraph.py       LangGraph 实现（逐节点 + 门挂起；可选依赖，缺包即抛错）
+└─ langgraph_graph.py 图执行层（GraphSpec → DAG；super-step 并发 + 失败即止）
 ```
+
+`langgraph_graph.py` 只做调度：前向边（`flow`/`parallel`/`join`）算依赖，`dispatch` 用
+`Send` 把同一批可跑的节点扇出成一个 super-step，`work` 跑单点后回灌状态；任一节点
+`failed`/`cancelled` 就停止派发。`rework`/`reject`/`approve` 不参与排序（返工由门与失败
+回流决定）。重试退避、预算、门挂起、落库仍留在旧内核，不在这层。
 
 ## 为什么先做这一层
 
