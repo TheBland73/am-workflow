@@ -56,13 +56,14 @@ docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 
 阶段之间不是流水线：P1 与 P3 可并行，因为它们碰的文件不重叠。**P5 必须在最后**，理由见 ADR 0002 的"接 LangGraph 之前必须满足"。
 
-## 5. 现状度量（基线 `8451ba5`）
+## 5. 现状度量（基线 `1d7ffa2`）
 
-- 结构审计：**5 项失败 / 0 项警告 / 2 项通过**。通过的两项是"无垃圾桶目录"与"无膨胀 util"，说明**问题不在命名口味，而在文件体量与目录分层**。
-- 失败构成：1 项顶层目录过多（11 > 9）、4 项单文件超过 600 行（**后端、样式层与运行页已清零**，剩余全是前端页面/组件 `.tsx`）：`frontend/src/pages/PlanPage.tsx` 3493、`frontend/src/pages/ProvidersPage.tsx` 1655、`frontend/src/pages/GroupPage.tsx` 1624、`frontend/src/ui/mac/graph/plan-canvas.tsx` 1446。`frontend/src/pages/RunPage.tsx` 1311 → 552 已拆成 `pages/run/` 下 6 个文件。
-- 代码量：后端 127 个 py（含 62 个测试文件）、前端 51 个 ts/tsx、模板 2 份。
+- 结构审计：**2 项失败 / 0 项警告 / 3 项通过**。通过的三项是"顶层目录数"（8 个入库目录）、"无垃圾桶目录"、"无膨胀 util"，说明**问题已收敛到两个前端组件的体量**，不再是命名或分层问题。
+- 失败构成：2 项单文件超过 600 行，全是前端组件：`frontend/src/pages/PlanPage.tsx` 3101、`frontend/src/ui/mac/graph/plan-canvas.tsx` 1428。后端、样式层、API 层、其余页面都已清零（`ProvidersPage` 1655 → 565、`GroupPage` 1624 → 598、`RunPage` 1311 → 546、`TemplatesPage` 836 → 409 等，见 [02-执行方案.md](02-执行方案.md) §3）。
+- 代码量：后端 245 个 py（含 65 个测试文件）、前端 108 个 ts/tsx、模板 2 份。
 - 测试：881 passed / 0 failed / 约 5 分。5 个基线自带的失败已于 `eb257cb` 修掉（4 个 `tests/test_analytics.py` 的契约断言补 `paused`、1 个 `tests/test_plan_compile.py:311` 是 `_GRAPH_LOCKED` 常量漏了 `committed` 的真回归）。
-- 已知命名撞车（P1 要消除）：~~`app/models/`（LLM 接入）vs `app/db/models.py`（ORM）~~（已消除，`app/llm/`）；~~`app/tools/`（Agent 工具）vs 根 `tools/`（启动器）~~（已消除，`app/toolkit/`）；~~`app/engine/roles/`（运行期角色）vs `app/agents/templates/roles.py`（提示词种子）~~（已消除，统一在 `app/engine/roles/`，种子是 `seed.py`）。
+- 三条守卫已在 CI：OpenAPI 快照（`specs/openapi.json`，112 path）、用例计数（≥ 881）、CSS 前缀白名单（10 个前缀）。
+- 已知命名撞车（P1 已全部消除）：~~`app/models/`（LLM 接入）vs `app/db/models.py`（ORM）~~（已消除，`app/llm/`）；~~`app/tools/`（Agent 工具）vs 根 `tools/`（启动器）~~（已消除，`app/toolkit/`）；~~`app/engine/roles/`（运行期角色）vs `app/agents/templates/roles.py`（提示词种子）~~（已消除，统一在 `app/engine/roles/`，种子是 `seed.py`）。
 
 ## 6. 执行纪律
 
