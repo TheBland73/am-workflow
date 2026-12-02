@@ -1,0 +1,373 @@
+{
+  "path_count": 112,
+  "paths": {
+    "/api/agent-templates": [
+      "get",
+      "post"
+    ],
+    "/api/agent-templates/{template_id}": [
+      "delete",
+      "patch"
+    ],
+    "/api/analytics/failed-runs": [
+      "get"
+    ],
+    "/api/analytics/overview": [
+      "get"
+    ],
+    "/api/analytics/recent-runs": [
+      "get"
+    ],
+    "/api/analytics/status-distribution": [
+      "get"
+    ],
+    "/api/analytics/trends": [
+      "get"
+    ],
+    "/api/analytics/usage": [
+      "get"
+    ],
+    "/api/events/{event_id}": [
+      "get"
+    ],
+    "/api/gates": [
+      "get"
+    ],
+    "/api/gates/{gate_id}": [
+      "get"
+    ],
+    "/api/gates/{gate_id}/approve": [
+      "post"
+    ],
+    "/api/gates/{gate_id}/delegate": [
+      "post"
+    ],
+    "/api/gates/{gate_id}/reject": [
+      "post"
+    ],
+    "/api/group-meetings": [
+      "get",
+      "post"
+    ],
+    "/api/group-meetings/{run_id}": [
+      "delete",
+      "get"
+    ],
+    "/api/group-meetings/{run_id}/plan": [
+      "post"
+    ],
+    "/api/group-meetings/{run_id}/records/export": [
+      "post"
+    ],
+    "/api/group-meetings/{run_id}/records/{name}": [
+      "get"
+    ],
+    "/api/group-meetings/{run_id}/storage": [
+      "get"
+    ],
+    "/api/group-meetings/{run_id}/turns": [
+      "get"
+    ],
+    "/api/health": [
+      "get"
+    ],
+    "/api/meetings": [
+      "get"
+    ],
+    "/api/memories": [
+      "get"
+    ],
+    "/api/memories/{memory_id}": [
+      "patch"
+    ],
+    "/api/models": [
+      "get",
+      "post"
+    ],
+    "/api/models/{model_id}": [
+      "delete",
+      "patch"
+    ],
+    "/api/node-types": [
+      "get",
+      "post"
+    ],
+    "/api/node-types/palette": [
+      "get"
+    ],
+    "/api/node-types/{type_key}": [
+      "delete",
+      "get",
+      "patch"
+    ],
+    "/api/nodes/{node_id}": [
+      "get"
+    ],
+    "/api/nodes/{node_id}/feedback": [
+      "post"
+    ],
+    "/api/nodes/{node_id}/reset": [
+      "post"
+    ],
+    "/api/nodes/{node_id}/retry": [
+      "post"
+    ],
+    "/api/nodes/{node_id}/skip": [
+      "post"
+    ],
+    "/api/plans": [
+      "get",
+      "post"
+    ],
+    "/api/plans/{plan_id}": [
+      "delete",
+      "get"
+    ],
+    "/api/plans/{plan_id}/activity": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/archive": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/cancel": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/commit": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/compile": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/deps": [
+      "delete",
+      "post"
+    ],
+    "/api/plans/{plan_id}/edges": [
+      "delete",
+      "get",
+      "post"
+    ],
+    "/api/plans/{plan_id}/events": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/generate": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/layout": [
+      "patch"
+    ],
+    "/api/plans/{plan_id}/nodes": [
+      "get",
+      "post"
+    ],
+    "/api/plans/{plan_id}/nodes/{node_uid}": [
+      "delete",
+      "patch"
+    ],
+    "/api/plans/{plan_id}/phases": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/restore/{version}": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/roles/{node_uid}": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/snapshots": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/snapshots/{version}": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/tasks": [
+      "post"
+    ],
+    "/api/plans/{plan_id}/tasks/{task_uid}": [
+      "delete",
+      "patch"
+    ],
+    "/api/plans/{plan_id}/tasks/{task_uid}/versions": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/tasks/{task_uid}/versions/{version}": [
+      "get"
+    ],
+    "/api/plans/{plan_id}/validate": [
+      "post"
+    ],
+    "/api/presets": [
+      "get"
+    ],
+    "/api/providers": [
+      "get",
+      "post"
+    ],
+    "/api/providers/{provider_id}": [
+      "delete",
+      "patch"
+    ],
+    "/api/providers/{provider_id}/models": [
+      "get"
+    ],
+    "/api/providers/{provider_id}/models/import": [
+      "post"
+    ],
+    "/api/providers/{provider_id}/test": [
+      "post"
+    ],
+    "/api/roles": [
+      "get"
+    ],
+    "/api/roles/{role_key}": [
+      "get"
+    ],
+    "/api/runs": [
+      "get",
+      "post"
+    ],
+    "/api/runs/{run_id}": [
+      "get"
+    ],
+    "/api/runs/{run_id}/artifacts": [
+      "get"
+    ],
+    "/api/runs/{run_id}/artifacts/{kind}": [
+      "get",
+      "patch"
+    ],
+    "/api/runs/{run_id}/config": [
+      "get",
+      "patch"
+    ],
+    "/api/runs/{run_id}/events": [
+      "get",
+      "post"
+    ],
+    "/api/runs/{run_id}/events/history": [
+      "get"
+    ],
+    "/api/runs/{run_id}/materials": [
+      "get",
+      "post"
+    ],
+    "/api/runs/{run_id}/materials/{name}": [
+      "get"
+    ],
+    "/api/runs/{run_id}/meetings": [
+      "get"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}": [
+      "get"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/decision-points/{point_id}": [
+      "patch"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/intervene": [
+      "post"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/issues/{issue_id}": [
+      "patch"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/minutes": [
+      "get"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/participants": [
+      "put"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/turns": [
+      "get"
+    ],
+    "/api/runs/{run_id}/metrics": [
+      "get"
+    ],
+    "/api/runs/{run_id}/pause": [
+      "post"
+    ],
+    "/api/runs/{run_id}/resume": [
+      "post"
+    ],
+    "/api/runs/{run_id}/review": [
+      "get"
+    ],
+    "/api/runs/{run_id}/review/rework": [
+      "post"
+    ],
+    "/api/runs/{run_id}/roles/{node_key}": [
+      "get",
+      "patch"
+    ],
+    "/api/runs/{run_id}/stop": [
+      "post"
+    ],
+    "/api/runs/{run_id}/tasks": [
+      "get",
+      "post"
+    ],
+    "/api/runs/{run_id}/tasks/{task_uid}": [
+      "delete",
+      "patch"
+    ],
+    "/api/storage": [
+      "get",
+      "put"
+    ],
+    "/api/storage/reset": [
+      "post"
+    ],
+    "/api/storage/reveal": [
+      "post"
+    ],
+    "/api/team/candidates": [
+      "get"
+    ],
+    "/api/team/configs": [
+      "get",
+      "post"
+    ],
+    "/api/team/configs/{team_id}": [
+      "delete",
+      "get",
+      "patch"
+    ],
+    "/api/team/configs/{team_id}/apply": [
+      "post"
+    ],
+    "/api/team/configs/{team_id}/assignments": [
+      "put"
+    ],
+    "/api/team/configs/{team_id}/assignments/{assignment_id}": [
+      "delete"
+    ],
+    "/api/team/configs/{team_id}/copy-from": [
+      "post"
+    ],
+    "/api/team/configs/{team_id}/family-defaults": [
+      "put"
+    ],
+    "/api/team/configs/{team_id}/heterogeneity": [
+      "get"
+    ],
+    "/api/team/configs/{team_id}/instantiate": [
+      "post"
+    ],
+    "/api/team/plan/{plan_id}": [
+      "get"
+    ],
+    "/api/team/summaries": [
+      "get"
+    ],
+    "/api/templates/{template_key}": [
+      "get"
+    ],
+    "/api/workflows": [
+      "get"
+    ],
+    "/api/workflows/{template_key}": [
+      "get",
+      "put"
+    ],
+    "/api/workflows/{template_key}/validate": [
+      "post"
+    ]
+  }
+}
