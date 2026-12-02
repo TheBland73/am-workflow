@@ -27,7 +27,7 @@
 am_harness/
 ├─ registry.py     按名字取实现（AM_HARNESS=legacy|langgraph）
 ├─ legacy.py       包装 app.engine.runners.execute_node（行为逐字等价）
-└─ langgraph.py    P5 预留桩，显式抛错而不是静默返回空
+└─ langgraph.py    LangGraph 实现（逐节点 + 门挂起；可选依赖，缺包即抛错）
 ```
 
 ## 为什么先做这一层
@@ -44,5 +44,6 @@ am_harness/
 python -c "from am_harness import get_harness; h=get_harness('legacy'); print(h.name)"
 ```
 
-`get_harness('langgraph')` 应当抛 `HarnessError` 并给出待办清单——这是**预期行为**，
+装了 `langgraph` 后 `get_harness('langgraph')` 能构造出实例，但没注入 `node_impl` 时
+执行会抛 `HarnessError`（不静默返回空结果）——这是**预期行为**，
 不是 bug：预留接口的验收标准就是「调用即明确失败，而不是静默成功」。

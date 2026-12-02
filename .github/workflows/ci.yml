@@ -62,6 +62,25 @@ jobs:
         run: |
           python -c "from am_harness import get_harness; print(get_harness('legacy').name)"
 
+  # LangGraphHarness 的行为用例：只有这个 job 装 langgraph（可选依赖，见
+  # packages/py/harness/requirements-langgraph.txt）。backend 运行时不需要它，
+  # contracts job 也不装它，免得第三方图框架拖慢主链路。
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 安装（含 langgraph）
+        run: |
+          python -m pip install -U pip
+          python -m pip install -r packages/py/harness/requirements-langgraph.txt pytest
+          python -m pip install -e packages/py/contracts
+          python -m pip install --no-deps -e packages/py/harness
+      - name: 用例
+        run: python -m pytest packages/py/harness/tests -q
+
   backend:
     runs-on: ubuntu-latest
     steps:
