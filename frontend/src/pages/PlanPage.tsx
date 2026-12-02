@@ -4,48 +4,14 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, subscribePlan } from "../api/client";
-import type {
-  PlanActivityItem,
-  PlanEdgeKind,
-  PlanEdges,
-  PlanNodes,
-  PlanPhase,
-  PlanSnapshot,
-  PlanStatus,
-  PlanTask,
-  PlanTaskVersion,
-  PlanTaskVersionDetail,
-  PlanValidationError,
-  TaskEffort,
-  TaskPriority,
-  TaskRole,
-  TeamAssignment,
-} from "../api/types";
+import type { PlanEdgeKind, PlanEdges, PlanNodes, PlanSnapshot, PlanTask, PlanTaskVersion, PlanValidationError, TeamAssignment } from "../api/types";
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
-import {
-  Btn, Chip, Dot, Empty, IconButton, KV, PageHeader, Seg, Tabs,
-} from "../ui/mac/kit";
+import { Empty } from "../ui/mac/kit";
 import { Icon } from "../ui/mac/icons";
-import {
-  absTime,
-  relTime,
-  nodeStatusTone,
-  phaseLabel,
-  statusTone,
-  STATUS_LABEL as RUN_STATUS_LABEL,
-  type Tone,
-} from "../ui/mac/run-format";
-import {
-  EDGE_KINDS,
-  EDGE_LOOK,
-  PlanCanvas,
-  type CanvasEdge,
-  type CanvasNode,
-  type NodeEditPatch,
-  type Point,
-} from "../ui/mac/graph/plan-canvas";
-import { FAMILY_ORDER, FAMILY_STYLE, nodeFamily, type NodeFamily } from "../ui/mac/graph/node-visual";
+import { nodeStatusTone, type Tone } from "../ui/mac/run-format";
+import { type CanvasEdge, type CanvasNode, type NodeEditPatch, type Point } from "../ui/mac/graph/plan-canvas";
+import { FAMILY_ORDER, nodeFamily, type NodeFamily } from "../ui/mac/graph/node-visual";
 import {
   stageEdges as buildStageEdges,
   stageKeyOf,
@@ -53,25 +19,36 @@ import {
   type MemberTone,
   type StageCell,
 } from "../ui/mac/graph/stage-view";
-import { TaskMark } from "../ui/mac/plan-mark";
-import { RolePanel } from "../ui/mac/role-panel";
-import { NodeTypePicker } from "../ui/mac/node-type-picker";
-import { SnapshotPicker } from "../ui/mac/snapshot-picker";
-import { PlanTeamPanel } from "../ui/mac/team/plan-team-panel";
 import { RunNodeInspector } from "../ui/mac/run-node-inspector";
 import type { RunNodeBadge } from "../ui/mac/graph/plan-canvas";
-import { clamp, readSize, writeSize, SplitHandle } from "../ui/mac/split";
+import { clamp, readSize, writeSize } from "../ui/mac/split";
+import { ROLE_LABEL, savedLayout, withLayoutStamp } from "./plan/format";
+import { type ColumnTask, type PlanTab, buildColumns } from "./plan/columns";
+import { type SheetKind } from "./plan/sheet";
+import { type Draft, draftOf } from "./plan/version";
+import type { Note } from "./plan/note";
+import { MissingPlanId, PlanFailed, PlanLoading } from "./plan/early";
+import { PlanPageHeader } from "./plan/header";
+import { PlanRunBars } from "./plan/run-bars";
+import { PlanRail } from "./plan/rail";
+import { PlanViewBar } from "./plan/view-bar";
+import { TasksTab } from "./plan/tasks-tab";
+import { FlowTab } from "./plan/flow-tab";
+import { GraphTab } from "./plan/graph-tab";
+import { PlanDock } from "./plan/plan-dock";
+import { SourceSheet } from "./plan/source-sheet";
+import { CommitSheet } from "./plan/commit-sheet";
+import { VersionSheet } from "./plan/version-sheet";
+import { NodeSheet } from "./plan/node-sheet";
+import { TaskSheet } from "./plan/task-sheet";
+import { PlanFoot, planStatusLine } from "./plan/foot";
+/* 团队面板排在 plan/* 之后引入：它带来的 team.css 要落在节点选择器/角色面板之后。 */
+import { PlanTeamPanel } from "../ui/mac/team/plan-team-panel";
+/* 页面样式放在最后引入：CSS 产物按模块首次求值顺序拼接，本页的 plan.css /
+   plan-canvas.css 原本就在 RolePanel / NodeTypePicker / 团队面板之后，
+   顺序保持原位才能让 index-*.css 逐字节不变（构建出的哈希已对账）。 */
 import "../ui/mac/plan.css";
 import "../ui/mac/graph/plan-canvas.css";
-import {
-  EFFORTS, EFFORT_LABEL, KIND_LABEL, PLAN_TONE, PRIORITIES, ROLE_LABEL, ROLES,
-  SOURCE_LABEL, STATUS_LABEL, authorLabel, normalizeLines, planTone, savedLayout, stamp,
-  withLayoutStamp,
-} from "./plan/format";
-import { type ColumnTask, type PlanTab, buildColumns } from "./plan/columns";
-import { Sheet, type SheetKind } from "./plan/sheet";
-import { type Draft, VersionBadge, VersionDetail, draftOf } from "./plan/version";
-import type { Note } from "./plan/note";
 
 /* ------------------------------------------------------------------ */
 /* page                                                                */
@@ -500,7 +477,6 @@ export default function PlanPage() {
     }
     return out;
   }, [runNodeOf, overlayQuery.data]);
-
 
   /* 编译后的计划图：边自带 kind（flow / parallel / join / rework / reject / approve），
      端点用 node_uid 指代，加 `node:` 前缀才是画布 uid。 */
@@ -1397,97 +1373,130 @@ export default function PlanPage() {
     setTeamPanelOpen(false);
     setAssignUid(null);
   }
-
   /* ---------- early states ---------- */
 
+  /* 没 planId：直接给退出按钮，不渲染页面骨架（原来整页 clone 一份大箭头函数） */
   if (!planId) {
-    return (
-      <Shell>
-        <PageHeader eyebrow="计划" title="缺少计划 ID" sub="地址里没有 /plans/:planId" />
-        <div className="mc-plan-body">
-          <div className="mc-plan-left">
-            <div className="mc-plan-sec">
-              <Empty
-                icon="plans"
-                title="没有可打开的计划"
-                hint="从计划列表进入，或检查地址栏。"
-                action={<Btn onClick={() => navigate("/plans")}>返回计划列表</Btn>}
-              />
-            </div>
-          </div>
-        </div>
-        <div className="mc-plan-foot"><span>缺少计划 ID</span></div>
-      </Shell>
-    );
+    return <MissingPlanId onBack={() => navigate("/plans")} />;
   }
 
+  /* 首屏：只有一个加载态，不画空壳骨架，避免 15 个 query 各自闪一次 */
   if (planQuery.isPending || (!detail && planQuery.isFetching)) {
+    return <PlanLoading onRetry={() => void planQuery.refetch()} />;
+  }
+
+  /* 加载失败或数据缺一块：ERROR + 重试 / 返回，不再往下渲染 */
+  if (planQuery.isError || !plan || !detail) {
     return (
-      <Shell>
-        <PageHeader
-          title="加载计划…"
-          facts={<span>读取任务与快照</span>}
-          right={<IconButton icon="refresh" label="刷新" onClick={() => void planQuery.refetch()} />}
-        />
-        <div className="mc-plan-body">
-          <div className="mc-plan-left">
-            <div className="mc-plan-skel">
-              {[0, 1, 2, 3, 4, 5].map((row) => (
-                <div className="mc-plan-skel-row" key={row}>
-                  <span className="mc-skel mc-skel-h10" />
-                  <span className="mc-skel mc-skel-h10" />
-                  <span className="mc-skel mc-skel-h10" />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="mc-plan-foot"><span>读取中…</span></div>
-      </Shell>
+      <PlanFailed
+        planId={planId}
+        message={planQuery.error instanceof Error ? planQuery.error.message : "计划加载失败"}
+        onRetry={() => void planQuery.refetch()}
+        onBack={() => navigate("/plans")}
+      />
     );
   }
 
-  if (planQuery.isError || !plan || !detail) {
-    const message = planQuery.error instanceof Error ? planQuery.error.message : "计划加载失败";
-    return (
-      <Shell>
-        <PageHeader
-          title="计划加载失败"
-          facts={<span>GET /plans/{planId}</span>}
-          right={<IconButton icon="back" label="返回计划列表" onClick={() => navigate("/plans")} />}
-        />
-        <div className="mc-plan-body">
-          <div className="mc-plan-left">
-            <div className="mc-plan-sec">
-              <div className="mc-plan-errbar">
-                <Icon name="alert" size={13} />
-                <span><b>错误</b>{message}</span>
-              </div>
-              <div className="mc-plan-insp-actions">
-                <Btn primary onClick={() => void planQuery.refetch()}>重试</Btn>
-                <Btn onClick={() => navigate("/plans")}>返回列表</Btn>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="mc-plan-foot"><span>请求失败</span></div>
-      </Shell>
+  /* ---------- 区块回调 ---------- */
+
+  /* 各区块只拿 props；状态、mutation、副作用全留在这里，缩放下沉只是把
+     内联闭包搬成了具名函数，调用顺序与原先逐条一致。 */
+
+  function handleRailResize(delta: number) {
+    setRailW((current) => {
+      const next = clamp(current + delta, 220, 520);
+      writeSize("am.plan.railW", next);
+      return next;
+    });
+  }
+
+  function handleLowerResize(delta: number) {
+    setLowerH((current) => {
+      const next = clamp((current || 260) - delta, 160, 720);
+      writeSize("am.plan.lowerH", next);
+      return next;
+    });
+  }
+
+  function handleTogglePhase(key: string) {
+    setClosedPhases((current) =>
+      current.includes(key)
+        ? current.filter((item) => item !== key)
+        : [...current, key],
     );
+  }
+
+  function handleStageSelect(uid: string | null) {
+    setStageSel(uid);
+    const key = uid ? stageKeyOf(uid) : null;
+    if (key) setClosedPhases((current) => current.filter((item) => item !== key));
+  }
+
+  function handleToggleKind(kind: PlanEdgeKind) {
+    setHiddenKinds((current) =>
+      current.includes(kind)
+        ? current.filter((item) => item !== kind)
+        : [...current, kind],
+    );
+  }
+
+  function handleNodeSelect(uid: string | null) {
+    if (readOnly) return;
+    if (!uid) {
+      setSelectedUid(null);
+      setInspectUid(null);
+      if (sheet === "node") setSheet("none");
+      closeAssign();
+      return;
+    }
+    /* 画布里 Shift 多选后点中的那张卡就是主选中：右侧详情跟它走 */
+    setSelectedUid(uid);
+    if (sheet === "node") setSheet("none");
+    /* 运行态：单击节点直接打开运行检视（就是原来的运行页左栏） */
+    if (overlayRunId && uid.startsWith("node:")) {
+      setInspectUid(uid.slice("node:".length));
+    }
+  }
+
+  function handleNodeOpen(uid: string) {
+    if (readOnly) return;
+    /* 点卡片只在它下面展开/收起挂着的任务：配置是 session 级的事，
+       节点不再是配置入口，否则一碰卡片就被面板盖住画布。 */
+    setSelectedUid(uid);
+    if (sheet === "node") setSheet("none");
+    toggleNode(uid);
+  }
+
+  function handleNodeMove(uid: string, point: Point) {
+    const previous = layout[uid];
+    const next = { ...layout, [uid]: point };
+    setLayoutDraft(next);
+    saveLayout.mutate(withLayoutStamp(next));
+    /* 拖动落点也进撤销栈：Ctrl+Z 把这张卡放回原位 */
+    if (previous && (previous.x !== point.x || previous.y !== point.y)) {
+      const before = { x: previous.x, y: previous.y };
+      pushUndo({
+        label: `${uid.replace(/^node:/, "")} 的位置`,
+        run: async () => {
+          const back = { ...layoutRef.current, [uid]: before };
+          setLayoutDraft(back);
+          await api.savePlanLayout(planId, withLayoutStamp(back));
+        },
+      });
+    }
   }
 
   /* ---------- status bar copy ---------- */
 
-  const statusLine = (() => {
-    if (generating) return "生成中，正在接收 PM 输出…";
-    if (empty) return "还没有任务：先点「生成任务」让 PM 拆解设计章节。";
-    if (!snapshot) return "尚无快照：生成完成后会自动落一版。";
-    if (!snapshot.validation.ok) return `校验未通过：${errors.length} 个问题，右侧可跳到对应任务。`;
-    if (plan.status === "committed") return plan.run_id ? "已提交并创建运行。" : "已提交为计划快照。";
-    if (plan.status === "archived") return "已归档，只读。";
-    if (plan.status === "editing") return "编辑中：改动会自动校验。";
-    return "校验通过，可提交计划。";
-  })();
-
+  const statusLine = planStatusLine({
+    generating,
+    empty,
+    hasSnapshot: Boolean(snapshot),
+    validationOk: snapshot?.validation.ok ?? false,
+    errorCount: errors.length,
+    status: plan.status,
+    hasRun: Boolean(plan.run_id),
+  });
   /* 阶段/任务数由画布派生（canvasNodes/stageNodes），页头不再承载库存数字。 */
   /* 进度面板：完成数取「校验通过」的任务（无 run 时这是唯一可核实的完成信号）。 */
   const flatGraphTasks = graphColumns.flatMap((column) => column.tasks);
@@ -1499,304 +1508,88 @@ export default function PlanPage() {
 
   return (
     <Shell>
-      <PageHeader
-        title={plan.product_name || "未命名计划"}
-        facts={(
-          <>
-            <span className="mc-run-status">
-              <Dot tone={PLAN_TONE[plan.status] ?? "idle"} />
-              {STATUS_LABEL[plan.status]}
-            </span>
-            <SnapshotPicker
-              items={snapshotsQuery.data?.items ?? []}
-              current={snapshot?.version ?? 0}
-              viewing={viewing}
-              onSelect={setViewing}
-              onReset={() => setViewing(null)}
-            />
-            <span title={absTime(plan.updated_at)}>更新于 {relTime(plan.updated_at)}</span>
-          </>
-        )}
-        right={(
-          <div className="mc-plan-tools">
-            <IconButton icon="back" label="返回计划列表" onClick={() => navigate("/plans")} />
-            <IconButton
-              icon="refresh"
-              label="刷新"
-              onClick={() => void planQuery.refetch()}
-            />
-            <IconButton icon="file" label="设计来源" onClick={() => setSheet("source")} />
-            <Btn onClick={openTaskSheet} disabled={locked || !selected}>
-              编辑任务
-            </Btn>
-            <Btn onClick={() => void validateNow()} disabled={busy === "validate" || empty}>
-              <Icon name="bolt" size={12} />校验
-            </Btn>
-            {/* 团队配置只有这一个入口：就地打开面板，一次配完当前计划的全部节点 */}
-            <Btn onClick={openPanel}>团队配置</Btn>
-            {generating ? (
-              <Btn onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-                <Icon name="stop" size={12} />取消生成
-              </Btn>
-            ) : !locked ? (
-              <Btn primary={empty} onClick={() => generate.mutate()} disabled={generate.isPending}>
-                <Icon name="bolt" size={12} />{tasks.length > 0 ? "重新生成" : "生成任务"}
-              </Btn>
-            ) : null}
-            {plan.run_id ? (
-              <Btn onClick={() => navigate(`/plans/${planId}?run=${plan.run_id}`)}>
-                <Icon name="play" size={12} />打开运行
-              </Btn>
-            ) : null}
-            {canCommit ? (
-              <Btn primary onClick={openCommit}>
-                <Icon name="check" size={12} />提交计划
-              </Btn>
-            ) : null}
-            {!locked ? (
-              <IconButton
-                icon="trash"
-                label="归档计划"
-                onClick={() => archive.mutate()}
-                disabled={archive.isPending}
-              />
-            ) : null}
-          </div>
-        )}
+      {/* 头部：标题 / 状态胶囊 / 版本切换 / 主按钮组 */}
+      <PlanPageHeader
+        plan={plan}
+        planId={planId}
+        snapshots={snapshotsQuery.data?.items ?? []}
+        snapshotVersion={snapshot?.version ?? 0}
+        viewing={viewing}
+        onViewing={setViewing}
+        onBack={() => navigate("/plans")}
+        onRefresh={() => void planQuery.refetch()}
+        onOpenSource={() => setSheet("source")}
+        onEditTask={openTaskSheet}
+        locked={locked}
+        hasSelection={Boolean(selected)}
+        onValidate={() => void validateNow()}
+        validating={busy === "validate"}
+        empty={empty}
+        onOpenTeam={openPanel}
+        generating={generating}
+        onCancel={() => cancel.mutate()}
+        cancelling={cancel.isPending}
+        onGenerate={() => generate.mutate()}
+        generatingBusy={generate.isPending}
+        taskCount={tasks.length}
+        onOpenRun={() => navigate(`/plans/${planId}?run=${plan.run_id}`)}
+        canCommit={canCommit}
+        onCommit={openCommit}
+        onArchive={() => archive.mutate()}
+        archiving={archive.isPending}
       />
 
-      {readOnly ? (
-        <div className="mc-plan-runbar is-idle">
-          <Icon name="layers" size={12} />
-          <b className="mc-plan-runbar-title">正在查看 v{viewing}</b>
-          <span className="mc-plan-runbar-meta">
-            {snapViewQuery.isLoading
-              ? "载入该版本…"
-              : `${past?.is_valid ? "校验通过" : "未通过校验"} · ${relTime(past?.created_at)} · 按该版章节分组`}
-          </span>
-          <span className="mc-plan-runbar-tools">
-            <button
-              type="button"
-              className="mc-plan-link"
-              onClick={() => setViewing(null)}
-            >
-              返回最新 v{snapshot?.version ?? 0}
-            </button>
-          </span>
-        </div>
-      ) : null}
-
-      {overlayRunId ? (
-        <div className={`mc-plan-runbar is-${overlayRun ? statusTone(overlayRun.status) : "idle"}`}>
-          <Dot tone={overlayRun ? statusTone(overlayRun.status) : "idle"} />
-          <b className="mc-plan-runbar-title">运行 {overlayRunId}</b>
-          <span className="mc-plan-runbar-meta">
-            {overlayRun
-              ? `${RUN_STATUS_LABEL[overlayRun.status]} · ${phaseLabel(overlayRun.current_phase)} · ${
-                  overlayRun.nodes_done ?? 0
-                }/${overlayRun.nodes_total ?? 0} 节点`
-              : overlayQuery.isError
-                ? "运行不存在或已删除"
-                : "载入中…"}
-            {overlayRun?.plan_version ? ` · 来自 v${overlayRun.plan_version}` : " · 非编排产生"}
-          </span>
-          {runRunning ? (
-            <span className="mc-plan-runbar-hint">运行中不能改图，先暂停</span>
-          ) : runPaused ? (
-            <span className="mc-plan-runbar-hint is-ok">已暂停，可以改图</span>
-          ) : null}
-          <span className="mc-plan-runbar-tools">
-            {overlayRun && (runRunning || runPaused) ? (
-              <button
-                type="button"
-                className="mc-plan-link is-strong"
-                disabled={pauseRun.isPending || resumeRun.isPending}
-                onClick={() => (runPaused ? resumeRun.mutate() : pauseRun.mutate())}
-                title={runPaused ? "继续执行剩下的节点" : "在节点边界暂停，改完再继续"}
-              >
-                {pauseRun.isPending || resumeRun.isPending
-                  ? "处理中…"
-                  : runPaused
-                    ? "继续运行"
-                    : "暂停改图"}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="mc-plan-link"
-              onClick={() => navigate(`/plans/${planId}`, { replace: true })}
-            >
-              退出运行态
-            </button>
-          </span>
-        </div>
-      ) : null}
+      <PlanRunBars
+        readOnly={readOnly}
+        viewing={viewing}
+        snapLoading={snapViewQuery.isLoading}
+        past={past}
+        snapshotVersion={snapshot?.version ?? 0}
+        onExitView={() => setViewing(null)}
+        overlayRunId={overlayRunId}
+        overlayRun={overlayRun}
+        overlayError={overlayQuery.isError}
+        runRunning={runRunning}
+        runPaused={runPaused}
+        runBusy={pauseRun.isPending || resumeRun.isPending}
+        onTogglePause={() => (runPaused ? resumeRun.mutate() : pauseRun.mutate())}
+        onExitRun={() => navigate(`/plans/${planId}`, { replace: true })}
+      />
 
       <div className="mc-plan-body">
-        <aside className="mc-plan-rail" style={{ width: railW }}>
-          <div className="mc-plan-rail-head">
-            <div className="mc-plan-rail-headrow">
-              <span className="mc-plan-rail-title">进度</span>
-              <span className={`mc-plan-rail-pct${donePct === 100 ? " is-full" : donePct > 0 ? " is-part" : ""}`}>
-                {donePct}%
-              </span>
-            </div>
-            <div className="mc-plan-rail-track" role="progressbar" aria-valuenow={donePct} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${donePct}%` }} />
-            </div>
-            <div className="mc-plan-rail-meta">
-              {doneCount} / {tasks.length} 任务
-            </div>
-          </div>
-
-          {empty ? (
-            <div className="mc-plan-rail-empty">
-              <Empty icon="file" title="还没有任务" hint="生成后按阶段列在这里。" />
-            </div>
-          ) : (
-            <div className="mc-plan-rail-scroll">
-              {graphColumns.map((column) => {
-                const closed = closedPhases.includes(column.key);
-                const phaseDone = column.tasks.filter((task) => task.tone === "ok").length;
-                const phasePct = column.tasks.length
-                  ? Math.round((phaseDone / column.tasks.length) * 100)
-                  : 0;
-                return (
-                  <div className="mc-plan-rail-group" key={column.key}>
-                    <button
-                      type="button"
-                      className={`mc-plan-rail-phase${closed ? " is-closed" : ""}`}
-                      onClick={() =>
-                        setClosedPhases((current) =>
-                          current.includes(column.key)
-                            ? current.filter((key) => key !== column.key)
-                            : [...current, column.key],
-                        )
-                      }
-                      aria-expanded={!closed}
-                      title={column.title}
-                    >
-                      <Icon name={closed ? "right" : "down"} size={11} />
-                      <span className="mc-plan-rail-name">阶段 {column.index}</span>
-                      <span
-                        className={`mc-plan-rail-count${
-                          column.tasks.length > 0 && phasePct === 100
-                            ? " is-full"
-                            : phaseDone > 0
-                              ? " is-part"
-                              : ""
-                        }`}
-                      >
-                        {phaseDone}/{column.tasks.length}
-                        <span className="mc-plan-rail-count-pct">({phasePct}%)</span>
-                      </span>
-                    </button>
-
-                    {closed ? null : (
-                      <div className="mc-plan-rail-tasks">
-                        {column.tasks.map((task) => {
-                          const on = selectedUid === task.uid;
-                          const versionLabel = versionOf.get(task.uid);
-                          /* 完成 = 校验通过；进行中 = 运行中/等待人工（有运行数据时才出现）；其余算未完成 */
-                          const markState =
-                            task.tone === "ok"
-                              ? "done"
-                              : task.tone === "run" || task.tone === "wait"
-                                ? "doing"
-                                : "todo";
-                          return (
-                            <button
-                              key={task.uid}
-                              type="button"
-                              className={[
-                                "mc-plan-rail-task",
-                                on ? "is-on" : "",
-                                task.tone === "bad" ? "is-bad" : "",
-                              ].join(" ").trim()}
-                              onClick={() => pickTask(task.uid)}
-                              title={`${task.uid} · ${task.title}`}
-                            >
-                              <TaskMark state={markState} />
-                              <span className="mc-plan-rail-task-main">
-                                <span className="mc-plan-rail-task-title">{task.title}</span>
-                                <span className="mc-task-ver-meta">
-                                  <span className="mc-plan-rail-task-meta">
-                                    {task.uid} · {ROLE_LABEL[task.role]}
-                                  </span>
-                                  {versionLabel == null ? null : (
-                                    <VersionBadge
-                                      label={versionLabel}
-                                      onOpen={() => openTaskVersions(task.uid)}
-                                    />
-                                  )}
-                                </span>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </aside>
-
-        <SplitHandle
-          orientation="v"
-          label="调整进度栏宽度"
-          onDelta={(delta) =>
-            setRailW((current) => {
-              const next = clamp(current + delta, 220, 520);
-              writeSize("am.plan.railW", next);
-              return next;
-            })
-          }
+        <PlanRail
+          width={railW}
+          onResize={handleRailResize}
+          donePct={donePct}
+          doneCount={doneCount}
+          taskCount={tasks.length}
+          empty={empty}
+          columns={graphColumns}
+          closedPhases={closedPhases}
+          onTogglePhase={handleTogglePhase}
+          selectedUid={selectedUid}
+          versionOf={versionOf}
+          onPick={pickTask}
+          onOpenVersions={openTaskVersions}
         />
 
         <div className="mc-plan-left">
-          <div className="mc-plan-viewbar">
-            <Tabs
-              items={[
-                { value: "tasks", label: "任务明细" },
-                /* 计数一律取画布真正画出来的量：阶段 = 阶段卡数，任务 = 卡片数，
-                   不再用 tasks.length，避免「tab 写 19、画布画 18」。 */
-                { value: "flow", label: "工作流监视", count: stageNodes.length },
-                { value: "activity", label: "具体活动", count: activityItems.length },
-                { value: "graph", label: "编排图表", count: canvasNodes.length },
-              ]}
-              value={tab}
-              onChange={setTab}
-            />
-            <div className="mc-plan-viewbar-meta">
-              <span className="mc-plan-sec-note">
-                {tab === "graph"
-                  ? `${canvasEdges.length} 条依赖`
-                  : tab === "flow"
-                    ? `${stageEdges.length} 条阶段依赖`
-                    : ""}
-              </span>
-              {tab === "graph" && focusSection ? (
-                <button type="button" className="mc-plan-link" onClick={() => setFocusSection(null)}>
-                  清除聚焦
-                </button>
-              ) : null}
-              {tab === "graph" ? (
-                <button
-                  type="button"
-                  className="mc-plan-link"
-                  onClick={() => {
-                    setLayoutDraft({});
-                    saveLayout.mutate({});
-                  }}
-                  disabled={locked}
-                >
-                  重置排布
-                </button>
-              ) : null}
-            </div>
-          </div>
+          <PlanViewBar
+            tab={tab}
+            onTab={setTab}
+            stageCount={stageNodes.length}
+            activityCount={activityItems.length}
+            nodeCount={canvasNodes.length}
+            edgeCount={canvasEdges.length}
+            stageEdgeCount={stageEdges.length}
+            focused={Boolean(focusSection)}
+            onClearFocus={() => setFocusSection(null)}
+            onResetLayout={() => {
+              setLayoutDraft({});
+              saveLayout.mutate({});
+            }}
+            locked={locked}
+          />
 
           {plan.error ? (
             <div className="mc-plan-errbar">
@@ -1805,66 +1598,19 @@ export default function PlanPage() {
             </div>
           ) : null}
 
+          {/* ---------- 任务 ---------- */}
           {tab === "tasks" ? (
-            <section className="mc-plan-sec">
-              {empty ? (
-                <div className="mc-plan-empty">
-                  <Empty
-                    icon="file"
-                    title="还没有任务"
-                    hint="生成后每条任务一行，右侧的 v 号能翻它的历史版本。"
-                  />
-                </div>
-              ) : (
-                <div className="mc-plan-groups">
-                  {graphColumns.map((column) => (
-                    <div className="mc-plan-group" key={column.key}>
-                      <div className="mc-plan-group-head">
-                        <span className="mc-plan-group-index">
-                          {String(column.index).padStart(2, "0")}
-                        </span>
-                        <span className="mc-plan-group-title">{column.title}</span>
-                        <span className="mc-plan-group-meta">{column.tasks.length} 任务</span>
-                      </div>
-                      {column.tasks.map((task) => {
-                        const on = selectedUid === task.uid;
-                        const versionLabel = versionOf.get(task.uid);
-                        return (
-                          <button
-                            key={task.uid}
-                            type="button"
-                            className={`mc-plan-row${on ? " is-on" : ""}`}
-                            onClick={() => pickTask(task.uid)}
-                            title={`${task.uid} · ${task.title} · ${ROLE_LABEL[task.role]} · ${EFFORT_LABEL[task.effort]} · ${task.priority}`}
-                          >
-                            <span className="mc-plan-row-uid">{task.uid}</span>
-                            <span className="mc-plan-row-title">{task.title}</span>
-                            <span className="mc-plan-row-meta">
-                              {ROLE_LABEL[task.role]} · {task.priority}
-                            </span>
-                            <span className="mc-plan-row-pt">
-                              {versionLabel == null ? null : (
-                                <VersionBadge
-                                  label={versionLabel}
-                                  onOpen={() => openTaskVersions(task.uid)}
-                                />
-                              )}
-                            </span>
-                            <span
-                              className={`mc-plan-mark${
-                                task.tone === "bad" ? " is-bad" : task.tone === "ok" ? " is-ok" : ""
-                              }`}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <TasksTab
+              empty={empty}
+              columns={graphColumns}
+              selectedUid={selectedUid}
+              versionOf={versionOf}
+              onPick={pickTask}
+              onOpenVersions={openTaskVersions}
+            />
           ) : null}
 
+          {/* ---------- 活动 ---------- */}
           {tab === "activity" ? (
             <section className="mc-plan-sec">
               <div className="mc-plan-empty">
@@ -1873,349 +1619,81 @@ export default function PlanPage() {
             </section>
           ) : null}
 
+          {/* ---------- 流程 ---------- */}
           {tab === "flow" ? (
-            <section className="mc-plan-sec">
-              {empty ? (
-                <div className="mc-plan-empty">
-                  <Empty
-                    icon="branch"
-                    title="还没有任务"
-                    hint="生成后这里按阶段汇总整条流水线。"
-                  />
-                </div>
-              ) : (
-                <div className="mc-plan-canvas-wrap">
-                  <PlanCanvas
-                    nodes={stageNodes}
-                    edges={stageEdges}
-                    selected={stageSel}
-                    onSelect={(uid) => {
-                      setStageSel(uid);
-                      const key = uid ? stageKeyOf(uid) : null;
-                      if (key) setClosedPhases((current) => current.filter((item) => item !== key));
-                    }}
-                    readonly
-                    wrap={4}
-                    emptyHint="还没有任务"
-                  />
-                </div>
-              )}
-            </section>
+            <FlowTab
+              empty={empty}
+              nodes={stageNodes}
+              edges={stageEdges}
+              selected={stageSel}
+              onSelect={handleStageSelect}
+            />
           ) : null}
 
+          {/* ---------- 画布 ---------- */}
           {tab === "graph" ? (
             <>
-          {genText ? (
-            <div className="mc-plan-sec">
-              <div className="mc-plan-sec-head">
-                <b className="mc-plan-sec-title">生成流</b>
-                <span className="mc-plan-sec-note">{genText.length} 字</span>
-              </div>
-              <pre className="mc-plan-stream" ref={streamRef}>{genText}</pre>
-            </div>
-          ) : null}
-
-          <section className="mc-plan-sec is-bare">
-
-            {empty ? (
-              <div className="mc-plan-empty">
-                <Empty
-                  icon="branch"
-                  title="还没有任务"
-                  hint="生成后每个设计阶段成一列，节点按阶段纵排，边是依赖。"
-                  action={locked ? undefined : (
-                    <Btn primary onClick={() => generate.mutate()} disabled={generate.isPending}>
-                      生成任务
-                    </Btn>
-                  )}
-                />
-              </div>
-            ) : (
-              <>
-                {/* 图例 + 边过滤：一行解决「这张卡是什么」「这条线是哪一类」两件事 */}
-                <div className="mc-plan-gbar">
-                  <span className="mc-plan-gbar-title">流程图</span>
-                  <span className="mc-plan-gbar-group">
-                    <span className="mc-plan-gbar-note">图例</span>
-                    {graphFamilies.map((family) => (
-                      <span className="mc-plan-gbar-fam" key={family}>
-                        <i
-                          className="mc-plan-gbar-famdot"
-                          style={{ background: FAMILY_STYLE[family].accent }}
-                        />
-                        {FAMILY_STYLE[family].tag}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="mc-plan-gbar-group">
-                    <span className="mc-plan-gbar-note">连线</span>
-                    {EDGE_KINDS.map((kind) => {
-                      const on = !hiddenKinds.includes(kind);
-                      return (
-                        <button
-                          key={kind}
-                          type="button"
-                          className={`mc-plan-gbar-kind${on ? "" : " is-off"}`}
-                          aria-pressed={on}
-                          onClick={() =>
-                            setHiddenKinds((current) =>
-                              current.includes(kind)
-                                ? current.filter((item) => item !== kind)
-                                : [...current, kind],
-                            )
-                          }
-                        >
-                          <i
-                            className="mc-plan-gbar-kinddot"
-                            style={{ background: EDGE_LOOK[kind].color }}
-                          />
-                          {kind.toUpperCase()}
-                        </button>
-                      );
-                    })}
-                  </span>
-                  <span className="mc-plan-gbar-count">
-                    {orderedNodeCards.length} nodes · {graphEdges.length} edges
-                  </span>
-                </div>
-                <div className={`mc-plan-canvas-wrap${canvasFull ? " is-full" : ""}`}>
-                  <PlanCanvas
-                    nodes={orderedNodeCards}
-                    edges={graphEdges}
-                    runNodes={overlayRunId ? runBadges : undefined}
-                    hiddenKinds={hiddenKinds}
-                    positions={nodeLayout}
-                    fitKey={canvasFull ? "full" : "inline"}
-                    selected={selectedUid}
-                    onSelect={(uid) => {
-                      if (readOnly) return;
-                      if (!uid) {
-                        setSelectedUid(null);
-                        setInspectUid(null);
-                        if (sheet === "node") setSheet("none");
-                        closeAssign();
-                        return;
-                      }
-                      /* 画布里 Shift 多选后点中的那张卡就是主选中：右侧详情跟它走 */
-                      setSelectedUid(uid);
-                      if (sheet === "node") setSheet("none");
-                      /* 运行态：单击节点直接打开运行检视（就是原来的运行页左栏） */
-                      if (overlayRunId && uid.startsWith("node:")) {
-                        setInspectUid(uid.slice("node:".length));
-                      }
-                    }}
-                    onOpen={(uid) => {
-                      if (readOnly) return;
-                      /* 点卡片只在它下面展开/收起挂着的任务：配置是 session 级的事，
-                         节点不再是配置入口，否则一碰卡片就被面板盖住画布。 */
-                      setSelectedUid(uid);
-                      if (sheet === "node") setSheet("none");
-                      toggleNode(uid);
-                    }}
-                    onTaskOpen={(uid) => {
-                      if (readOnly) return;
-                      openTaskByUid(uid);
-                    }}
-                    onMove={(uid, point) => {
-                      const previous = layout[uid];
-                      const next = { ...layout, [uid]: point };
-                      setLayoutDraft(next);
-                      saveLayout.mutate(withLayoutStamp(next));
-                      /* 拖动落点也进撤销栈：Ctrl+Z 把这张卡放回原位 */
-                      if (previous && (previous.x !== point.x || previous.y !== point.y)) {
-                        const before = { x: previous.x, y: previous.y };
-                        pushUndo({
-                          label: `${uid.replace(/^node:/, "")} 的位置`,
-                          run: async () => {
-                            const back = { ...layoutRef.current, [uid]: before };
-                            setLayoutDraft(back);
-                            await api.savePlanLayout(planId, withLayoutStamp(back));
-                          },
-                        });
-                      }
-                    }}
-                    onConnect={connectNodes}
-                    onEdgeDelete={removeGraphEdge}
-                    onNodeEdit={saveNodeEdit}
-                    onNodesDelete={deleteNodes}
-                    onAddNode={addNode}
-                    nodeTypes={nodeTypesQuery.data?.items ?? []}
-                    roles={roleCatalogQuery.data?.roles ?? []}
-                    readonly={locked}
-                    toolbarExtra={
-                      <>
-                        {locked ? null : (
-                          <>
-                            <button
-                              type="button"
-                              className="mc-plan-canvas-full"
-                              onClick={() => undoRef.current()}
-                              disabled={undoCount === 0}
-                              title="撤销最近一次图改动（Ctrl/⌘+Z）：删连线、节点属性、布局"
-                            >
-                              <Icon name="back" size={12} />
-                              撤销{undoCount > 0 ? ` ${undoCount}` : ""}
-                            </button>
-                            <button
-                              type="button"
-                              className="mc-plan-canvas-compile"
-                              onClick={() => compileGraph.mutate()}
-                              disabled={compileGraph.isPending}
-                              title="按这份计划编译节点与连线"
-                            >
-                              <Icon name="branch" size={12} />
-                              {compileGraph.isPending ? "Compiling" : "Compile"}
-                            </button>
-                            <button type="button" className="mc-plan-canvas-full" onClick={addNode}>
-                              <Icon name="plus" size={12} />
-                              新建节点
-                            </button>
-                          </>
-                        )}
-                      <button
-                        type="button"
-                        className="mc-plan-canvas-full"
-                        aria-pressed={canvasFull}
-                        title={canvasFull ? "退出沉浸（Esc）" : "沉浸：整屏看编排"}
-                        onClick={() => setCanvasFull((value) => !value)}
-                      >
-                        <Icon name={canvasFull ? "back" : "open"} size={12} />
-                        {canvasFull ? "退出沉浸" : "沉浸"}
-                      </button>
-                      </>
-                    }
-                  />
-                </div>
-              </>
-            )}
-          </section>
-
-          <SplitHandle
-            orientation="h"
-            label="调整活动区高度"
-            onDelta={(delta) =>
-              setLowerH((current) => {
-                const next = clamp((current || 260) - delta, 160, 720);
-                writeSize("am.plan.lowerH", next);
-                return next;
-              })
-            }
-          />
-
-          <div className="mc-plan-lower" style={lowerH ? { height: lowerH } : undefined}>
-            <section>
-              <div className="mc-plan-sec-head">
-                <b className="mc-plan-sec-title">计划活动</b>
-                <span className="mc-plan-sec-note">{activityItems.length} 条</span>
-                <div className="mc-plan-sec-more">
-                  {activityItems.length > 8 ? (
-                    <button
-                      type="button"
-                      className="mc-plan-link"
-                      onClick={() => setShowAllActivity((value) => !value)}
-                    >
-                      {showAllActivity ? "只看最近 8 条" : `全部 ${activityItems.length} 条`}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-
-              {activityQuery.isError ? (
-                <div className="mc-plan-errbar">
-                  <Icon name="alert" size={13} />
-                  <span>
-                    <b>活动</b>
-                    {activityQuery.error instanceof Error ? activityQuery.error.message : "活动加载失败"}
-                  </span>
-                </div>
-              ) : activityItems.length === 0 ? (
-                <Empty icon="clock" title="还没有活动" hint="生成、校验、提交都会记在这里。" />
-              ) : (
-                activityVisible.map((item, index) => {
-                  const problems = normalizeLines(item.errors);
-                  const stats = item.stats;
-                  const sub = [
-                    item.version ? `v${item.version}` : "",
-                    item.ok === true ? "通过" : item.ok === false ? "未通过" : "",
-                    stats ? `${stats.tasks} 任务 · ${stats.covered}/${stats.sections} 章节` : "",
-                    problems.length > 0 ? `${problems.length} 错误` : "",
-                    item.run_id ? `RUN ${item.run_id}` : "",
-                  ].filter(Boolean).join(" · ");
-                  return (
-                    <div className="mc-plan-act-row" key={`${item.at ?? "t"}-${item.kind}-${index}`}>
-                      <span className="mc-plan-act-time">{stamp(item.at)}</span>
-                      <span className="mc-plan-act-kind">{KIND_LABEL[item.kind] ?? item.kind}</span>
-                      <span className="mc-plan-act-main">
-                        <b className="mc-plan-act-title">{item.title || item.detail || "—"}</b>
-                        {sub ? <span className="mc-plan-act-sub">{sub}</span> : null}
-                      </span>
-                    </div>
-                  );
-                })
-              )}
-            </section>
-
-            <section>
-              <div className="mc-plan-sec-head">
-                <b className="mc-plan-sec-title">快照</b>
-                <span className="mc-plan-sec-note">
-                  {snapshotRows.length} 版 · 当前 v{snapshot?.version ?? 0}
-                </span>
-              </div>
-
-              {snapshotsQuery.isError ? (
-                <div className="mc-plan-errbar">
-                  <Icon name="alert" size={13} />
-                  <span>
-                    <b>快照</b>
-                    {snapshotsQuery.error instanceof Error ? snapshotsQuery.error.message : "快照加载失败"}
-                  </span>
-                </div>
-              ) : snapshotRows.length === 0 ? (
-                <Empty icon="layers" title="还没有快照" hint="生成完成后会自动写入第一版。" />
-              ) : (
-                snapshotRows.map((row) => (
-                  <div className="mc-plan-snap-row" key={row.version}>
-                    <b className="mc-plan-snap-v">v{row.version}</b>
-                    <span className="mc-plan-snap-meta">
-                      {row.metrics.task_count ?? "—"} 任务 · {row.metrics.wave_count ?? "—"} 波 · {relTime(row.created_at)}
-                    </span>
-                    <span className={row.is_valid ? "mc-ok-mark" : undefined}>
-                      {row.is_valid ? <Icon name="checkCircle" size={13} /> : null}
-                      {/* 与页头版本下拉保持同一套语言：只有通过才上色。 */}
-                      <Chip tone={row.is_valid ? "ok" : undefined}>
-                        {row.is_valid ? "有效" : "未通过"}
-                      </Chip>
-                    </span>
-                    {restoreTarget === row.version ? (
-                      <span className="mc-plan-snap-confirm">
-                        <button
-                          type="button"
-                          className="mc-plan-link"
-                          onClick={() => restore.mutate(row.version)}
-                          disabled={restore.isPending}
-                        >
-                          {restore.isPending ? "恢复中…" : `确认恢复 v${row.version}`}
-                        </button>
-                        <button type="button" className="mc-plan-link" onClick={() => setRestoreTarget(null)}>
-                          取消
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="mc-plan-link"
-                        onClick={() => setRestoreTarget(row.version)}
-                        disabled={locked}
-                      >
-                        恢复
-                      </button>
-                    )}
-                  </div>
-                ))
-              )}
-            </section>
-          </div>
+              <GraphTab
+                genText={genText}
+                streamRef={streamRef}
+                empty={empty}
+                locked={locked}
+                onGenerate={() => generate.mutate()}
+                generatingBusy={generate.isPending}
+                families={graphFamilies}
+                hiddenKinds={hiddenKinds}
+                onToggleKind={handleToggleKind}
+                nodeCount={orderedNodeCards.length}
+                edgeCount={graphEdges.length}
+                canvasFull={canvasFull}
+                onToggleFull={() => setCanvasFull((value) => !value)}
+                nodes={orderedNodeCards}
+                edges={graphEdges}
+                runBadges={overlayRunId ? runBadges : undefined}
+                positions={nodeLayout}
+                selectedId={selectedUid}
+                onSelect={handleNodeSelect}
+                onOpen={handleNodeOpen}
+                onTaskOpen={openTaskByUid}
+                onMove={handleNodeMove}
+                onConnect={connectNodes}
+                onEdgeDelete={removeGraphEdge}
+                onNodeEdit={saveNodeEdit}
+                onNodesDelete={deleteNodes}
+                onAddNode={addNode}
+                nodeTypes={nodeTypesQuery.data?.items ?? []}
+                roles={roleCatalogQuery.data?.roles ?? []}
+                readonly={locked}
+                undoCount={undoCount}
+                onUndo={() => undoRef.current()}
+                compiling={compileGraph.isPending}
+                onCompile={() => compileGraph.mutate()}
+                onResizeLower={handleLowerResize}
+              />
+              <PlanDock
+                height={lowerH}
+                activityItems={activityItems}
+                activityVisible={activityVisible}
+                showAllActivity={showAllActivity}
+                onToggleShowAll={() => setShowAllActivity((value) => !value)}
+                activityError={
+                  activityQuery.isError
+                    ? (activityQuery.error instanceof Error ? activityQuery.error.message : "活动加载失败")
+                    : null
+                }
+                snapshotRows={snapshotRows}
+                snapshotError={
+                  snapshotsQuery.isError
+                    ? (snapshotsQuery.error instanceof Error ? snapshotsQuery.error.message : "快照加载失败")
+                    : null
+                }
+                snapshotVersion={snapshot?.version ?? 0}
+                restoreTarget={restoreTarget}
+                onRestoreTarget={setRestoreTarget}
+                onRestore={(version) => restore.mutate(version)}
+                restoring={restore.isPending}
+                locked={locked}
+              />
             </>
           ) : null}
         </div>
@@ -2238,195 +1716,60 @@ export default function PlanPage() {
         ) : null}
       </div>
 
-      <div className="mc-plan-foot">
-        <Dot tone={planTone(plan.status)} />
-        <span>{statusLine}</span>
-        <div className="mc-plan-foot-right">
-          {note ? (
-            <span className={`mc-plan-note is-${note.tone}`}>{note.text}</span>
-          ) : null}
-          {/* 版本、任务数、阶段数都已在页头与 tab 上出现过，底栏不再重复。 */}
-          {selectedUid ? <code>{selectedUid}</code> : null}
-        </div>
-      </div>
+      <PlanFoot
+        status={plan.status}
+        statusLine={statusLine}
+        note={note}
+        selectedUid={selectedUid}
+      />
 
+      {/* ---------- 抽屉：源文件 / 提交 / 版本 ---------- */}
       {sheet === "source" ? (
-        <Sheet
-          title="设计来源"
-          sub={SOURCE_LABEL[plan.source_type] ?? plan.source_type}
-          wide
-          onClose={() => setSheet("none")}
-          footer={<Btn onClick={() => setSheet("none")}>关闭</Btn>}
-        >
-          <KV k="来源" v={plan.source_ref || "手动粘贴"} />
-          <KV k="模型" v={plan.model_name || "未分配"} />
-          <KV k="章节" v={`${plan.sections.length} 节`} />
-          <KV k="状态" v={STATUS_LABEL[plan.status]} />
-
-          <span className="mc-plan-kicker">章节索引</span>
-          {plan.sections.length === 0 ? (
-            <p className="mc-plan-desc">未识别到章节。</p>
-          ) : (
-            plan.sections.map((section) => (
-              <div className="mc-plan-section-row is-on" key={`${section.line}-${section.key}`}>
-                <span className="mc-plan-section-line">{String(section.line).padStart(3, "0")}</span>
-                <span className="mc-plan-section-title">{"·".repeat(Math.max(0, section.level - 1))} {section.title}</span>
-                <span className="mc-plan-section-count">L{section.level}</span>
-              </div>
-            ))
-          )}
-
-          <span className="mc-plan-kicker">设计原文</span>
-          <pre className="mc-plan-pre">{plan.design_text || "—"}</pre>
-
-          {plan.raw_output ? (
-            <>
-              <span className="mc-plan-kicker">PM 原始输出</span>
-              <pre className="mc-plan-pre">{plan.raw_output}</pre>
-            </>
-          ) : null}
-        </Sheet>
+        <SourceSheet plan={plan} onClose={() => setSheet("none")} />
       ) : null}
 
       {sheet === "commit" ? (
-        <Sheet
-          title="提交计划"
-          sub={`${tasks.length} 任务 · v${snapshot?.version ?? 0}`}
+        <CommitSheet
+          taskCount={tasks.length}
+          snapshotVersion={snapshot?.version ?? 0}
+          mode={commitMode}
+          onMode={setCommitMode}
+          budget={commitBudget}
+          onBudget={setCommitBudget}
+          review={commitReview}
+          onReview={setCommitReview}
+          accept={commitAccept}
+          onAccept={setCommitAccept}
+          runNodes={runNodes}
+          validBudget={budgetValid}
+          submitting={commit.isPending}
+          error={commit.isError ? (commit.error instanceof Error ? commit.error.message : "提交失败") : null}
+          onSubmit={() => commit.mutate(commitMode)}
           onClose={() => setSheet("none")}
-          footer={(
-            <>
-              <Btn onClick={() => setSheet("none")}>取消</Btn>
-              <Btn
-                primary
-                onClick={() => commit.mutate(commitMode)}
-                disabled={commit.isPending || (commitMode === "run" && !budgetValid)}
-              >
-                {commit.isPending ? "提交中…" : commitMode === "run" ? "提交并运行" : "保存快照"}
-              </Btn>
-            </>
-          )}
-        >
-          <div className="mc-plan-form">
-            <div className="mc-plan-form-row">
-              <span className="mc-plan-form-label">模式</span>
-              <Seg
-                items={[{ value: "save", label: "仅提交" }, { value: "run", label: "提交并运行" }]}
-                value={commitMode}
-                onChange={(next) => setCommitMode(next)}
-              />
-            </div>
-
-            {commitMode === "run" ? (
-              <>
-                <div className="mc-plan-form-row">
-                  <span className="mc-plan-form-label">预算 tokens</span>
-                  <input
-                    className="mc-plan-input"
-                    type="number"
-                    min={10_000}
-                    max={20_000_000}
-                    step={100_000}
-                    value={commitBudget}
-                    onChange={(event) => setCommitBudget(Number(event.target.value) || 0)}
-                  />
-                </div>
-                <div className="mc-plan-form-row">
-                  <span className="mc-plan-form-label">节点</span>
-                  <span className="mc-plan-check">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={commitReview}
-                        onChange={(event) => setCommitReview(event.target.checked)}
-                      />{" "}
-                      评审节点 +1
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={commitAccept}
-                        onChange={(event) => setCommitAccept(event.target.checked)}
-                      />{" "}
-                      验收门 +1
-                    </label>
-                  </span>
-                </div>
-                <p className="mc-plan-desc">
-                  运行时共 {runNodes} 个节点 = {tasks.length} 任务 + 1 起始
-                  {commitReview ? " + 1 评审" : ""}{commitAccept ? " + 1 验收门" : ""}。
-                </p>
-                {!budgetValid ? (
-                  <p className="mc-plan-sheet-err">预算需在 10000 – 20000000 之间。</p>
-                ) : null}
-              </>
-            ) : (
-              <p className="mc-plan-desc">仅把当前快照标为已提交，不创建运行。</p>
-            )}
-
-            {commit.isError ? (
-              <p className="mc-plan-sheet-err">
-                {commit.error instanceof Error ? commit.error.message : "提交失败"}
-              </p>
-            ) : null}
-          </div>
-        </Sheet>
+        />
       ) : null}
 
       {verUid ? (
-        <Sheet
-          title="版本历史"
-          sub={verCurrent ? `${verUid} · 当前 v${verCurrent.version_label}` : verUid}
-          wide
+        <VersionSheet
+          taskUid={verUid}
+          current={verCurrent}
+          items={verItems}
+          pick={verPick}
+          onPick={setVerPick}
+          listLoading={taskVersionsQuery.isPending}
+          listError={
+            taskVersionsQuery.isError ? (taskVersionsQuery.error as Error).message : null
+          }
+          detailLoading={taskVersionQuery.isPending}
+          detailError={
+            taskVersionQuery.isError ? (taskVersionQuery.error as Error).message : null
+          }
+          detail={taskVersionQuery.data}
           onClose={closeTaskVersions}
-          footer={<Btn onClick={closeTaskVersions}>关闭</Btn>}
-        >
-          <div className="mc-task-ver">
-            <div className="mc-task-ver-list">
-              {taskVersionsQuery.isPending ? (
-                <p className="mc-task-ver-blank">载入版本…</p>
-              ) : null}
-              {taskVersionsQuery.isError ? (
-                <p className="mc-task-ver-blank is-bad">
-                  {(taskVersionsQuery.error as Error).message}
-                </p>
-              ) : null}
-              {!taskVersionsQuery.isPending && !taskVersionsQuery.isError && verItems.length === 0 ? (
-                <p className="mc-task-ver-blank">这条任务还没留过档。</p>
-              ) : null}
-              {verItems.map((item) => (
-                <button
-                  key={item.version}
-                  type="button"
-                  className={`mc-task-ver-item${item.version === verPick ? " is-on" : ""}`}
-                  onClick={() => setVerPick(item.version)}
-                  title={item.title}
-                >
-                  <span className="mc-task-ver-item-top">
-                    <span className="mc-task-ver-badge is-static">v{item.label}</span>
-                    <span className="mc-task-ver-by">{authorLabel(item.created_by)}</span>
-                    <span className="mc-task-ver-when">{relTime(item.created_at)}</span>
-                  </span>
-                  <span className="mc-task-ver-note">{item.note?.trim() || item.title}</span>
-                </button>
-              ))}
-            </div>
-            <div className="mc-task-ver-body">
-              {taskVersionQuery.isPending ? (
-                <p className="mc-task-ver-blank">载入这一版…</p>
-              ) : null}
-              {taskVersionQuery.isError ? (
-                <p className="mc-task-ver-blank is-bad">
-                  {(taskVersionQuery.error as Error).message}
-                </p>
-              ) : null}
-              {taskVersionQuery.isSuccess ? (
-                <VersionDetail row={taskVersionQuery.data} current={verCurrent} />
-              ) : null}
-            </div>
-          </div>
-        </Sheet>
+        />
       ) : null}
 
+      {/* 运行态检视：跟着运行态那一次点击走，和结构编辑的选中态互不干扰 */}
       {overlayRun && overlayRunId && inspectUid
         ? (() => {
             const runNode = runNodeOf.get(inspectUid);
@@ -2446,229 +1789,45 @@ export default function PlanPage() {
           })()
         : null}
 
+      {/* ---------- 抽屉：节点 / 任务 ---------- */}
       {sheet === "node" && selectedNodeUid ? (
-        <Sheet
-          title={selectedNode?.name ?? selectedNodeUid}
-          sub={[selectedNodeUid, selectedNode?.role_key].filter(Boolean).join(" · ")}
-          side
+        <NodeSheet
+          planId={planId}
+          nodeUid={selectedNodeUid}
+          node={selectedNode}
+          types={nodeTypesQuery.data?.items ?? []}
+          typesLoading={nodeTypesQuery.isLoading}
+          typesError={
+            nodeTypesQuery.isError ? (nodeTypesQuery.error as Error).message : null
+          }
+          switching={switchNodeType.isPending}
+          locked={locked}
+          onSwitchType={(typeKey) =>
+            switchNodeType.mutate({ nodeUid: selectedNodeUid, typeKey })
+          }
           onClose={() => setSheet("none")}
-          footer={<Btn onClick={() => setSheet("none")}>关闭</Btn>}
-        >
-          <NodeTypePicker
-            types={nodeTypesQuery.data?.items ?? []}
-            value={selectedNode?.type_key ?? ""}
-            onChange={(typeKey) => {
-              if (!selectedNodeUid) return;
-              switchNodeType.mutate({ nodeUid: selectedNodeUid, typeKey });
-            }}
-            disabled={locked || switchNodeType.isPending}
-            loading={nodeTypesQuery.isLoading}
-            error={nodeTypesQuery.isError ? (nodeTypesQuery.error as Error).message : null}
-            hint="换类型会跟着换默认角色；手动指定过角色的节点保持原角色。"
-          />
-          <RolePanel
-            planId={planId}
-            nodeUid={selectedNodeUid}
-            roleKey={selectedNode?.role_key}
-            roleExplicit={selectedNode?.role_explicit}
-            readOnly={locked}
-          />
-        </Sheet>
+        />
       ) : null}
 
       {sheet === "task" && selected && draft ? (
-        <Sheet
-          title="编辑任务"
-          sub={`${selected.task_uid} · 当前 v${selected.version_label}`}
-          wide
-          side
+        <TaskSheet
+          task={selected}
+          draft={draft}
+          sections={plan.sections}
+          tasks={tasks}
+          busy={busy}
+          locked={locked}
+          confirmDelete={confirmDelete}
+          onDraft={setDraft}
+          onConfirmDelete={() => setConfirmDelete(true)}
+          onDelete={() => void deleteTask()}
+          onSave={() => void saveTask()}
           onClose={() => {
             setSheet("none");
             setDraft(null);
             setConfirmDelete(false);
           }}
-          footer={(
-            <>
-              <button
-                type="button"
-                className="mc-plan-danger"
-                onClick={() => {
-                  if (confirmDelete) void deleteTask();
-                  else setConfirmDelete(true);
-                }}
-                disabled={busy === "delete" || locked}
-              >
-                {busy === "delete"
-                  ? "删除中…"
-                  : confirmDelete ? `确认删除 ${selected.task_uid}` : "删除任务"}
-              </button>
-              <span className="mc-plan-grow" />
-              <Btn
-                onClick={() => {
-                  setSheet("none");
-                  setDraft(null);
-                  setConfirmDelete(false);
-                }}
-              >
-                取消
-              </Btn>
-              <Btn primary onClick={() => void saveTask()} disabled={busy === "save" || locked}>
-                {busy === "save" ? "保存中…" : "保存并校验"}
-              </Btn>
-            </>
-          )}
-        >
-          <div className="mc-plan-form">
-            <div className="mc-plan-form-row">
-              <span className="mc-plan-form-label">标题</span>
-              <input
-                className="mc-plan-input"
-                value={draft.title}
-                maxLength={40}
-                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-                placeholder="6–40 字，说清楚交付物"
-              />
-            </div>
-
-            <div className="mc-plan-form-row is-top">
-              <span className="mc-plan-form-label">描述</span>
-              <textarea
-                className="mc-plan-textarea"
-                value={draft.description}
-                onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                placeholder="任务范围、输入输出、边界"
-              />
-            </div>
-
-            <div className="mc-plan-form-row">
-              <span className="mc-plan-form-label">设计章节</span>
-              <select
-                className="mc-plan-select"
-                value={draft.section}
-                onChange={(event) => setDraft({ ...draft, section: event.target.value })}
-              >
-                <option value="">（未指定）</option>
-                {plan.sections.map((section) => (
-                  <option key={`${section.line}-${section.key}`} value={section.title}>
-                    {String(section.line).padStart(3, "0")} · {section.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="mc-plan-form-row is-top">
-              <span className="mc-plan-form-label">依赖</span>
-              <div>
-                {draft.deps.length === 0 ? (
-                  <p className="mc-plan-desc">无依赖，可并行。</p>
-                ) : (
-                  <div className="mc-plan-chips">
-                    {draft.deps.map((dep) => (
-                      <button
-                        key={dep}
-                        type="button"
-                        className="mc-plan-chip"
-                        onClick={() => setDraft({
-                          ...draft,
-                          deps: draft.deps.filter((item) => item !== dep),
-                        })}
-                        title="移除"
-                      >
-                        {dep} <span>×</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <select
-                  className="mc-plan-select mc-plan-mt6"
-                  value=""
-                  onChange={(event) => {
-                    const uid = event.target.value;
-                    if (!uid || draft.deps.includes(uid)) return;
-                    setDraft({ ...draft, deps: [...draft.deps, uid] });
-                  }}
-                >
-                  <option value="">+ 选择前置任务…</option>
-                  {tasks
-                    .filter((task) => task.task_uid !== selected.task_uid && !draft.deps.includes(task.task_uid))
-                    .map((task) => (
-                      <option key={task.task_uid} value={task.task_uid}>
-                        {task.task_uid} · {task.title}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="mc-plan-form-row is-top">
-              <span className="mc-plan-form-label">验收标准</span>
-              <textarea
-                className="mc-plan-textarea"
-                value={draft.acceptance}
-                onChange={(event) => setDraft({ ...draft, acceptance: event.target.value })}
-                placeholder="一行一条"
-              />
-            </div>
-
-            <div className="mc-plan-form-grid">
-              <label>
-                <span className="mc-plan-form-label">角色</span>
-                <select
-                  className="mc-plan-select"
-                  value={draft.role}
-                  onChange={(event) =>
-                    setDraft({ ...draft, role: event.target.value as TaskRole })
-                  }
-                >
-                  {ROLES.map((role) => (
-                    <option key={role} value={role}>{ROLE_LABEL[role]}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="mc-plan-form-label">工作量</span>
-                <select
-                  className="mc-plan-select"
-                  value={draft.effort}
-                  onChange={(event) => setDraft({ ...draft, effort: event.target.value as TaskEffort })}
-                >
-                  {EFFORTS.map((effort) => (
-                    <option key={effort} value={effort}>
-                      {EFFORT_LABEL[effort]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="mc-plan-form-label">优先级</span>
-                <select
-                  className="mc-plan-select"
-                  value={draft.priority}
-                  onChange={(event) => setDraft({ ...draft, priority: event.target.value as TaskPriority })}
-                >
-                  {PRIORITIES.map((priority) => (
-                    <option key={priority} value={priority}>{priority}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="mc-plan-form-row">
-              <span className="mc-plan-form-label">改动说明</span>
-              <input
-                className="mc-plan-input"
-                value={draft.note}
-                maxLength={60}
-                onChange={(event) => setDraft({ ...draft, note: event.target.value })}
-                placeholder="这次改了什么（可选）"
-              />
-            </div>
-
-            <p className="mc-plan-build">
-              dep 变更会重算波次与关键路径，保存后自动校验。
-            </p>
-          </div>
-        </Sheet>
+        />
       ) : null}
     </Shell>
   );
