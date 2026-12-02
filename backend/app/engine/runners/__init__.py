@@ -49,14 +49,14 @@ from .verify import _SKIP_DIRS, _TEXT_SUFFIXES, _run_verify, _workspace_digest
 
 __all__ = [
     "DEFAULT_INPUTS",
-    "NodeContext",
-    "NodeFailure",
     "ROLE_INTENT",
     "_COMMAND_MISSING_MARKERS",
     "_NO_TESTS_MARKERS",
     "_REVIEW_SYSTEM",
     "_SKIP_DIRS",
     "_TEXT_SUFFIXES",
+    "NodeContext",
+    "NodeFailure",
     "_agent_template",
     "_artifact_body",
     "_input_artifacts",

@@ -545,7 +545,7 @@ class DiscussionProtocol(RuleSteps, RosterSteps, MeetingProtocol):
             mtg, key,
             participant=_facilitator(mtg), kind="proposal_revise", turn_kind="proposal_revise",
             charter=_charter(mtg), turn_round=check_round,
-            segments=view + [Segment("append", f"## 复核意见\n{notes}", name="复核意见")],
+            segments=[*view, Segment("append", f"## 复核意见\n{notes}", name="复核意见")],
             instruction=REVISE_INSTRUCTION)
         try:
             self._save_proposal(mtg, strip_outer_fence(result["content"]), revision=True)

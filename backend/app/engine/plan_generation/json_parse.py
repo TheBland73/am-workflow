@@ -35,12 +35,11 @@ def _balanced_objects(text: str) -> list[str]:
             if depth == 0:
                 start = index
             depth += 1
-        elif char == "}":
-            if depth:
-                depth -= 1
-                if depth == 0 and start >= 0:
-                    chunks.append(text[start:index + 1])
-                    start = -1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0 and start >= 0:
+                chunks.append(text[start:index + 1])
+                start = -1
     return chunks
 
 

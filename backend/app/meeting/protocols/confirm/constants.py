@@ -1,7 +1,7 @@
 """确认协议 / 常量与提示词。"""
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 Validator = Callable[[dict], list[str]]
 

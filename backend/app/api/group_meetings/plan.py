@@ -47,7 +47,7 @@ def _compile_plan_now(plan_id: str) -> dict:
             return {"compiled": False, "error": "计划不存在"}
         try:
             stats = plan_compile.compile_plan(s, plan, force=True, layout=True)
-        except Exception as exc:                     # noqa: BLE001 —— 编译失败要能原样回报
+        except Exception as exc:
             return {"compiled": False, "error": str(exc)}
         plan.status = "valid"
         plan.error = None

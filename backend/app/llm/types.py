@@ -32,7 +32,7 @@ class Message:
     # 非流式适配器也要带出这个值：否则上层看不出「被截断」，只能靠抢救任务数猜。
     stop_reason: str = ""
     # 本次调用的用量；非流式适配器没有 usage 事件，只能挂在消息上带出。
-    usage: "Usage | None" = None
+    usage: Usage | None = None
 
 
 @dataclass

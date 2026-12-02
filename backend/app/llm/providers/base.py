@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 from app.llm.types import GenParams, Message, StreamEvent, ToolCall, Usage
 
@@ -49,4 +49,4 @@ class ProtocolAdapter(ABC):
             return {"_raw": raw}
 
 
-__all__ = ["ProtocolAdapter", "GenParams", "Message", "StreamEvent", "ToolCall", "Usage"]
+__all__ = ["GenParams", "Message", "ProtocolAdapter", "StreamEvent", "ToolCall", "Usage"]

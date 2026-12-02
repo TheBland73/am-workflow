@@ -65,7 +65,7 @@ def _shrink_once(texts: list[str], limits: list[int | None], segments: list[Segm
     best, best_size = -1, 0
     capped_frozen: list[int] = []
     protected: list[int] = []
-    for index, (text, limit) in enumerate(zip(texts, limits)):
+    for index, (text, limit) in enumerate(zip(texts, limits, strict=False)):
         segment = segments[index]
         if segment.kind == "tail":
             continue
@@ -130,5 +130,5 @@ class ContextBuilder:
                 break
         result.estimated_tokens = system_tokens + sum(estimate_tokens(t) for t in texts)
         result.messages = [Message(role="system", content=system)]
-        result.messages += [Message(role=s.role, content=t) for s, t in zip(segments, texts)]
+        result.messages += [Message(role=s.role, content=t) for s, t in zip(segments, texts, strict=False)]
         return result

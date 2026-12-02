@@ -57,7 +57,7 @@ class RuleSteps:
              "structured": _validate_stances([point["index"] for point in
                                               _open_points(_points(mtg))]),
              "turn_round": round_no} for member in members])
-        for member, result in zip(members, results):
+        for member, result in zip(members, results, strict=False):
             _apply_stances(mtg, member, result["data"])
         outcome = _settle_round(mtg)
         # 闭合规则是"主持人裁决"：跨轮累计的交锋次数已满、重新表态之后仍未了的，

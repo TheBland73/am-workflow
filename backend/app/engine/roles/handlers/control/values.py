@@ -153,7 +153,7 @@ def _compare(observed: Any, op: str, expected: Any) -> bool:
         if isinstance(expected, str):
             return str(observed) in expected
         if isinstance(expected, dict):
-            return _text(observed) in {str(k) for k in expected.keys()}
+            return _text(observed) in {str(k) for k in expected}
         if isinstance(expected, (list, tuple, set)):
             return any(_equal(observed, item) for item in expected)
         return False
@@ -161,7 +161,7 @@ def _compare(observed: Any, op: str, expected: Any) -> bool:
         if isinstance(observed, str):
             return _text(expected) in observed
         if isinstance(observed, dict):
-            return _text(expected) in {str(k) for k in observed.keys()}
+            return _text(expected) in {str(k) for k in observed}
         if isinstance(observed, (list, tuple, set)):
             return any(_equal(item, expected) for item in observed)
         return False

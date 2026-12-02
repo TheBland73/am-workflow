@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 
@@ -87,7 +87,7 @@ async def _delegate_checkpoint(gate: dict) -> None:
         row = s.get(Gate, gate["id"])
         row.status = "approved"
         row.decided_by = "user-delegated"
-        row.decided_at = datetime.now(timezone.utc)
+        row.decided_at = datetime.now(UTC)
         # 会议从 decision_json["data"] 读决定的内容（与人工路径一致）
         row.decision_json = {"action": "approve", "feedback": "", "data": data}
         node = s.get(Node, gate["node_id"])

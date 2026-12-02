@@ -15,7 +15,7 @@
 # ruff: noqa: F401
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from app.artifacts.store import latest_artifact, parse_front_matter, read_artifact
 from app.conversation.builder import Segment

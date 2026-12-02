@@ -37,7 +37,7 @@ def minutes_markdown(*, meeting: dict, participants: list[dict], points: list[di
     lines += ["", "## 决策点账本", render.ledger_text(points, round_no=meeting.get("round") or 1,
                                                        budget=10 ** 9).rstrip()]
     if voters:
-        lines += ["", "## 表态矩阵"] + render.table_cells(points, voters)
+        lines += ["", "## 表态矩阵", *render.table_cells(points, voters)]
     positions = [t for t in turns if t.get("kind") == "position" and t.get("content")]
     if positions:
         lines += ["", "## 各角色立场摘要"]

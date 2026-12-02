@@ -27,7 +27,6 @@ def validate_artifact(kind: str, body: str) -> list[str]:
         sections = re.findall(r"^#{2,3}\s*\d+(?:\.\d+)*", text, re.M)
         if len(sections) < 3:
             issues.append("设计文档需要至少 3 个编号章节（如 `## 3.1 模块划分`）")
-    elif kind == "proposal":
-        if "##" not in text:
-            issues.append("方案至少需要章节标题（##）")
+    elif kind == "proposal" and "##" not in text:
+        issues.append("方案至少需要章节标题（##）")
     return issues

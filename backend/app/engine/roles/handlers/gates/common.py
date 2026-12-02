@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import re
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleError
@@ -37,7 +39,7 @@ async def _log(rc: RoleContext, level: str, message: str, **extra: Any) -> None:
     """写一条节点日志。日志是旁路：写失败也绝不能改变判定结果。"""
     try:
         await rc.emit("node_log", {"level": level, "message": message, **extra})
-    except Exception:  # noqa: BLE001 - 日志旁路，任何异常都吞掉，判定已经算完了
+    except Exception:
         return
 
 
@@ -190,7 +192,7 @@ def _number_gaps(groups: dict[str, list[str]]) -> list[dict[str, Any]]:
             buckets.setdefault(f"{prefix}{parent}", []).append(int(parts[-1]))
         for scope, seq in buckets.items():
             ordered = sorted(set(seq))
-            for prev, cur in zip(ordered, ordered[1:]):
+            for prev, cur in itertools.pairwise(ordered):
                 if cur - prev > 1:
                     gaps.append({
                         "scope": scope,

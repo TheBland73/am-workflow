@@ -4,7 +4,7 @@ M0 不做向量：scope 过滤 + LIKE 检索；失效不删除，只置 supersed
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.db.base import session_scope
 from app.db.models import Memory
@@ -30,7 +30,7 @@ def add_memory(*, scope_type: str, scope_id: str, kind: str, subject: str, conte
             if old.content.strip() == content.strip():
                 return old.id
             old.status = "superseded"
-            old.valid_until = datetime.now(timezone.utc)
+            old.valid_until = datetime.now(UTC)
         row = Memory(
             scope_type=scope_type, scope_id=scope_id, kind=kind, subject=subject,
             content=content, evidence_json=evidence, created_by=created_by,
@@ -92,5 +92,5 @@ def invalidate(memory_id: int) -> bool:
         if not row:
             return False
         row.status = "archived"
-        row.valid_until = datetime.now(timezone.utc)
+        row.valid_until = datetime.now(UTC)
         return True

@@ -139,9 +139,8 @@ async def end_handler(rc: RoleContext) -> RoleResult:
             else:
                 role_key = ""
             haystack = f"{key} {row.get('name') or ''} {role_key}".lower()
-            if "archive" in haystack or "trace" in haystack:
-                if key and key != rc.node_key:
-                    need_keys.append(key)
+            if ("archive" in haystack or "trace" in haystack) and key and key != rc.node_key:
+                need_keys.append(key)
         for key in need_keys:
             if not any(key in name for name in names):
                 missing.append(key)

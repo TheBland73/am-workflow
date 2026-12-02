@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import random
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.config import settings
 from app.db.base import session_scope
@@ -127,8 +127,8 @@ class SchedulingMixin:
             sem = getattr(loop, "_am_node_slots", None)
             if sem is None or getattr(loop, "_am_node_slots_size", None) != size:
                 sem = asyncio.Semaphore(size)
-                setattr(loop, "_am_node_slots", sem)
-                setattr(loop, "_am_node_slots_size", size)
+                loop._am_node_slots = sem
+                loop._am_node_slots_size = size
             return sem
         except AttributeError:
             # uvloop 等不允许给 loop 挂属性的实现：退化为本次调用一个闸门，仍限制本 run 的并发。
@@ -259,4 +259,4 @@ class SchedulingMixin:
             dt = datetime.fromisoformat(str(raw))
         except ValueError:
             return None
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)

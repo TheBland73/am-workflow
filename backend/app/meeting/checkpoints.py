@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from app.db.base import session_scope
@@ -20,10 +20,10 @@ if TYPE_CHECKING:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-async def open_checkpoint(mtg: "MeetingSession", kind: str, *, title: str, description: str,
+async def open_checkpoint(mtg: MeetingSession, kind: str, *, title: str, description: str,
                           payload: dict | None = None) -> dict:
     """建一条 open 的门并挂起，返回门的载荷。节点上还开着的旧门（如节点被重置留下的）一并作废。
 
@@ -68,7 +68,7 @@ def get_decision(gate_id: int) -> dict | None:
                 "data": decision.get("data") or {}}
 
 
-async def record_auto_decision(mtg: "MeetingSession", kind: str, *, decided_by: str,
+async def record_auto_decision(mtg: MeetingSession, kind: str, *, decided_by: str,
                                decision: dict, title: str = "",
                                payload: dict | None = None,
                                dedupe: bool = False) -> int:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -32,7 +32,7 @@ def _aware(value: datetime | None) -> datetime | None:
     """SQLite 读回的 DateTime 可能丢 tzinfo，统一按 UTC 处理后再做差。"""
     if value is None:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _span_ms(start: datetime | None, end: datetime | None) -> int:
@@ -45,7 +45,7 @@ def _span_ms(start: datetime | None, end: datetime | None) -> int:
 @router.get("/runs/{run_id}/metrics")
 def run_metrics(run_id: str) -> dict:
     """运行指标：耗时、重试、token/成本、门等待。供看板与回归对比使用。"""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with session_scope() as s:
         run = s.get(Run, run_id)
         if run is None:

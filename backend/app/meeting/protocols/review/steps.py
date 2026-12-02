@@ -207,7 +207,7 @@ class ReviewSteps:
         results = await speak_many(mtg, [
             {"participant": reviewer, "kind": kind, "turn_kind": kind,
              "charter": charter,
-             "segments": (segments + [own_points[reviewer["id"]]]
+             "segments": ([*segments, own_points[reviewer["id"]]]
                           if reviewer["id"] in own_points else segments),
              "instruction": (REVIEW_WITH_POINTS_INSTRUCTION
                              if reviewer["id"] in own_points
@@ -217,7 +217,7 @@ class ReviewSteps:
             for reviewer in _reviewers(mtg)])
         strengths = dict(mtg.state().get("strengths") or {})
         batch = list(mtg.state().get("review_batch") or [])
-        for reviewer, result in zip(_reviewers(mtg), results):
+        for reviewer, result in zip(_reviewers(mtg), results, strict=False):
             data = result["data"]
             if data.get("strengths"):
                 strengths[reviewer["display_name"]] = (

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import importlib
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from app.engine.roles.spec import RoleContext, RoleResult
 
@@ -53,4 +53,4 @@ def handler_count() -> dict[str, int]:
     return counts
 
 
-__all__ = ["Handler", "LOAD_ERRORS", "REGISTRY", "handler_count"]
+__all__ = ["LOAD_ERRORS", "REGISTRY", "Handler", "handler_count"]

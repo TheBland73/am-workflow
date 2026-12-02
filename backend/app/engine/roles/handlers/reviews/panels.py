@@ -149,7 +149,7 @@ async def jqa_audit_handler(rc: RoleContext) -> RoleResult:
         for case in cases:
             if case and case in test_text and case not in matched:
                 matched.append(case)
-        file_hits = _workspace_hits(rc.run_id, [uid] + case_ids + [uid.replace("_", "-")])
+        file_hits = _workspace_hits(rc.run_id, [uid, *case_ids, uid.replace("_", "-")])
         has_design = bool(str(task.get("design_section") or "").strip())
         state, reason = _audit_state(
             task, has_ref=bool(matched), has_file=bool(file_hits), has_design=has_design

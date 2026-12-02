@@ -144,11 +144,10 @@ def patch_plan_task(plan_id: str, task_uid: str, payload: PlanTaskPatch) -> dict
         if task is None:
             raise _error(404, "task_not_found", "任务不存在")
         data = payload.model_dump(exclude_unset=True)
-        if data.get("node_uid"):
-            if plan_nodes.get_node(s, plan_id, data["node_uid"]) is None:
-                raise _error(
-                    400, "node_not_found", "目标节点不存在", "先刷新页面再挪任务。"
-                )
+        if data.get("node_uid") and plan_nodes.get_node(s, plan_id, data["node_uid"]) is None:
+            raise _error(
+                400, "node_not_found", "目标节点不存在", "先刷新页面再挪任务。"
+            )
         if "deps" in data:
             task.deps_json = data.pop("deps") or []
         if "acceptance" in data:

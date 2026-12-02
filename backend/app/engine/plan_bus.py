@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections import defaultdict
 
@@ -16,10 +17,8 @@ class PlanBus:
         seq = self._seq[plan_id]
         event = {"seq": seq, "type": type_, "payload": payload}
         for queue in list(self._queues.get(plan_id, set())):
-            try:
+            with contextlib.suppress(asyncio.QueueFull):
                 queue.put_nowait(event)
-            except asyncio.QueueFull:
-                pass
         return seq
 
     async def subscribe(self, plan_id: str):

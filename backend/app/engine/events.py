@@ -5,10 +5,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -63,10 +64,8 @@ class EventBus:
 
     def publish(self, run_id: str, event: dict) -> None:
         for queue in list(self._subs.get(run_id, ())):
-            try:
+            with contextlib.suppress(asyncio.QueueFull):
                 queue.put_nowait(event)
-            except asyncio.QueueFull:
-                pass
 
 
 bus = EventBus()
@@ -102,7 +101,7 @@ async def emit(run_id: str, type_: str, node_id: int | None = None,
     既能在单事件循环内串行，也不会把锁绑定到某个 loop（测试/多 loop 环境更稳）。
     """
     with _run_lock(run_id):
-        ts = datetime.now(timezone.utc)
+        ts = datetime.now(UTC)
         for attempt in range(2):
             seq = _next_seq(run_id, reload=attempt > 0)
             try:
@@ -172,7 +171,7 @@ def emit_token(run_id: str, node_id: int | None, text: str,
             "seq": None,
             "type": "node_token",
             "node_id": node_id,
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "payload": {"text": text, **(extra or {})},
         },
     )

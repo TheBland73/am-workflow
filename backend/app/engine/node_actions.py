@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session, object_session
 
@@ -405,7 +405,7 @@ def close_open_gates(s: Session, node_id: int, *, decided_by: str,
     gates = collect_open_gates(s, node_id)
     if not gates:
         return 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for gate in gates:
         gate.status = "approved"
         gate.decided_by = decided_by

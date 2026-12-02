@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from app.engine.roles.spec import RoleContext, RoleResult
 
@@ -45,14 +45,14 @@ HANDLERS: dict[str, Handler] = {
 }
 
 __all__ = [
-    "Handler",
     "HANDLERS",
+    "Handler",
+    "arbiter_handler",
     "critic_handler",
+    "debate_handler",
     "jqa_audit_handler",
     "junior_qa_handler",
+    "review_meeting_handler",
     "senior_qa_handler",
     "sqa_reviewer_handler",
-    "arbiter_handler",
-    "debate_handler",
-    "review_meeting_handler",
 ]

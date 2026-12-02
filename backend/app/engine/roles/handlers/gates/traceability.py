@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult

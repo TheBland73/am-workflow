@@ -160,7 +160,7 @@ class RosterSteps:
              "segments": view, "instruction": STANCE_INSTRUCTION,
              "structured": _validate_stances([point["index"] for point in open_points]),
              "turn_round": mtg.meeting_round()} for member in members])
-        for member, result in zip(members, results):
+        for member, result in zip(members, results, strict=False):
             _apply_stances(mtg, member, result["data"])
         _settle_round(mtg)
         remaining = _open_points(_points(mtg))

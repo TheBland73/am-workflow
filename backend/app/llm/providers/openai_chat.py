@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -154,7 +154,7 @@ class OpenAIChatAdapter(ProtocolAdapter):
                 if attempt == 0 and retryable:
                     await asyncio.sleep(1.0)
                     continue
-                raise err
+                raise err from (None if err is exc else exc)
         raise last_error or ProviderError("请求失败")
 
     async def stream(self, messages: list[Message], tools: list[dict] | None,
@@ -177,7 +177,7 @@ class OpenAIChatAdapter(ProtocolAdapter):
                 if attempt == 0 and retryable and not started:
                     await asyncio.sleep(1.0)
                     continue
-                raise err
+                raise err from (None if err is exc else exc)
         raise last_error or ProviderError("请求失败")
 
     async def _stream_once(self, payload: dict) -> AsyncIterator[StreamEvent]:
@@ -186,7 +186,9 @@ class OpenAIChatAdapter(ProtocolAdapter):
         calls: dict[int, dict] = {}
         usage = Usage()
         finish_reason = ""
-        async with self._client() as client:
+        # 两层 async with 是刻意的：client 的生命周期要覆盖整个 resp 的迭代，
+        # 合成一行会让 60 行 SSE 解析体整体缩进，diff 噪音远大于收益。
+        async with self._client() as client:  # noqa: SIM117
             async with client.stream("POST", self._url("/chat/completions"), json=payload,
                                      headers=self._headers()) as resp:
                 if resp.status_code >= 400:

@@ -80,7 +80,7 @@ async def _generate_tasks(plan_id: str, adapter, model, product: str,
             fixed = await _generate_text(plan_id, adapter, model, repair)
             raw_parts.append(fixed.text)
             if not fixed.text.strip():
-                raise _diag(_explain_empty(fixed, model), fixed)
+                raise _diag(_explain_empty(fixed, model), fixed) from exc
             try:
                 return _extract_json(fixed.text), warnings, raw_parts
             except ValueError as second:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from app.engine.roles import support
@@ -65,10 +66,8 @@ async def verifier_handler(rc: RoleContext) -> RoleResult:
             "script_exists": exists,
         })
         if exists:
-            try:
+            with contextlib.suppress(OSError):
                 reproduced["script_bytes"] = target.stat().st_size
-            except OSError:
-                pass
         if not inside:
             problems.append(f"验证脚本路径越界：{script}")
         elif not exists:

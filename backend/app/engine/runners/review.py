@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.artifacts.store import (
     workspace_dir,
@@ -141,7 +141,7 @@ async def _run_review(ctx: NodeContext) -> dict:
         ctx.run_id, "review", body, created_by="review",
         inputs=[row["uid"] for row in task_rows], status="approved" if verdict == "pass" else "draft",
     )
-    reviewed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    reviewed_at = datetime.now(UTC).isoformat(timespec="seconds")
     report = {
         "verdict": verdict, "summary": summary, "issues": issues,
         "blocking": len(blocking), "targets": targets, "round": round_no,

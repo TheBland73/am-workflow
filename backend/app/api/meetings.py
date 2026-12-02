@@ -188,7 +188,7 @@ async def replace_participants(run_id: str, meeting_id: int, payload: RosterIn) 
     store.replace_participants(meeting_id, [
         {"role_key": item.role_key, "display_name": item.display_name, "mode": item.mode,
          "system_prompt": prompt, "model_id": item.model_id}
-        for item, prompt in zip(payload.participants, prompts)], EDITABLE_MODES)
+        for item, prompt in zip(payload.participants, prompts, strict=False)], EDITABLE_MODES)
     # 改名单不动账本：账本版本不变，事件带上当时的账本，前端据此刷新会议详情
     await emit(run_id, "meeting_ledger_updated", meeting["node_id"],
                {**store.ledger_snapshot(meeting_id), "roster": True})

@@ -187,7 +187,7 @@ class Toolbox:
             return await asyncio.to_thread(self._run_sync, command, timeout, env)
         try:
             raw, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill()
             await proc.wait()
             return ToolOutcome(f"命令超时（>{timeout}s）：{command}", True)

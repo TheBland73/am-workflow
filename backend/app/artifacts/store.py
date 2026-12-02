@@ -1,8 +1,9 @@
 """工件链落盘：YAML front-matter + 版本（设计规格 §5.6）。"""
 from __future__ import annotations
 
+import contextlib
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import func
@@ -72,10 +73,8 @@ def parse_front_matter(text: str) -> tuple[dict, str]:
         if key.strip() == "inputs":
             value = [v.strip() for v in value.strip("[]").split(",") if v.strip()]
         elif key.strip() == "version":
-            try:
+            with contextlib.suppress(ValueError):
                 value = int(value)
-            except ValueError:
-                pass
         elif key.strip() == "status":
             value = value or "draft"
         meta[key.strip()] = value
@@ -158,7 +157,7 @@ def write_artifact(run_id: str, kind: str, body: str, *, created_by: str | None 
             "status": status,
             "version": version,
             "inputs": inputs or [],
-            "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "created": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         meta.update({key: value for key, value in (extra_meta or {}).items() if key not in meta})
         text = render_front_matter(meta, body)

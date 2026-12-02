@@ -232,8 +232,22 @@ def migrate(new_root: Path, old_root: Path | None = None) -> dict:
 
 
 __all__ = [
-    "default_root", "resolve_root", "storage_root", "set_root", "reset_root",
-    "run_dir", "artifacts_dir", "records_dir", "workspace_dir", "logs_dir",
-    "ensure_run_dirs", "is_inside", "dir_size", "describe", "migrate", "writable",
-    "STORAGE_ROOT_KEY", "RUN_SUBDIRS",
+    "RUN_SUBDIRS",
+    "STORAGE_ROOT_KEY",
+    "artifacts_dir",
+    "default_root",
+    "describe",
+    "dir_size",
+    "ensure_run_dirs",
+    "is_inside",
+    "logs_dir",
+    "migrate",
+    "records_dir",
+    "reset_root",
+    "resolve_root",
+    "run_dir",
+    "set_root",
+    "storage_root",
+    "workspace_dir",
+    "writable",
 ]

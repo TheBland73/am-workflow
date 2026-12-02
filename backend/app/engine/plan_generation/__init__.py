@@ -23,7 +23,7 @@ from app.engine.planner import (  # noqa: F401 - task_bounds 仅重导出
 from app.llm.pool import pool
 from app.llm.types import GenParams, Message, ProviderError  # noqa: F401 - GenParams/Message 仅重导出
 
-from . import chunking, errors, json_parse, llm_calls, prompts, tasks  # noqa: F401
+from . import chunking, errors, json_parse, llm_calls, prompts, tasks
 from .chunking import (  # noqa: F401
     _chunk_prompt,
     _count_line,
@@ -34,7 +34,7 @@ from .chunking import (  # noqa: F401
     _merge_batches,
     _section_spans,
 )
-from .errors import _Aborted, _fail  # noqa: F401
+from .errors import _Aborted, _fail
 from .json_parse import _balanced_objects, _extract_json, _has_tasks, _salvage_tasks  # noqa: F401
 from .llm_calls import (  # noqa: F401
     _LENGTH_STOPS,
@@ -208,11 +208,11 @@ def _compile_graph(plan_id: str) -> None:
             if plan is None:
                 return
             compile_plan(session, plan, force=False, layout=True)
-    except Exception as exc:  # noqa: BLE001 - 图只是增强，失败只记日志
+    except Exception as exc:
         log.warning("plan graph compile failed for %s: %s", plan_id, exc)
 
 
-__all__ = ["generate_plan", "SYSTEM_PROMPT", "ProviderError"]
+__all__ = ["SYSTEM_PROMPT", "ProviderError", "generate_plan"]
 
 
 _SUBMODULES = (prompts, errors, json_parse, chunking, llm_calls, tasks)

@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from app.artifacts.store import strip_outer_fence
 from app.conversation.builder import Segment
@@ -304,7 +304,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
     model = _model_for(participant)
     persona = Segment("frozen", persona_block(participant),
                       name=f"角色人设:{participant.get('id')}")
-    segments = [s for s in list(charter or []) + [persona] + list(segments) if s.text.strip()]
+    segments = [s for s in [*list(charter or []), persona, *list(segments)] if s.text.strip()]
     budget = ContextBudget(model.context_window, model.max_output_tokens)
     cap = budget.max_output
     tail_text = f"{instruction}\n\n{call_tag(kind)}"
@@ -312,7 +312,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
     segments = await _fit(mtg, model, segments, budget.input_budget,
                           tail_reserve=estimate_tokens(tail_text) + 64)
     tail = Segment("tail", tail_text, name="instruction")
-    built = mtg.builder.build(segments + [tail], system=BASE_SYSTEM_PROMPT,
+    built = mtg.builder.build([*segments, tail], system=BASE_SYSTEM_PROMPT,
                               input_budget=budget.input_budget)
     if built.truncated:
         # 上一版方案被截短意味着修订会丢掉后半篇：宁可失败，也不静默写回残缺内容
@@ -371,9 +371,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                     model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
                     toolbox=None, max_steps=1, temperature=temperature, quiet=True,
                     token_extra={"meeting_id": mtg.meeting_id, "repair": True},
-                    extra_messages=built.messages[1:] + [
-                        Message(role="assistant", content=result.content[-4000:]),
-                        Message(role="user", content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}")])
+                    extra_messages=[*built.messages[1:], Message(role="assistant", content=result.content[-4000:]), Message(role="user", content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}")])
             except BaseException:
                 heartbeat.cancel()
                 raise
@@ -485,7 +483,7 @@ async def speak_many(mtg: MeetingSession, calls: list[dict], *,
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
-    for index, output in zip(pending, outputs):
+    for index, output in zip(pending, outputs, strict=False):
         results[index] = output
     if any(result is None for result in results):
         raise RuntimeError("并行发言的结果不完整")
