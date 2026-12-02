@@ -1,0 +1,9 @@
+# LangGraphHarness 的可选依赖（不进 backend/requirements.txt）。
+#
+# 只有需要跑 `packages/py/harness/tests/test_langgraph_harness.py` 时才装：
+#   uv pip install -r packages/py/harness/requirements-langgraph.txt
+#   # 或 pip install -r packages/py/harness/requirements-langgraph.txt
+#
+# 为什么单独一个文件：backend 的运行时不需要它（默认 harness 仍是 legacy），
+# 而 contracts job 只装 contracts + harness 两个包、不该被第三方图框架拖慢。
+langgraph>=1.2,<2

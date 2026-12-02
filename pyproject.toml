@@ -38,6 +38,10 @@ known-first-party = ["am_contracts", "am_harness", "am_core", "am_runtime"]
 python_version = "3.11"
 strict = true
 files = ["packages/py"]
+# 测试文件不进类型门：CI 的 contracts job 不装 pytest，strict 下会报
+# "Cannot find implementation or library stub for module named 'pytest'"。
+# 测试的正确性由 ruff + 实跑保证，不靠注解。
+exclude = '(^|/)tests/'
 warn_unused_ignores = true
 disallow_untyped_decorators = false
 
