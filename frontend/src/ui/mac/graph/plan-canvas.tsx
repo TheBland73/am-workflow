@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PlanNodeCard } from "./canvas/node-card";
+import { useCanvasInteractions } from "./canvas/use-interactions";
 /** ------------------------------------------------------------------
  * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
  * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
@@ -113,18 +114,6 @@ export function PlanCanvas({
   const nodeRefs = useRef(new Map<string, HTMLDivElement>());
   const [pos, setPos] = useState<Record<string, Point>>({});
   const [view, setView] = useState<View>({ x: 24, y: 16, k: 1 });
-  /* 按下时的节点与是否真的移动过：pointerup 读 state 会拿到上一轮闭包里的旧值
-     （down/up 在同一批次里，drag 还是 null），所以用 ref 记录。 */
-  const pressRef = useRef<{ uid: string; x: number; y: number } | null>(null);
-  const movedRef = useRef(false);
-  const [drag, setDrag] = useState<{ uid: string; point: Point } | null>(null);
-  const [link, setLink] = useState<{ from: string; side: LinkSide; cursor: Point; over: string | null } | null>(null);
-  // 指针抬起时读不到最新的 link 状态（同一帧内的 setState 还没提交），用 ref 兜底
-  const linkRef = useRef<{ from: string; side: LinkSide; cursor: Point; over: string | null } | null>(null);
-  const setLinkNow = (next: { from: string; side: LinkSide; cursor: Point; over: string | null } | null) => {
-    linkRef.current = next;
-    setLink(next);
-  };
   const [edgeSel, setEdgeSel] = useState<EdgeRef | null>(null);
   const [hoverEdge, setHoverEdge] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState>(null);
@@ -132,16 +121,11 @@ export function PlanCanvas({
   const [editBusy, setEditBusy] = useState(false);
   /** 多选：`selected` 是主选中（右侧面板认它），其余成员只在画布内参与批量删。 */
   const [selSet, setSelSet] = useState<string[]>(selected ? [selected] : []);
-  const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const [confirmNodes, setConfirmNodes] = useState<string[] | null>(null);
   const editTitleRef = useRef<HTMLInputElement | null>(null);
-  const lastPress = useRef<{ uid: string; at: number } | null>(null);
-  const [panning, setPanning] = useState(false);
   const [mini, setMini] = useState(minimap);
   const miniRef = useRef<SVGSVGElement | null>(null);
   const miniPressing = useRef(false);
-  const mode = useRef<"idle" | "pan" | "node" | "link" | "marquee">("idle");
-  const origin = useRef({ x: 0, y: 0, panX: 0, panY: 0, point: { x: 0, y: 0 } });
 
   const laidOut = useMemo(
     () => ({ ...autoLayout(nodes, wrap), ...(positions ?? {}) }),
@@ -286,232 +270,44 @@ export function PlanCanvas({
     return { x: clientX - (box?.left ?? 0), y: clientY - (box?.top ?? 0) };
   }
 
-  /* React 把 wheel 监听在 root 上且是 passive 的，onWheel 里的 preventDefault 拦不住
-     浏览器缩放（⌘/Ctrl+滚轮会整页放大）。缩放是画布的核心手势，所以自己挂一个
-     non-passive 的监听，顺便把「最小缩放 / 光标为锚点」都收在这一处。 */
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    function onNativeWheel(event: WheelEvent) {
-      if (mode.current === "link") return;
-      userMoved.current = true;
-      setMenu(null);
-      const box = el!.getBoundingClientRect();
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const cx = event.clientX - box.left;
-        const cy = event.clientY - box.top;
-        setView((current) => {
-          const next = clamp(current.k * (1 - event.deltaY * 0.0016), MIN_K, MAX_K);
-          return {
-            k: next,
-            x: cx - ((cx - current.x) / current.k) * next,
-            y: cy - ((cy - current.y) / current.k) * next,
-          };
-        });
-        return;
-      }
-      // 触控板横滑/竖滑都算平移：图表是双轴的，别只认 deltaY
-      if (event.deltaX || event.deltaY) {
-        event.preventDefault();
-        setView((current) => ({
-          ...current,
-          x: current.x - event.deltaX,
-          y: current.y - event.deltaY,
-        }));
-      }
-    }
-    el.addEventListener("wheel", onNativeWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onNativeWheel);
-  }, []);
-
-  function onBackgroundDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    const target = event.target as HTMLElement;
-    if (target.closest("[data-node]") || target.closest("[data-ui]")) return;
-    // 阻止浏览器原生 drag（否则把节点拖到标题栏会被浏览器当成“拖放打开新标签”）
-    event.preventDefault();
-    focusCanvas();
-    if (menu) setMenu(null);
-    if (confirmNodes) setConfirmNodes(null);
-    if (editing) cancelEdit();
-    if (event.shiftKey && !readonly) {
-      mode.current = "marquee";
-      const world = toWorld(event.clientX, event.clientY);
-      setMarquee({ x1: world.x, y1: world.y, x2: world.x, y2: world.y });
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-      return;
-    }
-    mode.current = "pan";
-    setPanning(true);
-    origin.current = { x: event.clientX, y: event.clientY, panX: view.x, panY: view.y, point: { x: 0, y: 0 } };
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    onSelect(null);
-    setEdgeSel(null);
-    setSelSet([]);
-  }
-
-  function onNodeDown(event: ReactPointerEvent<HTMLDivElement>, uid: string) {
-    if (event.button !== 0) return;
-    if (editing?.uid === uid) return;
-    event.preventDefault();
-    userMoved.current = true;
-    const target = event.target as HTMLElement;
-    if (target.closest("[data-handle]")) return;
-    if (target.closest("[data-ui]")) return;
-    (event.currentTarget as HTMLElement).focus({ preventScroll: true });
-    event.stopPropagation();
-    setEdgeSel(null);
-    setMenu(null);
-    /* 按下时什么都不做：一按下就打开面板会让拖动变成「边拖边弹窗」，
-       真正的打开动作放在 onPointerUp 的「没移动」分支里。 */
-    if (event.shiftKey && !readonly) {
-      toggleNodeSelection(uid);
-      return;
-    }
-    if (readonly) {
-      setSelSet([uid]);
-      return;
-    }
-    mode.current = "node";
-    // 按下即选中：拖动后按 Delete 应该删掉手里这张卡，而不是上一次选中的那张。
-    if (!selSet.includes(uid)) setSelSet([uid]);
-    onSelect?.(uid);
-    origin.current = {
-      x: event.clientX,
-      y: event.clientY,
-      panX: view.x,
-      panY: view.y,
-      point: pos[uid] ?? { x: 0, y: 0 },
-    };
-    pressRef.current = { uid, x: event.clientX, y: event.clientY };
-    movedRef.current = false;
-    setDrag({ uid, point: origin.current.point });
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  }
-
-  function onHandleDown(event: ReactPointerEvent<HTMLElement>, uid: string, side: LinkSide) {
-    if (readonly || !onConnect) return;
-    event.stopPropagation();
-    event.preventDefault();
-    focusCanvas();
-    mode.current = "link";
-    const world = toWorld(event.clientX, event.clientY);
-    setLinkNow({ from: uid, side, cursor: world, over: null });
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  }
-
-  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (mode.current === "pan") {
-      setView((current) => ({
-        ...current,
-        x: origin.current.panX + (event.clientX - origin.current.x),
-        y: origin.current.panY + (event.clientY - origin.current.y),
-      }));
-      return;
-    }
-    if (mode.current === "marquee" && marquee) {
-      const world = toWorld(event.clientX, event.clientY);
-      setMarquee({ ...marquee, x2: world.x, y2: world.y });
-      return;
-    }
-    if (mode.current === "node" && drag) {
-      const raw = Math.hypot(event.clientX - origin.current.x, event.clientY - origin.current.y);
-      if (raw > 2) movedRef.current = true;
-      const dx = (event.clientX - origin.current.x) / view.k;
-      const dy = (event.clientY - origin.current.y) / view.k;
-      const snap = (value: number) => Math.round(value / GRID) * GRID;
-      const point = { x: snap(origin.current.point.x + dx), y: snap(origin.current.point.y + dy) };
-      setDrag({ uid: drag.uid, point });
-      return;
-    }
-    if (mode.current === "link" && link) {
-      const world = toWorld(event.clientX, event.clientY);
-      const over = nodes.find((node) => {
-        const p = pos[node.uid];
-        return p && world.x >= p.x && world.x <= p.x + NODE_W && world.y >= p.y && world.y <= p.y + NODE_H;
-      });
-      setLinkNow({ ...link, cursor: world, over: over && over.uid !== link.from ? over.uid : null });
-    }
-  }
-
-  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    if (mode.current === "marquee" && marquee) {
-      const left = Math.min(marquee.x1, marquee.x2);
-      const right = Math.max(marquee.x1, marquee.x2);
-      const top = Math.min(marquee.y1, marquee.y2);
-      const bottom = Math.max(marquee.y1, marquee.y2);
-      const picked = nodes
-        .filter((node) => {
-          const p = pos[node.uid];
-          if (!p) return false;
-          return p.x + NODE_W >= left && p.x <= right && p.y + NODE_H >= top && p.y <= bottom;
-        })
-        .map((node) => node.uid);
-      setMarquee(null);
-      setSelSet(picked);
-      if (picked.length > 0) onSelect(picked[0]);
-      mode.current = "idle";
-      if ((event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) {
-        (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
-      }
-      return;
-    }
-    if (mode.current === "node" && !movedRef.current) {
-      const pressed = pressRef.current;
-      pressRef.current = null;
-      setDrag(null);
-      mode.current = "idle";
-      if ((event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) {
-        (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
-      }
-      if (!pressed || readonly) return;
-      const now = Date.now();
-      const last = lastPress.current;
-      if (last && last.uid === pressed.uid && now - last.at < DOUBLE_PRESS_MS) {
-        lastPress.current = null;
-        beginEdit(pressed.uid);
-        return;
-      }
-      lastPress.current = { uid: pressed.uid, at: now };
-      onOpen?.(pressed.uid);
-      return;
-    }
-    pressRef.current = null;
-    if (mode.current === "node" && drag) {
-      // 只是点了一下（没真正移动）就不要写布局，避免每次点击都 PATCH 一次坐标
-      const moved = drag.point.x !== origin.current.point.x || drag.point.y !== origin.current.point.y;
-      setPos((current) => ({ ...current, [drag.uid]: drag.point }));
-      if (moved) onMove?.(drag.uid, drag.point);
-      else onOpen?.(drag.uid);
-      setDrag(null);
-    }
-    if (mode.current === "link" && link) {
-      const active = linkRef.current;
-      if (active?.over) {
-        if (active.side === "out") onConnect?.(active.from, active.over);
-        else onConnect?.(active.over, active.from);
-      }
-      setLinkNow(null);
-    }
-    if (mode.current === "pan") setPanning(false);
-    mode.current = "idle";
-    if ((event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) {
-      (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
-    }
-  }
+  const {
+    drag,
+    link,
+    marquee,
+    panning,
+    onPanePointerDown,
+    onNodePointerDown: onNodeDown,
+    onHandlePointerDown: onHandleDown,
+    onPointerMove,
+    onPointerUp,
+  } = useCanvasInteractions({
+    nodes,
+    pos,
+    view,
+    readonly,
+    editing,
+    menu,
+    confirmNodes,
+    selSet,
+    viewportRef,
+    toWorld,
+    focusCanvas,
+    cancelEdit,
+    beginEdit,
+    setPos,
+    setView,
+    setSelSet,
+    setEdgeSel,
+    setMenu,
+    setConfirmNodes,
+    userMoved,
+    onSelect,
+    onOpen,
+    onConnect,
+    onMove,
+  });
 
   /* ---------- 选择 / 编辑 ---------- */
-
-  function toggleNodeSelection(uid: string) {
-    setSelSet((current) => {
-      const next = current.includes(uid)
-        ? current.filter((item) => item !== uid)
-        : [...current, uid];
-      return next.length > 0 ? next : [uid];
-    });
-    onSelect(uid);
-  }
 
   function beginEdit(uid: string) {
     if (readonly || !onNodeEdit) return;
@@ -724,7 +520,7 @@ export function PlanCanvas({
     <div
       className={`pc-canvas${panning ? " is-panning" : ""}${link ? " is-linking" : ""}${marquee ? " is-marquee" : ""}`}
       ref={viewportRef}
-      onPointerDown={onBackgroundDown}
+      onPointerDown={onPanePointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
