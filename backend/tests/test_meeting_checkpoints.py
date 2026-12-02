@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-
 from fastapi.testclient import TestClient
 
 from app.db.base import init_db, session_scope
@@ -202,7 +201,7 @@ def test_reject_marks_feedback_with_kind_and_sequence() -> None:
 
 
 def test_retry_with_feedback_is_marked_as_user_feedback(monkeypatch) -> None:
-    run_id, gate_node_id = _template_run()
+    _run_id, gate_node_id = _template_run()
     with session_scope() as s:
         s.get(Node, gate_node_id).status = "failed"
     monkeypatch.setattr(orchestrator, "kick", lambda run_id: None)

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-
 from types import SimpleNamespace
 
 import pytest
@@ -13,10 +12,10 @@ from app.db.models import MeetingIntervention, Node, Run, Workflow
 from app.engine.events import load_events
 from app.engine.runners import NodeContext
 from app.engine.templates import seed_defaults
+from app.llm.types import Usage
 from app.meeting import calls, store
 from app.meeting.calls import CallOutputError, speak, speak_many
 from app.meeting.session import MeetingSession
-from app.llm.types import Usage
 from tests.meeting_fakes import MODEL, install
 
 _counter = iter(range(1, 1000))
@@ -151,7 +150,7 @@ def test_frozen_segment_change_raises_warning_event(monkeypatch) -> None:
 
 def test_speak_many_skips_completed_speakers(monkeypatch) -> None:
     install(monkeypatch, {"position": "立场"})
-    mtg, (facilitator, speaker) = _meeting()
+    mtg, (_facilitator, speaker) = _meeting()
     other_id = store.add_participant(mtg.meeting_id, role_key="qa", display_name="测试",
                                      mode="participant", system_prompt="你是测试")
     other = next(p for p in store.list_participants(mtg.meeting_id) if p["id"] == other_id)

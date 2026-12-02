@@ -59,7 +59,8 @@ SUMMARY = ('{"summaries": [{"index": "D2", "summary": "架构主张首版不做�
 RULING = ('{"rulings": [{"index": "D2", "conclusion": "需要", "rationale": "多人共用是核心场景", '
           '"dissent": "架构师：首版本机使用，登录是多余的门槛"}]}')
 REOPEN = ('{"points": [{"index": "D2", "title": "", "question": "", "options": []}, '
-          '{"index": "", "title": "是否支持离线填写", "question": "断网时能否先记下来", "options": ["支持", "不支持"]}], '
+          '{"index": "", "title": "是否支持离线填写", '
+          '"question": "断网时能否先记下来", "options": ["支持", "不支持"]}], '
           '"note": "评审认为登录方案与离线场景都需要复议"}')
 CHECK_OK = '{"ok": true, "issues": []}'
 CHECK_ISSUE = ('{"ok": false, "issues": [{"index": "D1", "problem": "方案没有交代手机上填写的要求"}]}')
@@ -875,7 +876,6 @@ def test_clarify_answers_are_not_repeated_after_a_crash(monkeypatch) -> None:
     """澄清回答逐条落盘与状态移交不在同一事务：中断重入按轮次与内容去重，每个问题只答一次。"""
     install(monkeypatch, _replies())
     run_id, node_id = _meeting_run()
-    from app.meeting.runner import run_meeting
 
     armed = {"on": True}
     original_add = store.add_turn
@@ -994,8 +994,7 @@ def test_a_proposal_body_below_the_artifact_floor_is_rejected(monkeypatch) -> No
 
 
 def test_structured_output_validators_reject_bad_shapes() -> None:
-    from app.meeting.protocols.discussion import (_validate_agenda, _validate_stances,
-                                                  _validate_summaries)
+    from app.meeting.protocols.discussion import _validate_agenda, _validate_stances, _validate_summaries
 
     assert _validate_summaries(["D1"])({
         "summaries": [{"index": "D1", "summary": "x"}, "junk"]})
@@ -1030,11 +1029,17 @@ def test_metrics_after_a_real_discussion_meeting(monkeypatch) -> None:
 # ---------------- S5.5：补齐此前未被测试执行到的分支 ----------------
 def test_structured_output_validators_reject_the_remaining_bad_shapes() -> None:
     """结构化输出的校验器逐个报错分支：坏的形状都要带着明确原因被拒。"""
-    from app.meeting.protocols.discussion import (_validate_answers, _validate_brief,
-                                                  _validate_check, _validate_reopen,
-                                                  _validate_rulings, _validate_stances,
-                                                  _validate_summaries)
-    from app.meeting.protocols.discussion import _validate_agenda, _validate_position
+    from app.meeting.protocols.discussion import (
+        _validate_agenda,
+        _validate_answers,
+        _validate_brief,
+        _validate_check,
+        _validate_position,
+        _validate_reopen,
+        _validate_rulings,
+        _validate_stances,
+        _validate_summaries,
+    )
 
     assert _validate_brief({"brief": "目标", "questions": ["合法", 5]})
     assert _validate_brief({"brief": "目标", "questions": "导出格式"})

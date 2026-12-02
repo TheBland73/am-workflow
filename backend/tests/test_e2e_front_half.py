@@ -22,16 +22,15 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-import scripts.mock_provider as mock_provider
 from app.db.base import init_db, session_scope
-from app.db.models import (AgentTemplate, Meeting, ModelEntry, Node, NodeAttempt,
-                           ProviderConfig, Run)
+from app.db.models import AgentTemplate, Meeting, ModelEntry, Node, NodeAttempt, ProviderConfig, Run
 from app.engine import agent_loop
 from app.engine.orchestrator import Orchestrator, orchestrator
 from app.engine.templates import seed_defaults
-from app.main import app
 from app.llm.crypto import encrypt_key
 from app.llm.types import Message, Usage
+from app.main import app
+from scripts import mock_provider
 
 IDEA = ("做一个面向小团队的「客户反馈收集与归类」内部工具：成员提交反馈，"
         "系统按主题聚类并给出优先级建议，支持导出周报。")

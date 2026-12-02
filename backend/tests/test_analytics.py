@@ -13,7 +13,14 @@ from fastapi.testclient import TestClient
 
 from app.db.base import session_scope
 from app.db.models import (
-    ModelEntry, Node, NodeAttempt, ProviderConfig, Run, Task, Workflow, new_run_id,
+    ModelEntry,
+    Node,
+    NodeAttempt,
+    ProviderConfig,
+    Run,
+    Task,
+    Workflow,
+    new_run_id,
 )
 from app.main import app
 

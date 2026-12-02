@@ -25,7 +25,7 @@ POLICY = ContextPolicy(compact_at=0.8, compact_to=0.5, keep_recent=2)
 def _messages(count: int, each: int = 1000) -> list[Message]:
     rest = [Message(role="user" if i % 2 == 0 else "assistant", content="字" * each)
             for i in range(count)]
-    return [Message(role="system", content="系统")] + rest
+    return [Message(role="system", content="系统"), *rest]
 
 
 async def _noop(text: str) -> str:
@@ -57,7 +57,7 @@ def test_compacts_older_messages_and_keeps_recent() -> None:
 
 def test_long_recent_messages_are_capped_to_reach_target() -> None:
     """保留的最近几条本身很长：压完仍高于目标时，把它们逐级截短。"""
-    messages = _messages(3, each=3000) + [Message(role="user", content="字" * 3000)]
+    messages = [*_messages(3, each=3000), Message(role="user", content="字" * 3000)]
     result, before, after = asyncio.run(compact_messages(
         messages, summarize=_noop, input_budget=4000, policy=POLICY))
     assert before > 0.8 * 4000
@@ -75,9 +75,16 @@ def test_leaves_short_conversations_alone() -> None:
 def test_kept_messages_never_start_with_an_orphaned_tool_result() -> None:
     # 工具结果必须紧跟在发起调用的那条助手消息后面。保留部分若以工具结果开头，
     # 它回应的消息已经被压进摘要，下一次请求就不合法：这样的工具结果一并交给摘要
-    messages = _messages(3, each=100) + [
-        Message(role="assistant", content="",
-                tool_calls=[ToolCall(id="c1", name="查", args={}), ToolCall(id="c2", name="查", args={})]),
+    messages = [
+        *_messages(3, each=100),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                ToolCall(id="c1", name="查", args={}),
+                ToolCall(id="c2", name="查", args={}),
+            ],
+        ),
         Message(role="tool", content="字" * 100, tool_call_id="c1"),
         Message(role="tool", content="字" * 100, tool_call_id="c2"),
         Message(role="assistant", content="字" * 100),
@@ -151,7 +158,7 @@ def test_usage_estimate_counts_tool_call_arguments() -> None:
     # 工具调用的参数也在输入里（写文件时参数就是整个文件内容），不计就会太晚压缩
     call = ToolCall(id="c1", name="write_file", args={"path": "a.py", "content": "字" * 3000})
     plain = [Message(role="system", content="系统"), Message(role="user", content="字" * 1000)]
-    heavy = plain + [Message(role="assistant", content="", tool_calls=[call])]
+    heavy = [*plain, Message(role="assistant", content="", tool_calls=[call])]
     assert needs_compaction(plain, input_budget=4000, policy=POLICY) is False
     assert needs_compaction(heavy, input_budget=4000, policy=POLICY) is True
 

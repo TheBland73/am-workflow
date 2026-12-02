@@ -735,9 +735,13 @@ def test_chair_duplicates_only_remove_quality_and_added_items(monkeypatch) -> No
 # ---------------- S5.7：校验器、续开短路、参数开关与行为分支 ----------------
 def test_structured_output_validators_reject_the_remaining_bad_shapes() -> None:
     """结构化输出的校验器逐个报错分支：坏的形状都要带着明确原因被拒。"""
-    from app.meeting.protocols.confirm import (_validate_expected, _validate_fidelity,
-                                              _validate_items, _validate_merge,
-                                              _validate_quality)
+    from app.meeting.protocols.confirm import (
+        _validate_expected,
+        _validate_fidelity,
+        _validate_items,
+        _validate_merge,
+        _validate_quality,
+    )
 
     assert _validate_expected(["D1"])({"expected": "不是数组"}) == ["expected 须是数组"]
     assert _validate_expected(["D1"])({"expected": ["不是对象"]}) == ["expected 的每一项须是对象"]
@@ -815,7 +819,8 @@ def test_expected_first_switch_skips_the_expect_step(monkeypatch) -> None:
 def test_expect_step_skips_itself_when_the_ledger_has_no_closed_points() -> None:
     """账本里没有已了结的决策点：不向模型要"对零个点的预期"，直接进忠实性核对。"""
     run_id, node_id = _confirm_run()
-    from app.db.models import DecisionPoint, Meeting as MeetingRow
+    from app.db.models import DecisionPoint
+    from app.db.models import Meeting as MeetingRow
     with session_scope() as s:
         meeting_ids = [row.id for row in s.query(MeetingRow).filter(
             MeetingRow.run_id == run_id).all()]

@@ -9,11 +9,11 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from test_group_meetings_api import _client, _create
 
 from app.db.base import session_scope
 from app.db.models import Gate, Meeting, Node, Run
 from app.engine.orchestrator import orchestrator
-from test_group_meetings_api import _client, _create
 
 
 def _attach(run_id: str) -> tuple[int, int]:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mock_provider import _ledger_rows, _pick  # noqa: E402
+from mock_provider import _ledger_rows, _pick
 
 LEDGER = """## 决策点账本（第 1 轮开始时的状态）
 

@@ -4,18 +4,28 @@ from __future__ import annotations
 import json
 
 from app.artifacts.store import artifacts_dir, parse_front_matter, read_artifact, set_status
-from app.conversation.builder import Segment
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
 from app.engine.templates import seed_defaults
-from app.meeting import minutes, render
-from app.meeting.rules import (ABSTAIN, NEED_INFO, OPPOSE, RESERVED, SUPPORT, point_agreed,
-                               rank_speakers, relax, settle, snapshot, to_rule)
 from app.llm.budget import estimate_tokens
+from app.meeting import minutes, render
+from app.meeting.rules import (
+    ABSTAIN,
+    NEED_INFO,
+    OPPOSE,
+    RESERVED,
+    SUPPORT,
+    point_agreed,
+    rank_speakers,
+    relax,
+    settle,
+    snapshot,
+    to_rule,
+)
 
 
 def _stance(level: int, reason: str = "理由") -> dict:
-    return {"level": level, "reason": reason, "round": 1, "name": f"参会者", "history": []}
+    return {"level": level, "reason": reason, "round": 1, "name": "参会者", "history": []}
 
 
 def _point(index: str, levels: dict[int, int], status: str = "open") -> dict:

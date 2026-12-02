@@ -10,7 +10,9 @@ from app.db.models import PlanTask
 from app.main import app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DESIGN = (BACKEND_DIR / "tests" / "fixtures" / "designs" / "chat-product.md").read_text(encoding="utf-8")
+DESIGN_DIR = BACKEND_DIR / "tests" / "fixtures" / "designs"
+DESIGN = (DESIGN_DIR / "chat-product.md").read_text(encoding="utf-8")
+CONTENT_PRODUCT_DESIGN = DESIGN_DIR / "content-product.md"
 
 TASK_TITLES = [
     "梳理目标与范围", "建立会话模型", "实现检索与知识库", "实现界面与交互",
@@ -97,7 +99,7 @@ def test_plan_edit_delete_and_archive() -> None:
         created = client.post("/api/plans", json={
             "product_name": "内容选题与素材库",
             "source_type": "text",
-            "design_text": (BACKEND_DIR / "tests" / "fixtures" / "designs" / "content-product.md").read_text(encoding="utf-8"),
+            "design_text": CONTENT_PRODUCT_DESIGN.read_text(encoding="utf-8"),
         })
         assert created.status_code == 201, created.text
         plan_id = created.json()["plan"]["id"]
@@ -127,7 +129,7 @@ def test_plan_commit_run_creates_nodes(monkeypatch) -> None:
     from app.api import plans as plans_api
 
     started: list[str] = []
-    monkeypatch.setattr(plans_api.orchestrator, "start", lambda run_id: started.append(run_id))
+    monkeypatch.setattr(plans_api.orchestrator, "start", started.append)
 
     with TestClient(app) as client:
         created = client.post("/api/plans", json={

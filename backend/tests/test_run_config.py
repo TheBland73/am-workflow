@@ -5,7 +5,6 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-
 from fastapi.testclient import TestClient
 
 from app.artifacts.store import parse_front_matter, read_artifact, write_artifact
@@ -18,7 +17,11 @@ from app.engine.materials import read_materials
 from app.engine.orchestrator import orchestrator
 from app.engine.params import validate_rosters
 from app.engine.templates import (
-    instantiate_nodes, role_library, role_template, seed_defaults, workflow_definition,
+    instantiate_nodes,
+    role_library,
+    role_template,
+    seed_defaults,
+    workflow_definition,
 )
 from app.main import app
 

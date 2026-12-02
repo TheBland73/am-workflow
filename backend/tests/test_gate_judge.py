@@ -11,19 +11,30 @@ from fastapi.testclient import TestClient
 
 from app.artifacts.store import parse_front_matter, read_artifact, write_artifact
 from app.db.base import init_db, session_scope
-from app.db.models import (AgentTemplate, Gate, Meeting, MeetingParticipant, ModelEntry, Node,
-                           NodeAttempt, ProviderConfig, Run, Workflow, new_run_id)
+from app.db.models import (
+    AgentTemplate,
+    Gate,
+    Meeting,
+    MeetingParticipant,
+    ModelEntry,
+    Node,
+    NodeAttempt,
+    ProviderConfig,
+    Run,
+    Workflow,
+    new_run_id,
+)
 from app.engine import judge
 from app.engine.events import load_events
 from app.engine.gates import GateError, request_gate
 from app.engine.orchestrator import orchestrator
 from app.engine.params import apply_run_config
+from app.engine.runners import NodeContext
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
-from app.main import app
-from app.meeting import store
 from app.llm.crypto import encrypt_key
 from app.llm.pool import ModelInfo
-from app.engine.runners import NodeContext
+from app.main import app
+from app.meeting import store
 from app.meeting.runner import run_meeting
 from tests.meeting_fakes import drive, install
 
@@ -471,7 +482,7 @@ def test_same_family_hint_is_shown_on_the_gate() -> None:
     model_id = _seed_model("gpt-4o")
     _bind_judge(model_id)
     run_id = _make_run()
-    meeting_id = _meeting(run_id, "review", "review", participants=[
+    _meeting(run_id, "review", "review", participants=[
         {"role_key": "architect", "display_name": "架构师", "model_id": model_id}])
 
     asyncio.run(orchestrator._open_human_gate(run_id, _node(run_id, "gate_review")))
@@ -725,7 +736,9 @@ def test_an_invalid_model_verdict_returns_the_node_to_waiting_human(monkeypatch)
     with TestClient(app) as client:
         response = client.post(f"/api/gates/{gate['id']}/delegate")
         assert response.status_code == 202, response.text
-        assert _wait(lambda: _status(run_id, "gate_review") == "waiting_human"),             "判定无效后节点没有回到等待人工"
+        assert _wait(lambda: _status(run_id, "gate_review") == "waiting_human"), (
+            "判定无效后节点没有回到等待人工"
+        )
 
     assert _gate(gate["id"])["status"] == "open"
 
@@ -751,7 +764,7 @@ def test_human_approval_during_the_model_judgment_is_not_pulled_back(monkeypatch
             gate_id = gate.id
         await orchestrator.decide_gate(gate_id=gate_id, action="approve",
                                        decided_by="human")
-        return None                                    # 判定无效 → open 分支
+        # 判定无效 → open 分支
 
     monkeypatch.setattr(judge, "_verdict", approve_then_return_invalid)
 

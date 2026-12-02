@@ -1,8 +1,7 @@
 """参数表：硬限校验、默认值合并、跨字段规则；判定者的解析。"""
 from __future__ import annotations
 
-from app.engine.params import (decider_for, effective_params, merge_params, validate_rosters,
-                               validate_run_config)
+from app.engine.params import decider_for, effective_params, merge_params, validate_rosters, validate_run_config
 
 SCHEMA = {
     "rounds_max": {"type": "int", "default": 20, "min": 1, "max": 99, "title": "讨论轮次上限"},

@@ -473,8 +473,8 @@ def _plan() -> tuple[str, str]:
 def test_plan_node_role_can_be_overridden_and_cleared():
     """节点的角色可显式声明、可清空回落到类型默认；未知角色不落库。"""
     from app.db.base import session_scope as scope
-    from app.engine import plan_nodes
     from app.db.models import PlanNode
+    from app.engine import plan_nodes
 
     plan_id, node_uid = _plan()
     with scope() as s:

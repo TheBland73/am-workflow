@@ -2,7 +2,7 @@
 #
 # 根 pyproject.toml 的 [tool.ruff.lint] 是给 packages/py 契约包用的 11 族全开；后端存量
 # 一次全开等于把门关掉。ruff 没有「按目录设 select」的语法（per-file-ignores 只能做减法），
-# 所以规则集落在子目录配置里，按族分四批往回加：
+# 所以规则集落在子目录配置里，按族分批往回加：
 #
 #   第一批（W2c-1）：F（未定义名/无用名）、E9（语法错）、I（导入排序）
 #   第二批（W2c-2）：UP（pyupgrade）、B（bugbear）、SIM（化简）、RUF（ruff 自有规则）
@@ -12,6 +12,8 @@
 #                     剩下真正能抓问题的 PLW2901 / PLW1510 等 7 条已逐个修好
 #   N（命名 11 条）仍未开：N818 要改 4 个公开异常名（NodeFailure / BudgetExceeded /
 #   AgentExceeded / _Aborted），N812 是 `import runners as R` 的既有别名，都是独立一轮的活。
+#   第五批（W2c-5）：`backend/tests` 纳入同一道门——70 条清到 0（48 条自动含 unsafe、22 条手工），
+#                     测试与应用同一份规则，CI 的 backend job 改跑 `ruff check backend/app backend/tests`。
 #
 # extend 继承根配置的 target-version / isort 分组等公共项，两处不漂移。
 extend = "../pyproject.toml"

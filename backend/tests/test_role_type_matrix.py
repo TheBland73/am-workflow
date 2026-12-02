@@ -157,7 +157,7 @@ def test_every_builtin_type_passes_registry_validation():
     for item in BUILTIN_TYPES:
         try:
             fields = validate(item, builtin=True)
-        except Exception as exc:  # noqa: BLE001 - 记录完整信息，最后一起报
+        except Exception as exc:
             errors.append((item["type_key"], repr(exc)))
             continue
         assert fields["name"] == item["name"]

@@ -90,8 +90,8 @@ def test_disabled_type_fails_when_explicit_but_falls_back_when_implicit(monkeypa
     用 monkeypatch 模拟「查询即报停用」，不去改共享临时库里的内置类型 ——
     改内置会 bump version，污染按版本号断言的用例。
     """
-    from app.engine.node_types import NodeTypeError
     import app.engine.node_types.dispatch as dispatch_mod
+    from app.engine.node_types import NodeTypeError
 
     def fake_resolve(type_key: str) -> str:
         if type_key == "agent.task":

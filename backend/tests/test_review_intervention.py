@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 from app.api.runs import run_metrics
 from app.artifacts.store import write_artifact
 from app.db.base import init_db, session_scope
-from app.db.models import (Gate, Meeting, MeetingTurn, Node, NodeAttempt, Run, Workflow,
-                           new_run_id)
+from app.db.models import Gate, Meeting, MeetingTurn, Node, NodeAttempt, Run, Workflow, new_run_id
 from app.engine.events import emit
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
