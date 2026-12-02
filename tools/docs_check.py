@@ -4,7 +4,8 @@
 引用。这个脚本只做三件事：
 
 1. 抽出每份文档里的引用，解析成仓库内的真实路径；
-2. 文件不存在、行号超过文件总行数、或路径解析不到的，算作问题；
+2. 文件不存在、行号超过文件总行数、路径解析不到、或裸文件名有歧义（仓库里同名多份、
+   同一行上下文无法区分），算作问题；
 3. 打印问题清单，`--strict` 时以非零退出码结束（CI 用）。
 
 用法：
@@ -72,6 +73,36 @@ def iter_docs() -> list[Path]:
         p for p in (ROOT / "docs").rglob("*.md")
         if not (set(p.parts) & SKIP_PARTS)
     )
+
+
+def ambiguous(raw: str, line: int | None, context: str) -> list[Path]:
+    """裸文件名命中多份、且排序键最高分并列时，返回并列的候选（可能为空）。
+
+    背景：`catalog.py` 曾在 `engine/node_types/` 与 `engine/roles/` 下各有一份，文档里
+    只写 `catalog.py:138`，兜底逻辑会静默挑一个——被选中的那份恰好行号容得下，于是
+    校验通过、指错的却是另一份。规则：同名必带父目录；这里只报不平局，平局就是真歧义。
+    """
+    if "/" in raw:
+        return []
+    matches = by_name(raw)
+    if len(matches) < 2:
+        return []
+
+    def score(candidate: Path) -> tuple[bool, bool, int]:
+        parts = candidate.relative_to(ROOT).as_posix().split("/")[:-1]
+        depth = 0
+        for index in range(len(parts)):
+            if "/".join(parts[index:]) in context:
+                depth = len(parts) - index
+                break
+        fits = line is not None and line <= line_count(candidate)
+        return False, fits, depth
+
+    ranked = sorted(matches, key=score, reverse=True)
+    top = score(ranked[0])
+    if score(ranked[1]) == top:
+        return [p for p in ranked if score(p) == top]
+    return []
 
 
 def resolve(raw: str, line: int | None = None, context: str = "") -> Path | None:
@@ -149,6 +180,13 @@ def scan(path: Path) -> tuple[list[str], int]:
                 continue
             line = int(start) if start else None
             target = resolve(raw, line, context)
+            rivals = ambiguous(raw, line, raw_line) if start else []
+            if rivals:
+                label = f"{raw}:{start}"
+                if label not in seen:
+                    seen.add(label)
+                    names = "、".join(p.relative_to(ROOT).as_posix() for p in rivals)
+                    problems.append(f"裸文件名有歧义: {label}（同级候选：{names}）")
             if target is None:
                 # 只对带行号的引用报"找不到文件"，纯文件名的散文提及不追究
                 if start and raw not in seen:
