@@ -165,10 +165,32 @@ def check_header(path: Path, lines: list[str]) -> list[str]:
     return [problem]
 
 
+def check_markers(lines: list[str]) -> list[str]:
+    """兜住残留的合并冲突标记。
+
+    这类标记一旦进主干，说明某次 rebase/merge 是盲提交的（`git rebase --continue`
+    不看内容）。``<<<<<<<``/``>>>>>>>`` 单独出现即可判定；``=======`` 只有跟在
+    ``<<<<<<<`` 之后才算，否则会误伤 Markdown 的 setext 一级标题下划线。
+    """
+    problems: list[str] = []
+    opened = False
+    for index, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if stripped.startswith("<<<<<<<"):
+            opened = True
+            problems.append(f"残留冲突标记（第 {index} 行）: {stripped[:24]}")
+        elif opened and stripped and set(stripped) == {"="}:
+            problems.append(f"残留冲突标记（第 {index} 行）: {stripped[:24]}")
+        elif stripped.startswith(">>>>>>>"):
+            opened = False
+            problems.append(f"残留冲突标记（第 {index} 行）: {stripped[:24]}")
+    return problems
+
+
 def scan(path: Path) -> tuple[list[str], int]:
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
-    problems: list[str] = check_header(path, lines)
+    problems: list[str] = check_header(path, lines) + check_markers(lines)
     seen: set[str] = set()
     checked = 0
     for index, raw_line in enumerate(text.splitlines()):
