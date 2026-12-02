@@ -8,7 +8,7 @@
 
 搬迁期间任何一次提交都不得破坏以下五条，破了就回滚这一块，不要"后面再修"：
 
-1. **测试只增不减**。当前基线 `881 passed / 0 failed`（5 个基线自带的失败已在 `eb257cb` 修掉）。每搬一块，全量测试的 passed 数不得下降，且不得新增失败。
+1. **测试只增不减**。当前基线 `950 passed / 0 failed`（收集 950；5 个基线自带的失败已在 `eb257cb` 修掉）。每搬一块，全量测试的 passed 数不得下降，且不得新增失败。
 2. **对外行为不变**。前端调用的路由、SSE 事件名、`runs/` 与 `data/` 的目录形态，搬迁期间一律保持原样；要改就单独开一块，写进 ADR。
 3. **符号守恒**。拆分文件时，原文件的每个顶层符号（类、函数、常量）在拆分后必须仍然存在且源码语义不变，由 `ast` 比对脚本验证，不靠肉眼。
 4. **依赖单向**。`api → domains → core`，`harness` 只依赖 `contracts`，任何"下层 import 上层"的边一律视为未完成（`lint-imports` 会成为硬门）。
@@ -60,9 +60,9 @@ docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 
 - 结构审计：**0 项失败 / 1 项警告 / 3 项通过**，且 CI 的 `structure` job 已是 `--strict`（硬门）。通过的三项是"顶层目录数"（8 个入库目录）、"无垃圾桶目录"、"无膨胀 util"。
 - 唯一告警是一条**显式例外**：`frontend/src/pages/PlanPage.tsx` 999 行（上限 999，2027-03-01 前复核），登记在 `specs/structure-exceptions.txt`；超上限或过期都会变成 FAIL。其余全部清零：后端 20 个超限文件、样式层 8 个、API 层 2 个、页面 8 个（`ProvidersPage` 1655 → 565、`GroupPage` 1624 → 598、`RunPage` 1311 → 546、`plan-canvas.tsx` 1428 → 530 等，见 [02-执行方案.md](02-执行方案.md) §3）。
-- 代码量：后端 248 个 py（含 65 个测试文件）、前端 142 个 ts/tsx、模板 2 份。
-- 测试：881 passed / 0 failed / 约 5 分。5 个基线自带的失败已于 `eb257cb` 修掉（4 个 `tests/test_analytics.py` 的契约断言补 `paused`、1 个 `tests/test_plan_compile.py:311` 是 `_GRAPH_LOCKED` 常量漏了 `committed` 的真回归）。
-- 三条守卫已在 CI：OpenAPI 快照（`specs/openapi.json`，112 path）、用例计数（≥ 881）、CSS 前缀白名单（10 个前缀）。
+- 代码量：后端 333 个 py（`backend/app` 255、`backend/tests` 72、`backend/scripts` 6）、前端 147 个 ts/tsx、模板 2 份。
+- 测试：950 passed / 0 failed / 约 5 分 20 秒。5 个基线自带的失败已于 `eb257cb` 修掉（4 个 `tests/test_analytics.py` 的契约断言补 `paused`、1 个 `tests/test_plan_compile.py:311` 是 `_GRAPH_LOCKED` 常量漏了 `committed` 的真回归）。
+- 三条守卫已在 CI：OpenAPI 快照（`specs/openapi.json`，112 path）、用例计数（≥ 950）、CSS 前缀白名单（10 个前缀）。
 - 已知命名撞车（P1 已全部消除）：~~`app/models/`（LLM 接入）vs `app/db/models.py`（ORM）~~（已消除，`app/llm/`）；~~`app/tools/`（Agent 工具）vs 根 `tools/`（启动器）~~（已消除，`app/toolkit/`）；~~`app/engine/roles/`（运行期角色）vs `app/agents/templates/roles.py`（提示词种子）~~（已消除，统一在 `app/engine/roles/`，种子是 `seed.py`）。
 
 ## 6. 执行纪律
