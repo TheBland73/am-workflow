@@ -20,7 +20,7 @@ from app.engine.context import build_system
 from app.engine.events import emit
 from app.engine.gates import request_gate
 from app.engine.params import decider_for, definition_of, effective_params, run_of
-from app.meeting.prompts import call_tag
+from app.engine.tags import call_tag
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 from app.llm.pool import ModelInfo, pool
 
