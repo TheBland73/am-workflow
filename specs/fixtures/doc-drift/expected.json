@@ -1,0 +1,11 @@
+{
+  "runs": 3,
+  "three_way": 3,
+  "drift_total": 2,
+  "by_category": {"renamed": 1, "id_db_only": 1},
+  "fixtures": {
+    "consistent": {"drift_total": 0},
+    "renamed": {"drift_total": 1, "renamed": 1},
+    "db-extra": {"drift_total": 1, "id_db_only": 1}
+  }
+}

@@ -131,3 +131,5 @@ jobs:
         run: python tools/test_count_guard.py
       - name: CSS 前缀
         run: python tools/css_prefix_guard.py --strict
+      - name: 文档漂移（只报告）
+        run: python tools/doc_drift.py --limit 20 || true

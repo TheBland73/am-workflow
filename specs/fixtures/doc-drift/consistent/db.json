@@ -1,0 +1,33 @@
+{
+  "plan_id": "PLAN-FIXTURE",
+  "plan_tasks": [
+    {
+      "task_uid": "T1",
+      "title": "实现登录",
+      "acceptance": ["TC-01"],
+      "node_uid": "N1",
+      "order_index": 0
+    },
+    {
+      "task_uid": "T2",
+      "title": "实现登出",
+      "acceptance": ["TC-02", "TC-03"],
+      "node_uid": "N2",
+      "order_index": 1
+    }
+  ],
+  "run_tasks": [
+    {
+      "task_uid": "T1",
+      "title": "实现登录",
+      "test_cases": ["TC-01"]
+    },
+    {
+      "task_uid": "T2",
+      "title": "实现登出",
+      "test_cases": ["TC-02", "TC-03"]
+    }
+  ],
+  "node_uids": {"T1": "N1", "T2": "N2"},
+  "plan_nodes": ["N1", "N2"]
+}
