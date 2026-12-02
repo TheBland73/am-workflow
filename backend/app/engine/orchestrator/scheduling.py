@@ -161,7 +161,7 @@ class SchedulingMixin:
                 result = await execute_node(ctx)
         except asyncio.CancelledError:
             # stop() / 进程退出：留下可诊断的 attempt 收据，节点回到可重入的 pending。
-            self._fail_attempt(attempt_id, "运行被取消，attempt 未回执")
+            self._fail_attempt(attempt_id, "运行被取消，attempt 未回执", reason_code="cancelled")
             self._update_node(node["id"], status="pending")
             raise
         except TimeoutError:
@@ -177,7 +177,7 @@ class SchedulingMixin:
         finally:
             heartbeat.cancel()
 
-        self._finish_attempt(attempt_id)
+        self._finish_attempt(attempt_id, result)
         verdict = str(result.get("verdict") or "")
         if result.get("suspended"):
             # 会议在确认点挂起：门、节点与运行的状态已由会议运行器置好，这里只补一条事件。

@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from app.db.base import Base
 from app.db.models._helpers import new_run_id, utcnow
+from app.db.models.manifests import (
+    Manifest,
+)
 from app.db.models.meetings import (
     MEETING_ABANDONED,
     MEETING_ACTIVE,
@@ -76,6 +79,7 @@ __all__ = [
     "DecisionPoint",
     "Event",
     "Gate",
+    "Manifest",
     "Meeting",
     "MeetingIntervention",
     "MeetingParticipant",
