@@ -58,8 +58,8 @@ docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 
 ## 5. 现状度量（基线 `1d7ffa2`）
 
-- 结构审计：**2 项失败 / 0 项警告 / 3 项通过**。通过的三项是"顶层目录数"（8 个入库目录）、"无垃圾桶目录"、"无膨胀 util"，说明**问题已收敛到两个前端组件的体量**，不再是命名或分层问题。
-- 失败构成：2 项单文件超过 600 行，全是前端组件：`frontend/src/pages/PlanPage.tsx` 3101、`frontend/src/ui/mac/graph/plan-canvas.tsx` 1428。后端、样式层、API 层、其余页面都已清零（`ProvidersPage` 1655 → 565、`GroupPage` 1624 → 598、`RunPage` 1311 → 546、`TemplatesPage` 836 → 409 等，见 [02-执行方案.md](02-执行方案.md) §3）。
+- 结构审计：**1 项失败 / 0 项警告 / 3 项通过**。通过的三项是"顶层目录数"（8 个入库目录）、"无垃圾桶目录"、"无膨胀 util"，说明**问题已收敛到单个前端组件的体量**，不再是命名或分层问题。
+- 失败构成：1 项单文件超过 600 行 —— `frontend/src/pages/PlanPage.tsx` 1834。`plan-canvas.tsx` 已 1428 → 530（PR#78）。后端、样式层、API 层、其余页面都已清零（`ProvidersPage` 1655 → 565、`GroupPage` 1624 → 598、`RunPage` 1311 → 546、`TemplatesPage` 836 → 409 等，见 [02-执行方案.md](02-执行方案.md) §3）。
 - 代码量：后端 245 个 py（含 65 个测试文件）、前端 108 个 ts/tsx、模板 2 份。
 - 测试：881 passed / 0 failed / 约 5 分。5 个基线自带的失败已于 `eb257cb` 修掉（4 个 `tests/test_analytics.py` 的契约断言补 `paused`、1 个 `tests/test_plan_compile.py:311` 是 `_GRAPH_LOCKED` 常量漏了 `committed` 的真回归）。
 - 三条守卫已在 CI：OpenAPI 快照（`specs/openapi.json`，112 path）、用例计数（≥ 881）、CSS 前缀白名单（10 个前缀）。
