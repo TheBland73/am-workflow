@@ -10,41 +10,20 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PlanNodeCard } from "./canvas/node-card";
+import { CanvasMenu } from "./canvas/canvas-menu";
+import { EdgeLayer } from "./canvas/edge-layer";
+import { Minimap } from "./canvas/minimap";
 import { useCanvasInteractions } from "./canvas/use-interactions";
 import { useCanvasViewport } from "./canvas/use-viewport";
 /** ------------------------------------------------------------------
  * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
  * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
  * ------------------------------------------------------------------ */
-import {
-  MARKER_FILL,
-  MARKERS,
-  backPoints,
-  edgeKeyOf,
-  edgeLook,
-  forwardPoints,
-  ortho,
-  pathMidpoint,
-  roundPath,
-} from "./canvas/edges";
-import {
-  DOUBLE_PRESS_MS,
-  FIT_MIN_K,
-  GRID,
-  MAX_K,
-  MIN_K,
-  NODE_H,
-  NODE_W,
-  PAD_X,
-  PAD_Y,
-  autoLayout,
-  clamp,
-} from "./canvas/layout";
+import { GRID, MAX_K, MIN_K, clamp } from "./canvas/layout";
 import type {
   CanvasEdge,
   EditDraft,
   EdgeRef,
-  LinkSide,
   MenuState,
   PlanCanvasProps,
   Point,
@@ -331,6 +310,13 @@ export function PlanCanvas({
     setMenu({ kind: "node", x: point.x, y: point.y, uid });
   }
 
+  /** 点中一条连线：焦点回画布，选中它，右侧面板跟到下游节点 */
+  function onEdgePick(ref: EdgeRef, to: string) {
+    focusCanvas();
+    setEdgeSel(ref);
+    onSelect(to);
+  }
+
   function onEdgeContextMenu(event: ReactMouseEvent<SVGPathElement>, edge: CanvasEdge) {
     event.preventDefault();
     event.stopPropagation();
@@ -345,28 +331,6 @@ export function PlanCanvas({
 
   /** 阶段列头不再画（用户要干净的画布）：保留列间距计算，见 buildLayout 的 HEAD_H */
 
-  /** 回退边各自的走廊车道：多条回退边不会叠在同一条线上 */
-  const backLanes = useMemo(() => {
-    const lanes = new Map<number, number>();
-    let next = 0;
-    edges.forEach((edge, index) => {
-      const kind = edge.kind ?? "flow";
-      if (kind === "rework" || kind === "reject") {
-        lanes.set(index, next);
-        next += 1;
-      }
-    });
-    return lanes;
-  }, [edges]);
-
-  const menuStyle = menu
-    ? {
-        left: Math.max(8, Math.min(menu.x, Math.max(8, size.w - 214))),
-        top: Math.max(8, Math.min(menu.y, Math.max(8, size.h - 190))),
-      }
-    : undefined;
-  const menuNode = menu?.kind === "node" ? nodes.find((node) => node.uid === menu.uid) : undefined;
-  const menuEdge = menu?.kind === "edge" ? menu.edge : null;
 
   return (
     <div
@@ -416,149 +380,24 @@ export function PlanCanvas({
       <div className="pc-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         {null}
 
-        <svg className="pc-edges" width="1" height="1" aria-hidden="true">
-          <defs>
-            {/* 每种边一个箭头：颜色跟线走，粗细按 strokeWidth 缩放；
-                markerUnits=userSpaceOnUse 时箭尖不随线宽变化，1.6 / 2.0 的线看起来一样利落 */}
-            {MARKERS.map((marker) => (
-              <marker
-                key={marker}
-                id={`pc-arrow-${uidSeed}-${marker}`}
-                viewBox="0 0 10 10"
-                refX="8.2"
-                refY="5"
-                markerWidth="7.5"
-                markerHeight="7.5"
-                orient="auto"
-                markerUnits="userSpaceOnUse"
-              >
-                <path d="M 0 1 L 9 5 L 0 9 z" fill={MARKER_FILL[marker]} />
-              </marker>
-            ))}
-          </defs>
-          {edges.map((edge, edgeIndex) => {
-            const kind = edge.kind ?? "flow";
-            if (hiddenKinds?.includes(kind)) return null;
-            const from = positionOf(edge.from);
-            const to = positionOf(edge.to);
-            if (!from || !to) return null;
-            if (size.w > 0) {
-              const margin = 48;
-              const left = (-view.x - margin) / view.k;
-              const top = (-view.y - margin) / view.k;
-              const right = (size.w - view.x + margin) / view.k;
-              const bottom = (size.h - view.y + margin) / view.k;
-              const covers = (p: Point) =>
-                p.x + NODE_W > left && p.x < right && p.y + NODE_H > top && p.y < bottom;
-              if (!covers(from) || !covers(to)) return null;
-            }
-            const back = kind === "rework" || kind === "reject";
-            const points = back
-              ? backPoints(from, to, backLanes.get(edgeIndex) ?? 0)
-              : forwardPoints(
-                  { x: from.x + NODE_W, y: from.y + NODE_H / 2 },
-                  { x: to.x, y: to.y + NODE_H / 2 },
-                  edgeIndex,
-                );
-            /* 回退边给更大的圆角：绕回来的一圈读起来是「回头」，而不是又一条折线 */
-            const path = roundPath(points, back ? 16 : undefined);
-            const look = edgeLook(kind, edge.critical);
-            /* flow 是默认线型，不挂 pill（满屏 FLOW 会把图糊掉）；只有 label 或
-               非默认 kind（返工/驳回/逻辑）才在线上标一个字，对应参考图的「logic」 */
-            const label = (edge.label ?? "").trim() || (kind === "flow" ? "" : kind.toUpperCase());
-            const pillW = label ? Math.max(26, label.length * 5.6 + 12) : 0;
-            const mid = pathMidpoint(points);
-            const key = edgeKeyOf(edge);
-            const active =
-              edgeSel?.from === edge.from && edgeSel?.to === edge.to && edgeSel.kind === kind;
-            const showKill = !readonly && Boolean(onEdgeDelete) && (active || hoverEdge === key);
-            return (
-              <g
-                key={key}
-                className={`pc-edge is-${kind}${edge.critical ? " is-critical" : ""}${active ? " is-on" : ""}${hoverEdge === key ? " is-hover" : ""}`}
-                data-kind={kind}
-                onPointerEnter={() => setHoverEdge(key)}
-                onPointerLeave={() => setHoverEdge((current) => (current === key ? null : current))}
-              >
-                <title>{edge.condition ? `${kind.toUpperCase()} · ${edge.condition}` : label}</title>
-                <path
-                  className="pc-edge-hit"
-                  d={path}
-                  onPointerDown={(event) => {
-                    event.stopPropagation();
-                    focusCanvas();
-                    setEdgeSel({ from: edge.from, to: edge.to, kind });
-                    onSelect(edge.to);
-                  }}
-                  onContextMenu={(event) => onEdgeContextMenu(event, edge)}
-                />
-                <path
-                  className="pc-edge-line"
-                  d={path}
-                  stroke={look.color}
-                  strokeWidth={look.width}
-                  strokeDasharray={look.dash}
-                  markerEnd={`url(#pc-arrow-${uidSeed}-${look.marker})`}
-                />
-                <g transform={`translate(${mid.x}, ${mid.y})`} pointerEvents="none">
-                  {label ? (
-                    <>
-                      <rect
-                        className="pc-edge-chip-bg"
-                        x={-pillW / 2}
-                        y={-7}
-                        width={pillW}
-                        height={14}
-                        rx={7}
-                        stroke={look.color}
-                      />
-                      <text className="pc-edge-chip" textAnchor="middle" y={3} fill={look.color}>
-                        {label}
-                      </text>
-                    </>
-                  ) : null}
-                </g>
-                {showKill ? (
-                  /* 边中点的删除按钮：悬停即出现，点一下即删（不用先选中再按 Delete） */
-                  <g
-                    className="pc-edge-kill"
-                    transform={`translate(${mid.x + pillW / 2 + 12}, ${mid.y})`}
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      event.preventDefault();
-                    }}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      deleteEdgeRef({ from: edge.from, to: edge.to, kind });
-                    }}
-                  >
-                    <title>删除这条连线</title>
-                    <circle r={7.5} stroke={look.color} />
-                    <path d="M -2.6 -2.6 L 2.6 2.6 M 2.6 -2.6 L -2.6 2.6" stroke={look.color} />
-                  </g>
-                ) : null}
-              </g>
-            );
-          })}
-          {link ? (
-            <path
-              className="pc-edge-temp"
-              d={ortho(
-                link.side === "out"
-                  ? { x: (pos[link.from]?.x ?? 0) + NODE_W, y: (pos[link.from]?.y ?? 0) + NODE_H / 2 }
-                  : { x: pos[link.from]?.x ?? 0, y: (pos[link.from]?.y ?? 0) + NODE_H / 2 },
-                link.over
-                  ? {
-                      x: link.side === "out"
-                        ? pos[link.over]?.x ?? 0
-                        : (pos[link.over]?.x ?? 0) + NODE_W,
-                      y: (pos[link.over]?.y ?? 0) + NODE_H / 2,
-                    }
-                  : link.cursor,
-              )}
-            />
-          ) : null}
-        </svg>
+        <EdgeLayer
+          uidSeed={uidSeed}
+          edges={edges}
+          hiddenKinds={hiddenKinds}
+          positionOf={positionOf}
+          pos={pos}
+          view={view}
+          size={size}
+          edgeSel={edgeSel}
+          hoverEdge={hoverEdge}
+          setHoverEdge={setHoverEdge}
+          readonly={readonly}
+          canDelete={Boolean(onEdgeDelete)}
+          onPick={onEdgePick}
+          onDelete={deleteEdgeRef}
+          onContextMenu={onEdgeContextMenu}
+          link={link}
+        />
 
         {marquee ? (
           <div
@@ -602,136 +441,34 @@ export function PlanCanvas({
       </div>
 
       {menu ? (
-        <div className="pc-menu" data-ui style={menuStyle} role="menu">
-          {menu.kind === "edge" && menuEdge ? (
-            <>
-              <div className="pc-menu-head">
-                {menuEdge.from.replace(/^node:/, "")} → {menuEdge.to.replace(/^node:/, "")}
-                <span className="pc-menu-kind">{menuEdge.kind.toUpperCase()}</span>
-              </div>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item is-danger"
-                onClick={() => deleteEdgeRef(menuEdge)}
-              >
-                删除这条连线
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                onClick={() => {
-                  setMenu(null);
-                  onSelect(menuEdge.from);
-                }}
-              >
-                选中上游节点
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                onClick={() => {
-                  setMenu(null);
-                  onSelect(menuEdge.to);
-                }}
-              >
-                选中下游节点
-              </button>
-            </>
-          ) : null}
-          {menu.kind === "node" && menuNode ? (
-            <>
-              <div className="pc-menu-head">
-                {menuNode.badge ?? menuNode.uid}
-                <span className="pc-menu-kind">{menuNode.typeKey ?? "NODE"}</span>
-              </div>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                disabled={readonly || !onNodeEdit}
-                onClick={() => beginEdit(menuNode.uid)}
-              >
-                编辑节点
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                onClick={() => {
-                  setMenu(null);
-                  onOpen?.(menuNode.uid);
-                }}
-              >
-                {menuNode.open ? "收起任务" : "展开任务"}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                disabled={readonly || !onEdgeDelete}
-                onClick={() => {
-                  setMenu(null);
-                  edges
-                    .filter((edge) => edge.from === menuNode.uid || edge.to === menuNode.uid)
-                    .forEach((edge) => onEdgeDelete?.(edge.from, edge.to, edge.kind ?? "flow"));
-                }}
-              >
-                断开相关连线
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item is-danger"
-                disabled={readonly || !onNodesDelete}
-                onClick={() => requestNodesDelete(selSet.includes(menuNode.uid) ? selSet : [menuNode.uid])}
-              >
-                删除节点
-              </button>
-            </>
-          ) : null}
-          {menu.kind === "canvas" ? (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                disabled={readonly || !onAddNode}
-                onClick={() => {
-                  setMenu(null);
-                  onAddNode?.();
-                }}
-              >
-                新建节点
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                onClick={() => {
-                  setMenu(null);
-                  userMoved.current = false;
-                  fit();
-                }}
-              >
-                适配视图
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="pc-menu-item"
-                onClick={() => {
-                  setMenu(null);
-                  setSelSet(nodes.map((node) => node.uid));
-                }}
-              >
-                全选节点
-              </button>
-            </>
-          ) : null}
-        </div>
+        <CanvasMenu
+          menu={menu}
+          nodes={nodes}
+          size={size}
+          selSet={selSet}
+          readonly={readonly}
+          canEdit={Boolean(onNodeEdit)}
+          canDeleteEdges={Boolean(onEdgeDelete)}
+          canDeleteNodes={Boolean(onNodesDelete)}
+          canAddNode={Boolean(onAddNode)}
+          onClose={() => setMenu(null)}
+          onEdit={beginEdit}
+          onOpen={(uid) => onOpen?.(uid)}
+          onDisconnect={(uid) => {
+            edges
+              .filter((edge) => edge.from === uid || edge.to === uid)
+              .forEach((edge) => onEdgeDelete?.(edge.from, edge.to, edge.kind ?? "flow"));
+          }}
+          onDeleteNode={requestNodesDelete}
+          onDeleteEdge={deleteEdgeRef}
+          onAddNode={() => onAddNode?.()}
+          onFit={() => {
+            userMoved.current = false;
+            fit();
+          }}
+          onSelectAll={() => setSelSet(nodes.map((node) => node.uid))}
+          onSelect={onSelect}
+        />
       ) : null}
 
       {confirmNodes ? (
@@ -758,69 +495,16 @@ export function PlanCanvas({
       ) : null}
 
       {mini ? (
-        <div className="pc-mini" data-ui>
-          <div className="pc-mini-head">
-            <span>总览</span>
-            <button type="button" className="pc-mini-close" aria-label="关闭小地图" onClick={() => setMini(false)}>
-              ×
-            </button>
-          </div>
-          <svg
-            ref={miniRef}
-            className="pc-mini-map"
-            width={miniPanel.w}
-            height={miniPanel.h}
-            viewBox={`0 0 ${miniPanel.w} ${miniPanel.h}`}
-            role="presentation"
-            onPointerDown={(event) => {
-              // 别让画布的平移/框选接住这串指针事件
-              event.stopPropagation();
-              event.preventDefault();
-              miniPressing.current = true;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              miniJump(event);
-            }}
-            onPointerMove={(event) => {
-              if (!miniPressing.current) return;
-              event.stopPropagation();
-              miniJump(event);
-            }}
-            onPointerUp={(event) => {
-              miniPressing.current = false;
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                event.currentTarget.releasePointerCapture(event.pointerId);
-              }
-            }}
-            onPointerCancel={() => {
-              miniPressing.current = false;
-            }}
-          >
-            <rect className="pc-mini-bg" x={0} y={0} width={miniPanel.w} height={miniPanel.h} rx={5} />
-            {nodes.map((node) => {
-              const point = pos[node.uid];
-              if (!point) return null;
-              return (
-                <rect
-                  key={node.uid}
-                  className={`pc-mini-node is-${node.tone}`}
-                  x={(point.x - bounds.minX) * miniPanel.k}
-                  y={(point.y - bounds.minY) * miniPanel.k}
-                  width={Math.max(NODE_W * miniPanel.k, 3)}
-                  height={Math.max(NODE_H * miniPanel.k, 2)}
-                  rx={1.5}
-                />
-              );
-            })}
-            <rect
-              className="pc-mini-view"
-              x={(miniPanel.view.x - bounds.minX) * miniPanel.k}
-              y={(miniPanel.view.y - bounds.minY) * miniPanel.k}
-              width={Math.max(miniPanel.view.w * miniPanel.k, 8)}
-              height={Math.max(miniPanel.view.h * miniPanel.k, 8)}
-              rx={3}
-            />
-          </svg>
-        </div>
+        <Minimap
+          nodes={nodes}
+          pos={pos}
+          bounds={bounds}
+          panel={miniPanel}
+          svgRef={miniRef}
+          pressing={miniPressing}
+          onJump={miniJump}
+          onClose={() => setMini(false)}
+        />
       ) : null}
 
       <div className="pc-legend" data-ui>
