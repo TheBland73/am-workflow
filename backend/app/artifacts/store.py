@@ -230,10 +230,17 @@ def _write_task_via_docstore(run_id: str, body: str, *,
 
 
 def set_status(run_id: str, kind: str, status: str) -> dict | None:
-    """只改当前 active 版本 front-matter 的状态（审批通过用），不产生新版本。"""
+    """只改当前 active 版本的状态（审批通过用），不产生新版本。
+
+    `task` 的正文由 `FileDocStore` 独占：它的 canonical 文件没有 front-matter，
+    在这里重写会把一段元信息塞进去，DocStore 的乐观锁（原文 hash）当场失配。
+    所以 task 的状态只落库、不碰文件。
+    """
     record = latest_artifact(run_id, kind)
     if not record:
         return None
+    if kind == "task":
+        return _set_status_in_db(run_id, kind, status)
     path = Path(record["path"])
     if not path.is_absolute():
         path = settings.base_dir / path
@@ -248,6 +255,22 @@ def set_status(run_id: str, kind: str, status: str) -> dict | None:
         canonical.write_text(text, encoding="utf-8")
     record["status"] = status
     return record
+
+
+def _set_status_in_db(run_id: str, kind: str, status: str) -> dict | None:
+    """DocStore 独占正文的工件（task）：状态只改数据库那一行。"""
+    with session_scope() as s:
+        row = (
+            s.query(Artifact)
+            .filter(Artifact.run_id == run_id, Artifact.kind == kind)
+            .order_by(Artifact.version.desc())
+            .first()
+        )
+        if row is None:
+            return None
+        row.status = status
+        s.flush()
+        return _record(row)
 
 
 def list_artifacts(run_id: str) -> list[dict]:
