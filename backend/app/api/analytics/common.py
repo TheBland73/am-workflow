@@ -1,10 +1,12 @@
-"""分析 API 的公共底座：router、窗口与限额参数、状态取值、说明文案。"""
+"""分析 API 的 HTTP 面：router、窗口与限额参数；引擎常量在此再导出。"""
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
+
+from app.engine.analytics import RUN_STATUSES as RUN_STATUSES
 
 router = APIRouter(tags=["analytics"])
 
@@ -19,23 +21,6 @@ MAX_LIMIT = 100
 
 
 DEFAULT_LIMIT = 10
-
-
-RUN_STATUSES = (
-    "created", "running", "paused", "waiting_human", "finished", "failed", "stopped",
-)
-
-
-SUCCESS_STATUS = "finished"
-
-
-FAILED_STATUS = "failed"
-
-
-COST_NOTE = "按 model_entries.price_in / price_out（每百万 token）估算，仅统计已记录模型的 attempt"
-
-
-COST_MISSING_NOTE = "尚未配置模型单价，暂无成本数据"
 
 
 def _parse_dt(raw: str, *, name: str) -> tuple[datetime, bool]:
