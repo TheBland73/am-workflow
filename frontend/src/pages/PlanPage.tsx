@@ -4,25 +4,24 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, subscribePlan } from "../api/client";
-import type { PlanEdgeKind, PlanSnapshot, PlanTask, PlanTaskVersion, PlanValidationError } from "../api/types";
+import type { PlanEdgeKind, PlanSnapshot, PlanTaskVersion } from "../api/types";
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
 import { Empty } from "../ui/mac/kit";
 import { Icon } from "../ui/mac/icons";
-import { nodeStatusTone, type Tone } from "../ui/mac/run-format";
+import { type Tone } from "../ui/mac/run-format";
 import { type CanvasEdge, type CanvasNode, type Point } from "../ui/mac/graph/plan-canvas";
-import { FAMILY_ORDER, nodeFamily, type NodeFamily } from "../ui/mac/graph/node-visual";
-import {
-  stageEdges as buildStageEdges,
-  stageNodes as buildStageNodes,
-  type MemberTone,
-  type StageCell,
-} from "../ui/mac/graph/stage-view";
+import { stageNodes as buildStageNodes } from "../ui/mac/graph/stage-view";
 import { RunNodeInspector } from "../ui/mac/run-node-inspector";
-import type { RunNodeBadge } from "../ui/mac/graph/plan-canvas";
 import { readSize } from "../ui/mac/split";
-import { ROLE_LABEL, savedLayout } from "./plan/format";
 import { type ColumnTask, type PlanTab, buildColumns } from "./plan/columns";
+import {
+  budgetValid, buildCanvasEdges, buildCanvasNodes, buildColumnOfTask, buildGraphEdges,
+  buildNodeCards, buildNodeEdges, buildNodeOfTask, buildRoleNames, buildRunBadges, buildRunNodeOf,
+  buildStageCells, buildStageLinks, errorMessage, errorUidSet, filterNodeLayout, graphFamiliesOf,
+  mergeLayout, pendingGateHint, progressOf, runNodeCount, runToneMap, runToneMapper,
+  snapshotErrors, sortNodeCards, taskFingerprintOf, toneMapper, versionLabels,
+} from "./plan/derive";
 import { type SheetKind } from "./plan/sheet";
 import { type Draft } from "./plan/version";
 import type { Note } from "./plan/note";
@@ -35,11 +34,7 @@ import { TasksTab } from "./plan/tasks-tab";
 import { FlowTab } from "./plan/flow-tab";
 import { GraphTab } from "./plan/graph-tab";
 import { PlanDock } from "./plan/plan-dock";
-import { SourceSheet } from "./plan/source-sheet";
-import { CommitSheet } from "./plan/commit-sheet";
-import { VersionSheet } from "./plan/version-sheet";
-import { NodeSheet } from "./plan/node-sheet";
-import { TaskSheet } from "./plan/task-sheet";
+import { PlanSheets } from "./plan/sheets";
 import { PlanFoot, planStatusLine } from "./plan/foot";
 import { useUndo } from "./plan/use-undo";
 import { useTeamAssign } from "./plan/use-team-assign";
@@ -186,22 +181,13 @@ export default function PlanPage() {
   const viewSnapshot: PlanSnapshot | null = past ?? snapshot;
   const viewTasks: ColumnTask[] = past ? past.tasks : tasks;
   const readOnly = viewing != null;
-  const errors = useMemo<PlanValidationError[]>(
-    () => viewSnapshot?.validation?.errors ?? [],
-    [viewSnapshot],
-  );
-  const errorUids = useMemo(
-    () => new Set(errors.map((item) => item.task_uid).filter((uid): uid is string => Boolean(uid))),
-    [errors],
-  );
+  const errors = useMemo(() => snapshotErrors(viewSnapshot), [viewSnapshot]);
+  const errorUids = useMemo(() => errorUidSet(errors), [errors]);
   const criticalPath = useMemo(() => viewSnapshot?.critical_path ?? [], [viewSnapshot]);
 
   /* 任务集合的内容指纹：标题或依赖变了也要重取，不能只看「数量 + 版本」，
      否则会出现 tab 写着 19 个任务、画布却还画着旧的 18 张卡。 */
-  const taskFingerprint = useMemo(
-    () => tasks.map((task) => `${task.task_uid}:${task.title}:${task.deps.join(",")}`).join("|"),
-    [tasks],
-  );
+  const taskFingerprint = useMemo(() => taskFingerprintOf(tasks), [tasks]);
 
   const phasesQuery = useQuery({
     queryKey: ["plan-phases", planId, snapshot?.version ?? 0, taskFingerprint],
@@ -244,28 +230,13 @@ export default function PlanPage() {
     !readOnly && !runRunning;
   const empty = tasks.length === 0;
 
-  const toneOf = (uid: string): Tone => {
-    if (errorUids.has(uid)) return "bad";
-    return snapshotOk ? "ok" : "idle";
-  };
+  const toneOf = toneMapper(errorUids, snapshotOk);
 
   /* 运行叠加层：task_uid → 运行态 tone。dev_<uid> 节点的 config.task_uid 是唯一桥。
      同一个对象、同一张画布 —— 运行只是换了一套染色，不改结构。 */
-  const runTone = useMemo(() => {
-    const map = new Map<string, Tone>();
-    for (const node of overlayQuery.data?.nodes ?? []) {
-      const uid = (node.config as { task_uid?: string } | null | undefined)?.task_uid;
-      if (uid) map.set(uid, nodeStatusTone(node.status));
-    }
-    return map;
-  }, [overlayQuery.data]);
+  const runTone = useMemo(() => runToneMap(overlayQuery.data?.nodes), [overlayQuery.data]);
 
-  const toneWithRun = (uid: string): Tone => {
-    const tone = runTone.get(uid);
-    if (tone) return tone;
-    if (errorUids.has(uid)) return "bad";
-    return snapshotOk ? "ok" : "idle";
-  };
+  const toneWithRun = runToneMapper(runTone, errorUids, snapshotOk);
 
   const readonlyTone = useCallback((): Tone => (viewSnapshot?.is_valid ? "ok" : "idle"), [
     viewSnapshot?.is_valid,
@@ -295,12 +266,7 @@ export default function PlanPage() {
 
   /* 任务行 / 左栏卡上的版本号。历史回看是另一份只读快照，没有「当前版本」可谈，
      所以 readOnly 时留空，避免把今天的 v7 印在昨天的快照上。 */
-  const versionOf = useMemo(() => {
-    const map = new Map<string, string>();
-    if (readOnly) return map;
-    tasks.forEach((task) => map.set(task.task_uid, task.version_label));
-    return map;
-  }, [tasks, readOnly]);
+  const versionOf = useMemo(() => versionLabels(tasks, readOnly), [tasks, readOnly]);
 
   /* ---------- 画布：节点 / 依赖 / 布局 ---------- */
 
@@ -332,49 +298,21 @@ export default function PlanPage() {
   // 服务端保存的坐标优先；拖动中的草稿覆盖在上面。
   // 布局算法换过（阶段容器 + 网格铺卡），旧坐标会把阶段块拉得互相错位，
   // 所以只认带当前版本标记的布局，其余当没有自定义布局处理。
-  const layout = useMemo(
-    () => ({ ...savedLayout(plan?.layout), ...layoutDraft }),
-    [plan?.layout, layoutDraft],
-  );
+  const layout = useMemo(() => mergeLayout(plan?.layout, layoutDraft), [plan?.layout, layoutDraft]);
   /* 撤销一次拖动要拿「按下前」的坐标：layout 是派生值，用 ref 存最新快照，
      这样撤销时不会把之后别的节点的移动一起抹掉。 */
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
 
   const canvasNodes = useMemo<CanvasNode[]>(
-    () => graphColumns.flatMap((column) =>
-      column.tasks.map((task) => ({
-        uid: task.uid,
-        title: task.title,
-        meta: ROLE_LABEL[task.role],
-        /* 任务卡也按角色上色：dev 是执行色、test/review 是校验金、design/pm 是计划蓝 */
-        roleKey: task.role,
-        effort: task.effort,
-        badge: task.uid,
-        phase: column.key,
-        phaseTitle: column.title,
-        phaseIndex: column.index,
-        /* 计划态：只有校验出错的任务标红，其余保持中性白卡（校验通过全染绿反而没信息）；
-           运行叠加态：直接把运行状态色透到卡片上。 */
-        tone: overlayRunId || task.tone === "bad" ? task.tone : "idle",
-        done: task.tone === "ok",
-        critical: task.critical,
-      })),
-    ),
+    () => buildCanvasNodes(graphColumns, overlayRunId),
     [graphColumns, overlayRunId],
   );
 
-  const canvasEdges = useMemo<CanvasEdge[]>(() => {
-    const known = new Set(viewTasks.map((task) => task.task_uid));
-    const edges: CanvasEdge[] = [];
-    viewTasks.forEach((task) => {
-      task.deps.forEach((dep) => {
-        if (!known.has(dep)) return;
-        edges.push({ from: dep, to: task.task_uid, critical: criticalPath.includes(task.task_uid) });
-      });
-    });
-    return edges;
-  }, [viewTasks, criticalPath]);
+  const canvasEdges = useMemo<CanvasEdge[]>(
+    () => buildCanvasEdges(viewTasks, criticalPath),
+    [viewTasks, criticalPath],
+  );
 
   const columnTasks = useMemo(() => graphColumns.flatMap((column) => column.tasks), [graphColumns]);
   /* 节点层：计划 → 节点 → 任务 → 任务版本。
@@ -391,60 +329,15 @@ export default function PlanPage() {
   /* 运行节点 ↔ 计划节点对位表：dev 节点自带 config.node_uid（提交时写进 config），
      其余按类型对位（QA 门 ↔ verify、交叉判定 ↔ review、验收门 ↔ gate_accept）。
      对不上的节点没有结果行 —— 编排行只画它真的跑过的东西。 */
-  const runNodeOf = useMemo(() => {
-    const rows = overlayQuery.data?.nodes ?? [];
-    const planRows = planNodes;
-    const map = new Map<string, (typeof rows)[number]>();
-    if (rows.length === 0) return map;
-    for (const row of rows) {
-      const uid = (row.config as { node_uid?: string } | null | undefined)?.node_uid;
-      if (uid && !map.has(uid)) map.set(uid, row);
-    }
-    const verify = rows.find((row) => row.type === "VERIFY");
-    const review = rows.find((row) => row.node_key === "review");
-    const gate = rows.find((row) => row.type === "HUMAN_GATE");
-    for (const planNode of planRows) {
-      if (map.has(planNode.node_uid)) continue;
-      if (planNode.type_key === "judge.sqa" && verify) map.set(planNode.node_uid, verify);
-      else if (planNode.type_key === "judge.senior" && review) map.set(planNode.node_uid, review);
-      else if (planNode.type_key === "human.gate" && gate) map.set(planNode.node_uid, gate);
-    }
-    return map;
-  }, [overlayQuery.data, planNodes]);
+  const runNodeOf = useMemo(
+    () => buildRunNodeOf(overlayQuery.data?.nodes, planNodes),
+    [overlayQuery.data, planNodes],
+  );
 
-  const runBadges = useMemo(() => {
-    const artifacts = overlayQuery.data?.artifacts ?? [];
-    const out: Record<string, RunNodeBadge> = {};
-    for (const [uid, row] of runNodeOf) {
-      const attempt = (
-        row as {
-          attempt?: {
-            started_at: string | null;
-            finished_at: string | null;
-            tokens_in: number;
-            tokens_out: number;
-            error: string | null;
-          } | null;
-        }
-      ).attempt;
-      const ms =
-        attempt?.started_at && attempt.finished_at
-          ? Math.max(
-              0,
-              new Date(attempt.finished_at).getTime() - new Date(attempt.started_at).getTime(),
-            )
-          : undefined;
-      const artifact = artifacts.find((item) => item.created_by_node === row.node_key);
-      out[uid] = {
-        status: row.status,
-        tokens: attempt ? attempt.tokens_in + attempt.tokens_out : undefined,
-        ms,
-        artifact: artifact ? artifact.kind : undefined,
-        note: attempt?.error || undefined,
-      };
-    }
-    return out;
-  }, [runNodeOf, overlayQuery.data]);
+  const runBadges = useMemo(
+    () => buildRunBadges(runNodeOf, overlayQuery.data?.artifacts ?? []),
+    [runNodeOf, overlayQuery.data],
+  );
 
   /* 编译后的计划图：边自带 kind（flow / parallel / join / rework / reject / approve），
      端点用 node_uid 指代，加 `node:` 前缀才是画布 uid。 */
@@ -473,15 +366,7 @@ export default function PlanPage() {
     queryFn: () => api.roleCatalog(),
     staleTime: 5 * 60_000,
   });
-  const roleNames = useMemo(() => {
-    const byKey = new Map<string, string>();
-    const byType = new Map<string, string>();
-    (roleCatalogQuery.data?.roles ?? []).forEach((role) => {
-      byKey.set(role.role_key, role.name);
-      if (!byType.has(role.node_type)) byType.set(role.node_type, role.name);
-    });
-    return { byKey, byType };
-  }, [roleCatalogQuery.data]);
+  const roleNames = useMemo(() => buildRoleNames(roleCatalogQuery.data?.roles), [roleCatalogQuery.data]);
 
   /* ---------------- 团队 / 节点分配 ----------------
      键与 TeamPage 共用：["teams"] 全量列表（这里只挑 plan_id 命中的那一份）、
@@ -518,188 +403,50 @@ export default function PlanPage() {
     () => planNodes.find((node) => node.node_uid === selectedNodeUid) ?? null,
     [planNodes, selectedNodeUid],
   );
-  const nodeOfTask = useMemo(() => {
-    const map = new Map<string, string>();
-    viewTasks.forEach((task) => {
-      const uid = (task as PlanTask & { node_uid?: string | null }).node_uid;
-      if (uid) map.set(task.task_uid, uid);
-    });
-    return map;
-  }, [viewTasks]);
+  const nodeOfTask = useMemo(() => buildNodeOfTask(viewTasks), [viewTasks]);
   /* 展开的节点（画布内在节点卡下方直接长出任务区，不再弹抽屉） */
   const [openNodes, setOpenNodes] = useState<string[]>([]);
   /* 任务 → 所在列（阶段），节点卡靠它决定落在哪一列 */
-  const columnOfTask = useMemo(() => {
-    const map = new Map<string, { key: string; title: string; index: number }>();
-    graphColumns.forEach((column) => {
-      column.tasks.forEach((task) => {
-        map.set(task.uid, { key: column.key, title: column.title, index: column.index });
-      });
-    });
-    return map;
-  }, [graphColumns]);
+  const columnOfTask = useMemo(() => buildColumnOfTask(graphColumns), [graphColumns]);
   const lastColumn = graphColumns[graphColumns.length - 1];
-  /* 一个节点恰好一张卡：卡落在该节点第一个任务所在的列，
-     没任务的新节点落在最后一列 —— 按列展开会同一节点在每列各画一次。 */
   const nodeCards = useMemo<CanvasNode[]>(
-    () =>
-      planNodes.map((node) => {
-        const members = columnTasks.filter((task) => nodeOfTask.get(task.uid) === node.node_uid);
-        const home = members.length
-          ? columnOfTask.get(members[0].uid)
-          : lastColumn
-            ? { key: lastColumn.key, title: lastColumn.title, index: lastColumn.index }
-            : undefined;
-        const bad = members.some((task) => task.tone === "bad");
-        const ok = members.length > 0 && members.every((task) => task.tone === "ok");
-        const live = members.some((task) => task.tone === "run" || task.tone === "wait");
-        const open = openNodes.includes(node.node_uid);
-        /* 后端的 role_key 已是有效角色；老响应没有时按 type_key 的默认角色兜底。 */
-        const roleName = (node.role_key ? roleNames.byKey.get(node.role_key) : undefined)
-          ?? roleNames.byType.get(node.type_key)
-          ?? node.role_key
-          ?? "";
-        const assigned = team.assignmentByNode.get(node.node_uid);
-        const assignedName = assigned && assigned.model_id != null
-          ? team.modelLabelById.get(assigned.model_id) ?? assigned.model_name ?? ""
-          : "";
-        /* 有分配就把模型短名顶到最前面（卡片只有 176px，尾巴会被省略号吃掉），
-           display_name 超长截断到 10 字，别把角色和任务数挤没 */
-        const modelShort = assignedName
-          ? `${assignedName.length > 10 ? `${assignedName.slice(0, 10)}…` : assignedName} · `
-          : "";
-        const baseMeta = `${roleName ? `${roleName} · ` : ""}${node.task_count} 任务 · v${node.latest_version ?? "1.0.0"}`;
-        return {
-          uid: `node:${node.node_uid}`,
-          title: node.name,
-          meta: `${modelShort}${baseMeta}`,
-          /* 家族视觉：type_key 决定颜色 / 图标 / 小标签，role_key 兜底 */
-          typeKey: node.type_key,
-          roleKey: node.role_key,
-          description: node.description ?? "",
-          open,
-          tasks: open
-            ? members.map((task) => ({
-                uid: task.uid,
-                title: task.title,
-                version: versionOf.get(task.uid),
-              }))
-            : undefined,
-          badge: node.node_uid,
-          phase: home?.key ?? "all",
-          phaseTitle: home?.title ?? "",
-          phaseIndex: home?.index ?? 1,
-          /* 计划还没跑：只有校验出错标红，其余中性 —— 全绿等于没有状态 */
-          tone: bad ? "bad" : overlayRunId ? (ok ? "ok" : live ? "run" : "idle") : "idle",
-          done: ok,
-          critical: members.some((task) => task.critical),
-        };
-      }),
-    [planNodes, columnTasks, nodeOfTask, columnOfTask, lastColumn, overlayRunId, openNodes, versionOf, roleNames, team.assignmentByNode, team.modelLabelById],
+    () => buildNodeCards({
+      planNodes, columnTasks, nodeOfTask, columnOfTask, lastColumn, overlayRunId,
+      openNodes, versionOf, roleNames, team,
+    }),
+    [planNodes, columnTasks, nodeOfTask, columnOfTask, lastColumn, overlayRunId, openNodes, versionOf, roleNames, team],
   );
   /* 画布从左到右按阶段顺序，节点卡也跟着排，避免 N3 跑到 N4 前面 */
-  const orderedNodeCards = useMemo(
-    () => [...nodeCards].sort((a, b) => a.phaseIndex - b.phaseIndex),
-    [nodeCards],
-  );
+  const orderedNodeCards = useMemo(() => sortNodeCards(nodeCards), [nodeCards]);
 
-  const nodeEdges = useMemo<CanvasEdge[]>(() => {
-    const seen = new Set<string>();
-    const edges: CanvasEdge[] = [];
-    viewTasks.forEach((task) => {
-      const to = nodeOfTask.get(task.task_uid);
-      if (!to) return;
-      task.deps.forEach((dep) => {
-        const from = nodeOfTask.get(dep);
-        if (!from || from === to) return;
-        const key = `${from}->${to}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        edges.push({ from: `node:${from}`, to: `node:${to}`, critical: criticalPath.includes(task.task_uid) });
-      });
-    });
-    return edges;
-  }, [viewTasks, nodeOfTask, criticalPath]);
+  const nodeEdges = useMemo<CanvasEdge[]>(
+    () => buildNodeEdges(viewTasks, nodeOfTask, criticalPath),
+    [viewTasks, nodeOfTask, criticalPath],
+  );
 
   /* 后端编译出的边优先（带 kind：扇出 / 汇聚 / 返工 / 驳回 / 通过）；
      编译边没覆盖到的节点对，再按任务依赖补一条纯 flow —— 手工加一条边时
-     不能把其余「还没编译进图」的依赖线全弄丢。端点必须落在画布上确实存在的
-     节点卡上，否则会拉出一条指向 (0,0) 的杂线。 */
-  const graphEdges = useMemo<CanvasEdge[]>(() => {
-    const known = new Set(orderedNodeCards.map((card) => card.uid));
-    /* 同一对节点可能同时有 flow 与 rework，但同类型重复只画一次（后端重编译时会有旧边残留） */
-    const seen = new Set<string>();
-    /* 编译边已经覆盖的节点对：同一对不再补依赖线，否则一根线画两遍 */
-    const covered = new Set<string>();
-    const edges: CanvasEdge[] = [];
-    planEdges.forEach((edge) => {
-      const from = `node:${edge.from_node}`;
-      const to = `node:${edge.to_node}`;
-      if (!known.has(from) || !known.has(to)) return;
-      covered.add(`${from}->${to}`);
-      const key = `${from}->${to}->${edge.kind}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      edges.push({
-        from,
-        to,
-        kind: edge.kind,
-        label: edge.label ?? undefined,
-        condition: edge.condition ?? undefined,
-      });
-    });
-    /* 编译边没覆盖到的节点对，补上依赖推导的纯 flow 线 */
-    nodeEdges.forEach((edge) => {
-      if (covered.has(`${edge.from}->${edge.to}`)) return;
-      if (!known.has(edge.from) || !known.has(edge.to)) return;
-      edges.push(edge);
-    });
-    return edges;
-  }, [planEdges, nodeEdges, orderedNodeCards]);
+     不能把其余「还没编译进图」的依赖线全弄丢。 */
+  const graphEdges = useMemo<CanvasEdge[]>(
+    () => buildGraphEdges(planEdges, nodeEdges, orderedNodeCards),
+    [planEdges, nodeEdges, orderedNodeCards],
+  );
 
   /* 图例只列当前图里真有的家族：空家族不占位置 */
-  const graphFamilies = useMemo<NodeFamily[]>(() => {
-    const seen = new Set<NodeFamily>();
-    orderedNodeCards.forEach((card) => seen.add(nodeFamily(card.typeKey, card.roleKey)));
-    return FAMILY_ORDER.filter((family) => seen.has(family));
-  }, [orderedNodeCards]);
+  const graphFamilies = useMemo(() => graphFamiliesOf(orderedNodeCards), [orderedNodeCards]);
   /* 节点卡与任务卡各用一套坐标：节点卡的 key 以 ``node:`` 开头，
      老的任务坐标不会被套到节点上（否则卡片会散落到奇怪的位置）。 */
-  const nodeLayout = useMemo(
-    () => Object.fromEntries(Object.entries(layout).filter(([key]) => key.startsWith("node:"))),
-    [layout],
-  );
+  const nodeLayout = useMemo(() => filterNodeLayout(layout), [layout]);
   /* 「工作流监视」是粗颗粒度视图：一张卡 = 一个阶段，卡只报完成度与聚合状态。
-     细到任务、可拖拽连线的图在「编排图表」里。
-     聚合口径与运行页共用 stage-view，避免同一个阶段在两页显示成两种颜色。 */
-  const stageCells = useMemo<StageCell[]>(
-    () =>
-      graphColumns.map((column) => ({
-        key: column.key,
-        index: column.index,
-        title: column.title || `阶段 ${column.index}`,
-        subtitle: column.title,
-        tones: column.tasks.map<MemberTone>((task) => (task.tone === "stop" ? "idle" : task.tone)),
-        done: column.tasks.filter((task) => task.tone === "ok").length,
-        total: column.tasks.length,
-      })),
-    [graphColumns],
-  );
+     细到任务、可拖拽连线的图在「编排图表」里。 */
+  const stageCells = useMemo(() => buildStageCells(graphColumns), [graphColumns]);
 
   const stageNodes = useMemo<CanvasNode[]>(
     () => buildStageNodes(stageCells, { unit: "任务" }),
     [stageCells],
   );
 
-  const stageEdges = useMemo<CanvasEdge[]>(
-    () =>
-      buildStageEdges(
-        graphColumns.flatMap((column) =>
-          column.tasks.map((task) => ({ uid: task.uid, stage: column.key, deps: task.deps })),
-        ),
-      ),
-    [graphColumns],
-  );
+  const stageEdges = useMemo<CanvasEdge[]>(() => buildStageLinks(graphColumns), [graphColumns]);
 
   /* ---------- 图改动的撤销栈 ----------
      只回滚「边 / 节点属性 / 依赖」这三类可重放操作，栈上限 20 条。
@@ -956,12 +703,12 @@ export default function PlanPage() {
   });
   /* 阶段/任务数由画布派生（canvasNodes/stageNodes），页头不再承载库存数字。 */
   /* 进度面板：完成数取「校验通过」的任务（无 run 时这是唯一可核实的完成信号）。 */
-  const flatGraphTasks = graphColumns.flatMap((column) => column.tasks);
-  const doneCount = flatGraphTasks.filter((task) => task.tone === "ok").length;
-  const donePct = flatGraphTasks.length ? Math.round((doneCount / flatGraphTasks.length) * 100) : 0;
-  const runNodes = tasks.length + 1 + (commitReview ? 1 : 0) + (commitAccept ? 1 : 0);
-  const budgetValid = commitBudget >= 10_000 && commitBudget <= 20_000_000;
+  const progress = progressOf(graphColumns);
+  const runNodes = runNodeCount(tasks.length, commitReview, commitAccept);
   const activityVisible = showAllActivity ? activityItems : activityItems.slice(0, 8);
+  /* 运行态检视：只认运行态那一次点击，和结构编辑的选中态互不干扰。 */
+  const inspectNode = inspectUid ? runNodeOf.get(inspectUid) : undefined;
+  const inspectGateHint = inspectNode ? pendingGateHint(overlayQuery.data?.gates, inspectNode) : null;
 
   return (
     <Shell>
@@ -1017,8 +764,8 @@ export default function PlanPage() {
         <PlanRail
           width={railW}
           onResize={handleRailResize}
-          donePct={donePct}
-          doneCount={doneCount}
+          donePct={progress.donePct}
+          doneCount={progress.doneCount}
           taskCount={tasks.length}
           empty={empty}
           columns={graphColumns}
@@ -1180,112 +927,73 @@ export default function PlanPage() {
         selectedUid={selectedUid}
       />
 
-      {/* ---------- 抽屉：源文件 / 提交 / 版本 ---------- */}
-      {sheet === "source" ? (
-        <SourceSheet plan={plan} onClose={() => setSheet("none")} />
-      ) : null}
-
-      {sheet === "commit" ? (
-        <CommitSheet
-          taskCount={tasks.length}
-          snapshotVersion={snapshot?.version ?? 0}
-          mode={commitMode}
-          onMode={setCommitMode}
-          budget={commitBudget}
-          onBudget={setCommitBudget}
-          review={commitReview}
-          onReview={setCommitReview}
-          accept={commitAccept}
-          onAccept={setCommitAccept}
-          runNodes={runNodes}
-          validBudget={budgetValid}
-          submitting={commit.isPending}
-          error={commit.isError ? (commit.error instanceof Error ? commit.error.message : "提交失败") : null}
-          onSubmit={() => commit.mutate(commitMode)}
-          onClose={() => setSheet("none")}
-        />
-      ) : null}
-
-      {verUid ? (
-        <VersionSheet
-          taskUid={verUid}
-          current={verCurrent}
-          items={verItems}
-          pick={verPick}
-          onPick={setVerPick}
-          listLoading={taskVersionsQuery.isPending}
-          listError={
-            taskVersionsQuery.isError ? (taskVersionsQuery.error as Error).message : null
-          }
-          detailLoading={taskVersionQuery.isPending}
-          detailError={
-            taskVersionQuery.isError ? (taskVersionQuery.error as Error).message : null
-          }
-          detail={taskVersionQuery.data}
-          onClose={closeTaskVersions}
-        />
-      ) : null}
-
-      {/* 运行态检视：跟着运行态那一次点击走，和结构编辑的选中态互不干扰 */}
-      {overlayRun && overlayRunId && inspectUid
-        ? (() => {
-            const runNode = runNodeOf.get(inspectUid);
-            if (!runNode) return null;
-            const gate = overlayQuery.data?.gates.find(
-              (item) => item.node_id === runNode.id && item.status === "pending",
-            );
-            return (
-              <RunNodeInspector
-                runId={overlayRunId}
-                node={runNode}
-                gateHint={gate?.title || gate?.description || null}
-                onClose={() => setInspectUid(null)}
-                onNotice={notify}
-              />
-            );
-          })()
-        : null}
-
-      {/* ---------- 抽屉：节点 / 任务 ---------- */}
-      {sheet === "node" && selectedNodeUid ? (
-        <NodeSheet
-          planId={planId}
-          nodeUid={selectedNodeUid}
-          node={selectedNode}
-          types={nodeTypesQuery.data?.items ?? []}
-          typesLoading={nodeTypesQuery.isLoading}
-          typesError={
-            nodeTypesQuery.isError ? (nodeTypesQuery.error as Error).message : null
-          }
-          switching={switchNodeType.isPending}
-          locked={locked}
-          onSwitchType={(typeKey) =>
-            switchNodeType.mutate({ nodeUid: selectedNodeUid, typeKey })
-          }
-          onClose={() => setSheet("none")}
-        />
-      ) : null}
-
-      {sheet === "task" && selected && draft ? (
-        <TaskSheet
-          task={selected}
-          draft={draft}
-          sections={plan.sections}
-          tasks={tasks}
-          busy={busy}
-          locked={locked}
-          confirmDelete={confirmDelete}
-          onDraft={setDraft}
-          onConfirmDelete={() => setConfirmDelete(true)}
-          onDelete={() => void deleteTask()}
-          onSave={() => void saveTask()}
-          onClose={() => {
-            setSheet("none");
-            setDraft(null);
-            setConfirmDelete(false);
-          }}
-        />
-      ) : null}
+      {/* ---------- 抽屉层：源文件 / 提交 / 版本 / 运行检视 / 节点 / 任务 ---------- */}
+      <PlanSheets
+        sheet={sheet}
+        planId={planId}
+        plan={plan}
+        tasks={tasks}
+        snapshotVersion={snapshot?.version ?? 0}
+        selected={selected}
+        selectedNodeUid={selectedNodeUid}
+        selectedNode={selectedNode}
+        draft={draft}
+        busy={busy}
+        locked={locked}
+        confirmDelete={confirmDelete}
+        verUid={verUid}
+        verPick={verPick}
+        verCurrent={verCurrent}
+        verItems={verItems}
+        versionListLoading={taskVersionsQuery.isPending}
+        versionListError={errorMessage(taskVersionsQuery.error)}
+        versionDetailLoading={taskVersionQuery.isPending}
+        versionDetailError={errorMessage(taskVersionQuery.error)}
+        versionDetail={taskVersionQuery.data}
+        nodeTypes={nodeTypesQuery.data?.items ?? []}
+        nodeTypesLoading={nodeTypesQuery.isLoading}
+        nodeTypesError={errorMessage(nodeTypesQuery.error)}
+        switching={switchNodeType.isPending}
+        commitMode={commitMode}
+        commitBudget={commitBudget}
+        commitReview={commitReview}
+        commitAccept={commitAccept}
+        commitRunNodes={runNodes}
+        commitValidBudget={budgetValid(commitBudget)}
+        commitPending={commit.isPending}
+        commitError={commit.isError ? (commit.error instanceof Error ? commit.error.message : "提交失败") : null}
+        onClose={() => setSheet("none")}
+        onDraft={setDraft}
+        onConfirmDelete={() => setConfirmDelete(true)}
+        onDelete={() => void deleteTask()}
+        onSave={() => void saveTask()}
+        onCloseTask={() => {
+          setSheet("none");
+          setDraft(null);
+          setConfirmDelete(false);
+        }}
+        onSwitchType={(typeKey) => {
+          if (selectedNodeUid) switchNodeType.mutate({ nodeUid: selectedNodeUid, typeKey });
+        }}
+        onCommitMode={setCommitMode}
+        onCommitBudget={setCommitBudget}
+        onCommitReview={setCommitReview}
+        onCommitAccept={setCommitAccept}
+        onCommitSubmit={() => commit.mutate(commitMode)}
+        onVerPick={setVerPick}
+        onCloseVersions={closeTaskVersions}
+        overlay={
+          overlayRun && overlayRunId && inspectNode ? (
+            <RunNodeInspector
+              runId={overlayRunId}
+              node={inspectNode}
+              gateHint={inspectGateHint}
+              onClose={() => setInspectUid(null)}
+              onNotice={notify}
+            />
+          ) : null
+        }
+      />
     </Shell>
   );
 }
