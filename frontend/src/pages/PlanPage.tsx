@@ -4,7 +4,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, subscribePlan } from "../api/client";
-import type { PlanEdgeKind, PlanEdges, PlanNodes, PlanSnapshot, PlanTask, PlanTaskVersion, PlanValidationError, TeamAssignment } from "../api/types";
+import type { PlanEdgeKind, PlanEdges, PlanNodes, PlanSnapshot, PlanTask, PlanTaskVersion, PlanValidationError } from "../api/types";
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
 import { Empty } from "../ui/mac/kit";
@@ -42,6 +42,8 @@ import { VersionSheet } from "./plan/version-sheet";
 import { NodeSheet } from "./plan/node-sheet";
 import { TaskSheet } from "./plan/task-sheet";
 import { PlanFoot, planStatusLine } from "./plan/foot";
+import { useUndo } from "./plan/use-undo";
+import { useTeamAssign } from "./plan/use-team-assign";
 /* 团队面板排在 plan/* 之后引入：它带来的 team.css 要落在节点选择器/角色面板之后。 */
 import { PlanTeamPanel } from "../ui/mac/team/plan-team-panel";
 /* 页面样式放在最后引入：CSS 产物按模块首次求值顺序拼接，本页的 plan.css /
@@ -534,27 +536,17 @@ export default function PlanPage() {
     queryFn: () => api.getTeam(teamId),
     enabled: Boolean(teamId),
   });
-  const teamAssignments = useMemo(
-    () => teamDetailQuery.data?.assignments ?? [],
-    [teamDetailQuery.data],
-  );
   const candidatesQuery = useQuery({
     queryKey: ["team-candidates"],
     queryFn: () => api.teamCandidates(),
     staleTime: 60_000,
   });
-  const candidates = useMemo(() => candidatesQuery.data?.items ?? [], [candidatesQuery.data]);
-  /* 候选名表：卡片 meta 与抽屉提示都只拿得到 model_id，名字从这里反查。 */
-  const modelLabelById = useMemo(() => {
-    const map = new Map<number, string>();
-    candidates.forEach((item) => map.set(item.model_id, item.display_name || item.model_name));
-    return map;
-  }, [candidates]);
-  const assignmentByNode = useMemo(() => {
-    const map = new Map<string, TeamAssignment>();
-    teamAssignments.forEach((item) => map.set(item.node_uid, item));
-    return map;
-  }, [teamAssignments]);
+  /* 分配派生（候选名表 / node_uid → assignment 对位表）进 useTeamAssign；
+     两个查询仍留在本页：键与 TeamPage 共用，缓存不搬家。 */
+  const team = useTeamAssign({
+    detail: teamDetailQuery.data,
+    candidateData: candidatesQuery.data,
+  });
 
   const selectedNode = useMemo(
     () => planNodes.find((node) => node.node_uid === selectedNodeUid) ?? null,
@@ -607,9 +599,9 @@ export default function PlanPage() {
           ?? roleNames.byType.get(node.type_key)
           ?? node.role_key
           ?? "";
-        const assigned = assignmentByNode.get(node.node_uid);
+        const assigned = team.assignmentByNode.get(node.node_uid);
         const assignedName = assigned && assigned.model_id != null
-          ? modelLabelById.get(assigned.model_id) ?? assigned.model_name ?? ""
+          ? team.modelLabelById.get(assigned.model_id) ?? assigned.model_name ?? ""
           : "";
         /* 有分配就把模型短名顶到最前面（卡片只有 176px，尾巴会被省略号吃掉），
            display_name 超长截断到 10 字，别把角色和任务数挤没 */
@@ -643,7 +635,7 @@ export default function PlanPage() {
           critical: members.some((task) => task.critical),
         };
       }),
-    [planNodes, columnTasks, nodeOfTask, columnOfTask, lastColumn, overlayRunId, openNodes, versionOf, roleNames, assignmentByNode, modelLabelById],
+    [planNodes, columnTasks, nodeOfTask, columnOfTask, lastColumn, overlayRunId, openNodes, versionOf, roleNames, team.assignmentByNode, team.modelLabelById],
   );
   /* 画布从左到右按阶段顺序，节点卡也跟着排，避免 N3 跑到 N4 前面 */
   const orderedNodeCards = useMemo(
@@ -781,56 +773,20 @@ export default function PlanPage() {
      只回滚「边 / 节点属性 / 依赖」这三类可重放操作，栈上限 20 条。
      删节点不进栈：uid 由后端重建，撤销会得到一个同名不同 id 的新节点，
      看着像撤销实际把引用全断了，不如不做（画布和面板都写明了这一点）。 */
-  type UndoEntry = { label: string; run: () => Promise<void> };
-  const undoStack = useRef<UndoEntry[]>([]);
-  const [undoCount, setUndoCount] = useState(0);
-  const undoing = useRef(false);
-  const undoRef = useRef<() => void>(() => {});
-
-  function pushUndo(entry: UndoEntry) {
-    undoStack.current = [...undoStack.current.slice(-19), entry];
-    setUndoCount(undoStack.current.length);
-  }
-
-  async function undoLast() {
-    if (undoing.current || readOnly) return;
-    const entry = undoStack.current[undoStack.current.length - 1];
-    if (!entry) {
-      notify("bad", "没有可撤销的图改动");
-      return;
-    }
-    undoing.current = true;
-    try {
-      await entry.run();
-      undoStack.current = undoStack.current.slice(0, -1);
-      setUndoCount(undoStack.current.length);
+  /* 栈、重入守卫、undoRef 与 Ctrl/⌘+Z 绑定都在 useUndo 里；
+     entry.run 仍由本页构造（api 调用不下沉），撤销成功后的提示 / 失效 / 刷新也由本页注入。 */
+  const undo = useUndo({
+    disabled: readOnly,
+    onApplied: (entry) => {
       notify("ok", `已撤销：${entry.label}`);
       invalidate(KEY.edges(planId), KEY.nodes(planId));
       refreshAll();
       scheduleValidate();
-    } catch (error) {
-      notify("bad", `撤销失败：${(error as Error).message}`);
-    } finally {
-      undoing.current = false;
-    }
-  }
-  undoRef.current = () => {
-    void undoLast();
-  };
-
-  /* Ctrl/⌘+Z 撤销最近一次图改动：输入框里不拦（那是文本撤销） */
-  useEffect(() => {
-    function onUndoKey(event: KeyboardEvent) {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
-      event.preventDefault();
-      undoRef.current();
-    }
-    window.addEventListener("keydown", onUndoKey);
-    return () => window.removeEventListener("keydown", onUndoKey);
-  }, []);
+    },
+    onEmpty: () => notify("bad", "没有可撤销的图改动"),
+    onError: (error) => notify("bad", `撤销失败：${error.message}`),
+  });
+  const pushUndo = undo.record;
 
   /* A 节点下所有任务 → B 节点下所有任务：能删的依赖全删，返回删成功的对。
      画布上「依赖推导出来的线」是 task.deps 推的（见 nodeEdges），拿不到它的 id，
@@ -1664,8 +1620,8 @@ export default function PlanPage() {
                 nodeTypes={nodeTypesQuery.data?.items ?? []}
                 roles={roleCatalogQuery.data?.roles ?? []}
                 readonly={locked}
-                undoCount={undoCount}
-                onUndo={() => undoRef.current()}
+                undoCount={undo.undoCount}
+                onUndo={() => void undo.undoLast()}
                 compiling={compileGraph.isPending}
                 onCompile={() => compileGraph.mutate()}
                 onResizeLower={handleLowerResize}
