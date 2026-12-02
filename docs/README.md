@@ -31,6 +31,7 @@
 | [guides/02-测试与质量门.md](guides/02-测试与质量门.md) | 测试分层、命令、CI、结构审计、写测试骨架 | 现行 |
 | [refactor/README.md](refactor/README.md) | 重构总纲：五条不变量、阶段 P0–P6、验收标准 | 进行中 |
 | [refactor/01-目录映射.md](refactor/01-目录映射.md) | 现有文件 → 目标位置的逐项映射 | 进行中 |
+| [refactor/02-执行方案.md](refactor/02-执行方案.md) | W1–W6 六批排期、每刀判据、度量看板、待拍板决策 | 草稿 |
 
 已删除且不打算重建：`迭代优化-*.md`（22 份过程流水账，最大单文件 346KB）、`项目结构总览与模块化方案.md`、`编排工作台-迭代记录.md`、`docs/tasks/*`、`docs/research/*`。它们记录的是**某一轮的想法**而不是系统现状，需要追溯时用 `git log --diff-filter=D -- docs/` 取回。
 
