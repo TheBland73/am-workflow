@@ -132,9 +132,18 @@ def read_artifact(run_id: str, kind: str) -> str | None:
 def write_artifact(run_id: str, kind: str, body: str, *, created_by: str | None = None,
                    inputs: list[str] | None = None, status: str = "draft",
                    extra_meta: dict | None = None) -> dict:
-    """写一个新版本。extra_meta 是工件自己的附加字段，写进 front-matter，不能覆盖固定的六个键。"""
+    """写一个新版本。extra_meta 是工件自己的附加字段，写进 front-matter，不能覆盖固定的六个键。
+
+    ``task`` 是唯一例外：它归 ``DocStore`` 单写（见 `docs/adr/0003-文档即事实源.md`）。
+    这里仍然接受调用，但**不再自己拼 front-matter、不再写 ``task.vN.md``**——正文交给
+    ``FileDocStore`` 落到同一个 ``artifacts/task.md``，本条路径只补一行索引。
+    这样即使某个 agent 节点被配上 ``config.artifact: task``，也不会在磁盘上造出第二份
+    带 front-matter 的副本，把 DocStore 的乐观锁与逐字节往返悄悄绕过去。
+    """
     if kind not in ARTIFACT_KINDS:
         raise ValueError(f"未知工件类型：{kind}")
+    if kind == "task":
+        return _write_task_via_docstore(run_id, body, created_by=created_by)
     with session_scope() as s:
         current = (
             s.query(func.max(Artifact.version))
@@ -209,6 +218,15 @@ def adopt_artifact(run_id: str, kind: str, *, created_by: str | None = None,
         s.flush()
     return {"kind": kind, "version": version, "path": rel_path,
             "created_by_node": created_by, "status": status}
+
+
+def _write_task_via_docstore(run_id: str, body: str, *,
+                             created_by: str | None = None) -> dict:
+    """``task`` 的写入口：正文交给 ``FileDocStore``，此处只补索引行。"""
+    from app.engine.doc_store_file import FileDocStore
+
+    FileDocStore().write(run_id, body)
+    return adopt_artifact(run_id, "task", created_by=created_by, status="draft")
 
 
 def set_status(run_id: str, kind: str, status: str) -> dict | None:
