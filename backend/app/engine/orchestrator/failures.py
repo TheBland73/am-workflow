@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Meeting, Node, Run, Task
 from app.engine.gates import GateError
@@ -11,6 +12,14 @@ from app.engine.runners import NodeContext, lesson_for
 
 from .base import _now
 from .runtime import emit
+
+
+def _round_ceiling(configured: int) -> int:
+    """返工轮数的运维上限（`AM_MAX_REWORK_ROUNDS`）：节点 config 只能往下调。
+
+    人显式放行的 `extra_round` 不受它约束——那是人的决定，不是配置的默认值。
+    """
+    return max(1, min(int(configured), int(settings.max_rework_rounds)))
 
 
 def _with_feedback(config: dict | None, feedback: str | None,
@@ -95,9 +104,9 @@ class FailureMixin:
         config = dict(node["config"] or {})
         try:
             round_no = max(1, int(config.get("round") or 1))
-            max_rounds = max(1, int(config.get("max_rounds") or 3))
+            max_rounds = _round_ceiling(int(config.get("max_rounds") or 3))
         except (TypeError, ValueError):
-            round_no, max_rounds = 1, 3
+            round_no, max_rounds = 1, _round_ceiling(3)
         targets = [str(key) for key in (instruction.get("targets") or [])]
         feedback = str(instruction.get("feedback") or "")
         extra_round = bool(instruction.get("extra_round"))
@@ -180,7 +189,7 @@ class FailureMixin:
         """评审阻塞：回退对应 dev 任务并重跑 verify/review；轮次用尽则转人工门。"""
         config = dict(node.get("config") or {})
         round_no = int(config.get("round") or 1)
-        max_rounds = max(1, int(config.get("max_rounds") or 2))
+        max_rounds = _round_ceiling(int(config.get("max_rounds") or 2))
         summary = str(result.get("summary") or "评审未通过")
         _, nodes = self._load(run_id)
         dev_nodes = {
@@ -325,7 +334,7 @@ class FailureMixin:
 
         config = dict(node.get("config") or {})
         round_no = int(config.get("round") or 1)
-        max_rounds = max(1, int(config.get("max_rounds") or 2))
+        max_rounds = _round_ceiling(int(config.get("max_rounds") or 2))
         summary = str(result.get("summary") or "角色判定未通过")
         blocking = int(result.get("blocking") or 0)
         message = f"{summary}（{blocking} 个阻塞项）" if blocking else summary
