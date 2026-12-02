@@ -1,14 +1,18 @@
-"""task.md 的落盘层：把 :mod:`app.engine.doc_store` 的纯函数落到 ``<run>/records/task.md``。
+"""task.md 的落盘层：把 :mod:`app.engine.doc_store` 的纯函数落到 ``<run>/artifacts/task.md``。
 
 只干三件事——找路径、原子写、乐观锁。patch 的语义一律留在纯函数层，这里不重复实现一遍，
 否则"文档只由 patch 生成"就出现了第二个解释器。
 
-- **路径**：一律走 :mod:`app.storage`（``run_dir`` 判存在、``records_dir`` 拿子目录），不自己拼。
+- **路径**：一律走 :mod:`app.storage`（``run_dir`` 判存在），落在 ``artifacts/``——与
+  ``read_artifact(run_id, "task")``、:mod:`app.engine.runners.taskgraph`、:mod:`app.engine.doc_drift`
+  读的是同一个文件。旧的 ``records/task.md`` 位置已废弃（那里没有消费者，漂移检测也看不到）。
 - **原子写**：临时文件 + ``os.replace``。读的人要么看到旧内容，要么看到新内容，不会读到半截。
 - **乐观锁**：写入前比对"调用方持有的 hash"与"磁盘当前 hash"，不一致就抛
   :class:`DocConflictError`，让人重读再改，而不是把别人的改动覆盖掉（ADR 0003 硬约束 6）。
 
-当前**没有调用方**：task.md 仍由 agent 旁路直写，接线是 W4 第 2 步的后半。
+调用方约定（W4 第 2 步的落点）：计划提交后由 :func:`app.engine.plan_commit.materialize_task_doc`
+**首次**渲染并写入，此后只有走本类的 ``patch`` 才会改它；agent 的 ``write_artifact`` 旁路留待
+第 3 步反转读路径时收掉。
 """
 from __future__ import annotations
 
@@ -22,7 +26,10 @@ from pathlib import Path
 from app import storage
 from app.engine.doc_store import DocOp, apply_all, content_hash
 
-#: task.md 在 ``records/`` 下的文件名。
+#: task.md 在运行目录下的子目录名。与 :func:`app.storage.artifacts_dir` 同一个目录，
+#: 这里不走 ``artifacts_dir`` 是因为那个函数会 ``mkdir``——``path()`` 读的时候不该建目录。
+DOC_DIRECTORY = "artifacts"
+#: task.md 的文件名。
 TASK_FILENAME = "task.md"
 
 
@@ -64,17 +71,33 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 class FileDocStore:
-    """``<run>/records/task.md`` 的唯一写者。构造参数只为测试换个文件名。"""
+    """``<run>/artifacts/task.md`` 的唯一写者。构造参数只为测试换文件名/子目录。
 
-    def __init__(self, filename: str = TASK_FILENAME) -> None:
+    ``directory`` 默认 ``artifacts``；别的值只给测试用，正式代码里 task.md 只待在一个地方。
+    """
+
+    def __init__(self, filename: str = TASK_FILENAME, directory: str = DOC_DIRECTORY) -> None:
+        if not filename or "/" in filename or "\\" in filename:
+            raise DocStoreError(f"文件名只能是纯文件名：{filename!r}")
         self.filename = filename
+        self.directory = directory
 
     def path(self, run_id: str) -> Path:
         """task.md 的绝对路径。运行目录不存在就报清楚，绝不顺手新建一个空 run。"""
         root = storage.run_dir(run_id)
         if not root.is_dir():
             raise DocStoreError(f"运行目录不存在：{root}（run_id={run_id}），无法读写 {self.filename}")
-        return storage.records_dir(run_id) / self.filename
+        target = root / self.directory / self.filename
+        if target.exists() and not target.is_file():
+            raise DocStoreError(f"{target} 不是普通文件（run_id={run_id}），拒绝读写")
+        return target
+
+    def exists(self, run_id: str) -> bool:
+        """task.md 是否已经落盘。运行目录不存在就当没有，不抛异常。"""
+        try:
+            return self.path(run_id).is_file()
+        except DocStoreError:
+            return False
 
     def read(self, run_id: str) -> str:
         """读回正文，换行不翻译（CRLF 保持 CRLF）。"""
@@ -127,6 +150,7 @@ class FileDocStore:
 
 
 __all__ = [
+    "DOC_DIRECTORY",
     "TASK_FILENAME",
     "DocConflictError",
     "DocPatchResult",

@@ -174,6 +174,43 @@ def write_artifact(run_id: str, kind: str, body: str, *, created_by: str | None 
                 "created_by_node": created_by, "status": status}
 
 
+def adopt_artifact(run_id: str, kind: str, *, created_by: str | None = None,
+                   status: str = "draft") -> dict:
+    """接管一份**已经由别人写好**的正文：只补索引行，不动文件。
+
+    给 DocStore 用：``artifacts/task.md`` 的正文由 ``FileDocStore`` 写（单一写者），
+    但 ``read_artifact`` 只认 Artifact 表的索引，所以这里登记一行指向那份 canonical 文件，
+    版本号照常递增、把旧 active 置 superseded，文件本身一个字都不改。
+    """
+    if kind not in ARTIFACT_KINDS:
+        raise ValueError(f"未知工件类型：{kind}")
+    canonical = artifacts_dir(run_id) / f"{kind}.md"
+    if not canonical.is_file():
+        raise FileNotFoundError(f"没有可接管的 {kind} 正文：{canonical}")
+    rel_path = str(canonical.relative_to(settings.base_dir))
+    with session_scope() as s:
+        current = (
+            s.query(func.max(Artifact.version))
+            .filter(Artifact.run_id == run_id, Artifact.kind == kind)
+            .scalar()
+            or 0
+        )
+        version = current + 1
+        rows = (
+            s.query(Artifact)
+            .filter(Artifact.run_id == run_id, Artifact.kind == kind,
+                    Artifact.status == "active")
+            .all()
+        )
+        for row in rows:
+            row.status = "superseded"
+        s.add(Artifact(run_id=run_id, kind=kind, path=rel_path, version=version,
+                       created_by_node=created_by, status="active"))
+        s.flush()
+    return {"kind": kind, "version": version, "path": rel_path,
+            "created_by_node": created_by, "status": status}
+
+
 def set_status(run_id: str, kind: str, status: str) -> dict | None:
     """只改当前 active 版本 front-matter 的状态（审批通过用），不产生新版本。"""
     record = latest_artifact(run_id, kind)
