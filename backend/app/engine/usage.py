@@ -8,8 +8,12 @@ from app.db.models import Node, NodeAttempt, Run
 from app.llm.types import Usage
 
 
-class BudgetExceeded(RuntimeError):
+class BudgetExceededError(RuntimeError):
     pass
+
+
+# 旧名保留：`tests/` 与第三方调用点仍在用；下个版本删
+BudgetExceeded = BudgetExceededError
 
 
 def add_attempt_usage(attempt_id: int, usage: Usage, *, model_id: int | None = None) -> None:
@@ -25,7 +29,7 @@ def add_attempt_usage(attempt_id: int, usage: Usage, *, model_id: int | None = N
 
 
 def consume_run_budget(run_id: str, usage: Usage) -> int:
-    """从预算扣减，返回剩余；预算耗尽时抛 BudgetExceeded（转人工）。"""
+    """从预算扣减，返回剩余；预算耗尽时抛 BudgetExceededError（转人工）。"""
     with session_scope() as s:
         run = s.get(Run, run_id)
         if not run:
@@ -33,7 +37,7 @@ def consume_run_budget(run_id: str, usage: Usage) -> int:
         run.budget_tokens -= usage.total
         remaining = run.budget_tokens
     if remaining <= 0:
-        raise BudgetExceeded(f"运行 token 预算已耗尽（剩余 {remaining}）")
+        raise BudgetExceededError(f"运行 token 预算已耗尽（剩余 {remaining}）")
     return remaining
 
 

@@ -29,7 +29,7 @@ from app.artifacts.store import (
 )
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, render, store
@@ -267,7 +267,7 @@ class DiscussionProtocol(RuleSteps, RosterSteps, MeetingProtocol):
             problems += [f"不适合参加讨论会议：{key}" for key in configured
                          if key in library and not role_suits_meeting(library[key], "discussion")]
             if problems:
-                raise NodeFailure("运行级配置点名的参会角色有问题：" + "；".join(problems)
+                raise NodeFailureError("运行级配置点名的参会角色有问题：" + "；".join(problems)
                                   + "，请修改运行级配置", fatal=True)
             picked = [{"role_key": key, "display_name": library[key]["name"], "reason": "用户指定"}
                       for key in configured]
@@ -509,7 +509,7 @@ class DiscussionProtocol(RuleSteps, RosterSteps, MeetingProtocol):
         try:
             self._save_proposal(mtg, strip_outer_fence(result["content"]),
                                 revision=bool(previous))
-        except NodeFailure:
+        except NodeFailureError:
             forget_turn(mtg, key)        # 坏稿不再复用：重试要重新问模型
             raise
         return advance()
@@ -549,7 +549,7 @@ class DiscussionProtocol(RuleSteps, RosterSteps, MeetingProtocol):
             instruction=REVISE_INSTRUCTION)
         try:
             self._save_proposal(mtg, strip_outer_fence(result["content"]), revision=True)
-        except NodeFailure:
+        except NodeFailureError:
             forget_turn(mtg, key)        # 坏稿不再复用：重试要重新问模型
             raise
         mtg.set_state(check_round=check_round + 1,

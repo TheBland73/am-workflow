@@ -34,7 +34,7 @@ from .chunking import (  # noqa: F401
     _merge_batches,
     _section_spans,
 )
-from .errors import _Aborted, _fail
+from .errors import _AbortedError, _fail
 from .json_parse import _balanced_objects, _extract_json, _has_tasks, _salvage_tasks  # noqa: F401
 from .llm_calls import (  # noqa: F401
     _LENGTH_STOPS,
@@ -99,7 +99,7 @@ async def generate_plan(plan_id: str) -> None:
             plan_id, adapter, model, product, design_text
         )
         text = "\n\n".join(part for part in raw_parts if part)[:200000]
-    except _Aborted:
+    except _AbortedError:
         log.info("plan %s 已不是 generating，放弃本次生成", plan_id)
         return
     except ProviderError as exc:

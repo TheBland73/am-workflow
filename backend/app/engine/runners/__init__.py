@@ -1,10 +1,10 @@
 """节点运行时：按节点类型执行（设计规格 §5.2、§5.6、§5.7）。
 
 拆分后的分工（私有函数也全部再导出：`node_types/dispatch.py` 通过
-`from app.engine import runners as R` 再取 `R._run_dev` 这类属性，
+`from app.engine import runners as runners_mod` 再取 `runners_mod._run_dev` 这类属性，
 `backend/tests/test_dispatch.py:129/144/145` 也把补丁打在包属性上）：
 
-- ``base.py``        ``NodeContext``/``NodeFailure``/失败分类/教训/产物查询；
+- ``base.py``        ``NodeContext``/``NodeFailureError``/失败分类/教训/产物查询；
 - ``common.py``      模板、产物正文、输入产物、任务行读写；
 - ``dispatch.py``    ``execute_node`` 转给 ``node_types.dispatch``；
 - ``docs_agent.py``  文档类 Agent；
@@ -23,6 +23,7 @@ from .base import (
     DEFAULT_INPUTS,
     NodeContext,
     NodeFailure,
+    NodeFailureError,
     classify_failure,
     latest_artifact_info,
     lesson_for,
@@ -57,6 +58,7 @@ __all__ = [
     "_TEXT_SUFFIXES",
     "NodeContext",
     "NodeFailure",
+    "NodeFailureError",
     "_agent_template",
     "_artifact_body",
     "_input_artifacts",

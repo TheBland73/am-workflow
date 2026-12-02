@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from app.artifacts.store import parse_front_matter, read_artifact
 from app.conversation.builder import Segment
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.meeting import confirm_rules, render, review_rules, store
 from app.meeting.calls import meeting_input_budget
 
@@ -39,7 +39,7 @@ def _items(mtg) -> list[dict]:
 def _chair(mtg) -> dict:
     rows = mtg.participants("chair")
     if not rows:
-        raise NodeFailure("需求确认会议缺少评审主席，无法继续", fatal=True)
+        raise NodeFailureError("需求确认会议缺少评审主席，无法继续", fatal=True)
     return rows[0]
 
 

@@ -8,16 +8,20 @@ from dataclasses import dataclass, field
 from app.artifacts.store import (
     latest_artifact,
 )
-from app.engine.agent_loop import AgentExceeded
-from app.engine.usage import BudgetExceeded
+from app.engine.agent_loop import AgentExceededError
+from app.engine.usage import BudgetExceededError
 from app.llm.types import ProviderError
 from app.memory.store import record_lesson
 
 
-class NodeFailure(RuntimeError):
+class NodeFailureError(RuntimeError):
     def __init__(self, message: str, *, fatal: bool = False) -> None:
         super().__init__(message)
         self.fatal = fatal
+
+
+# 旧名保留：`tests/` 与第三方调用点仍在用；下个版本删
+NodeFailure = NodeFailureError
 
 
 @dataclass
@@ -53,13 +57,13 @@ DEFAULT_INPUTS: dict[str, list[str]] = {
 
 def classify_failure(exc: Exception) -> tuple[str, bool]:
     message = str(exc) or exc.__class__.__name__
-    if isinstance(exc, BudgetExceeded):
+    if isinstance(exc, BudgetExceededError):
         return message, True
     if isinstance(exc, ProviderError) and "尚未配置" in message:
         return message, True
-    if isinstance(exc, NodeFailure):
+    if isinstance(exc, NodeFailureError):
         return message, exc.fatal
-    if isinstance(exc, AgentExceeded):
+    if isinstance(exc, AgentExceededError):
         return message, False
     return message, False
 

@@ -14,7 +14,7 @@ from app.engine.tasks import parse_tasks, validate_tasks
 
 from .base import (
     NodeContext,
-    NodeFailure,
+    NodeFailureError,
 )
 
 
@@ -24,19 +24,19 @@ async def _run_taskgraph(ctx: NodeContext) -> dict:
         return await _taskgraph_parse(ctx)
     if mode == "expand":
         return await _taskgraph_expand(ctx)
-    raise NodeFailure(f"未知 TASKGRAPH 模式：{mode}", fatal=True)
+    raise NodeFailureError(f"未知 TASKGRAPH 模式：{mode}", fatal=True)
 
 
 async def _taskgraph_parse(ctx: NodeContext) -> dict:
     raw = read_artifact(ctx.run_id, "task")
     if raw is None:
-        raise NodeFailure("未找到 task.md 工件", fatal=True)
+        raise NodeFailureError("未找到 task.md 工件", fatal=True)
     _meta, body = parse_front_matter(raw)
     parsed = parse_tasks(body)
     try:
         validate_tasks(parsed)
     except GraphError as exc:
-        raise NodeFailure(f"任务图非法：{exc}") from exc
+        raise NodeFailureError(f"任务图非法：{exc}") from exc
 
     created: list[dict] = []
     updated: list[dict] = []
@@ -88,7 +88,7 @@ async def _taskgraph_expand(ctx: NodeContext) -> dict:
             for t in tasks
         ]
     if not task_list:
-        raise NodeFailure("没有可展开的任务", fatal=True)
+        raise NodeFailureError("没有可展开的任务", fatal=True)
 
     created: list[dict] = []
     with session_scope() as s:

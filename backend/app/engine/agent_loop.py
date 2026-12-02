@@ -11,7 +11,7 @@ from app.conversation.store import record_compaction
 from app.db.base import session_scope
 from app.db.models import Message as MessageRow
 from app.engine.events import emit, emit_token
-from app.engine.usage import BudgetExceeded, add_attempt_usage, consume_run_budget
+from app.engine.usage import BudgetExceededError, add_attempt_usage, consume_run_budget
 from app.llm.budget import ContextBudget
 from app.llm.pool import ModelInfo, pool
 from app.llm.types import GenParams, Message, Usage
@@ -20,8 +20,12 @@ from app.toolkit.registry import Toolbox, ToolOutcome
 _COMPACT_COOLDOWN_STEPS = 3      # 压完仍在触发线之上时，隔几步再试，不每一步都重压
 
 
-class AgentExceeded(RuntimeError):
+class AgentExceededError(RuntimeError):
     pass
+
+
+# 旧名保留：`tests/` 与第三方调用点仍在用；下个版本删
+AgentExceeded = AgentExceededError
 
 
 @dataclass
@@ -75,7 +79,7 @@ async def _call_stream(model: ModelInfo, messages: list[Message], schemas: list[
                 if event.usage and event.usage.total:
                     usage = event.usage
     if message is None:
-        raise AgentExceeded("模型流意外结束，未收到完整回复")
+        raise AgentExceededError("模型流意外结束，未收到完整回复")
     return message, usage
 
 
@@ -127,7 +131,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                     run_id=run_id, node_id=node_id, model=model, policy=policy,
                     messages=messages, stats=stats, on_progress=report_progress,
                     summarize=make_summarizer(run_id=run_id, attempt_id=attempt_id, model=model))
-            except BudgetExceeded:
+            except BudgetExceededError:
                 raise
             except Exception as exc:
                 compacted, before_tokens, after_tokens = messages, -1, -1
@@ -194,7 +198,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                 summary = outcome.output
                 return AgentResult(content=summary, usage=total, steps=step,
                                    stopped_by="finish")
-    raise AgentExceeded(f"超过最大步数 {max_steps}，Agent 未声明完成")
+    raise AgentExceededError(f"超过最大步数 {max_steps}，Agent 未声明完成")
 
 
 async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, model: ModelInfo,
@@ -243,7 +247,7 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
         if outcome.finished:
             return AgentResult(content=outcome.output, usage=total, steps=step,
                                stopped_by="finish")
-    raise AgentExceeded(f"超过最大步数 {max_steps}（JSON 协议）")
+    raise AgentExceededError(f"超过最大步数 {max_steps}（JSON 协议）")
 
 
 def _extract_json(text: str) -> dict | None:

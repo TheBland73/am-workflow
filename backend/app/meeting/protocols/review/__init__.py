@@ -31,7 +31,7 @@ from app.artifacts.store import (
 )
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, render, review_rules, store
@@ -192,9 +192,9 @@ class ReviewProtocol(ReviewSteps, MeetingProtocol):
         if _done(mtg, "prepare"):
             return advance("points")
         if not read_artifact(mtg.run_id, "proposal"):
-            raise NodeFailure("评审会议需要建设方案工件，但方案还没有产出", fatal=True)
+            raise NodeFailureError("评审会议需要建设方案工件，但方案还没有产出", fatal=True)
         if not _ledger_points(mtg):
-            raise NodeFailure("评审会议需要讨论会议的决策点账本，但账本是空的", fatal=True)
+            raise NodeFailureError("评审会议需要讨论会议的决策点账本，但账本是空的", fatal=True)
         self._ensure_participants(mtg)
         hint = _family_hint(mtg)                      # 详设 §8.1 的评审者异家族检查
         mtg.set_state(family_hint=hint)
@@ -399,8 +399,8 @@ class ReviewProtocol(ReviewSteps, MeetingProtocol):
             if "## 修改说明" not in draft:
                 issues.append("修订版缺少「## 修改说明」一节")
             if issues:
-                raise NodeFailure("修订后的方案校验未通过：" + "；".join(issues))
-        except NodeFailure:
+                raise NodeFailureError("修订后的方案校验未通过：" + "；".join(issues))
+        except NodeFailureError:
             forget_turn(mtg, key)        # 坏稿不再复用：重试要重新问模型
             raise
         discussion = _discussion(mtg)

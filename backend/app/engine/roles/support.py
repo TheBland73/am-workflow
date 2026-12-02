@@ -5,7 +5,7 @@
 - 所有"证据"落盘在运行目录的 ``evidence/`` 下，不进工件区（工件区只放 9 种正式工件，
   证据是过程记录，混进去会污染版本链）；
 - 所有函数不抛裸异常：要么返回结构化 dict，要么抛 ``RoleError``，交由 runtime 统一转成
-  ``NodeFailure``，这样重试/回流策略仍然由编排器说了算。
+  ``NodeFailureError``，这样重试/回流策略仍然由编排器说了算。
 """
 
 from __future__ import annotations

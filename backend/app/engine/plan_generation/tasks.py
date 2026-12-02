@@ -15,7 +15,7 @@ from .chunking import (
     _feed_char_limit,
     _merge_batches,
 )
-from .errors import _Aborted
+from .errors import _AbortedError
 from .json_parse import _extract_json, _salvage_tasks
 from .llm_calls import _CallResult, _complete_text, _diag, _explain_empty, _generate_text
 from .prompts import REPAIR_PROMPT, SYSTEM_PROMPT
@@ -106,7 +106,7 @@ async def _generate_tasks(plan_id: str, adapter, model, product: str,
         ]
         try:
             result = await _complete_text(plan_id, adapter, model, messages)
-        except _Aborted:
+        except _AbortedError:
             raise
         except Exception as exc:  # 单批失败不该拖垮整份计划
             log.warning("plan %s 第 %d/%d 批生成失败：%s", plan_id, index, len(chunks), exc)

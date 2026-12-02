@@ -11,7 +11,7 @@
 2. **执行处理器**——处理器只产出 ``RoleResult``，不改工件、不改节点状态；
 3. **落证据**——结论、指标、槽位、未通过项一律写进 ``evidence/``，供人工门与复盘读取；
 4. **翻译失败语义**——不是所有"不通过"都等于"报错"：
-   - ``fail`` / ``block``：抛 ``NodeFailure``（非 fatal），交给编排器重试→升级人工；
+   - ``fail`` / ``block``：抛 ``NodeFailureError``（非 fatal），交给编排器重试→升级人工；
    - 节点类型是 ``REVIEW`` 且 ``block``：返回结果字典，走评审回流（指定返工任务）；
    - ``wait``：返回字典，由编排器之外的等待机制接住（人工门/定时）。
 """
@@ -99,12 +99,12 @@ def _failure_message(rc: RoleContext, result: RoleResult) -> str:
 
 async def run(ctx: Any) -> dict:
     """执行一个角色节点的完整流程。签名与 ``runners.execute_node`` 一致。"""
-    from app.engine.runners import NodeFailure
+    from app.engine.runners import NodeFailureError
 
     try:
         spec = mounts.resolve_role(ctx)
     except RoleError as exc:
-        raise NodeFailure(
+        raise NodeFailureError(
             f"{exc.message}{('；' + exc.hint) if exc.hint else ''}", fatal=True
         ) from exc
 
@@ -118,7 +118,7 @@ async def run(ctx: Any) -> dict:
             "message": f"角色 {spec.name} 挂载校验失败：{exc.message}",
             "mount_issues": rc.mount_issues,
         })
-        raise NodeFailure(
+        raise NodeFailureError(
             f"{exc.message}{('；' + exc.hint) if exc.hint else ''}", fatal=True
         ) from exc
 
@@ -132,7 +132,7 @@ async def run(ctx: Any) -> dict:
     if spec.human:
         # 人工角色由编排器按角色声明（human=true）在跑执行器之前拦下。
         # 走到这里说明编排器没认这个角色，不能假装通过。
-        raise NodeFailure(
+        raise NodeFailureError(
             f"人工节点 {rc.node_key}（{spec.name}）应由编排器等待人的决定，不应进入执行器",
             fatal=True,
         )
@@ -141,12 +141,12 @@ async def run(ctx: Any) -> dict:
     try:
         result = await handler(rc)
     except RoleError as exc:
-        raise NodeFailure(
+        raise NodeFailureError(
             f"{exc.message}{('；' + exc.hint) if exc.hint else ''}",
             fatal=exc.fatal,
         ) from exc
     if not isinstance(result, RoleResult):  # 防御：处理器必须返回 RoleResult
-        raise NodeFailure(f"角色 {spec.role_key} 的处理器返回了非法结果", fatal=True)
+        raise NodeFailureError(f"角色 {spec.role_key} 的处理器返回了非法结果", fatal=True)
 
     if not result.evidences and rc.issued:
         result.evidences = dict(rc.issued)
@@ -176,7 +176,7 @@ async def run(ctx: Any) -> dict:
         return payload
     if result.verdict == "wait":
         # 等待（汇合未齐 / 定时未到）走可重试失败：退避后再判，超次数转人工。
-        raise NodeFailure(f"暂未就绪，稍后重判：{result.summary or rc.spec.name}", fatal=False)
+        raise NodeFailureError(f"暂未就绪，稍后重判：{result.summary or rc.spec.name}", fatal=False)
     if result.verdict == "fail":
-        raise NodeFailure(_failure_message(rc, result), fatal=False)
+        raise NodeFailureError(_failure_message(rc, result), fatal=False)
     return payload

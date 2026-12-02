@@ -4,7 +4,7 @@
 from app.artifacts.store import latest_artifact
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.meeting import minutes, review_rules, store
 from app.meeting.calls import speak_many
@@ -108,7 +108,7 @@ class ReviewSteps:
             problems += [f"不适合参加评审会议：{key}" for key in configured
                          if key in library and not role_suits_meeting(library[key], "review")]
             if problems:
-                raise NodeFailure("运行级配置点名的评审角色有问题：" + "；".join(problems)
+                raise NodeFailureError("运行级配置点名的评审角色有问题：" + "；".join(problems)
                                   + "，请修改运行级配置", fatal=True)
             reviewers = [{"role_key": key, "display_name": library[key]["name"], "mode": "reviewer",
                           "system_prompt": library[key]["system_prompt"], "model_id": None}
@@ -142,7 +142,7 @@ class ReviewSteps:
             if count:
                 reviewers = reviewers[:count]
         if len(reviewers) < minimum:
-            raise NodeFailure(
+            raise NodeFailureError(
                 f"评审者人数不足：需要至少 {minimum} 名，当前只有 {len(reviewers)} 名。"
                 f"要么在讨论会里多添一位能评审的组员，要么到「角色」页给工程角色勾上「评审」，"
                 f"要么把这次运行的评审人数下限降到 {max(1, len(reviewers))}。", fatal=True)

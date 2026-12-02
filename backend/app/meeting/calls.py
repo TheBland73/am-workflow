@@ -28,8 +28,8 @@ from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
 from app.engine.agent_loop import _extract_json, run_agent
 from app.engine.events import emit
-from app.engine.runners import NodeFailure
-from app.engine.usage import BudgetExceeded
+from app.engine.runners import NodeFailureError
+from app.engine.usage import BudgetExceededError
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 from app.llm.pool import ProviderError, pool
 from app.llm.types import Message
@@ -73,7 +73,7 @@ def meeting_input_budget(mtg: MeetingSession, default: int = 32_000) -> int:
     for participant in mtg.participants():
         try:
             model = _model_for(participant)
-        except NodeFailure:
+        except NodeFailureError:
             continue
         budgets.append(ContextBudget(model.context_window, model.max_output_tokens).input_budget)
     return min(budgets) if budgets else default
@@ -92,7 +92,7 @@ def _model_for(participant: dict):
     if model is None:
         model = pool.pick_role_model("facilitator")
     if model is None:
-        raise NodeFailure(
+        raise NodeFailureError(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True)
     return model
 
@@ -227,7 +227,7 @@ async def _fit(mtg: MeetingSession, model, segments: list[Segment],
                 input_budget=max(1, input_budget - fixed - tail_reserve), policy=policy,
                 chunk_tokens=chunk_tokens,
                 stats=stats, on_progress=report_progress)
-        except BudgetExceeded:
+        except BudgetExceededError:
             raise
         except Exception as exc:
             await emit(mtg.run_id, "node_log", mtg.node_id, {
@@ -317,7 +317,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
     if built.truncated:
         # 上一版方案被截短意味着修订会丢掉后半篇：宁可失败，也不静默写回残缺内容
         if any("上一版方案" in name for name in built.truncated):
-            raise NodeFailure("上一版建设方案超出上下文预算，无法在保留全文的前提下修订", fatal=True)
+            raise NodeFailureError("上一版建设方案超出上下文预算，无法在保留全文的前提下修订", fatal=True)
         await emit(mtg.run_id, "node_log", mtg.node_id, {
             "level": "warn",
             "message": f"上下文超出预算，已截短：{'、'.join(built.truncated)}"[:300]})

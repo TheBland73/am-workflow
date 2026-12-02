@@ -16,7 +16,7 @@ from app.memory.store import memory_block
 from .base import (
     DEFAULT_INPUTS,
     NodeContext,
-    NodeFailure,
+    NodeFailureError,
 )
 from .common import (
     _agent_template,
@@ -29,19 +29,19 @@ from .runtime import run_agent
 async def _run_doc_agent(ctx: NodeContext) -> dict:
     role = (ctx.assignee or {}).get("role")
     if not role:
-        raise NodeFailure("AGENT 节点缺少 assignee.role", fatal=True)
+        raise NodeFailureError("AGENT 节点缺少 assignee.role", fatal=True)
     template = _agent_template(role)
     if template is None:
-        raise NodeFailure(f"角色模板不存在：{role}", fatal=True)
+        raise NodeFailureError(f"角色模板不存在：{role}", fatal=True)
     model = pool.pick_node_model(ctx.config, role)
     if model is None:
-        raise NodeFailure(
+        raise NodeFailureError(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True
         )
 
     kind = (ctx.config or {}).get("artifact")
     if not kind:
-        raise NodeFailure("AGENT 节点缺少 config.artifact", fatal=True)
+        raise NodeFailureError("AGENT 节点缺少 config.artifact", fatal=True)
     inputs = list((ctx.config or {}).get("inputs") or DEFAULT_INPUTS.get(kind, []))
     artifacts = _input_artifacts(ctx.run_id, inputs)
     missing = [k for k in inputs if k not in {label for label, _ in artifacts}]
@@ -69,7 +69,7 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
             previous=revised,
         )
     except ValueError as exc:
-        raise NodeFailure(str(exc), fatal=True) from exc
+        raise NodeFailureError(str(exc), fatal=True) from exc
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=None,
@@ -80,7 +80,7 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
         body = previous.rstrip() + "\n\n---\n\n" + body
     issues = validate_artifact(kind, body)
     if issues:
-        raise NodeFailure("工件校验未通过：" + "；".join(issues))
+        raise NodeFailureError("工件校验未通过：" + "；".join(issues))
     record = write_artifact(
         ctx.run_id, kind, body, created_by=role, inputs=inputs, status="draft"
     )

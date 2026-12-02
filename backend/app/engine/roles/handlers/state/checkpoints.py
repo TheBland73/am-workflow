@@ -115,7 +115,7 @@ async def checkpoint_handler(rc: RoleContext) -> RoleResult:
         if snapshot is None:
             snapshot = support.snapshot_state(rc.run_id, label=label)
             name, path = _save_checkpoint(rc.run_id, label, snapshot, rc.node_key)
-    except Exception as exc:  # 快照失败不能穿透成 NodeFailure 之外的异常
+    except Exception as exc:  # 快照失败不能穿透成 NodeFailureError 之外的异常
         await _notice(rc, "error", f"检查点写入失败：{exc}", label=label)
         return _fail(f"检查点写入失败：{exc}", details={"label": label, "error": str(exc)})
 
