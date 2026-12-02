@@ -25,7 +25,6 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.db.base import init_db, session_scope
@@ -458,13 +457,9 @@ def test_golden_review_rework_contract(monkeypatch) -> None:
     assert payload["escalated"] is False
 
 
-# ---------------------------------------------------------------- 账本契约（W5a 交付）
+# ---------------------------------------------------------------- 账本契约（W5a 已合入）
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="run_manifests 账本由 W5a（feat/w5a-manifest）交付，尚未合入本基线；合入后本用例自动 XPASS",
-)
 def test_golden_manifest_ledger_records_node_outputs(monkeypatch) -> None:
     """契约：节点跑完后 run_manifests 至少留一行（节点、尝试号、输入/输出指纹）。
 
