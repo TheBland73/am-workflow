@@ -11,6 +11,7 @@ import {
 } from "react";
 import { PlanNodeCard } from "./canvas/node-card";
 import { useCanvasInteractions } from "./canvas/use-interactions";
+import { useCanvasViewport } from "./canvas/use-viewport";
 /** ------------------------------------------------------------------
  * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
  * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
@@ -108,12 +109,25 @@ export function PlanCanvas({
   runNodes,
 }: PlanCanvasProps) {
   const uidSeed = useId().replace(/:/g, "");
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  /* 展开卡的 DOM：卡片是 transform 平移画出来的，没有原生滚动区，
-     「把它滚进视野」只能拿真实矩形自己算（见 revealOpenNode） */
-  const nodeRefs = useRef(new Map<string, HTMLDivElement>());
-  const [pos, setPos] = useState<Record<string, Point>>({});
-  const [view, setView] = useState<View>({ x: 24, y: 16, k: 1 });
+  const {
+    viewportRef,
+    pos,
+    setPos,
+    view,
+    setView,
+    bounds,
+    size,
+    toWorld,
+    fit,
+    userMoved,
+    registerNodeRef,
+    mini,
+    setMini,
+    miniRef,
+    miniPressing,
+    miniJump,
+    miniPanel,
+  } = useCanvasViewport({ nodes, positions, wrap, fitKey, minimap });
   const [edgeSel, setEdgeSel] = useState<EdgeRef | null>(null);
   const [hoverEdge, setHoverEdge] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState>(null);
@@ -122,144 +136,6 @@ export function PlanCanvas({
   /** 多选：`selected` 是主选中（右侧面板认它），其余成员只在画布内参与批量删。 */
   const [selSet, setSelSet] = useState<string[]>(selected ? [selected] : []);
   const [confirmNodes, setConfirmNodes] = useState<string[] | null>(null);
-  const editTitleRef = useRef<HTMLInputElement | null>(null);
-  const [mini, setMini] = useState(minimap);
-  const miniRef = useRef<SVGSVGElement | null>(null);
-  const miniPressing = useRef(false);
-
-  const laidOut = useMemo(
-    () => ({ ...autoLayout(nodes, wrap), ...(positions ?? {}) }),
-    [nodes, positions, wrap],
-  );
-
-  useEffect(() => {
-    setPos(laidOut);
-  }, [laidOut]);
-
-  /* 外部选中变化：同一条已被多选包含就保留整组，否则收敛成单张。
-     （Shift 点选会先写 selSet 再 onSelect，不能反手把它清掉。） */
-  useEffect(() => {
-    if (!selected) {
-      setSelSet([]);
-      return;
-    }
-    setSelSet((current) => (current.includes(selected) ? current : [selected]));
-  }, [selected]);
-
-  /** 世界坐标包围盒：fit 与小地图共用同一份计算，避免两处各算一遍对不上 */
-  const bounds = useMemo(() => {
-    if (nodes.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0, w: 1, h: 1 };
-    const points = nodes.map((node) => pos[node.uid] ?? { x: 0, y: 0 });
-    const minX = Math.min(...points.map((p) => p.x)) - PAD_X;
-    const minY = Math.min(...points.map((p) => p.y)) - PAD_Y;
-    const maxX = Math.max(...points.map((p) => p.x)) + NODE_W + PAD_X;
-    const maxY = Math.max(...points.map((point) => point.y)) + NODE_H + PAD_Y;
-    return { minX, minY, maxX, maxY, w: Math.max(maxX - minX, 1), h: Math.max(maxY - minY, 1) };
-  }, [nodes, pos]);
-
-  const toWorld = useCallback(
-    (clientX: number, clientY: number): Point => {
-      const box = viewportRef.current?.getBoundingClientRect();
-      if (!box) return { x: 0, y: 0 };
-      return { x: (clientX - box.left - view.x) / view.k, y: (clientY - box.top - view.y) / view.k };
-    },
-    [view.x, view.y, view.k],
-  );
-
-  const fit = useCallback(() => {
-    const box = viewportRef.current?.getBoundingClientRect();
-    if (!box || nodes.length === 0) return;
-    const { minX, minY, w, h } = bounds;
-    // 缩得太小会看不清卡片文字，宁可让用户横向拖动
-    const k = clamp(Math.min((box.width - 24) / w, (box.height - 24) / h), FIT_MIN_K, 1);
-    setView({ k, x: (box.width - w * k) / 2 - minX * k, y: (box.height - h * k) / 2 - minY * k });
-  }, [nodes.length, bounds]);
-
-  /** 把某个世界坐标点摆到视口中央（小地图点击/拖动用） */
-  const centerOn = useCallback(
-    (point: Point) => {
-      const box = viewportRef.current?.getBoundingClientRect();
-      if (!box) return;
-      setView((current) => ({
-        ...current,
-        x: box.width / 2 - point.x * current.k,
-        y: box.height / 2 - point.y * current.k,
-      }));
-    },
-    [],
-  );
-
-  /** 展开卡被视口切掉时，把整个世界挪一小段，让它整张露出来；不动缩放。
-      transform 平移的画布没有可滚的滚动区，原生 scrollIntoView 会去滚外层页面
-      （把整个工作台顶走），所以这里按真实矩形自己算一次「nearest」。 */
-  const revealOpenNode = useCallback((uid: string) => {
-    const card = nodeRefs.current.get(uid);
-    const viewport = viewportRef.current;
-    if (!card || !viewport) return;
-    const rect = card.getBoundingClientRect();
-    const box = viewport.getBoundingClientRect();
-    const margin = 10;
-    let dx = 0;
-    let dy = 0;
-    if (rect.height >= box.height - margin * 2) {
-      // 卡比视口还高：只保证顶部露出来，剩下的交给用户拖
-      if (rect.top < box.top + margin) dy = box.top + margin - rect.top;
-    } else if (rect.bottom > box.bottom - margin) {
-      dy = box.bottom - margin - rect.bottom;
-    } else if (rect.top < box.top + margin) {
-      dy = box.top + margin - rect.top;
-    }
-    if (rect.right > box.right - margin) dx = box.right - margin - rect.right;
-    else if (rect.left < box.left + margin) dx = box.left + margin - rect.left;
-    // 已经看得见就一点都不挪：不抢用户手动的平移
-    if (dx === 0 && dy === 0) return;
-    setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
-  }, []);
-
-  /* 只在「某张卡刚被点开」这一次把它带进视野；点开之前的展开集合作为基线。
-     之后的状态刷新 / 数据换源都只更新基线，不会再把画面拽走。 */
-  const openSeen = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const now = new Set(nodes.filter((node) => node.open).map((node) => node.uid));
-    const seen = openSeen.current;
-    openSeen.current = now;
-    if (!seen) return; // 首帧只登记：一进页面就自己跳一下很吓人
-    let latest: string | null = null;
-    for (const uid of now) if (!seen.has(uid)) latest = uid;
-    if (latest) revealOpenNode(latest);
-  }, [nodes, revealOpenNode]);
-
-  // 画布尺寸：用于「视口裁剪」（屏幕外的边不画，避免长斜线横穿可视区）
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  useEffect(() => {
-    const box = viewportRef.current;
-    if (!box) return;
-    const observer = new ResizeObserver(([entry]) => {
-      setSize({ w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height) });
-    });
-    observer.observe(box);
-    setSize({ w: box.clientWidth, h: box.clientHeight });
-    return () => observer.disconnect();
-  }, []);
-
-  // 首次进入与视口尺寸变化时自动适配；用户一旦自己缩放/平移，就不再打扰
-  const userMoved = useRef(false);
-  useEffect(() => {
-    if (!size.w || !size.h || nodes.length === 0) return;
-    if (userMoved.current) return;
-    if (!pos[nodes[0].uid]) return;
-    fit();
-  }, [size.w, size.h, nodes, pos, fit]);
-
-  // fitKey 变化 = 明确要求重新适配（进出全屏、切换数据源），此时无视 userMoved
-  const lastFitKey = useRef(fitKey);
-  useEffect(() => {
-    if (lastFitKey.current === fitKey) return;
-    lastFitKey.current = fitKey;
-    if (!size.w || !size.h || nodes.length === 0) return;
-    userMoved.current = false;
-    fit();
-  }, [fitKey, fit, size.w, size.h, nodes.length]);
 
   function focusCanvas() {
     viewportRef.current?.focus({ preventScroll: true });
@@ -359,11 +235,6 @@ export function PlanCanvas({
   }
 
   /** 节点卡 DOM 登记：展开卡「滚进视野」要拿它算真实矩形 */
-  function registerNodeRef(uid: string, el: HTMLDivElement | null) {
-    if (el) nodeRefs.current.set(uid, el);
-    else nodeRefs.current.delete(uid);
-  }
-
   function deleteEdgeRef(edge: EdgeRef) {
     if (!onEdgeDelete) return;
     onEdgeDelete(edge.from, edge.to, edge.kind);
@@ -468,25 +339,6 @@ export function PlanCanvas({
     setEdgeSel(ref);
     onSelect(edge.to);
     setMenu({ kind: "edge", x: point.x, y: point.y, edge: ref });
-  }
-
-  /* ---------- 小地图：只读节点矩形 + 当前视口框，点一下把那儿挪到中央 ---------- */
-  const MINI_W = 196;
-  const miniH = Math.round(clamp((MINI_W * bounds.h) / bounds.w, 68, 150));
-  const miniK = Math.min(MINI_W / bounds.w, miniH / bounds.h);
-  const miniView = {
-    x: -view.x / view.k,
-    y: -view.y / view.k,
-    w: size.w / view.k,
-    h: size.h / view.k,
-  };
-
-  function miniJump(event: ReactPointerEvent<SVGSVGElement>) {
-    const box = miniRef.current?.getBoundingClientRect();
-    if (!box) return;
-    const px = ((event.clientX - box.left) / box.width) * MINI_W;
-    const py = ((event.clientY - box.top) / box.height) * miniH;
-    centerOn({ x: bounds.minX + px / miniK, y: bounds.minY + py / miniK });
   }
 
   const positionOf = (uid: string) => (drag?.uid === uid ? drag.point : pos[uid] ?? { x: 0, y: 0 });
@@ -916,9 +768,9 @@ export function PlanCanvas({
           <svg
             ref={miniRef}
             className="pc-mini-map"
-            width={MINI_W}
-            height={miniH}
-            viewBox={`0 0 ${MINI_W} ${miniH}`}
+            width={miniPanel.w}
+            height={miniPanel.h}
+            viewBox={`0 0 ${miniPanel.w} ${miniPanel.h}`}
             role="presentation"
             onPointerDown={(event) => {
               // 别让画布的平移/框选接住这串指针事件
@@ -943,7 +795,7 @@ export function PlanCanvas({
               miniPressing.current = false;
             }}
           >
-            <rect className="pc-mini-bg" x={0} y={0} width={MINI_W} height={miniH} rx={5} />
+            <rect className="pc-mini-bg" x={0} y={0} width={miniPanel.w} height={miniPanel.h} rx={5} />
             {nodes.map((node) => {
               const point = pos[node.uid];
               if (!point) return null;
@@ -951,20 +803,20 @@ export function PlanCanvas({
                 <rect
                   key={node.uid}
                   className={`pc-mini-node is-${node.tone}`}
-                  x={(point.x - bounds.minX) * miniK}
-                  y={(point.y - bounds.minY) * miniK}
-                  width={Math.max(NODE_W * miniK, 3)}
-                  height={Math.max(NODE_H * miniK, 2)}
+                  x={(point.x - bounds.minX) * miniPanel.k}
+                  y={(point.y - bounds.minY) * miniPanel.k}
+                  width={Math.max(NODE_W * miniPanel.k, 3)}
+                  height={Math.max(NODE_H * miniPanel.k, 2)}
                   rx={1.5}
                 />
               );
             })}
             <rect
               className="pc-mini-view"
-              x={(miniView.x - bounds.minX) * miniK}
-              y={(miniView.y - bounds.minY) * miniK}
-              width={Math.max(miniView.w * miniK, 8)}
-              height={Math.max(miniView.h * miniK, 8)}
+              x={(miniPanel.view.x - bounds.minX) * miniPanel.k}
+              y={(miniPanel.view.y - bounds.minY) * miniPanel.k}
+              width={Math.max(miniPanel.view.w * miniPanel.k, 8)}
+              height={Math.max(miniPanel.view.h * miniPanel.k, 8)}
               rx={3}
             />
           </svg>
