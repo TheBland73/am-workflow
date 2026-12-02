@@ -202,6 +202,7 @@ class Toolbox:
             done = subprocess.run(
                 command, cwd=str(self.workspace), shell=True, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
+                check=False,  # 非零退出码由调用方按 ToolOutcome 语义处理
             )
         except subprocess.TimeoutExpired as exc:
             output = (exc.output or b"").decode("utf-8", errors="replace")

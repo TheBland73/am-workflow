@@ -55,7 +55,8 @@ def _schema_fields(value: Any) -> list[str]:
         raw = [value]
 
     fields: list[str] = []
-    for item in raw:
+    for entry in raw:
+        item = entry
         if isinstance(item, dict):
             item = item.get("name") or item.get("field") or item.get("key") or ""
         text = str(item or "").strip().strip("\"'`")
