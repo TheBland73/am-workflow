@@ -13,6 +13,15 @@ KINDS: dict[str, str] = {
     "group": "分组（只聚合状态，不执行）",
 }
 
+# 尚未实现的执行原语：给调色板隐藏、给分发层明确报错，而不是静默通过。
+# 类型本身仍是 enabled（历史流程要能解析），只是不该出现在"新建节点"的选项里。
+PENDING_EXECUTORS: dict[str, str] = {
+    "timer": "定时等待",
+    "http": "外部调用",
+    "subflow": "子流程",
+    "loop": "循环",
+}
+
 def port(key: str, label: str, type_: str = "any", required: bool = False) -> dict[str, Any]:
     return {"key": key, "label": label, "type": type_, "required": required}
 
