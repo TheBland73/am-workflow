@@ -1,6 +1,6 @@
 import {
   useCallback, useEffect, useMemo, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
+  type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -12,7 +12,6 @@ import type {
   PlanNodes,
   PlanPhase,
   PlanSnapshot,
-  PlanSnapshotTask,
   PlanStatus,
   PlanTask,
   PlanTaskVersion,
@@ -26,7 +25,7 @@ import type {
 import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
 import {
-  Bar, Btn, Chip, Divider, Dot, Empty, IconButton, KV, PageHeader, Section, Seg, Tabs,
+  Btn, Chip, Dot, Empty, IconButton, KV, PageHeader, Seg, Tabs,
 } from "../ui/mac/kit";
 import { Icon } from "../ui/mac/icons";
 import {
@@ -156,13 +155,6 @@ function planTone(status: PlanStatus): Tone {
 /* graph geometry — 纯 SVG，无第三方画布                                */
 /* ------------------------------------------------------------------ */
 
-const NODE_W = 96;
-const NODE_H = 46;
-const COL_GAP = 44;
-const ROW_GAP = 22;
-const PAD = 20;
-const HEAD_H = 32;
-
 const LAYOUT_VERSION = 2;
 const LAYOUT_STAMP_KEY = "__v";
 
@@ -179,8 +171,6 @@ function savedLayout(raw: Record<string, Point> | undefined): Record<string, Poi
   const { [LAYOUT_STAMP_KEY]: _stamp, ...rest } = raw;
   return rest;
 }
-
-type GraphView = "fit" | "actual";
 
 /** 顶部四个视图：明细与活动先留接口，监视看阶段，图表看任务 */
 type PlanTab = "tasks" | "flow" | "activity" | "graph";
@@ -203,71 +193,6 @@ interface GraphColumn {
   index: number;
   title: string;
   tasks: GraphTask[];
-}
-
-/** 按可用宽度截断标签：CJK 记 1em，拉丁记 0.56em。 */
-function fitLabel(text: string, px: number, size: number): string {
-  const value = (text ?? "").trim();
-  if (!value) return "—";
-  let out = "";
-  let width = 0;
-  for (const char of value) {
-    const glyph = /[\u2e80-\u9fff\uff00-\uffef\u3000-\u303f]/.test(char) ? size : size * 0.56;
-    if (width + glyph > px) return `${out}…`;
-    out += char;
-    width += glyph;
-  }
-  return out;
-}
-
-/** 把标题折成最多 `maxLines` 行；拉丁词不拆开（`max_level` 不会断成 `max_le` / `vel`）。 */
-function wrapLabel(text: string, px: number, size: number, maxLines: number): string[] {
-  const value = (text ?? "").trim();
-  if (!value) return ["—"];
-  const cjk = /[\u2e80-\u9fff\uff00-\uffef\u3000-\u303f]/;
-  const glyphWidth = (char: string) => (cjk.test(char) ? size : size * 0.52);
-  const tokens = value.match(/[A-Za-z0-9_.()[\]{}<>+\-/:=#%]+|\s+|[\s\S]/gu) ?? [value];
-
-  const lines: string[] = [];
-  let line = "";
-  let width = 0;
-  const push = () => {
-    if (line) lines.push(line);
-    line = "";
-    width = 0;
-  };
-
-  for (const token of tokens) {
-    const tokenWidth = Array.from(token).reduce((sum, char) => sum + glyphWidth(char), 0);
-    if (width + tokenWidth <= px) {
-      line += token;
-      width += tokenWidth;
-      continue;
-    }
-    if (/^\s+$/.test(token)) {
-      push();
-      continue;
-    }
-    if (tokenWidth > px) {
-      // 单个词比整行还宽：逐字硬断
-      for (const char of Array.from(token)) {
-        const glyph = glyphWidth(char);
-        if (width + glyph > px) push();
-        line += char;
-        width += glyph;
-      }
-      continue;
-    }
-    push();
-    line = token;
-    width = tokenWidth;
-  }
-  push();
-
-  if (lines.length <= maxLines) return lines;
-  const kept = lines.slice(0, maxLines);
-  kept[maxLines - 1] = `${kept[maxLines - 1].replace(/\s+$/, "")}…`;
-  return kept;
 }
 
 /** 画布只关心这几个字段：当前编辑中的任务与历史快照里的任务都能喂进来。 */
@@ -351,203 +276,6 @@ function buildColumns(
       critical: criticalPath.has(task.task_uid),
     }))),
   }];
-}
-
-type EdgeKind = "normal" | "critical" | "handoff" | "bad";
-
-interface PlacedNode {
-  task: GraphTask;
-  x: number;
-  y: number;
-}
-
-interface EdgeShape {
-  id: string;
-  d: string;
-  head: string;
-  kind: EdgeKind;
-  hot: boolean;
-}
-
-/** 正交折线：出右、走列间通道、进左；回边绕到右侧再折回。 */
-function edgePaths(
-  from: PlacedNode,
-  to: PlacedNode,
-): { d: string; head: string } {
-  const sx = from.x + NODE_W;
-  const sy = from.y + NODE_H / 2;
-  const ty = to.y + NODE_H / 2;
-
-  if (to.x > from.x) {
-    const channel = sx + COL_GAP / 2;
-    const d = Math.abs(ty - sy) < 0.5
-      ? `M ${sx} ${sy} H ${to.x}`
-      : `M ${sx} ${sy} H ${channel} V ${ty} H ${to.x}`;
-    const tip = to.x;
-    return { d, head: `M ${tip - 5} ${ty - 3} L ${tip} ${ty} L ${tip - 5} ${ty + 3} Z` };
-  }
-
-  const channel = Math.max(sx, to.x + NODE_W) + COL_GAP / 2;
-  const tip = to.x + NODE_W;
-  return {
-    d: `M ${sx} ${sy} H ${channel} V ${ty} H ${tip}`,
-    head: `M ${tip + 5} ${ty - 3} L ${tip} ${ty} L ${tip + 5} ${ty + 3} Z`,
-  };
-}
-
-interface PlanGraphProps {
-  columns: GraphColumn[];
-  selected: string | null;
-  highlight: Set<string> | null;
-  view: GraphView;
-  onSelect: (uid: string) => void;
-}
-
-function PlanGraph({ columns, selected, highlight, view, onSelect }: PlanGraphProps) {
-  const geometry = useMemo(() => {
-    const placed: PlacedNode[] = [];
-    const byUid = new Map<string, PlacedNode>();
-    columns.forEach((column, col) => {
-      column.tasks.forEach((task, row) => {
-        const node: PlacedNode = {
-          task,
-          x: PAD + col * (NODE_W + COL_GAP),
-          y: PAD + HEAD_H + row * (NODE_H + ROW_GAP),
-        };
-        placed.push(node);
-        byUid.set(task.uid, node);
-      });
-    });
-    const rows = columns.reduce((max, column) => Math.max(max, column.tasks.length), 0);
-    let width = PAD * 2 + columns.length * NODE_W + Math.max(0, columns.length - 1) * COL_GAP;
-    // 回边绕到右外侧折返，画布要留出那条通道，否则会被裁掉。
-    placed.forEach((node) => {
-      node.task.deps.forEach((dep) => {
-        const from = byUid.get(dep);
-        if (!from || node.x > from.x) return;
-        const channel = Math.max(from.x + NODE_W, node.x + NODE_W) + COL_GAP / 2;
-        width = Math.max(width, channel + PAD);
-      });
-    });
-    return {
-      placed,
-      byUid,
-      width,
-      height: PAD * 2 + HEAD_H + Math.max(rows, 1) * NODE_H + Math.max(0, rows - 1) * ROW_GAP,
-    };
-  }, [columns]);
-
-  const edges = useMemo<EdgeShape[]>(() => {
-    const out: EdgeShape[] = [];
-    geometry.placed.forEach((node) => {
-      node.task.deps.forEach((dep) => {
-        const from = geometry.byUid.get(dep);
-        if (!from || dep === node.task.uid) return;
-        const { d, head } = edgePaths(from, node);
-        const kind: EdgeKind = node.task.tone === "bad" || from.task.tone === "bad"
-          ? "bad"
-          : node.task.critical && from.task.critical
-            ? "critical"
-            : from.task.role !== node.task.role
-              ? "handoff"
-              : "normal";
-        out.push({
-          id: `${dep}->${node.task.uid}`,
-          d,
-          head,
-          kind,
-          hot: Boolean(highlight && highlight.has(dep) && highlight.has(node.task.uid)),
-        });
-      });
-    });
-    return out;
-  }, [geometry, highlight]);
-
-  const strip = `M0,6 A6,6 0 0 1 6,0 L3,0 L3,${NODE_H} L6,${NODE_H} A6,6 0 0 1 0,${NODE_H - 6} Z`;
-  const canvasClass = `mc-plan-canvas ${view === "fit" ? "is-fit" : "is-actual"}`;
-
-  return (
-    <div className={canvasClass}>
-      <svg
-        className="mc-plan-svg"
-        viewBox={`0 0 ${geometry.width} ${geometry.height}`}
-        preserveAspectRatio="xMidYMin meet"
-        width={view === "actual" ? geometry.width : undefined}
-        height={view === "actual" ? geometry.height : undefined}
-        role="img"
-        aria-label={`计划依赖图：${columns.length} 列，${geometry.placed.length} 个节点`}
-      >
-        {columns.map((column, col) => {
-          const x = PAD + col * (NODE_W + COL_GAP);
-          return (
-            <g key={column.key}>
-              <text className="mc-plan-col-title" x={x} y={PAD + 10}>
-                {fitLabel(column.title, NODE_W - 24, 10.5)}
-              </text>
-              <text className="mc-plan-col-count" x={x + NODE_W} y={PAD + 10} textAnchor="end">
-                {column.tasks.length}
-              </text>
-              <line className="mc-plan-col-rule" x1={x} y1={PAD + 18} x2={x + NODE_W} y2={PAD + 18} />
-            </g>
-          );
-        })}
-
-        {edges.map((edge) => {
-          const cls = `is-${edge.kind}${edge.hot ? " is-hot" : ""}`;
-          return (
-            <g key={edge.id}>
-              <path className={`mc-plan-edge ${cls}`} d={edge.d} />
-              <path className={`mc-plan-arrow ${cls}`} d={edge.head} />
-            </g>
-          );
-        })}
-
-        {geometry.placed.map((node) => {
-          const task = node.task;
-          const on = selected === task.uid;
-          return (
-            <g
-              key={task.uid}
-              className={`mc-plan-node${on ? " is-on" : ""}`}
-              transform={`translate(${node.x} ${node.y})`}
-              role="button"
-              tabIndex={0}
-              aria-pressed={on}
-              aria-label={`${task.uid} ${task.title}`}
-              onClick={() => onSelect(task.uid)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onSelect(task.uid);
-                }
-              }}
-            >
-              <title>{`${task.uid} · ${task.title} · ${ROLE_LABEL[task.role]} · ${task.effort} · ${task.priority}`}</title>
-              <rect className="mc-plan-node-body" width={NODE_W} height={NODE_H} rx={6} ry={6} />
-              <path className={`mc-plan-node-strip is-${task.tone}`} d={strip} />
-              <text className="mc-plan-node-uid" x={10} y={15}>{task.uid}</text>
-              <text
-                className={`mc-plan-node-meta${task.critical ? " is-crit" : ""}`}
-                x={NODE_W - 8}
-                y={15}
-                textAnchor="end"
-              >
-                {task.effort}
-              </text>
-              {wrapLabel(task.title, NODE_W - 22, 11.5, 2).map((line, index) => (
-                <text className="mc-plan-node-title" key={index} x={10} y={29 + index * 13}>
-                  {line}
-                </text>
-              ))}
-              {task.tone === "bad" ? (
-                <circle className="mc-plan-node-flag" cx={NODE_W - 8} cy={NODE_H - 7} r={2} />
-              ) : null}
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -792,12 +520,11 @@ export default function PlanPage() {
   const [genText, setGenText] = useState("");
   const [note, setNote] = useState<Note | null>(null);
   const [sheet, setSheet] = useState<SheetKind>("none");
-  const [view, setView] = useState<GraphView>("fit");
   const [focusSection, setFocusSection] = useState<string | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [depPick, setDepPick] = useState("");
+  const [, setDepPick] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [commitMode, setCommitMode] = useState<"save" | "run">("save");
@@ -907,8 +634,6 @@ export default function PlanPage() {
     () => new Set(errors.map((item) => item.task_uid).filter((uid): uid is string => Boolean(uid))),
     [errors],
   );
-  const coverage = viewSnapshot?.coverage;
-  const metrics = viewSnapshot?.metrics;
   const criticalPath = useMemo(() => viewSnapshot?.critical_path ?? [], [viewSnapshot]);
 
   /* 任务集合的内容指纹：标题或依赖变了也要重取，不能只看「数量 + 版本」，
@@ -1246,11 +971,6 @@ export default function PlanPage() {
     staleTime: 60_000,
   });
   const candidates = useMemo(() => candidatesQuery.data?.items ?? [], [candidatesQuery.data]);
-  const heterogeneityQuery = useQuery({
-    queryKey: ["team-heterogeneity", teamId],
-    queryFn: () => api.teamHeterogeneity(teamId),
-    enabled: Boolean(teamId),
-  });
   /* 候选名表：卡片 meta 与抽屉提示都只拿得到 model_id，名字从这里反查。 */
   const modelLabelById = useMemo(() => {
     const map = new Map<number, string>();
@@ -1275,7 +995,6 @@ export default function PlanPage() {
     });
     return map;
   }, [viewTasks]);
-  const stripSectionIndex = (title: string) => title.replace(/^\s*\d+[.、,:：\s]+/, "").trim();
   /* 展开的节点（画布内在节点卡下方直接长出任务区，不再弹抽屉） */
   const [openNodes, setOpenNodes] = useState<string[]>([]);
   function toggleNode(uid: string) {
@@ -1432,10 +1151,6 @@ export default function PlanPage() {
     await nodeQuery.refetch();
     setSelectedUid(`node:${node.node_uid}`);
     setSheet("node");
-  }
-  async function renameNode(uid: string, name: string) {
-    await api.patchPlanNode(planId, uid, { name });
-    await nodeQuery.refetch();
   }
 
   /* 「工作流监视」是粗颗粒度视图：一张卡 = 一个阶段，卡只报完成度与聚合状态。
@@ -1767,18 +1482,6 @@ export default function PlanPage() {
     scheduleValidate();
   }
 
-  const quickPatch = useMutation({    mutationFn: (patch: Record<string, unknown>) => {
-      if (!selectedUid) throw new Error("未选中节点");
-      return api.patchPlanTask(planId, selectedUid, patch);
-    },
-    onSuccess: () => {
-      notify("ok", "已更新节点设置");
-      refreshAll();
-      scheduleValidate();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
   /* 换节点类型就是换 PATCH 的 type_key：后端会重算默认角色，
      显式指定过角色的节点不动（role_explicit），所以这里不碰 role_key。 */
   const switchNodeType = useMutation({
@@ -1794,50 +1497,6 @@ export default function PlanPage() {
     },
     onError: (error: Error) => notify("bad", `换类型失败：${error.message}`),
   });
-
-  const focusUids = useMemo<string[] | null>(() => {
-    if (!focusSection || !coverage) return null;
-    const section = coverage.sections.find((item) => item.key === focusSection);
-    return section && section.tasks.length > 0 ? section.tasks : null;
-  }, [focusSection, coverage]);
-
-  const highlight = useMemo<Set<string> | null>(() => {
-    if (focusUids && focusUids.length > 0) return new Set(focusUids);
-    if (!selectedUid) return null;
-    const known = new Set(tasks.map((task) => task.task_uid));
-    if (!known.has(selectedUid)) return null;
-    const children = new Map<string, string[]>();
-    tasks.forEach((task) => {
-      task.deps.forEach((dep) => {
-        const bucket = children.get(dep) ?? [];
-        bucket.push(task.task_uid);
-        children.set(dep, bucket);
-      });
-    });
-    const seen = new Set<string>([selectedUid]);
-    const walk = (pick: (uid: string) => string[]) => {
-      const stack = [selectedUid];
-      while (stack.length > 0) {
-        const current = stack.pop() as string;
-        pick(current).forEach((uid) => {
-          if (!seen.has(uid) && known.has(uid)) {
-            seen.add(uid);
-            stack.push(uid);
-          }
-        });
-      }
-    };
-    walk((uid) => tasks.find((task) => task.task_uid === uid)?.deps ?? []);
-    walk((uid) => children.get(uid) ?? []);
-    return seen;
-  }, [selectedUid, tasks, focusUids]);
-
-  const depOptions = useMemo(
-    () => tasks
-      .filter((task) => task.task_uid !== selectedUid && !draft?.deps.includes(task.task_uid))
-      .map((task) => ({ uid: task.task_uid, title: task.title })),
-    [tasks, selectedUid, draft],
-  );
 
   const activityItems = activityQuery.data?.items ?? [];
   const snapshotRows = snapshotsQuery.data?.items ?? [];
@@ -2070,31 +1729,6 @@ export default function PlanPage() {
     }
   }
 
-  async function createTask() {
-    if (!plan) return;
-    setBusy("create");
-    try {
-      const created = await api.createPlanTask(planId, {
-        title: "新任务",
-        description: "补充任务描述与验收标准。",
-        deps: [],
-        design_section: plan.sections[0]?.title ?? "",
-        acceptance: [],
-        role_key: "dev",
-        effort: "M",
-        priority: "P1",
-      });
-      setSelectedUid(created.task_uid);
-      notify("ok", `已新增 ${created.task_uid}`);
-      refreshAll();
-      scheduleValidate();
-    } catch (error) {
-      notify("bad", (error as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function deleteTask() {
     if (!selected) return;
     setBusy("delete");
@@ -2105,35 +1739,6 @@ export default function PlanPage() {
       setDraft(null);
       setSheet("none");
       setConfirmDelete(false);
-      refreshAll();
-      scheduleValidate();
-    } catch (error) {
-      notify("bad", (error as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function addDependency(source: string) {
-    if (!selected || !source) return;
-    setBusy("dep");
-    try {
-      await api.addPlanDep(planId, source, selected.task_uid);
-      setDepPick("");
-      refreshAll();
-      scheduleValidate();
-    } catch (error) {
-      notify("bad", (error as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function removeDependency(source: string) {
-    if (!selected) return;
-    setBusy("dep");
-    try {
-      await api.removePlanDep(planId, source, selected.task_uid);
       refreshAll();
       scheduleValidate();
     } catch (error) {
@@ -2204,17 +1809,6 @@ export default function PlanPage() {
     setAssignUid(null);
   }
 
-
-  function toggleSection(key: string) {
-    if (focusSection === key) {
-      setFocusSection(null);
-      return;
-    }
-    setFocusSection(key);
-    const section = coverage?.sections.find((item) => item.key === key);
-    if (section && section.tasks.length > 0) setSelectedUid(section.tasks[0]);
-  }
-
   /* ---------- early states ---------- */
 
   if (!planId) {
@@ -2251,9 +1845,9 @@ export default function PlanPage() {
             <div className="mc-plan-skel">
               {[0, 1, 2, 3, 4, 5].map((row) => (
                 <div className="mc-plan-skel-row" key={row}>
-                  <span className="mc-skel" style={{ height: 10 }} />
-                  <span className="mc-skel" style={{ height: 10 }} />
-                  <span className="mc-skel" style={{ height: 10 }} />
+                  <span className="mc-skel mc-skel-h10" />
+                  <span className="mc-skel mc-skel-h10" />
+                  <span className="mc-skel mc-skel-h10" />
                 </div>
               ))}
             </div>
@@ -3397,8 +2991,7 @@ export default function PlanPage() {
                   </div>
                 )}
                 <select
-                  className="mc-plan-select"
-                  style={{ marginTop: 6 }}
+                  className="mc-plan-select mc-plan-mt6"
                   value=""
                   onChange={(event) => {
                     const uid = event.target.value;

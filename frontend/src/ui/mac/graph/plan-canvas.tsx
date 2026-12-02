@@ -10,15 +10,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Icon } from "../icons";
-import type { PlanEdgeKind } from "../../../api/types";
 import { nodeVisual } from "./node-visual";
 /** ------------------------------------------------------------------
  * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
  * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
  * ------------------------------------------------------------------ */
 import {
-  EDGE_KINDS,
-  EDGE_LOOK,
   MARKER_FILL,
   MARKERS,
   backPoints,
@@ -30,37 +27,28 @@ import {
   roundPath,
 } from "./canvas/edges";
 import {
-  BAND_GAP,
-  COL_GAP,
   DOUBLE_PRESS_MS,
   FIT_MIN_K,
   GRID,
-  HEAD_H,
   MAX_K,
   MAX_NODE_TASKS,
-  MAX_ROWS,
   MIN_K,
   NODE_H,
   NODE_W,
   PAD_X,
   PAD_Y,
-  ROW_GAP,
   autoLayout,
   clamp,
 } from "./canvas/layout";
 import { RUN_LABEL, badgeOf, runTone, shortMs, shortTokens } from "./canvas/metrics";
 import type {
   CanvasEdge,
-  CanvasNode,
   EditDraft,
   EdgeRef,
   LinkSide,
   MenuState,
-  NodeEditPatch,
-  NodeTone,
   PlanCanvasProps,
   Point,
-  RunNodeBadge,
   View,
 } from "./canvas/types";
 
@@ -299,12 +287,6 @@ export function PlanCanvas({
   function localPoint(clientX: number, clientY: number): Point {
     const box = viewportRef.current?.getBoundingClientRect();
     return { x: clientX - (box?.left ?? 0), y: clientY - (box?.top ?? 0) };
-  }
-
-  function clearTransient() {
-    setMenu(null);
-    setConfirmNodes(null);
-    setMarquee(null);
   }
 
   /* React 把 wheel 监听在 root 上且是 passive 的，onWheel 里的 preventDefault 拦不住

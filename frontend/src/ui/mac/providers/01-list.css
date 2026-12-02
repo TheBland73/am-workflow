@@ -384,3 +384,62 @@
   align-items: center;
   gap: 6px;
 }
+
+/* 骨架条尺寸：原 inline style 收成的工具类 */
+.mc-skel-h9 {
+  height: 9px;
+}
+
+.mc-skel-h14 {
+  height: 14px;
+}
+
+.mc-skel-w18 {
+  width: 18px;
+}
+
+.mc-skel-w32 {
+  width: 32px;
+}
+
+.mc-skel-w44 {
+  width: 44%;
+}
+
+.mc-skel-w46 {
+  width: 46px;
+}
+
+.mc-skel-w56 {
+  width: 56%;
+}
+
+.mc-skel-w68 {
+  width: 68%;
+}
+
+.mc-skel-w180 {
+  width: 180px;
+}
+
+.mc-skel-w260 {
+  width: 260px;
+}
+
+.mc-skel-end {
+  justify-self: end;
+}
+
+.mc-skel-block-10 {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.mc-skel-block-18 {
+  display: block;
+  margin-bottom: 18px;
+}
+
+.mc-prov-skel-detail {
+  padding: 12px 14px;
+}
