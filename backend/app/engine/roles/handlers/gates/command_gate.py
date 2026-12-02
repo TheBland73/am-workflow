@@ -62,10 +62,11 @@ async def gate_handler(rc: RoleContext) -> RoleResult:
             details=details,
         )
 
-    if exit_code is None:
-        summary = f"命令未能执行：{command}"
-    else:
-        summary = f"命令门禁失败：退出码 {exit_code}（{command}）"
+    summary = (
+        f"命令未能执行：{command}"
+        if exit_code is None
+        else f"命令门禁失败：退出码 {exit_code}（{command}）"
+    )
     await _log(rc, "error", summary, exit_code=exit_code)
     return RoleResult(
         verdict="fail",

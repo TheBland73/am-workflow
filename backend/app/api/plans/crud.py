@@ -49,11 +49,21 @@ def create_plan(payload: PlanCreate) -> dict:
         _, design_text = parse_front_matter(raw)
         design_text = design_text.strip()
     if len(design_text) < 200:
-        raise _error(400, "design_too_short", "设计规格至少需要 200 字", "粘贴完整设计文档，或从已完成的运行导入 design 工件。")
+        raise _error(
+            400,
+            "design_too_short",
+            "设计规格至少需要 200 字",
+            "粘贴完整设计文档，或从已完成的运行导入 design 工件。",
+        )
     plan_id = new_run_id()
     sections = extract_sections(design_text)
     if not sections:
-        raise _error(400, "no_sections", "设计规格中没有识别到 Markdown 章节", "用 `## 1 模块划分` 这样的编号标题组织设计。")
+        raise _error(
+            400,
+            "no_sections",
+            "设计规格中没有识别到 Markdown 章节",
+            "用 `## 1 模块划分` 这样的编号标题组织设计。",
+        )
     with session_scope() as s:
         s.add(
             Plan(

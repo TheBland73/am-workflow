@@ -199,7 +199,10 @@ def commit_plan(
                     workflow_id=workflow.id,
                     status="created",
                     current_phase="execution",
-                    idea_text=f"编排工作台 {plan_id}：{plan.product_name}（{len(rows)} 个任务 / {len(phase_order)} 个阶段）",
+                    idea_text=(
+                        f"编排工作台 {plan_id}：{plan.product_name}"
+                        f"（{len(rows)} 个任务 / {len(phase_order)} 个阶段）"
+                    ),
                     budget_tokens=budget,
                     plan_id=plan_id,
                     plan_version=published.version,

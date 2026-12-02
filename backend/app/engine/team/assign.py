@@ -210,7 +210,11 @@ def apply(
                 "budget_tokens": row.budget_tokens if row is not None else 0,
                 "temperature": row.temperature if row is not None else quota["temperature"],
                 # 审计用：override = 人工逐节点，policy = 策略铺的，inherited = 继承默认
-                "source": "override" if row is not None and row.pinned else ("policy" if row is not None else "inherited"),
+                "source": (
+                    "override"
+                    if row is not None and row.pinned
+                    else ("policy" if row is not None else "inherited")
+                ),
             }
             # 执行器只认 config.model_id 的捷径：先看它，再看 team.model_id
             if model_id is not None:

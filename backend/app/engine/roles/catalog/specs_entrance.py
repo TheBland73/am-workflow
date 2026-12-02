@@ -52,7 +52,12 @@ ENTRANCE_SPECS: tuple[RoleSpec, ...] = (
         stage="entrance",
         description="开工前确认规格自洽：需求条目有验收标准、设计分节能对上需求、任务能对上分节；断链即阻断启动。",
         when="任务编排之前，以及人工改过规格之后。",
-        logic="断链按类计数，每类都算阻断项：(1) 需求没有验收标准；(2) 设计分节引用了不存在的需求；(3) 任务引用了不存在的分节。任一阻断项即判不通过，不留给上游自动修。",
+        logic=(
+            "断链按类计数，每类都算阻断项："
+            "(1) 需求没有验收标准；(2) 设计分节引用了不存在的需求；"
+            "(3) 任务引用了不存在的分节。"
+            "任一阻断项即判不通过，不留给上游自动修。"
+        ),
         config_fields=("require_ac", "require_design_link", "require_task_link"),
         legacy_types=("SPEC_INTEGRITY_GUARD",),
     ),
