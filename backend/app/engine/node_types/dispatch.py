@@ -42,21 +42,21 @@ _handlers: dict[str, Handler] | None = None
 
 def _build() -> dict[str, Handler]:
     """惰性构造，避免 runners 与 node_types 之间循环导入。"""
-    from app.engine import runners as R
+    from app.engine import runners as runners_mod
 
     async def prompt(ctx, legacy, summary, key):
         # 类型决定实现：评审走评审回路，任务级执行走 dev，其余是文档类 Agent。
         if key == "agent.review":
-            return await R._run_review(ctx)
+            return await runners_mod._run_review(ctx)
         if (ctx.config or {}).get("task_uid"):
-            return await R._run_dev(ctx)
-        return await R._run_doc_agent(ctx)
+            return await runners_mod._run_dev(ctx)
+        return await runners_mod._run_doc_agent(ctx)
 
     async def command(ctx, legacy, summary, key):
-        return await R._run_verify(ctx)
+        return await runners_mod._run_verify(ctx)
 
     async def fanout(ctx, legacy, summary, key):
-        return await R._run_taskgraph(ctx)
+        return await runners_mod._run_taskgraph(ctx)
 
     async def condition(ctx, legacy, summary, key):
         return {"summary": summary or "条件满足，继续"}
@@ -66,13 +66,13 @@ def _build() -> dict[str, Handler]:
 
     async def manual(ctx, legacy, summary, key):
         # 人工节点由编排器在跑模型之前拦下；走到这里说明配置有误。
-        raise R.NodeFailure(f"人工节点 {ctx.node_key} 应由编排器处理，执行器不接管", fatal=True)
+        raise runners_mod.NodeFailureError(f"人工节点 {ctx.node_key} 应由编排器处理，执行器不接管", fatal=True)
 
     async def role(ctx, legacy, summary, key):
         # 角色层：类型只说「这是谁的位置」，判据、证据与任务槽都由角色声明。
-        from app.engine.roles import runtime as RR
+        from app.engine.roles import runtime as runtime_mod
 
-        return await RR.run(ctx)
+        return await runtime_mod.run(ctx)
 
     async def meeting(ctx, legacy, summary, key):
         # 会议层：协议由节点 config.protocol 决定（discussion / review / confirm）。
@@ -119,18 +119,18 @@ def resolve(type_key: str, legacy: str) -> tuple[str, str]:
 
     key = type_key or fallback_key
     if not key:
-        from app.engine.runners import NodeFailure
+        from app.engine.runners import NodeFailureError
 
-        raise NodeFailure(f"不支持的节点类型：{legacy or '（空）'}", fatal=True)
+        raise NodeFailureError(f"不支持的节点类型：{legacy or '（空）'}", fatal=True)
 
     try:
         return key, resolve_executor(key)
     except NodeTypeError as exc:
-        from app.engine.runners import NodeFailure
+        from app.engine.runners import NodeFailureError
 
         if type_key:
             hint = f" - {exc.hint}" if exc.hint else ""
-            raise NodeFailure(
+            raise NodeFailureError(
                 f"节点类型 {type_key} 不可用：{exc.message}{hint}",
                 fatal=True,
             ) from exc
@@ -140,7 +140,7 @@ def resolve(type_key: str, legacy: str) -> tuple[str, str]:
 
 async def dispatch(ctx) -> dict:
     """执行一个节点。签名与 `runners.execute_node` 一致。"""
-    from app.engine.runners import NodeFailure
+    from app.engine.runners import NodeFailureError
 
     legacy = str(getattr(ctx, "type", "") or "").upper()
     key, executor = resolve(type_key_for(ctx), legacy)
@@ -153,8 +153,8 @@ async def dispatch(ctx) -> dict:
         return await handler(ctx, legacy, summary, key)
 
     if executor in PENDING:
-        raise NodeFailure(
+        raise NodeFailureError(
             f"执行器 {executor}（{PENDING[executor]}）尚未实现，节点类型 {key} 不可用",
             fatal=True,
         )
-    raise NodeFailure(f"未知执行器 {executor}（节点类型 {key}）", fatal=True)
+    raise NodeFailureError(f"未知执行器 {executor}（节点类型 {key}）", fatal=True)

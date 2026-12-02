@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from app.engine import runners as R
+from app.engine import runners as runners_mod
 from app.engine.roles.spec import RoleContext, RoleResult
 
 _ROLE_FALLBACK: dict[str, tuple[str, ...]] = {
@@ -34,14 +34,14 @@ def _template_role(rc: RoleContext) -> str:
     candidates.append("dev")
     for name in candidates:
         try:
-            if name and R._agent_template(name) is not None:
+            if name and runners_mod._agent_template(name) is not None:
                 return name
         except Exception:  # 模板表读不到时不要在这里炸
             continue
     return "dev"
 
 def _clone(rc: RoleContext, *, extra_config: dict[str, Any] | None = None,
-           assignee_role: str | None = None) -> R.NodeContext:
+           assignee_role: str | None = None) -> runners_mod.NodeContext:
     """派生一个改了 config / assignee 的 NodeContext（不动原对象）。"""
     config = dict(getattr(rc.node, "config", None) or {})
     for key, value in (extra_config or {}).items():
@@ -52,7 +52,7 @@ def _clone(rc: RoleContext, *, extra_config: dict[str, Any] | None = None,
         assignee["role"] = assignee_role
     return dataclasses.replace(rc.node, config=config, assignee=assignee)
 
-def _failure(exc: R.NodeFailure, **details: Any) -> RoleResult:
+def _failure(exc: runners_mod.NodeFailureError, **details: Any) -> RoleResult:
     data = {"fatal": bool(getattr(exc, "fatal", False))}
     data.update(details)
     return RoleResult(verdict="fail", summary=str(exc), details=data, blocking=1)
@@ -63,8 +63,8 @@ async def _doc_agent(rc: RoleContext, kind: str,
     node = _clone(rc, extra_config={"artifact": kind, "instruction": instruction},
                   assignee_role=_template_role(rc))
     try:
-        return await R._run_doc_agent(node), None
-    except R.NodeFailure as exc:
+        return await runners_mod._run_doc_agent(node), None
+    except runners_mod.NodeFailureError as exc:
         return None, _failure(exc, artifact=kind)
 
 def _artifact_version(data: dict | None) -> int:

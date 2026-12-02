@@ -137,11 +137,11 @@ async def supervisor_handler(rc: RoleContext) -> RoleResult:
             details={"hint": "配置 objective（这一阶段要达成的目标）"},
         )
 
-    from app.engine import runners as R
+    from app.engine import runners as runners_mod
 
     try:
-        data = await R._run_review(rc.node)
-    except R.NodeFailure as exc:
+        data = await runners_mod._run_review(rc.node)
+    except runners_mod.NodeFailureError as exc:
         return RoleResult(
             verdict="fail",
             summary=f"监督者取不到评审结论：{exc}",
