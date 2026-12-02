@@ -1,7 +1,7 @@
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, subscribePlan } from "../api/client";
 import type { PlanEdgeKind, PlanEdges, PlanNodes, PlanSnapshot, PlanTask, PlanTaskVersion, PlanValidationError } from "../api/types";
@@ -44,6 +44,7 @@ import { TaskSheet } from "./plan/task-sheet";
 import { PlanFoot, planStatusLine } from "./plan/foot";
 import { useUndo } from "./plan/use-undo";
 import { useTeamAssign } from "./plan/use-team-assign";
+import { usePlanMutations } from "./plan/use-plan-mutations";
 /* 团队面板排在 plan/* 之后引入：它带来的 team.css 要落在节点选择器/角色面板之后。 */
 import { PlanTeamPanel } from "../ui/mac/team/plan-team-panel";
 /* 页面样式放在最后引入：CSS 产物按模块首次求值顺序拼接，本页的 plan.css /
@@ -245,24 +246,6 @@ export default function PlanPage() {
     },
   });
   const overlayRun = overlayQuery.data?.run ?? null;
-
-  /* 暂停/继续：暂停在节点边界生效，运行中的那批节点会先跑完。 */
-  const pauseRun = useMutation({
-    mutationFn: () => api.pauseRun(overlayRunId as string),
-    onSuccess: () => {
-      void overlayQuery.refetch();
-      notify("ok", "已暂停：现在可以改图，改完点「继续运行」");
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-  const resumeRun = useMutation({
-    mutationFn: () => api.resumeRun(overlayRunId as string),
-    onSuccess: () => {
-      void overlayQuery.refetch();
-      notify("ok", "已继续运行");
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
 
   /* ---------- derived ---------- */
 
@@ -750,25 +733,6 @@ export default function PlanPage() {
     [graphColumns],
   );
 
-  const saveLayout = useMutation({
-    mutationFn: (positions: Record<string, Point>) => api.savePlanLayout(planId, positions),
-    onError: (error: Error) => notify("bad", `布局保存失败：${error.message}`),
-  });
-
-  /* 图上新建一条连线：走编译边接口（带 kind）。RunPage 复用画布时只给 deps，
-     但这里的目标是节点级编排，node:N1 → N1 的转换在下面 connectNodes 统一做。 */
-  const connectEdge = useMutation({
-    mutationFn: (edge: { from: string; to: string; kind: PlanEdgeKind }) =>
-      api.addPlanEdge(planId, { from_node: edge.from, to_node: edge.to, kind: edge.kind }),
-    onSuccess: (_result, edge) => {
-      notify("ok", `已建立 ${edge.kind.toUpperCase()} 连线 ${edge.from} → ${edge.to}`);
-      invalidate(KEY.edges(planId));
-      refreshAll();
-      scheduleValidate();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
   /* ---------- 图改动的撤销栈 ----------
      只回滚「边 / 节点属性 / 依赖」这三类可重放操作，栈上限 20 条。
      删节点不进栈：uid 由后端重建，撤销会得到一个同名不同 id 的新节点，
@@ -1008,21 +972,6 @@ export default function PlanPage() {
     scheduleValidate();
   }
 
-  /* 换节点类型就是换 PATCH 的 type_key：后端会重算默认角色，
-     显式指定过角色的节点不动（role_explicit），所以这里不碰 role_key。 */
-  const switchNodeType = useMutation({
-    mutationFn: (vars: { nodeUid: string; typeKey: string }) =>
-      api.patchPlanNode(planId, vars.nodeUid, { type_key: vars.typeKey }),
-    onSuccess: (_saved, vars) => {
-      const type = (nodeTypesQuery.data?.items ?? []).find((item) => item.type_key === vars.typeKey);
-      notify("ok", `节点类型已切到 ${type?.name ?? vars.typeKey}`);
-      invalidate(KEY.nodes(planId), KEY.nodeRole(planId, vars.nodeUid));
-      refreshAll();
-      scheduleValidate();
-    },
-    onError: (error: Error) => notify("bad", `换类型失败：${error.message}`),
-  });
-
   const activityItems = activityQuery.data?.items ?? [];
   const snapshotRows = snapshotsQuery.data?.items ?? [];
 
@@ -1123,6 +1072,40 @@ export default function PlanPage() {
     }, 400);
   }
 
+  /* 11 个写操作（暂停/继续、布局、连线、换类型、生成/编译/取消/归档/回滚/提交）都在这个 hook 里：
+     提示文案与失效顺序集中在那一边维护，页面只把 state setter 和刷新回调递进去。
+     注意调用点必须在 notify 之后——onSuccess 闭包要引用它。 */
+  const {
+    pauseRun,
+    resumeRun,
+    saveLayout,
+    connectEdge,
+    switchNodeType,
+    generate,
+    compileGraph,
+    cancel,
+    archive,
+    restore,
+    commit,
+  } = usePlanMutations({
+    planId,
+    KEY,
+    invalidate,
+    notify,
+    refreshAll,
+    scheduleValidate,
+    resetGenText,
+    setSelectedUid,
+    setSheet,
+    setRestoreTarget,
+    overlayRunId,
+    refetchOverlay: () => void overlayQuery.refetch(),
+    nodeTypes: nodeTypesQuery.data?.items ?? [],
+    commitBudget,
+    commitReview,
+    commitAccept,
+  });
+
   async function validateNow() {
     if (!planId) return;
     setBusy("validate");
@@ -1136,78 +1119,6 @@ export default function PlanPage() {
       setBusy(null);
     }
   }
-
-  const generate = useMutation({
-    mutationFn: () => api.generatePlan(planId),
-    onSuccess: () => {
-      setSelectedUid(null);
-      resetGenText();
-      notify("ok", "已开始生成");
-      refreshAll();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
-  /* 「Compile」：把节点编排重新编译成非串行的图（扇出 / 汇合 / 返工 / 驳回）。
-     force = 即使已经算过也重算：用户按这颗按钮就是想重排一次。 */
-  const compileGraph = useMutation({
-    mutationFn: () => api.compilePlan(planId, { force: true }),
-    onSuccess: (result) => {
-      notify("ok", `已编译图 · ${result.nodes} 个节点 / ${result.edges} 条边`);
-      invalidate(KEY.nodes(planId), KEY.edges(planId), KEY.plan(planId));
-    },
-    onError: (error: Error) => notify("bad", `编译失败：${error.message}`),
-  });
-
-  const cancel = useMutation({
-    mutationFn: () => api.cancelPlan(planId),
-    onSuccess: () => {
-      notify("ok", "已取消生成");
-      invalidate(KEY.plan(planId));
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
-  const archive = useMutation({
-    mutationFn: () => api.archivePlan(planId),
-    onSuccess: () => {
-      notify("ok", "计划已归档");
-      refreshAll();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
-  const restore = useMutation({
-    mutationFn: (version: number) => api.restorePlanSnapshot(planId, version),
-    onSuccess: (_data, version) => {
-      setRestoreTarget(null);
-      notify("ok", `已恢复到 v${version}`);
-      refreshAll();
-      scheduleValidate();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
-
-  const commit = useMutation({
-    mutationFn: (mode: "save" | "run") => api.commitPlan(
-      planId,
-      mode,
-      mode === "run" ? commitBudget : null,
-      mode === "run" ? commitReview : false,
-      mode === "run" ? commitAccept : false,
-    ),
-    onSuccess: (result, mode) => {
-      setSheet("none");
-      notify(
-        "ok",
-        mode === "run"
-          ? `已提交并创建运行${result.run_id ? ` ${result.run_id}` : ""}`
-          : "已保存为已提交计划",
-      );
-      refreshAll();
-    },
-    onError: (error: Error) => notify("bad", error.message),
-  });
 
   async function saveTask() {
     if (!selected || !draft) return;
