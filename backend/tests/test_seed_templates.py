@@ -5,9 +5,9 @@ import copy
 
 import pytest
 
-from app.engine.roles.seed import ROLES
 from app.db.base import init_db, session_scope
 from app.db.models import AgentTemplate, ModelEntry, ProviderConfig
+from app.engine.roles.seed import ROLES
 from app.engine.templates import (
     builtin_fingerprint,
     role_fingerprint,

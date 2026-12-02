@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -190,7 +190,7 @@ def test_review_rounds_exhausted_escalates(monkeypatch) -> None:
 
 def test_review_api_metrics_and_manual_rework(monkeypatch) -> None:
     run_id = _new_run(status="waiting_human")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     report = {
         "verdict": "block", "summary": "两个阻塞问题", "blocking": 2,
         "targets": ["T1"], "round": 1, "max_rounds": 2, "files": ["app.py"],

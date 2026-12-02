@@ -321,7 +321,7 @@ def test_segments_deps_and_inputs_hash_ignore_same_section_edges() -> None:
 
 def _make_store(
     tmp_path, monkeypatch, run_id: str = "run-1"
-) -> tuple[FileDocStore, "object"]:
+) -> tuple[FileDocStore, object]:
     root = tmp_path / "runs"
     (root / run_id).mkdir(parents=True)
     monkeypatch.setattr(storage, "run_dir", lambda rid, root=root: root / rid)

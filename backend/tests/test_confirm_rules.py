@@ -1,9 +1,15 @@
 """需求追踪矩阵的解析与机械核对、需求确认的汇总裁决规则。"""
 from __future__ import annotations
 
-from app.meeting.confirm_rules import (changed_requirements, closed_points,
-                                       confirm_verdict, mechanical_check, parse_matrix,
-                                       parse_non_requirements, parse_requirements)
+from app.meeting.confirm_rules import (
+    changed_requirements,
+    closed_points,
+    confirm_verdict,
+    mechanical_check,
+    parse_matrix,
+    parse_non_requirements,
+    parse_requirements,
+)
 
 SPEC = """# 需求规格
 
@@ -86,7 +92,7 @@ WHEN 反馈积压 THE SYSTEM SHALL 提醒负责人。
 
 
 def test_a_matrix_row_pointing_at_an_open_point_is_reported() -> None:
-    points = POINTS + [{"index": "D9", "status": "open"}]
+    points = [*POINTS, {"index": "D9", "status": "open"}]
     spec = SPEC.replace("| R3 | D2 | 里程碑与验收 | P2 |",
                         "| R3 | D2、D9 | 里程碑与验收 | P2 |")
     issues = mechanical_check(spec, points)
@@ -94,7 +100,7 @@ def test_a_matrix_row_pointing_at_an_open_point_is_reported() -> None:
 
 
 def test_a_closed_point_without_a_landing_is_reported() -> None:
-    spec = SPEC.split("## 非需求类决策")[0]
+    spec = SPEC.split("## 非需求类决策", maxsplit=1)[0]
     issues = mechanical_check(spec, POINTS)
     assert any("D3" in issue and "非需求类决策" in issue for issue in issues)
 

@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.conversation.telemetry import cache_hit_rate, parse_cached_tokens
 from app.db.base import init_db, session_scope
-from app.db.models import NodeAttempt, Node, Run, Workflow
+from app.db.models import Node, NodeAttempt, Run, Workflow
 from app.engine.templates import seed_defaults
 from app.engine.usage import add_attempt_usage
 from app.llm.providers.openai_chat import OpenAIChatAdapter

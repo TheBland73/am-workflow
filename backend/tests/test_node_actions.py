@@ -6,6 +6,7 @@ API 用例用 TestClient（同时屏蔽 orchestrator.kick/start，避免后台�
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,6 +29,9 @@ from app.engine.node_actions import downstream_nodes
 from app.engine.orchestrator import Orchestrator
 from app.engine.templates import seed_defaults
 from app.main import app
+
+if TYPE_CHECKING:
+    from app.engine.runners import NodeContext
 
 
 # ---------------- 造数与读取 helper ----------------
@@ -643,7 +647,7 @@ def _add_meeting(run_id: str, status: str = "waiting_human") -> int:
     return ids["discuss"]
 
 
-def _meeting_ctx(run_id: str, node_id: int) -> "NodeContext":
+def _meeting_ctx(run_id: str, node_id: int) -> NodeContext:
     from app.engine.runners import NodeContext
 
     node = _node(node_id)

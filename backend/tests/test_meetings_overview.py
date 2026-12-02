@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from test_meetings_api import _meeting
 
 from app.main import app
-from test_meetings_api import _meeting
 
 
 def test_overview_lists_meetings_with_run_context() -> None:

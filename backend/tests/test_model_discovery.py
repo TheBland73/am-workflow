@@ -7,10 +7,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
 from app.llm.pool import pool
 from app.llm.providers.openai_chat import list_models
 from app.llm.types import ProviderError
+from app.main import app
 
 
 def test_preset_seeds_models() -> None:

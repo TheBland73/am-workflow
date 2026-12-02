@@ -236,7 +236,7 @@ def _two_report_meetings() -> tuple[str, int, int]:
     review, confirm = [
         store.create_meeting(run_id=run_id, node_id=node_id, node_key=node_key,
                              protocol=node_key, charter={}, config={})
-        for node_key, node_id in zip(("review", "confirm"), node_ids)]
+        for node_key, node_id in zip(("review", "confirm"), node_ids, strict=False)]
     return run_id, review, confirm
 
 

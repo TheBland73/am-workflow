@@ -979,6 +979,7 @@ def test_reviewers_family_mix_is_checked_at_prepare(monkeypatch) -> None:
 def test_a_heterogeneous_reviewer_suppresses_the_family_hint(monkeypatch) -> None:
     """有一名评审者绑定了别的家族的模型（评审者模式的行）：不给提示。"""
     from types import SimpleNamespace
+
     from app.meeting import calls as calls_module
 
     install(monkeypatch, _replies(), None)
@@ -1021,7 +1022,8 @@ def test_review_prepare_fails_without_a_ledger(monkeypatch) -> None:
     """详设 §8.2 准备行"确认方案和账本齐全"：账本是空的带明确的错误失败，不按空账本评审。"""
     install(monkeypatch, _replies(), None)
     run_id, node_id = _review_run()
-    from app.db.models import DecisionPoint, Meeting as MeetingRow
+    from app.db.models import DecisionPoint
+    from app.db.models import Meeting as MeetingRow
     with session_scope() as s:
         meeting_ids = [m.id for m in s.query(MeetingRow).filter(
             MeetingRow.run_id == run_id).all()]
@@ -1049,11 +1051,17 @@ def test_review_report_sections_follow_the_design_order(monkeypatch) -> None:
 # ---------------- S5.7：校验器、续开短路、参数开关与行为分支 ----------------
 def test_structured_output_validators_reject_the_remaining_bad_shapes() -> None:
     """结构化输出的校验器逐个报错分支：坏的形状都要带着明确原因被拒。"""
-    from app.meeting.protocols.review import (_validate_answers, _validate_checklist,
-                                              _validate_focus, _validate_intake,
-                                              _validate_merge, _validate_responses,
-                                              _validate_review, _validate_rulings,
-                                              _validate_verified)
+    from app.meeting.protocols.review import (
+        _validate_answers,
+        _validate_checklist,
+        _validate_focus,
+        _validate_intake,
+        _validate_merge,
+        _validate_responses,
+        _validate_review,
+        _validate_rulings,
+        _validate_verified,
+    )
 
     assert _validate_intake({"issues": "不是数组"}) == ["issues 须是数组"]
     assert _validate_intake({"issues": []}) == ["issues 须是非空数组"]

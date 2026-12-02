@@ -13,8 +13,15 @@ from app.engine.runners import NodeContext, NodeFailure
 from app.engine.templates import seed_defaults
 from app.meeting import store
 from app.meeting.calls import CallOutputError
-from app.meeting.protocols.base import (MeetingProtocol, StepResult, advance, done,
-                                        register_protocol, reroute_or_escalate, suspend)
+from app.meeting.protocols.base import (
+    MeetingProtocol,
+    StepResult,
+    advance,
+    done,
+    register_protocol,
+    reroute_or_escalate,
+    suspend,
+)
 from app.meeting.runner import run_meeting
 
 _counter = iter(range(1, 1000))
@@ -29,7 +36,7 @@ class ToyProtocol(MeetingProtocol):
         feedback = mtg.consume_feedback()
         if feedback:
             seen = list(mtg.state().get("feedbacks") or [])
-            mtg.set_state(feedbacks=seen + [feedback])
+            mtg.set_state(feedbacks=[*seen, feedback])
 
     async def step_first(self, mtg):
         mtg.set_state(ran_first=True)

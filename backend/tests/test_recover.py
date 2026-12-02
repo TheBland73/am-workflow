@@ -29,10 +29,10 @@ def _run(status: str, **nodes) -> tuple[str, dict[str, int]]:
         s.add(Run(id=run_id, workflow_id=workflow_id, status=status, config_json={}))
         s.flush()
         for order, (key, spec) in enumerate(nodes.items()):
-            spec = {"status": spec} if isinstance(spec, str) else spec
+            normalized = {"status": spec} if isinstance(spec, str) else spec
             node = Node(node_key=key, type="AGENT", name=key, run_id=run_id,
-                        status=spec["status"], order_index=order,
-                        config_json=spec.get("config") or {})
+                        status=normalized["status"], order_index=order,
+                        config_json=normalized.get("config") or {})
             s.add(node)
             s.flush()
             ids[key] = node.id

@@ -6,8 +6,17 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import base
 from app.db.base import init_db, session_scope
-from app.db.models import (DecisionPoint, Gate, Meeting, MeetingIntervention, MeetingParticipant,
-                           MeetingTurn, Node, Run, Workflow)
+from app.db.models import (
+    DecisionPoint,
+    Gate,
+    Meeting,
+    MeetingIntervention,
+    MeetingParticipant,
+    MeetingTurn,
+    Node,
+    Run,
+    Workflow,
+)
 from app.engine.templates import seed_defaults
 
 
@@ -72,7 +81,8 @@ def test_old_database_gets_new_columns_on_startup(monkeypatch) -> None:
         base._ensure_columns()
         base._ensure_columns()                      # 幂等：第二次不会重复加列
         inspector = inspect(old_engine)
-        names = lambda table: {column["name"] for column in inspector.get_columns(table)}
+        def names(table):
+            return {column["name"] for column in inspector.get_columns(table)}
         assert {"config_json"} <= names("runs")
         assert {"kind", "payload_json", "decision_json", "meeting_id"} <= names("gates")
         assert {"meta_json"} <= names("agent_templates")

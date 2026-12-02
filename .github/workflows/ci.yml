@@ -74,11 +74,11 @@ jobs:
           python -m pip install -U pip
           python -m pip install -r backend/requirements.txt pytest pytest-asyncio ruff
           python -m ruff --version
-      # 规则集在 backend/ruff.toml（只开 F/E9/I，其余族按族分批往回加），这里不写 --select，
+      # 规则集在 backend/ruff.toml（F/E/I/UP/B/SIM/RUF/PL 八族），这里不写 --select，
       # 免得 CI 与本地各持一套。mypy 这轮不上：实测 1339 条（宽松 override 下 215 条），
       # 数字与理由见 docs/refactor/02-执行方案.md §4 W2c。
       - name: 规范
-        run: ruff check backend/app
+        run: ruff check backend/app backend/tests
       - name: 测试
         working-directory: backend
         run: python -m pytest -q

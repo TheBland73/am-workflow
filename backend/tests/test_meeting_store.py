@@ -52,7 +52,7 @@ def test_create_and_latest() -> None:
 
 
 def test_participants_and_turn_sequence() -> None:
-    node_id, meeting_id = _meeting()
+    _node_id, meeting_id = _meeting()
     speaker = store.add_participant(meeting_id, role_key="architect", display_name="架构",
                                     mode="participant", expertise=["架构", "安全"])
     temporary = store.add_participant(meeting_id, role_key=None, display_name="临时", mode="participant",
@@ -64,7 +64,7 @@ def test_participants_and_turn_sequence() -> None:
     first = store.add_turn(meeting_id, round=1, phase="positions", speaker_id=speaker,
                            speaker_name="架构", kind="position")
     assert store.completed_speakers(meeting_id, phase="positions", round=1, kind="position") == set()
-    second = store.add_turn(meeting_id, round=1, phase="positions", speaker_id=None,
+    store.add_turn(meeting_id, round=1, phase="positions", speaker_id=None,
                             speaker_name="主持人", kind="facilitator_note", reply_to=first)
     store.finish_turn(first, content="立场", structured={"must": ["可验证"]}, tokens_in=10,
                       tokens_out=5, cached_tokens=4)
@@ -105,7 +105,8 @@ def test_intervention_queue() -> None:
     _, meeting_id = _meeting()
     first = store.queue_intervention(meeting_id, content="注意成本")
     second = store.queue_intervention(meeting_id, content="补充：要离线可用")
-    contents = lambda: [item["content"] for item in store.take_queued_interventions(meeting_id)]
+    def contents():
+        return [item["content"] for item in store.take_queued_interventions(meeting_id)]
     assert contents() == ["注意成本", "补充：要离线可用"]
 
     # 取出不改状态：写进纪要之前如果中断，下次还会被取出，插话不会丢

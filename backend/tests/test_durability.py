@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -192,7 +192,7 @@ def test_event_seq_monotonic_and_cached(monkeypatch) -> None:
 # ---------------- 指标 API ----------------
 def test_run_metrics_api() -> None:
     run_id = _new_run(status="finished")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with session_scope() as s:
         run = s.get(Run, run_id)
         run.created_at = now - timedelta(seconds=10)

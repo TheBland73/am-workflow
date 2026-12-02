@@ -215,8 +215,7 @@ def test_compaction_cools_down_after_a_compaction_that_stays_above_the_trigger(m
     async def over_trigger(**kwargs):
         calls.append(len(kwargs["messages"]))
         messages = kwargs["messages"]
-        return ([messages[0], Message(role="user", content="【较早对话的摘要】\n摘要")]
-                + messages[-2:], 900, 900)
+        return ([messages[0], Message(role="user", content="【较早对话的摘要】\n摘要"), *messages[-2:]], 900, 900)
 
     monkeypatch.setattr(agent_loop, "maybe_compact", over_trigger)
     _install_fake_stream(monkeypatch, [], tool_calls=4)
@@ -234,8 +233,7 @@ def test_successful_compaction_does_not_start_a_cooldown(monkeypatch) -> None:
     async def below_trigger(**kwargs):
         calls.append(len(kwargs["messages"]))
         messages = kwargs["messages"]
-        return ([messages[0], Message(role="user", content="【较早对话的摘要】\n摘要")]
-                + messages[-2:], 900, 300)
+        return ([messages[0], Message(role="user", content="【较早对话的摘要】\n摘要"), *messages[-2:]], 900, 300)
 
     monkeypatch.setattr(agent_loop, "maybe_compact", below_trigger)
     _install_fake_stream(monkeypatch, [], tool_calls=4)
