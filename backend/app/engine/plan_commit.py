@@ -4,15 +4,18 @@
 失败一律用 :class:`PlanCommitError` 表达，由 API 层翻译成既有的状态码与 detail。
 
 事务边界与重构前一致：所有写库都在同一个 ``session_scope()`` 里，退出时提交；
-design 工件与编排器启动放在提交之后，顺序不变。
+工件与编排器启动放在提交之后，顺序不变：先 design，再 ``artifacts/task.md``
+（由 :class:`~app.engine.doc_store_file.FileDocStore` 首次渲染），最后启动编排器。
+文档写失败只记 warning，不影响提交结果（ADR 0003：文档是事实源，但不能拿它挡住业务）。
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any
 
-from app.artifacts.store import write_artifact
+from app.artifacts.store import adopt_artifact, write_artifact
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import (
@@ -27,6 +30,8 @@ from app.db.models import (
     utcnow,
 )
 from app.engine import team as team_engine
+from app.engine.doc_render import render_task_doc
+from app.engine.doc_store_file import FileDocStore
 from app.engine.graph import compute_waves
 from app.engine.orchestrator import orchestrator
 from app.engine.planner import (
@@ -34,6 +39,9 @@ from app.engine.planner import (
     normalize_node_key,
 )
 from app.engine.versioning import definition_hash
+
+#: 文档层的日志口。写不出来只在这里留痕，不往上抛。
+doc_logger = logging.getLogger("am-workflow.docstore")
 
 
 class PlanCommitError(Exception):
@@ -80,6 +88,54 @@ def _section_index(sections: list[dict], section: dict | None) -> int | None:
         if item.get("key") == section.get("key") and item.get("line") == section.get("line"):
             return index
     return None
+
+
+def materialize_task_doc(run_id: str, plan_id: str) -> bool:
+    """首次生成 ``<run>/artifacts/task.md``：计划行 → 文档，只写这一次。
+
+    为什么不在计划端点里写：端点的路径参数只有 ``plan_id``，而 ``PlanTask`` 没有 ``run_id``、
+    ``Plan.run_id`` 要到提交时才写，计划阶段根本没有 run，也就没有 ``artifacts/task.md``。
+    提交是"计划行变成事实源"的唯一时刻，所以首次渲染放在这里。
+
+    幂等：文件已存在就一个字都不动（返回 ``False``），之后的改动只能走
+    :meth:`FileDocStore.patch`，避免"第二次渲染"覆盖掉别人的 patch。
+    失败降级：任何异常都记 ``am-workflow.docstore`` warning 并返回 ``False``，不让提交失败。
+    """
+    try:
+        with session_scope() as s:
+            rows = (
+                s.query(PlanTask)
+                .filter(PlanTask.plan_id == plan_id)
+                .order_by(PlanTask.order_index.asc(), PlanTask.id.asc())
+                .all()
+            )
+            items = [
+                {
+                    "task_uid": row.task_uid,
+                    "title": row.title,
+                    "deps": list(row.deps_json or []),
+                    "design_section": row.design_section,
+                    "acceptance": list(row.acceptance_json or []),
+                    "role_key": row.role_key,
+                }
+                for row in rows
+            ]
+        if not items:
+            doc_logger.info("计划没有任务，不生成 task.md：plan_id=%s", plan_id)
+            return False
+        store = FileDocStore()
+        if store.exists(run_id):
+            doc_logger.info("task.md 已存在，跳过首次渲染：run_id=%s", run_id)
+            return False
+        body = render_task_doc(items)
+        store.write(run_id, body)
+        adopt_artifact(run_id, "task", created_by="plan", status="approved")
+        return True
+    except Exception as exc:  # 文档写失败不能挡住提交：记下来，业务照常返回
+        doc_logger.warning(
+            "首次生成 task.md 失败（run_id=%s, plan_id=%s）：%s", run_id, plan_id, exc, exc_info=True
+        )
+        return False
 
 
 def commit_plan(
@@ -368,6 +424,7 @@ def commit_plan(
             inputs=["plan"],
             status="approved",
         )
+        materialize_task_doc(run_id, plan_id)
         orchestrator.start(run_id)
     return CommitResult(
         run_id=run_id,

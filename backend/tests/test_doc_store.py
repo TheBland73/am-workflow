@@ -334,7 +334,7 @@ def test_file_store_write_then_read_round_trip(tmp_path, monkeypatch) -> None:
     assert digest == content_hash(TASK_MD)
     assert store.read("run-1") == TASK_MD
     assert store.current_hash("run-1") == digest
-    written = run_root / "records" / "task.md"
+    written = run_root / "artifacts" / "task.md"
     assert written.read_text(encoding="utf-8") == TASK_MD
 
 
@@ -343,7 +343,7 @@ def test_file_store_write_keeps_crlf_bytes(tmp_path, monkeypatch) -> None:
     crlf = TASK_MD.replace("\n", "\r\n")
     store.write("run-1", crlf)
     assert store.read("run-1") == crlf
-    assert b"\r\n" in (run_root / "records" / "task.md").read_bytes()
+    assert b"\r\n" in (run_root / "artifacts" / "task.md").read_bytes()
 
 
 def test_file_store_patch_writes_and_undo_restores(tmp_path, monkeypatch) -> None:
