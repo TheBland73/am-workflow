@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Awaitable, Callable
 
+from app.engine.node_types.catalog.common import PENDING_EXECUTORS
 from app.engine.node_types.registry import NodeTypeError, resolve_executor
 
 Handler = Callable[..., Awaitable[dict]]
@@ -33,12 +34,8 @@ LEGACY: dict[str, tuple[str, str, str | None]] = {
 }
 
 # 尚未实现的执行原语：给出明确错误，而不是静默通过。
-PENDING = {
-    "timer": "定时等待",
-    "http": "外部调用",
-    "subflow": "子流程",
-    "loop": "循环",
-}
+# 定义在 catalog 里（调色板要用同一份，避免两处漂移），这里保留 `PENDING` 这个名字。
+PENDING = PENDING_EXECUTORS
 
 _handlers: dict[str, Handler] | None = None
 

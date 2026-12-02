@@ -13,7 +13,7 @@ ROLE_TYPES``），因此包属性与旧模块同名同值、顺序一致。
 
 from __future__ import annotations
 
-from .common import KINDS, WEBHOOK_HINT, field, port
+from .common import KINDS, PENDING_EXECUTORS, WEBHOOK_HINT, field, port
 from .helpers import _list, canonical, type_fields, type_fingerprint
 from .primitives import BUILTIN_TYPES as _PRIMITIVE_TYPES
 from .primitives import EXECUTORS
@@ -25,6 +25,7 @@ __all__ = [
     "BUILTIN_TYPES",
     "EXECUTORS",
     "KINDS",
+    "PENDING_EXECUTORS",
     "ROLE_TYPES",
     "ROLE_TYPE_MATRIX",
     "WEBHOOK_HINT",

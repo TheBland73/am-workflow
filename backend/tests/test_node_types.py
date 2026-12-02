@@ -23,7 +23,7 @@ from app.engine.node_types import (
     seed_builtin_types,
     update_type,
 )
-from app.engine.node_types.catalog import type_fields, type_fingerprint
+from app.engine.node_types.catalog import PENDING_EXECUTORS, type_fields, type_fingerprint
 
 
 @pytest.fixture(autouse=True)
@@ -168,6 +168,23 @@ def test_palette_groups_and_resolves() -> None:
     }
     assert resolve_executor("gate.human") == "manual"
     assert resolve_executor("fanout.tasks") == "fanout"
+
+
+def test_palette_hides_pending_executors_but_keeps_them_resolvable() -> None:
+    """调色板不给"选得到、跑不了"的类型；类型本身仍可解析（历史流程靠它）。"""
+    data = palette()
+    shown = {item["type_key"] for group in data["groups"] for item in group["items"]}
+    hidden = {item["type_key"]: item for item in data["unavailable"]}
+
+    assert shown and hidden
+    assert not (shown & set(hidden)), "同一类型不能既在分组里又在 unavailable 里"
+    assert all(item["executor_key"] in PENDING_EXECUTORS for item in hidden.values())
+    assert all(item["reason"] for item in hidden.values())
+
+    for type_key in hidden:
+        # 隐藏只影响"新建时能不能选"，不影响解析已有节点。
+        assert resolve_executor(type_key) in PENDING_EXECUTORS
+        assert type_key in {item["type_key"] for item in list_types()}
 
 
 def test_resolve_rejects_missing_and_disabled() -> None:

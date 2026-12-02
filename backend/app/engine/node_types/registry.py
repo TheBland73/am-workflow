@@ -10,14 +10,13 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
-from sqlalchemy.orm import Session
-
 from app.db.base import session_scope
 from app.db.models import NodeType
 from app.engine.node_types.catalog import (
     BUILTIN_TYPES,
     EXECUTORS,
     KINDS,
+    PENDING_EXECUTORS,
     canonical,
     type_fields,
     type_fingerprint,
@@ -261,9 +260,27 @@ def delete_type(type_key: str) -> None:
 
 
 def palette() -> dict[str, Any]:
-    """给前端的调色板：按 UI 分组聚合，附带执行原语与类别说明。"""
+    """给前端的调色板：按 UI 分组聚合，附带执行原语与类别说明。
+
+    执行原语还没实现的类型（``catalog.PENDING_EXECUTORS``）不进分组——
+    否则用户能选到、一跑就报"执行器尚未实现"。这些类型仍是 enabled，
+    历史流程照旧能解析，只是不该出现在"新建节点"的选项里。它们连同原因
+    放在 ``unavailable`` 里，前端可以据此解释"为什么没有"。
+    """
     groups: dict[str, list[dict[str, Any]]] = {}
+    unavailable: list[dict[str, Any]] = []
     for item in list_types():
+        executor = str(item["executor_key"])
+        if executor in PENDING_EXECUTORS:
+            unavailable.append(
+                {
+                    "type_key": item["type_key"],
+                    "name": item["name"],
+                    "executor_key": executor,
+                    "reason": f"{PENDING_EXECUTORS[executor]}（执行原语尚未实现）",
+                }
+            )
+            continue
         group = str((item.get("ui") or {}).get("group") or "其他")
         groups.setdefault(group, []).append(
             {
@@ -278,6 +295,7 @@ def palette() -> dict[str, Any]:
         )
     return {
         "groups": [{"group": name, "items": items} for name, items in groups.items()],
+        "unavailable": unavailable,
         "executors": [{"key": key, **meta} for key, meta in EXECUTORS.items()],
         "kinds": [{"key": key, "label": label} for key, label in KINDS.items()],
     }
