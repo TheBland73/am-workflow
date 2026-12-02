@@ -17,7 +17,6 @@ from .common import (
     _read_artifact,
 )
 
-
 # ==================== 3. guardrail：内容边界 ====================
 
 _PATH_RE = re.compile(r"[A-Za-z0-9_.\-/\\]+")

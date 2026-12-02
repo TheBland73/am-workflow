@@ -9,8 +9,8 @@ from __future__ import annotations
 import json
 
 from app.conversation.builder import Segment, capped
-from app.meeting.rules import CLOSED_STATUSES, LEVEL_NAMES, OPEN_STATUSES
 from app.llm.budget import estimate_tokens
+from app.meeting.rules import CLOSED_STATUSES, LEVEL_NAMES, OPEN_STATUSES
 
 MATERIALS_LIMIT = 6000       # 背景材料段的 token 上限（没有给模型预算时的下限）
 CHARTER_LIMIT = 8000         # 章程正文段的 token 上限（没有给模型预算时的下限）

@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session, object_session
 
-from app.engine.run_status import set_run_status
 from app.db.models import (
     Artifact,
     Event,
@@ -25,6 +24,7 @@ from app.db.models import (
     Task,
 )
 from app.engine.feedback import with_feedback
+from app.engine.run_status import set_run_status
 
 TERMINAL_RUN_STATUS = frozenset({"finished", "failed", "stopped"})
 

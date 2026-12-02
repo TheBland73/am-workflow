@@ -15,8 +15,15 @@ from pathlib import Path
 
 from app import storage
 from app.db.base import session_scope
-from app.db.models import (Artifact, DecisionPoint, Gate, Meeting, MeetingParticipant,
-                           MeetingTurn, Run)
+from app.db.models import (
+    Artifact,
+    DecisionPoint,
+    Gate,
+    Meeting,
+    MeetingParticipant,
+    MeetingTurn,
+    Run,
+)
 
 _KIND_LABEL = {
     "agenda": "议程", "brief": "交代背景", "position": "立场", "stance": "表态",

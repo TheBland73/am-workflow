@@ -9,7 +9,6 @@ from app.engine.roles.spec import RoleContext, RoleResult
 
 from .common import _int_cfg, _log, _tail
 
-
 # ==================== 1. gate：命令门禁 ====================
 
 

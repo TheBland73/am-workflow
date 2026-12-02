@@ -46,7 +46,7 @@ async def task_decomposer_handler(rc: RoleContext) -> RoleResult:
     """任务分解：把 task 工件解析成运行期任务表，并检查依赖是否成环。"""
     node = _clone(rc, extra_config={"mode": rc.cfg("mode", "parse")})
     try:
-        data = await R._run_taskgraph(node)
+        await R._run_taskgraph(node)
     except R.NodeFailure as exc:
         return _failure(exc, stage="taskgraph")
 

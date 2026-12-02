@@ -8,7 +8,6 @@ from typing import Any, Iterable
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleError
 
-
 # 命令输出只留尾巴：前半段多数是环境噪声，定位问题靠最后几十行。
 _OUTPUT_TAIL = 2000
 # 明细条目的上限：证据是给人看的，刷到几千条就等于没有。

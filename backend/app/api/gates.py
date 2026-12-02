@@ -8,11 +8,11 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.schemas import GateDecision
 from app.db.base import session_scope
-from app.engine.run_status import set_run_status
-from app.db.models import Gate, Node, Run
+from app.db.models import Gate, Node
 from app.engine.events import emit
 from app.engine.gates import GateError, get_gate
 from app.engine.orchestrator import orchestrator
+from app.engine.run_status import set_run_status
 
 router = APIRouter(tags=["gates"])
 

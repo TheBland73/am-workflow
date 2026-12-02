@@ -17,20 +17,25 @@ from typing import Callable
 
 from app.artifacts.store import strip_outer_fence
 from app.conversation.builder import Segment
-from app.conversation.compact import (SUMMARY_PREFIX, CompactionStats, compact_messages,
-                                      estimate_messages, summary_of)
+from app.conversation.compact import (
+    SUMMARY_PREFIX,
+    CompactionStats,
+    compact_messages,
+    estimate_messages,
+    summary_of,
+)
 from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
 from app.engine.agent_loop import _extract_json, run_agent
 from app.engine.events import emit
 from app.engine.runners import NodeFailure
 from app.engine.usage import BudgetExceeded
-from app.meeting import store
-from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
-from app.meeting.session import MeetingSession
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 from app.llm.pool import ProviderError, pool
 from app.llm.types import Message
+from app.meeting import store
+from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
+from app.meeting.session import MeetingSession
 
 Validator = Callable[[dict], list[str]]
 

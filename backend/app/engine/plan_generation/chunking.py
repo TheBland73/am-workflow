@@ -7,13 +7,13 @@ import re
 from app.engine.planner import extract_sections
 
 from .prompts import (
-    MAX_TASKS_PER_BATCH,
-    SYSTEM_MIN_PER_BATCH,
-    TASKS_PER_SECTION_BATCH,
     _CHARS_PER_TOKEN,
     _INPUT_CONTEXT_RATIO,
     _MAX_FEED_CHARS,
     _MIN_FEED_CHARS,
+    MAX_TASKS_PER_BATCH,
+    SYSTEM_MIN_PER_BATCH,
+    TASKS_PER_SECTION_BATCH,
 )
 
 log = logging.getLogger("am-workflow.plan")

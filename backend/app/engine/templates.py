@@ -4,11 +4,11 @@ from __future__ import annotations
 import hashlib
 import json
 
-from app.engine.roles.seed import ROLES
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Node, Workflow
 from app.engine.graph import compute_waves
+from app.engine.roles.seed import ROLES
 
 WORKFLOW_FILES = {"sdlc_v1": "sdlc_workflow.json", "group_meeting": "group_meeting.json"}
 

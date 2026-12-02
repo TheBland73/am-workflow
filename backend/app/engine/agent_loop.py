@@ -5,8 +5,7 @@ import json
 from dataclasses import dataclass
 
 from app.config import settings
-from app.conversation.compact import (CompactionStats, make_summarizer, maybe_compact,
-                                      summary_of)
+from app.conversation.compact import CompactionStats, make_summarizer, maybe_compact, summary_of
 from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
 from app.db.base import session_scope
@@ -15,7 +14,7 @@ from app.engine.events import emit, emit_token
 from app.engine.usage import BudgetExceeded, add_attempt_usage, consume_run_budget
 from app.llm.budget import ContextBudget
 from app.llm.pool import ModelInfo, pool
-from app.llm.types import GenParams, Message, StreamEvent, Usage
+from app.llm.types import GenParams, Message, Usage
 from app.toolkit.registry import Toolbox, ToolOutcome
 
 _COMPACT_COOLDOWN_STEPS = 3      # 压完仍在触发线之上时，隔几步再试，不每一步都重压

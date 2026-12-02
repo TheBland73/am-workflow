@@ -1,7 +1,6 @@
 """确认协议 / 确认协议的普通步骤：不直接触碰 emit / _discussion / 角色目录。"""
 from __future__ import annotations
 
-from app.artifacts.store import latest_artifact
 from app.conversation.builder import Segment
 from app.meeting import confirm_rules, minutes, review_rules, store
 from app.meeting.calls import speak, speak_many
@@ -204,8 +203,8 @@ class ConfirmSteps:
                 "participant": checker, "kind": "fidelity", "turn_kind": "fidelity",
                 "charter": charter, "segments": segments,
                 "instruction": FIDELITY_INSTRUCTION + _indexes_line("核对", indexes)
-                               + (f"\n上一轮发现这些需求凭空新增，请重新核对它们是否仍然没有账本"
-                                  f"依据（需求已删除或依据已补上就不再报）："
+                               + ("\n上一轮发现这些需求凭空新增，请重新核对它们是否仍然没有账本"
+                                  "依据（需求已删除或依据已补上就不再报）："
                                   + "、".join(previous_added) if previous_added else ""),
                 "structured": _validate_fidelity(indexes), "turn_round": _flow(mtg)})
         results = await speak_many(mtg, calls)
@@ -382,7 +381,6 @@ class ConfirmSteps:
     def _write_report(self, mtg, items: list[dict], verdict: str,
                       accepted_by_user: bool) -> dict:
         state = mtg.state()
-        latest = latest_artifact(mtg.run_id, "requirement") or {}
         mechanical = list(state.get("mechanical") or [])
         fidelity = list(state.get("fidelity") or [])
         quality = list(state.get("quality_issues") or [])
