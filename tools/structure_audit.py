@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -64,14 +65,32 @@ def count_lines(path: Path) -> int:
         return 0
 
 
+def tracked_top_level() -> set[str]:
+    """哪些顶层目录里有 git 跟踪的文件。
+
+    少于 9 个顶层目录是给"人读代码时扫一眼目录名"定的，所以只该数**入库**的目录：
+    `data/` `runs/` `logs/` 是运行期产物（.gitignore 里），本地跑过测试就会冒出来，
+    把它们算进去会让这个指标随时间抖动。
+    """
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "--", "."],
+        capture_output=True, text=True, check=False,
+    )
+    if out.returncode != 0:
+        return set()
+    return {line.split("/", 1)[0] for line in out.stdout.splitlines() if "/" in line}
+
+
 def check_top_level(th: dict) -> list[Finding]:
+    tracked = tracked_top_level()
     dirs = sorted(
         p.name for p in ROOT.iterdir()
         if p.is_dir() and p.name not in SKIP_DIRS and not p.name.startswith(".")
+        and (not tracked or p.name in tracked)
     )
     limit = th["max_top_level_dirs"]
     if len(dirs) <= limit:
-        return [Finding("PASS", "top-level", f"{len(dirs)} 个目录（上限 {limit}）")]
+        return [Finding("PASS", "top-level", f"{len(dirs)} 个目录（上限 {limit}）：{', '.join(dirs)}")]
     return [Finding("FAIL", "top-level", f"{len(dirs)} 个目录 > 上限 {limit}：{', '.join(dirs)}")]
 
 
