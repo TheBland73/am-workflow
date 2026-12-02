@@ -489,7 +489,7 @@ class MoveTask:
         slots = [task.line_no for task in tasks]
         paired = [(slot, lines.contents[slot]) for slot in slots]
         paired.insert(self.to_index, paired.pop(self.index))
-        for slot, (_, content) in zip(slots, paired):
+        for slot, (_, content) in zip(slots, paired, strict=True):
             lines.contents[slot] = content
         return lines.render()
 

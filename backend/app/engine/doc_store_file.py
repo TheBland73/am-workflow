@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 from collections.abc import Iterable
@@ -57,10 +58,8 @@ def _atomic_write(path: Path, text: str) -> None:
             os.fsync(stream.fileno())
         os.replace(tmp_name, path)
     except OSError as exc:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise DocStoreError(f"写不了 {path}：{exc.strerror or exc}") from exc
 
 
