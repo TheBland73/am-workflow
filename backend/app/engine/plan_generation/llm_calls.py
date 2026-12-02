@@ -10,7 +10,7 @@ from app.engine.plan_bus import plan_bus
 from app.llm.pool import pool
 from app.llm.types import GenParams, Message, ProviderError
 
-from .errors import _Aborted
+from .errors import _AbortedError
 from .json_parse import _extract_json, _salvage_tasks
 from .prompts import (
     _CONTINUATION_INPUT,
@@ -116,7 +116,7 @@ async def _stream_call(plan_id: str, adapter, model, messages: list[Message],
         async for event in adapter.stream(messages, None, params):
             if not _plan_alive(plan_id):
                 # 不能返回空结果：上层会把「空」当成可重试的失败，白跑一遍。
-                raise _Aborted(plan_id)
+                raise _AbortedError(plan_id)
             if event.kind == "text_delta" and event.text:
                 result.text += event.text
                 await plan_bus.publish(

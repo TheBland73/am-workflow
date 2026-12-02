@@ -3,7 +3,7 @@
 
 from app.artifacts.store import parse_front_matter, read_artifact
 from app.conversation.builder import Segment
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.meeting import render, review_rules, store
 from app.meeting.calls import meeting_input_budget
 
@@ -41,7 +41,7 @@ def _by_mode(mtg, mode: str) -> list[dict]:
 def _first(mtg, mode: str, label: str) -> dict:
     rows = _by_mode(mtg, mode)
     if not rows:
-        raise NodeFailure(f"评审会议缺少{label}，无法继续", fatal=True)
+        raise NodeFailureError(f"评审会议缺少{label}，无法继续", fatal=True)
     return rows[0]
 
 

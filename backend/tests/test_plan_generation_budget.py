@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.engine import plan_generation as P
+from app.engine import plan_generation as plan_generation_mod
 from app.llm.types import Message, ProviderError, StreamEvent, Usage
 
 GOOD = (
@@ -75,8 +75,8 @@ class _Pool:
 
 @pytest.fixture(autouse=True)
 def _fake_env(monkeypatch):
-    monkeypatch.setattr(P, "_plan_alive", lambda plan_id: True)
-    monkeypatch.setattr(P.plan_bus, "publish", _noop_publish)
+    monkeypatch.setattr(plan_generation_mod, "_plan_alive", lambda plan_id: True)
+    monkeypatch.setattr(plan_generation_mod.plan_bus, "publish", _noop_publish)
 
 
 async def _noop_publish(*args, **kwargs):
@@ -88,11 +88,11 @@ def _messages(chars: int = 8000) -> list[Message]:
             Message(role="user", content="u" * chars)]
 
 
-def _run(monkeypatch, script, model=None, chars: int = 8000) -> tuple[P._CallResult, list]:
+def _run(monkeypatch, script, model=None, chars: int = 8000) -> tuple[plan_generation_mod._CallResult, list]:
     adapter = _ScriptedAdapter(script)
-    monkeypatch.setattr(P, "pool", _Pool(adapter))
+    monkeypatch.setattr(plan_generation_mod, "pool", _Pool(adapter))
     model = model or _Model()
-    result = asyncio.run(P._generate_text("plan-x", adapter, model, _messages(chars)))
+    result = asyncio.run(plan_generation_mod._generate_text("plan-x", adapter, model, _messages(chars)))
     return result, adapter.calls
 
 
@@ -100,7 +100,7 @@ def _run(monkeypatch, script, model=None, chars: int = 8000) -> tuple[P._CallRes
 
 def test_budget_covers_reasoning_then_falls_back_to_registered_cap():
     """思考型模型的预算必须大于登记的输出上限，并把登记值留作兜底。"""
-    budgets = P._output_budgets(_Model(), _messages())
+    budgets = plan_generation_mod._output_budgets(_Model(), _messages())
     assert budgets[0] > _Model.max_output_tokens
     assert budgets[-1] == _Model.max_output_tokens
 
@@ -112,14 +112,14 @@ def test_budget_shrinks_with_context_window():
         context_window = 8192
 
     messages = _messages()
-    room = 8192 - P._estimate_input_tokens(messages) - 512
-    budgets = P._output_budgets(Tight(), messages)
+    room = 8192 - plan_generation_mod._estimate_input_tokens(messages) - 512
+    budgets = plan_generation_mod._output_budgets(Tight(), messages)
     assert budgets == [room]
     assert room < _Model.max_output_tokens
 
 
 def test_attempt_plan_puts_json_mode_variants_last_and_unique():
-    attempts = P._attempt_plan(_Model(), _messages())
+    attempts = plan_generation_mod._attempt_plan(_Model(), _messages())
     assert attempts[0][1] is True
     assert attempts[-1][1] is False
     assert len({item for item in attempts}) == len(attempts)
@@ -129,7 +129,7 @@ def test_attempt_plan_puts_json_mode_variants_last_and_unique():
 
 
 def test_attempt_plan_skips_json_variant_when_model_lacks_capability():
-    attempts = P._attempt_plan(_NoJsonModel(), _messages())
+    attempts = plan_generation_mod._attempt_plan(_NoJsonModel(), _messages())
     assert all(json_mode is False for _, json_mode in attempts)
 
 
@@ -140,7 +140,7 @@ def test_first_generous_budget_success_returns_immediately(monkeypatch):
     assert result.finish_reason == "stop"
     assert result.text == GOOD
     assert len(calls) == 1
-    assert calls[0]["max_tokens"] == P._output_budgets(_Model(), _messages())[0]
+    assert calls[0]["max_tokens"] == plan_generation_mod._output_budgets(_Model(), _messages())[0]
 
 
 def test_provider_400_falls_back_to_next_budget(monkeypatch):
@@ -149,16 +149,16 @@ def test_provider_400_falls_back_to_next_budget(monkeypatch):
     result, calls = _run(monkeypatch, [error, (GOOD, "", "stop", 0)])
     assert result.text == GOOD
     assert [item["max_tokens"] for item in calls] == [
-        P._output_budgets(_Model(), _messages())[0],
+        plan_generation_mod._output_budgets(_Model(), _messages())[0],
         _Model.max_output_tokens,
     ]
 
 
 def test_non_400_provider_error_is_not_swallowed(monkeypatch):
     adapter = _ScriptedAdapter([ProviderError("boom", status_code=500)])
-    monkeypatch.setattr(P, "pool", _Pool(adapter))
+    monkeypatch.setattr(plan_generation_mod, "pool", _Pool(adapter))
     with pytest.raises(ProviderError):
-        asyncio.run(P._generate_text("plan-x", adapter, _Model(), _messages()))
+        asyncio.run(plan_generation_mod._generate_text("plan-x", adapter, _Model(), _messages()))
 
 
 def test_truncated_output_is_returned_instead_of_retried(monkeypatch):
@@ -177,15 +177,15 @@ def test_salvage_keeps_only_complete_task_objects():
         '{"product":"p","summary":"s","tasks":['
         '{"uid":"T1","title":"a"},{"uid":"T2","title":"b"},{"uid":"T3","ti'
     )
-    assert [item["uid"] for item in P._salvage_tasks(hard)] == ["T1", "T2"]
+    assert [item["uid"] for item in plan_generation_mod._salvage_tasks(hard)] == ["T1", "T2"]
 
 
 def test_salvage_returns_nothing_when_first_object_is_incomplete():
-    assert P._salvage_tasks('{"product":"p","tasks":[{"uid":"T1","ti') == []
+    assert plan_generation_mod._salvage_tasks('{"product":"p","tasks":[{"uid":"T1","ti') == []
 
 
 def test_salvage_ignores_output_without_tasks():
-    assert P._salvage_tasks("这里是一段没有 JSON 的解释文字") == []
+    assert plan_generation_mod._salvage_tasks("这里是一段没有 JSON 的解释文字") == []
 
 
 def test_salvage_handles_braces_and_quotes_inside_strings():
@@ -193,38 +193,38 @@ def test_salvage_handles_braces_and_quotes_inside_strings():
         '{"tasks":[{"uid":"T1","title":"a { 括号 } 与 \\" 引号"},'
         '{"uid":"T2","title":"b"}]}'
     )
-    assert [item["uid"] for item in P._salvage_tasks(tricky)] == ["T1", "T2"]
+    assert [item["uid"] for item in plan_generation_mod._salvage_tasks(tricky)] == ["T1", "T2"]
 
 
 # ---------------------------------------------------------------- 诊断文案
 
 def test_empty_content_blames_reasoning_budget():
-    result = P._CallResult(reasoning="想" * 9000, reasoning_tokens=8192,
+    result = plan_generation_mod._CallResult(reasoning="想" * 9000, reasoning_tokens=8192,
                            finish_reason="length", budget=16384)
-    message = P._explain_empty(result, _Model())
+    message = plan_generation_mod._explain_empty(result, _Model())
     assert "思考" in message
     assert "8192" in message
 
 
 def test_empty_content_reports_truncation_without_reasoning():
-    result = P._CallResult(text="", finish_reason="length", budget=4096)
-    message = P._explain_empty(result, _Model())
+    result = plan_generation_mod._CallResult(text="", finish_reason="length", budget=4096)
+    message = plan_generation_mod._explain_empty(result, _Model())
     assert "截断" in message
     assert "4096" in message
 
 
 def test_extract_json_rejects_output_without_object():
     with pytest.raises(ValueError, match="没有 JSON"):
-        P._extract_json("只有解释文字")
+        plan_generation_mod._extract_json("只有解释文字")
 
 
 def test_extract_json_rejects_object_without_tasks():
     with pytest.raises(ValueError, match="tasks"):
-        P._extract_json('{"product":"p"}')
+        plan_generation_mod._extract_json('{"product":"p"}')
 
 
 def test_extract_json_strips_markdown_fence():
-    assert P._extract_json("```json\n" + GOOD + "\n```")["tasks"]
+    assert plan_generation_mod._extract_json("```json\n" + GOOD + "\n```")["tasks"]
 
 
 # ---------------------------------------------------------------- 适配器契约

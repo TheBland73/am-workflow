@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.engine import runners as R
+from app.engine import runners as runners_mod
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
@@ -46,8 +46,8 @@ async def task_decomposer_handler(rc: RoleContext) -> RoleResult:
     """任务分解：把 task 工件解析成运行期任务表，并检查依赖是否成环。"""
     node = _clone(rc, extra_config={"mode": rc.cfg("mode", "parse")})
     try:
-        await R._run_taskgraph(node)
-    except R.NodeFailure as exc:
+        await runners_mod._run_taskgraph(node)
+    except runners_mod.NodeFailureError as exc:
         return _failure(exc, stage="taskgraph")
 
     rows = support.task_rows(rc.run_id)
@@ -81,8 +81,8 @@ async def task_graph_handler(rc: RoleContext) -> RoleResult:
     """任务图展开：把已有任务清单实例化成并行节点，不做业务判断。"""
     node = _clone(rc, extra_config={"mode": rc.cfg("mode", "expand")})
     try:
-        data = await R._run_taskgraph(node)
-    except R.NodeFailure as exc:
+        data = await runners_mod._run_taskgraph(node)
+    except runners_mod.NodeFailureError as exc:
         return _failure(exc, stage="taskgraph")
 
     created = list(data.get("nodes") or [])

@@ -10,8 +10,12 @@ from app.engine.plan_bus import plan_bus
 log = logging.getLogger("am-workflow.plan")
 
 
-class _Aborted(Exception):
+class _AbortedError(Exception):
     """计划被删除或已不是 generating：调用方应立即收手，不要再重试。"""
+
+
+# 旧名保留：`tests/` 与第三方调用点仍在用；下个版本删
+_Aborted = _AbortedError
 
 
 async def _fail(plan_id: str, message: str, *, raw_text: str = "",

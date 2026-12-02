@@ -15,7 +15,7 @@ from app.llm.pool import pool
 
 from .base import (
     NodeContext,
-    NodeFailure,
+    NodeFailureError,
 )
 from .runtime import run_agent
 from .verify import (
@@ -40,7 +40,7 @@ _REVIEW_SYSTEM = (
 async def _run_review(ctx: NodeContext) -> dict:
     model = pool.pick_node_model(ctx.config, "review") or pool.pick_node_model(ctx.config, "dev")
     if model is None:
-        raise NodeFailure(
+        raise NodeFailureError(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True
         )
 
@@ -86,7 +86,7 @@ async def _run_review(ctx: NodeContext) -> dict:
     )
     data = _extract_json(result.content)
     if data is None:
-        raise NodeFailure("评审模型没有返回合法 JSON，请重试或检查模型输出能力")
+        raise NodeFailureError("评审模型没有返回合法 JSON，请重试或检查模型输出能力")
 
     valid_uids = {row["uid"] for row in task_rows}
     issues: list[dict] = []

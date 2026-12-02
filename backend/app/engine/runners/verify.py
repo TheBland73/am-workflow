@@ -12,7 +12,7 @@ from app.toolkit.registry import Toolbox
 
 from .base import (
     NodeContext,
-    NodeFailure,
+    NodeFailureError,
 )
 from .dev import (
     _is_dynamic_skip,
@@ -22,7 +22,7 @@ from .dev import (
 async def _run_verify(ctx: NodeContext) -> dict:
     command = (ctx.config or {}).get("command")
     if not command:
-        raise NodeFailure("VERIFY 节点缺少 config.command", fatal=True)
+        raise NodeFailureError("VERIFY 节点缺少 config.command", fatal=True)
     workspace = workspace_dir(ctx.run_id)
     toolbox = Toolbox(workspace, allow_shell=True)
     outcome = await toolbox.execute(
@@ -37,7 +37,7 @@ async def _run_verify(ctx: NodeContext) -> dict:
         if not skip_reason:
             # 失败原因要能直接给人看：命令 + 退出码 + 输出末 20 行（含 stderr，_run 已合并）
             tail = "\n".join((outcome.output or "").strip().splitlines()[-20:])
-            raise NodeFailure(f"验证命令失败：{command}\n{tail or '（命令没有输出）'}")
+            raise NodeFailureError(f"验证命令失败：{command}\n{tail or '（命令没有输出）'}")
         await emit(ctx.run_id, "node_log", ctx.node_id,
                    {"level": "warn", "message": f"{skip_reason}：{command}"})
         return {"summary": f"验证跳过：{skip_reason}", "command": command,

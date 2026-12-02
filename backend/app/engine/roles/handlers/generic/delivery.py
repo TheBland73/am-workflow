@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.engine import runners as R
+from app.engine import runners as runners_mod
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
@@ -26,8 +26,8 @@ async def dev_handler(rc: RoleContext) -> RoleResult:
                           blocking=1, details={"mounted": rc.task_uids()})
     node = _clone(rc, extra_config={"task_uid": task_uid}, assignee_role="dev")
     try:
-        data = await R._run_dev(node)
-    except R.NodeFailure as exc:
+        data = await runners_mod._run_dev(node)
+    except runners_mod.NodeFailureError as exc:
         return _failure(exc, task_uid=task_uid)
 
     steps = int(data.get("steps") or 0)
@@ -47,8 +47,8 @@ async def specialist_handler(rc: RoleContext) -> RoleResult:
     domain = str(rc.cfg("domain") or rc.cfg("role") or "dev")
     node = _clone(rc, extra_config={"task_uid": task_uid}, assignee_role=domain)
     try:
-        data = await R._run_dev(node)
-    except R.NodeFailure as exc:
+        data = await runners_mod._run_dev(node)
+    except runners_mod.NodeFailureError as exc:
         return _failure(exc, task_uid=task_uid, domain=domain)
 
     return RoleResult(

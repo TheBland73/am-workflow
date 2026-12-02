@@ -20,7 +20,7 @@ from collections.abc import Callable
 from app.artifacts.store import latest_artifact, parse_front_matter, read_artifact
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.meeting import confirm_rules, minutes, render, review_rules, store
 from app.meeting.calls import meeting_input_budget, speak, speak_many
@@ -98,7 +98,7 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
             state = mtg.state()
             return advance("merge" if state.get("mechanical") else "expect")
         if not read_artifact(mtg.run_id, "requirement"):
-            raise NodeFailure("需求确认会议需要需求规格工件，但规格还没有产出", fatal=True)
+            raise NodeFailureError("需求确认会议需要需求规格工件，但规格还没有产出", fatal=True)
         self._ensure_participants(mtg)
         state = mtg.state()
         flow = _flow(mtg)
@@ -144,23 +144,23 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
         if not mtg.participants("chair"):
             template = role_template("review_chair")
             if template is None:
-                raise NodeFailure("角色库里没有评审主席（review_chair）", fatal=True)
+                raise NodeFailureError("角色库里没有评审主席（review_chair）", fatal=True)
             add({"role_key": "review_chair", "display_name": template["name"],
                  "system_prompt": template["system_prompt"], "model_id": None}, "chair")
 
         discussion = _discussion(mtg)
         if discussion is None:
-            raise NodeFailure("需求确认会议缺少讨论会议，无法取得核对者与账本", fatal=True)
+            raise NodeFailureError("需求确认会议缺少讨论会议，无法取得核对者与账本", fatal=True)
         base = store.list_participants(discussion["id"])
         for row in base:
             if row["mode"] in ("participant", "proxy"):
                 add(row, "checker")
         if not mtg.participants("checker"):
-            raise NodeFailure("讨论会议没有可用的核对者，无法进行需求确认", fatal=True)
+            raise NodeFailureError("讨论会议没有可用的核对者，无法进行需求确认", fatal=True)
         for row in self._quality_sources(mtg, base):
             add(row, "quality_reviewer")
         if not mtg.participants("quality_reviewer"):
-            raise NodeFailure("需求确认会议缺少质量评审者，无法继续", fatal=True)
+            raise NodeFailureError("需求确认会议缺少质量评审者，无法继续", fatal=True)
 
     def _quality_sources(self, mtg, base: list[dict]) -> list[dict]:
         """质量评审者取评审会议的评审者各行；没有评审会议时按评审协议的名单规则取
@@ -181,7 +181,7 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
             problems += [f"不适合参加评审会议：{key}" for key in configured
                          if key in library and not role_suits_meeting(library[key], "review")]
             if problems:
-                raise NodeFailure("运行级配置点名的评审角色有问题：" + "；".join(problems)
+                raise NodeFailureError("运行级配置点名的评审角色有问题：" + "；".join(problems)
                                   + "，请修改运行级配置", fatal=True)
             reviewers = [{"role_key": key, "display_name": library[key]["name"],
                           "system_prompt": library[key]["system_prompt"], "model_id": None}
@@ -200,7 +200,7 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
             reviewers = reviewers[:limit]
         minimum = int(mtg.params().get("reviewers_min") or 0)
         if len(reviewers) < max(1, minimum):
-            raise NodeFailure(f"评审者人数不足：需要至少 {max(1, minimum)} 名，"
+            raise NodeFailureError(f"评审者人数不足：需要至少 {max(1, minimum)} 名，"
                               f"当前只有 {len(reviewers)} 名", fatal=True)
         return reviewers
 

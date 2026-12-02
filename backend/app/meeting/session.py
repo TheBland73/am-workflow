@@ -79,15 +79,15 @@ class MeetingSession:
 
     async def advance(self, next_step: str | None, steps: tuple[str, ...]) -> None:
         if next_step is not None and next_step not in steps:
-            from app.engine.runners import NodeFailure  # 延迟导入：会话模块不在导入期牵动引擎
+            from app.engine.runners import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
 
-            raise NodeFailure(f"协议指定了不存在的下一步：{next_step}", fatal=True)
+            raise NodeFailureError(f"协议指定了不存在的下一步：{next_step}", fatal=True)
         index = steps.index(self.current_step(steps))
         if next_step is None and index + 1 >= len(steps):
             # 协议写错了：重试也不会好，所以按不可重试处理
-            from app.engine.runners import NodeFailure  # 延迟导入：会话模块不在导入期牵动引擎
+            from app.engine.runners import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
 
-            raise NodeFailure(
+            raise NodeFailureError(
                 f"协议的最后一步「{steps[index]}」返回了 advance：最后一步必须返回 done、suspend 或 reroute",
                 fatal=True)
         target = next_step or steps[index + 1]

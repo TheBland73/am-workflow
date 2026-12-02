@@ -5,7 +5,7 @@ from app.artifacts.store import (
     latest_artifact,
     write_artifact,
 )
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, store
 from app.meeting.calls import speak_many
@@ -123,7 +123,7 @@ class RosterSteps:
     async def step_positions(self, mtg):
         members = mtg.participants("participant")
         if not members:
-            raise NodeFailure("讨论会议没有参会者")
+            raise NodeFailureError("讨论会议没有参会者")
         charter = _charter(mtg)
         segments = _feedback_segments(mtg)             # 早期阶段收到的用户反馈/插话
         await speak_many(mtg, [
@@ -188,13 +188,13 @@ class RosterSteps:
         if revision and "## 修改说明" not in draft:
             issues.append("修订版缺少「## 修改说明」一节")
         if issues:
-            raise NodeFailure("建设方案正文校验未通过：" + "；".join(issues))
+            raise NodeFailureError("建设方案正文校验未通过：" + "；".join(issues))
         points = _points(mtg)
         body = proposal.compose(draft, points=points,
                                 clarifications=mtg.state().get("clarifications") or [])
         issues = validate_artifact("proposal", body)
         if issues:
-            raise NodeFailure("建设方案校验未通过：" + "；".join(issues))
+            raise NodeFailureError("建设方案校验未通过：" + "；".join(issues))
         record = write_artifact(mtg.run_id, "proposal", body, created_by="facilitator",
                                 inputs=["idea", "discussion"], status="draft")
         self._write_minutes(mtg, notes)

@@ -13,7 +13,7 @@ from app.toolkit.registry import Toolbox
 
 from .base import (
     NodeContext,
-    NodeFailure,
+    NodeFailureError,
 )
 from .common import (
     _agent_template,
@@ -36,14 +36,14 @@ async def _run_dev(ctx: NodeContext) -> dict:
     task_uid = str((ctx.config or {}).get("task_uid"))
     task = _task_row(ctx.run_id, task_uid)
     if task is None:
-        raise NodeFailure(f"任务不存在：{task_uid}", fatal=True)
+        raise NodeFailureError(f"任务不存在：{task_uid}", fatal=True)
     role = str(task.get("role_key") or "dev")
     template = _agent_template("dev")
     if template is None:
-        raise NodeFailure("角色模板不存在：dev", fatal=True)
+        raise NodeFailureError("角色模板不存在：dev", fatal=True)
     model = pool.pick_node_model(ctx.config, role) or pool.pick_role_model("dev")
     if model is None:
-        raise NodeFailure(
+        raise NodeFailureError(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True
         )
 
@@ -80,7 +80,7 @@ async def _run_dev(ctx: NodeContext) -> dict:
         max_steps=max(1, int(template["max_steps"] or 16)),
     )
     if result.stopped_by != "finish":
-        raise NodeFailure("Agent 没有调用 finish 声明完成，视为未完成")
+        raise NodeFailureError("Agent 没有调用 finish 声明完成，视为未完成")
     _mark_task(ctx.run_id, task_uid, "done")
     return {"summary": result.content[:1000], "task_uid": task_uid, "steps": result.steps}
 

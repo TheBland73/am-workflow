@@ -26,7 +26,7 @@ from app.engine.events import emit
 from app.engine.feedback import REOPEN_KINDS, with_feedback
 from app.engine.gates import gate_payload
 from app.engine.run_status import set_run_status
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 from app.meeting import store
 from app.meeting.checkpoints import get_decision
 from app.meeting.protocols.base import get_protocol
@@ -146,11 +146,11 @@ async def run_meeting(ctx: NodeContext) -> dict:
         result = await protocol.run(mtg)
     except CallOutputError as exc:
         # 结构化输出不合格：按普通节点失败处理，编排器会带反馈重试；重入时从当前步骤续开
-        raise NodeFailure(f"模型输出不符合要求：{exc}") from exc
+        raise NodeFailureError(f"模型输出不符合要求：{exc}") from exc
     if result.action == "reroute" and not result.reroute:
-        raise NodeFailure("协议要求回流但没有给出回流指令", fatal=True)
+        raise NodeFailureError("协议要求回流但没有给出回流指令", fatal=True)
     if result.action not in ("suspend", "reroute", "done"):
-        raise NodeFailure(f"协议返回了未知动作：{result.action}", fatal=True)
+        raise NodeFailureError(f"协议返回了未知动作：{result.action}", fatal=True)
     if result.action == "suspend":
         return {"suspended": True, "meeting_id": meeting_id, "checkpoint": result.checkpoint,
                 "summary": result.summary}
