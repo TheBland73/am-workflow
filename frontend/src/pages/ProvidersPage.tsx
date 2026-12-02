@@ -113,9 +113,9 @@ function ProviderSkeleton() {
     <div aria-busy="true">
       {[0, 1, 2, 3, 4, 5].map((index) => (
         <div className="mc-prov-skel" key={index}>
-          <span className="mc-skel" style={{ height: 9, width: "68%" }} />
-          <span className="mc-skel" style={{ height: 9, width: 46 }} />
-          <span className="mc-skel" style={{ height: 9, width: 18, justifySelf: "end" }} />
+          <span className="mc-skel mc-skel-h9 mc-skel-w68" />
+          <span className="mc-skel mc-skel-h9 mc-skel-w46" />
+          <span className="mc-skel mc-skel-h9 mc-skel-w18 mc-skel-end" />
         </div>
       ))}
     </div>
@@ -127,10 +127,10 @@ function ModelSkeleton() {
     <div aria-busy="true">
       {[0, 1, 2, 3].map((index) => (
         <div className="mc-prov-skel-row" key={index}>
-          <span className="mc-skel" style={{ height: 9, width: "56%" }} />
-          <span className="mc-skel" style={{ height: 9, width: "44%" }} />
-          <span className="mc-skel" style={{ height: 9, width: 32, justifySelf: "end" }} />
-          <span className="mc-skel" style={{ height: 9, width: 32, justifySelf: "end" }} />
+          <span className="mc-skel mc-skel-h9 mc-skel-w56" />
+          <span className="mc-skel mc-skel-h9 mc-skel-w44" />
+          <span className="mc-skel mc-skel-h9 mc-skel-w32 mc-skel-end" />
+          <span className="mc-skel mc-skel-h9 mc-skel-w32 mc-skel-end" />
         </div>
       ))}
     </div>
@@ -1060,9 +1060,6 @@ export default function ProvidersPage() {
     ? null
     : providers.find((item) => item.id === remoteProviderId) ?? null;
 
-  const busy =
-    saveProvider.isPending || saveModel.isPending || removeProvider.isPending || removeModel.isPending;
-
   const openProviderSheet = (edit: Provider | null) => {
     setFormError(null);
     setProviderSheet({ edit });
@@ -1274,9 +1271,9 @@ export default function ProvidersPage() {
 
         <div className="mc-prov-detail">
           {providersQuery.isLoading ? (
-            <div style={{ padding: "12px 14px" }}>
-              <span className="mc-skel" style={{ height: 14, width: 180, display: "block", marginBottom: 10 }} />
-              <span className="mc-skel" style={{ height: 9, width: 260, display: "block", marginBottom: 18 }} />
+            <div className="mc-prov-skel-detail">
+              <span className="mc-skel mc-skel-h14 mc-skel-w180 mc-skel-block-10" />
+              <span className="mc-skel mc-skel-h9 mc-skel-w260 mc-skel-block-18" />
               <ModelSkeleton />
             </div>
           ) : providersQuery.isError ? (

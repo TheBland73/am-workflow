@@ -346,3 +346,12 @@
   cursor: default;
 }
 
+/* 原 inline style 收成的工具类 */
+.mc-skel-h10 {
+  height: 10px;
+}
+
+.mc-plan-mt6 {
+  margin-top: 6px;
+}
+
