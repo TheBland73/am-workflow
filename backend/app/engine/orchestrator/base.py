@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.db.base import session_scope
 from app.db.models import Run
@@ -17,7 +17,7 @@ PAUSE_POLL_S = 0.5
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 class BaseMixin:
     """生命周期：把 run 挂到协程上，以及停、关。"""

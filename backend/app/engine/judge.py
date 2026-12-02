@@ -173,7 +173,7 @@ async def judge_gate(run_id: str, node: dict, deps: list[dict], attempt_id: int)
 
     # 失败转人工的门不能交给模型判：它存在的理由就是自动化已经判不了了。
     # 让模型去「通过」一扇空门，等于把同一个失败原样重放一遍（实测 verify 连开 8 扇门）。
-    if not node.get("type") == "HUMAN_GATE" or config.get("escalation"):
+    if node.get("type") != "HUMAN_GATE" or config.get("escalation"):
         return await open_("这是失败转人工的确认点，没有可交给模型判定的内容；"
                            "请按失败原因修配置或直接重试节点")
 

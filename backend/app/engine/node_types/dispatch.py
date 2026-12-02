@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from app.engine.node_types.catalog.common import PENDING_EXECUTORS
 from app.engine.node_types.registry import NodeTypeError, resolve_executor

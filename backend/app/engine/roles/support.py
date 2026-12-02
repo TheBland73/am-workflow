@@ -13,9 +13,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from app.artifacts.store import (
     ARTIFACT_KINDS,
@@ -36,7 +37,7 @@ _SETTLED = ("done", "failed", "waiting_human", "running")
 
 # ---------------- 基础 ----------------
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def workspace(run_id: str) -> Path:
@@ -267,7 +268,7 @@ def list_evidence(run_id: str) -> list[dict]:
                 "name": path.stem,
                 "path": path.relative_to(run_dir(run_id)).as_posix(),
                 "bytes": stat.st_size,
-                "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(
+                "modified_at": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(
                     timespec="seconds"
                 ),
             }
@@ -313,7 +314,7 @@ def save_checkpoint(run_id: str, label: str, snapshot: dict[str, Any],
     """
     folder = evidence_dir(run_id) / "checkpoints"
     folder.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     suffix = f"-{_slug(node_key)}" if node_key else ""
     name = f"{stamp}-{_slug(label)}{suffix}.json"
     (folder / name).write_text(

@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.artifacts.store import parse_front_matter
@@ -310,7 +310,7 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 gate_node.config_json = config
         run_id = gate.run_id
         approve_artifact: str | None = None
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         gate.feedback = feedback
         gate.decided_by = decided_by
         gate.decided_at = now

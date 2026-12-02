@@ -11,7 +11,7 @@ from app.engine.context import PLATFORM_RULES
 
 # 调用标识归引擎所有（`app/engine/tags.py`）：引擎也要用它，却不该为了一个 f-string
 # 反向依赖会议层。这里原样再导出，`from app.meeting.prompts import call_tag` 继续可用。
-from app.engine.tags import call_tag as call_tag  # noqa: PLC0414
+from app.engine.tags import call_tag as call_tag
 
 OUTPUT_RULES = (
     "## 输出纪律\n"

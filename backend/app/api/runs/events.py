@@ -54,7 +54,7 @@ async def stream_events(run_id: str, request: Request) -> StreamingResponse:
                     return
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=15)
-                except (asyncio.TimeoutError, TimeoutError):
+                except TimeoutError:
                     yield ": ping\n\n"
                     continue
                 yield sse_format(event)

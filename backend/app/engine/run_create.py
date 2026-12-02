@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -100,9 +101,8 @@ async def create_run(
                 row.status = "failed"
                 row.error = f"创建运行失败：{exc}"[:2000]
         shutil.rmtree(storage.run_dir(run_id), ignore_errors=True)
-        try:
+        # 事件写不进去也不能盖住原始错误
+        with contextlib.suppress(Exception):
             await emit(run_id, "run_error", None, {"error": f"创建运行失败：{exc}"[:500]})
-        except Exception:  # 事件写不进去也不能盖住原始错误
-            pass
         raise
     return run_id

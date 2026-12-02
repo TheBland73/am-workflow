@@ -99,7 +99,7 @@ def parse_matrix(text: str) -> list[dict]:
     start = 1 if named else 0
     items = []
     for row in rows[start:]:
-        def cell(key: str) -> str:
+        def cell(key: str, row: list[str] = row) -> str:
             position = order[key]
             return row[position] if position < len(row) else ""
         requirement = cell("requirement")

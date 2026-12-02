@@ -21,4 +21,4 @@ def _pkg() -> Any:
 
 async def run_agent(*args: Any, **kwargs: Any) -> Any:
     """转调包上的 ``run_agent``（可能已被用例替换）。"""
-    return await getattr(_pkg(), "run_agent")(*args, **kwargs)
+    return await _pkg().run_agent(*args, **kwargs)

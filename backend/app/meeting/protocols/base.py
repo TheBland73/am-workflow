@@ -39,7 +39,7 @@ def reroute(targets: list[str], feedback: str, *, self_feedback: str | None = No
                                "self_feedback": self_feedback, "extra_round": extra_round})
 
 
-async def reroute_or_escalate(mtg: "MeetingSession", targets: list[str], feedback: str, *,
+async def reroute_or_escalate(mtg: MeetingSession, targets: list[str], feedback: str, *,
                               self_feedback: str | None = None, title: str,
                               description: str, summary: str = "",
                               extra_payload: dict | None = None) -> StepResult | None:
@@ -88,10 +88,10 @@ class MeetingProtocol:
     name: str = ""
     steps: tuple[str, ...] = ()
 
-    async def on_enter(self, mtg: "MeetingSession") -> None:
+    async def on_enter(self, mtg: MeetingSession) -> None:
         """进入协议时调用一次。带着反馈续开的协议在这里用 mtg.consume_feedback() 取走反馈。"""
 
-    async def run(self, mtg: "MeetingSession") -> StepResult:
+    async def run(self, mtg: MeetingSession) -> StepResult:
         """从当前步骤跑到挂起、回流或完成。每一步返回 advance 时推进到下一步。"""
         await self.on_enter(mtg)
         while True:
@@ -107,10 +107,10 @@ class MeetingProtocol:
             await mtg.advance(result.next, self.steps)
 
 
-_PROTOCOLS: dict[str, type["MeetingProtocol"]] = {}
+_PROTOCOLS: dict[str, type[MeetingProtocol]] = {}
 
 
-def register_protocol(cls: type["MeetingProtocol"]) -> type["MeetingProtocol"]:
+def register_protocol(cls: type[MeetingProtocol]) -> type[MeetingProtocol]:
     """把协议类登记进注册表。协议模块在导入时用它装饰自己的协议类。"""
     _PROTOCOLS[cls.name] = cls
     return cls
@@ -120,7 +120,7 @@ def register_protocol(cls: type["MeetingProtocol"]) -> type["MeetingProtocol"]:
 PROTOCOL_MODULES = ("discussion", "review", "confirm")
 
 
-def get_protocol(name: str) -> "MeetingProtocol":
+def get_protocol(name: str) -> MeetingProtocol:
     """取协议的实例。协议模块按名字惰性导入，模块里的类用 register_protocol 登记。"""
     cls = _PROTOCOLS.get(name or "")
     if cls is None and name in PROTOCOL_MODULES:

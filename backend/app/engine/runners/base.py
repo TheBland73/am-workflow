@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 
 from app.artifacts.store import (
@@ -65,13 +66,12 @@ def classify_failure(exc: Exception) -> tuple[str, bool]:
 
 def lesson_for(ctx: NodeContext, message: str) -> None:
     role = (ctx.assignee or {}).get("role") or ctx.node_key
-    try:
+    # 经验卡写入失败不应影响主流程
+    with contextlib.suppress(Exception):
         record_lesson(
             role_key=role, run_id=ctx.run_id, subject=f"{ctx.node_key} 失败经验",
             content=message[:600], created_by="orchestrator",
         )
-    except Exception:  # 经验卡写入失败不应影响主流程
-        pass
 
 
 def latest_artifact_info(run_id: str, kind: str) -> dict | None:

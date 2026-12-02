@@ -21,7 +21,7 @@ RUNTIME_KEYS = ("feedback", "feedback_kind", "feedback_seq", "retry_at", "retry_
 @dataclass
 class MeetingSession:
     meeting_id: int
-    ctx: "NodeContext"
+    ctx: NodeContext
     builder: ContextBuilder = field(default_factory=ContextBuilder)
     _compaction_lock: asyncio.Lock | None = field(default=None, repr=False, compare=False)
     _lock_loop: object | None = field(default=None, repr=False, compare=False)

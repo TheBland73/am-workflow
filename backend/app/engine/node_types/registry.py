@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.db.base import session_scope
 from app.db.models import NodeType

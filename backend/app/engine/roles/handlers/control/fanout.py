@@ -220,7 +220,7 @@ def _worker_keys(raw: Any) -> list[str]:
     if isinstance(raw, str):
         return [part.strip() for part in raw.split(",") if part.strip()]
     if isinstance(raw, dict):
-        return [str(key) for key in raw.keys()]
+        return [str(key) for key in raw]
     keys: list[str] = []
     if isinstance(raw, (list, tuple)):
         for item in raw:

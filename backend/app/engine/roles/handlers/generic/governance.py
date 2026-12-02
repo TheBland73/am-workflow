@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.engine.roles import support
@@ -73,23 +73,23 @@ def _parse_deadline(raw: Any, run: dict) -> datetime | None:
     if re.fullmatch(r"\d+(?:\.\d+)?", text):
         created = run.get("created_at")
         try:
-            base = datetime.fromisoformat(str(created)) if created else datetime.now(timezone.utc)
+            base = datetime.fromisoformat(str(created)) if created else datetime.now(UTC)
         except ValueError:
-            base = datetime.now(timezone.utc)
+            base = datetime.now(UTC)
         if base.tzinfo is None:
-            base = base.replace(tzinfo=timezone.utc)
+            base = base.replace(tzinfo=UTC)
         return base + timedelta(seconds=float(text))
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 async def slo_guard_handler(rc: RoleContext) -> RoleResult:
     """时延守门：超时是降级信号，不是失败信号（除非策略要求停）。"""
     run = support.run_row(rc.run_id) or {}
     deadline = _parse_deadline(rc.cfg("deadline"), run)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if deadline is None:
         return RoleResult(verdict="pass", summary="未设置截止时间，跳过时延检查",
                           evidences={"deadline": None, "elapsed_s": 0.0})
@@ -100,7 +100,7 @@ async def slo_guard_handler(rc: RoleContext) -> RoleResult:
     except ValueError:
         started = now
     if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
+        started = started.replace(tzinfo=UTC)
     elapsed = (now - started).total_seconds()
     left = (deadline - now).total_seconds()
     on_exceed = str(rc.cfg("on_exceed", "degrade") or "degrade")

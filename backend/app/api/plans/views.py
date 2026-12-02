@@ -184,9 +184,7 @@ def _activity_lines(value) -> list[str]:
     """
     if value is None:
         return []
-    if isinstance(value, str):
-        items = [value]
-    elif isinstance(value, dict):
+    if isinstance(value, (str, dict)):
         items = [value]
     elif isinstance(value, (list, tuple)):
         items = list(value)

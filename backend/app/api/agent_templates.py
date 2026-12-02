@@ -41,9 +41,11 @@ def update_template(template_id: int, payload: TemplatePatch) -> dict:
             raise HTTPException(404, "角色模板不存在")
         data = payload.model_dump(exclude_unset=True, exclude_none=True)
         meta = data.pop("meta", None)
-        if "default_model_id" in data:
-            if s.get(ModelEntry, data["default_model_id"]) is None:
-                raise HTTPException(400, "指定的模型不存在")
+        if (
+            "default_model_id" in data
+            and s.get(ModelEntry, data["default_model_id"]) is None
+        ):
+            raise HTTPException(400, "指定的模型不存在")
         if meta is not None:
             row.meta_json = dict(meta)
         for key, value in data.items():

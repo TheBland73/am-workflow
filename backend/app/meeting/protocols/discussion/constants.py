@@ -48,7 +48,7 @@ _EXCHANGE_KINDS = ["claim", "challenge", "respond", "question", "answer"]
 
 _FEEDBACK_KINDS = ["user_feedback", "user_guidance", "user_intervention"]
 
-_ROUND_KINDS = _EXCHANGE_KINDS + ["exchange_summary"]
+_ROUND_KINDS = [*_EXCHANGE_KINDS, "exchange_summary"]
 
 BRIEF_INSTRUCTION = (
     "\n\n做会前准备。依据上面的想法原文与背景材料，写一份简报，并列出需要向需求方澄清的问题。"

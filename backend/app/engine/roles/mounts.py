@@ -186,7 +186,7 @@ def plan_task_set(plan_id: str, node_uid: str, role_key: str = "") -> dict[str, 
     if spec is None:
         spec = catalog.ROLES[node_role or catalog.role_for_type_key(type_key)]
     tasks = planned_tasks(plan_id, node_uid)
-    slots, issues = build_slots(spec, tasks)
+    _slots, issues = build_slots(spec, tasks)
     view = task_set_view(spec, tasks, issues)
     view["plan_id"] = plan_id
     view["node_uid"] = node_uid

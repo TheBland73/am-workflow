@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from app.engine.roles.spec import RoleContext, RoleResult
 
@@ -43,14 +43,14 @@ HANDLERS: dict[str, Handler] = {
 }
 
 __all__ = [
-    "Handler",
     "HANDLERS",
-    "checkpoint_handler",
-    "restore_handler",
-    "restore_dev_handler",
-    "compensate_handler",
+    "Handler",
     "archive_handler",
+    "checkpoint_handler",
+    "compensate_handler",
+    "memory_write_handler",
+    "restore_dev_handler",
+    "restore_handler",
     "spec_integrator_handler",
     "state_patch_handler",
-    "memory_write_handler",
 ]

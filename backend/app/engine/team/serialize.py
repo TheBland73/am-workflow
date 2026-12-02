@@ -49,10 +49,7 @@ def serialize_assignment(row: RoleAssignment, models: dict[int, dict] | None = N
 
 def serialize_team(row: TeamConfig, counts: int | dict | None = 0) -> dict:
     """团队配置 → snake_case JSON；``counts`` 可以是数字或 {team_id: 数量}。"""
-    if isinstance(counts, dict):
-        count = int(counts.get(row.id, 0))
-    else:
-        count = int(counts or 0)
+    count = int(counts.get(row.id, 0)) if isinstance(counts, dict) else int(counts or 0)
     return {
         "id": row.id,
         "name": row.name,

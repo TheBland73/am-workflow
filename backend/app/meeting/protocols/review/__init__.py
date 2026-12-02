@@ -370,7 +370,7 @@ class ReviewProtocol(ReviewSteps, MeetingProtocol):
                 "suggestion": next((issue.get("suggestion") for issue in targets
                                     if issue["id"] == str(row.get("id"))), "")})
             _update_issue(
-                mtg, str(row.get("id")), standing=keep, accepted=True if keep else False,
+                mtg, str(row.get("id")), standing=keep, accepted=bool(keep),
                 severity=normalized["severity"], category=normalized["category"],
                 disposition="主席定夺：成立" if keep else "主席定夺：否决",
                 dissent=str(row.get("dissent") or "").strip())

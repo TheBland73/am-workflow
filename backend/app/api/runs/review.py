@@ -187,4 +187,4 @@ async def rework_from_review(run_id: str, payload: ReviewReworkIn) -> dict:
     try:
         return await orchestrator.rework_review(run_id, payload.task_uids, payload.feedback)
     except GateError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc

@@ -98,7 +98,7 @@ def _ledger(points: list[dict], round_no: int, *, reasons: bool,
             levels_only: bool = False) -> str:
     lines = [f"## 决策点账本（第 {round_no} 轮开始时的状态）"]
     if not points:
-        return "\n".join(lines + ["", "（还没有决策点）"])
+        return "\n".join([*lines, "", "（还没有决策点）"])
     lines += ["", "| 编号 | 状态 | 问题 | 候选项 | 结论 |", "|---|---|---|---|---|"]
     for point in points:
         options = " / ".join(str(option) for option in (point.get("options") or []))

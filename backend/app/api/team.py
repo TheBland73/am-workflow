@@ -351,9 +351,8 @@ def apply_team(team_id: str, payload: ApplyIn) -> dict:
         raise HTTPException(400, "apply requires plan_id or run_id")
     with session_scope() as s:
         row = _team_or_404(s, team_id)
-        if run_id:
-            if s.get(Run, run_id) is None:
-                raise HTTPException(404, f"Run not found: {run_id}")
+        if run_id and s.get(Run, run_id) is None:
+            raise HTTPException(404, f"Run not found: {run_id}")
         if plan_id:
             _plan_or_404(s, plan_id)
         return team_engine.apply(s, row, plan_id=plan_id, run_id=run_id)

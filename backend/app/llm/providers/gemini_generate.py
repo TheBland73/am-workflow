@@ -1,7 +1,7 @@
 """Gemini generateContent 协议适配器（基础版：非流式请求 + 单段伪流式）。"""
 from __future__ import annotations
 
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 import httpx
 

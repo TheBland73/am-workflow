@@ -67,7 +67,7 @@ def build_user(*, brief: str, artifacts: list[tuple[str, str]] | None = None,
 def doc_output_rules(kind: str, *, min_chars: int = 600) -> str:
     base = (
         "最终回复就是工件正文：直接输出 Markdown，不要问候、不要解释你做了什么、"
-        "不要用 ```markdown 包裹整篇。正文至少 %d 字。" % min_chars
+        f"不要用 ```markdown 包裹整篇。正文至少 {min_chars} 字。"
     )
     if kind == "requirement":
         base += (

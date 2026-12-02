@@ -148,10 +148,7 @@ async def verify_handler(rc: RoleContext) -> RoleResult:
 
     total = len(results)
     failed_count = total - passed_count
-    if require_all:
-        ok = failed_count == 0 and not missing_fields
-    else:
-        ok = passed_count >= 1
+    ok = failed_count == 0 and not missing_fields if require_all else passed_count >= 1
 
     evidences = {"ac_results": results, "passed": passed_count, "failed": failed_count}
     metrics = {

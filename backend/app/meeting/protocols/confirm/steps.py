@@ -159,7 +159,7 @@ class ConfirmSteps:
              "structured": _validate_expected(indexes), "turn_round": _flow(mtg)}
             for checker in checkers])
         expected = dict(state.get("expected") or {})
-        for checker, result in zip(checkers, results):
+        for checker, result in zip(checkers, results, strict=False):
             expected[str(checker["id"])] = list(result["data"]["expected"])
         _finish_step(mtg, "expect", expected=expected)
         return advance("fidelity")
@@ -210,7 +210,7 @@ class ConfirmSteps:
         results = await speak_many(mtg, calls)
         rows: list[dict] = []
         added: list[dict] = []
-        for checker, result in zip(active, results):
+        for checker, result in zip(active, results, strict=False):
             data = result["data"]
             for item in data.get("checks") or []:
                 rows.append({"index": str(item.get("index")), "result": item.get("result"),

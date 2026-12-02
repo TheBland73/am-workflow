@@ -198,10 +198,7 @@ def _continuation_messages(messages: list[Message], partial: str) -> list[Messag
     与 response_format 同时出现。
     """
     tail = partial[-_CONTINUATION_INPUT:] if len(partial) > _CONTINUATION_INPUT else partial
-    return list(messages) + [
-        Message(role="assistant", content=tail),
-        Message(role="user", content=CONTINUE_PROMPT),
-    ]
+    return [*list(messages), Message(role="assistant", content=tail), Message(role="user", content=CONTINUE_PROMPT)]
 
 
 def _pick_richer(previous: str, candidate: str) -> tuple[str, bool]:

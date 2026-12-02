@@ -99,7 +99,7 @@ def _find_cycle(deps_map: dict[str, list[str]]) -> list[str] | None:
             if dep not in deps_map:
                 continue
             if color.get(dep) == 1:
-                return stack[position[dep]:] + [dep]
+                return [*stack[position[dep]:], dep]
             if color.get(dep, 0) == 0:
                 found = dfs(dep)
                 if found:

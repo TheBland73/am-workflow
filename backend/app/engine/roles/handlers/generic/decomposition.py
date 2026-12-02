@@ -32,7 +32,7 @@ def _detect_cycle(tasks: list[dict]) -> list[str]:
             return False
         state[node] = 1
         for dep in graph.get(node, []):
-            if dep in graph and walk(dep, path + [node]):
+            if dep in graph and walk(dep, [*path, node]):
                 return True
         state[node] = 2
         return False

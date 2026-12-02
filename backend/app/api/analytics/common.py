@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
 
@@ -41,7 +41,7 @@ def _parse_dt(raw: str, *, name: str) -> tuple[datetime, bool]:
     except ValueError:
         raise HTTPException(400, f"{name} 不是合法的 ISO 日期或时间：{raw}") from None
     if value.tzinfo is not None:
-        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+        value = value.astimezone(UTC).replace(tzinfo=None)
     return value, date_only
 
 
@@ -59,7 +59,7 @@ def _window(days: int, start: str | None, end: str | None) -> dict:
         if end_exclusive <= begin:
             raise HTTPException(400, "时间范围不合法：end 必须晚于 start")
     else:
-        today = datetime.now(timezone.utc).replace(tzinfo=None).date()
+        today = datetime.now(UTC).replace(tzinfo=None).date()
         begin = datetime.combine(today - timedelta(days=days - 1), datetime.min.time())
         end_exclusive = datetime.combine(today + timedelta(days=1), datetime.min.time())
 

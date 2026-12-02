@@ -149,14 +149,16 @@ def _sync_workflow_row(s, definition: dict) -> None:
             row.name = definition.get("name", row.name)
             row.definition_json = definition
             row.builtin_hash = target
-    elif definition_fingerprint(dict(row.definition_json or {})) == row.builtin_hash:
-        if row.builtin_hash != target:
-            row.name = definition.get("name", row.name)
-            row.definition_json = definition
-            row.builtin_hash = target
-            # 模板升级也是一次定义变更：version 记「被写入过的次数」，
-            # 不区分是界面 PUT 还是代码升级 —— 否则看不出这一版从哪来。
-            row.version = int(row.version or 1) + 1
+    elif (
+        definition_fingerprint(dict(row.definition_json or {})) == row.builtin_hash
+        and row.builtin_hash != target
+    ):
+        row.name = definition.get("name", row.name)
+        row.definition_json = definition
+        row.builtin_hash = target
+        # 模板升级也是一次定义变更：version 记「被写入过的次数」，
+        # 不区分是界面 PUT 还是代码升级 —— 否则看不出这一版从哪来。
+        row.version = int(row.version or 1) + 1
 
 
 def seed_defaults() -> None:

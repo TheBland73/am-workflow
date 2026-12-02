@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable
 
 from app.conversation.policy import ContextPolicy
 from app.engine.usage import add_attempt_usage, consume_run_budget
