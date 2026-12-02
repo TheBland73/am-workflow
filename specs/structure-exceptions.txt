@@ -11,4 +11,4 @@
 #
 # 当前阈值（pyproject.toml 的 [tool.amworkflow.structure]）：max_file_lines = 600
 
-frontend/src/pages/PlanPage.tsx | 1331 | 剩余体量是 326 行 JSX + 数据派生/effects + usePlanHandlers 的参数与解构块；29 个父层回调中的 23 个已搬进 pages/plan/use-plan-handlers.ts，connectNodes/refreshAll/scheduleValidate 与 mutation 链耦合更深，留下一批 | 2027-03-01
+frontend/src/pages/PlanPage.tsx | 1291 | 剩余体量是 326 行 JSX + 数据派生/effects + usePlanHandlers 的参数与解构块；23 个父层回调已搬进 pages/plan/use-plan-handlers.ts，11 个 mutation 在 use-plan-mutations.ts，本轮又把 10 个键工厂与 invalidate 搬进 pages/plan/query-keys.ts、refreshAll/scheduleValidate/connectNodes 搬进 pages/plan/use-plan-queries.ts（validateTimer 连 cleanup 一起走），页面上只剩装配与 state | 2027-03-01

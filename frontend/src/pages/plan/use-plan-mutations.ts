@@ -7,34 +7,19 @@
  *
  *  红线：`selectedUid` / `draft` / `sheet` / `note` / `undoStack` 这些 state 的唯一实例
  *  必须留在 PlanPage.tsx，所以这里只收 setter 与回调，不自己持有任何页面状态，
- *  也不做任何派生。`KEY`（query key 工厂）同样留在页面，按参数传进来。
+ *  也不做任何派生。`PlanKeys` / `invalidate` 直接 import 同目录的 query-keys.ts，
+ *  页面不再把它们当 props 递下来。
  */
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { NodeType, PlanEdgeKind } from "../../api/types";
 import type { Point } from "../../ui/mac/graph/plan-canvas";
+import { PlanKeys, invalidate } from "./query-keys";
 import type { SheetKind } from "./sheet";
-
-/** 页面侧的 query key 工厂：mutation 只失效这些 key，key 表本身仍由页面维护。 */
-export interface PlanKeys {
-  plan: (planId: string) => readonly unknown[];
-  plans: () => readonly unknown[];
-  phasesAll: () => readonly unknown[];
-  phases: (planId: string) => readonly unknown[];
-  nodes: (planId: string) => readonly unknown[];
-  edges: (planId: string) => readonly unknown[];
-  activityAll: () => readonly unknown[];
-  snapshots: (planId: string) => readonly unknown[];
-  nodeRole: (planId: string, nodeUid: string) => readonly unknown[];
-  taskVersions: (planId: string) => readonly unknown[];
-}
 
 export interface UsePlanMutationsOptions {
   planId: string;
-  KEY: PlanKeys;
-  /** 只失效指定 query key，不触发整体刷新。 */
-  invalidate: (...keys: ReadonlyArray<readonly unknown[]>) => void;
   /** 顶部提示条：文案是用户可见的，集中由页面维护，这里只负责调用的时机与顺序。 */
   notify: (tone: "ok" | "bad", text: string) => void;
   /** 计划相关 query 全量失效。 */
@@ -58,8 +43,6 @@ export interface UsePlanMutationsOptions {
 
 export function usePlanMutations({
   planId,
-  KEY,
-  invalidate,
   notify,
   refreshAll,
   scheduleValidate,
@@ -74,6 +57,9 @@ export function usePlanMutations({
   commitReview,
   commitAccept,
 }: UsePlanMutationsOptions) {
+  /* client 只用来做逐条失效：键表与 invalidate 都来自 query-keys.ts。 */
+  const client = useQueryClient();
+
   /* 暂停/继续：暂停在节点边界生效，运行中的那批节点会先跑完。 */
   const pauseRun = useMutation({
     mutationFn: () => api.pauseRun(overlayRunId as string),
@@ -104,7 +90,7 @@ export function usePlanMutations({
       api.addPlanEdge(planId, { from_node: edge.from, to_node: edge.to, kind: edge.kind }),
     onSuccess: (_result, edge) => {
       notify("ok", `已建立 ${edge.kind.toUpperCase()} 连线 ${edge.from} → ${edge.to}`);
-      invalidate(KEY.edges(planId));
+      invalidate(client, PlanKeys.edges(planId));
       refreshAll();
       scheduleValidate();
     },
@@ -119,7 +105,7 @@ export function usePlanMutations({
     onSuccess: (_saved, vars) => {
       const type = nodeTypes.find((item) => item.type_key === vars.typeKey);
       notify("ok", `节点类型已切到 ${type?.name ?? vars.typeKey}`);
-      invalidate(KEY.nodes(planId), KEY.nodeRole(planId, vars.nodeUid));
+      invalidate(client, PlanKeys.nodes(planId), PlanKeys.nodeRole(planId, vars.nodeUid));
       refreshAll();
       scheduleValidate();
     },
@@ -143,7 +129,7 @@ export function usePlanMutations({
     mutationFn: () => api.compilePlan(planId, { force: true }),
     onSuccess: (result) => {
       notify("ok", `已编译图 · ${result.nodes} 个节点 / ${result.edges} 条边`);
-      invalidate(KEY.nodes(planId), KEY.edges(planId), KEY.plan(planId));
+      invalidate(client, PlanKeys.nodes(planId), PlanKeys.edges(planId), PlanKeys.plan(planId));
     },
     onError: (error: Error) => notify("bad", `编译失败：${error.message}`),
   });
@@ -152,7 +138,7 @@ export function usePlanMutations({
     mutationFn: () => api.cancelPlan(planId),
     onSuccess: () => {
       notify("ok", "已取消生成");
-      invalidate(KEY.plan(planId));
+      invalidate(client, PlanKeys.plan(planId));
     },
     onError: (error: Error) => notify("bad", error.message),
   });

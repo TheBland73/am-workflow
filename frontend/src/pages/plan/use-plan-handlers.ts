@@ -7,8 +7,8 @@
  *  红线（与 use-plan-mutations 同一套）：
  *  - `selectedUid` / `draft` / `sheet` / `note` / `locked` / `undoStack` / timer ref
  *    的唯一实例仍在 PlanPage.tsx，这里只收 setter、当前值与回调；
- *  - `KEY` / `invalidate` / `notify` / `refreshAll` / `scheduleValidate` 由父层注入，
- *    失效词汇与提示条文案不搬家；
+ *  - `notify` / `refreshAll` / `scheduleValidate` 由父层注入，提示条文案不搬家；
+ *    `PlanKeys` / `invalidate` 直接 import 同目录的 query-keys.ts；
  *  - `subscribePlan`、`flushGenText`、undo 的 keydown 监听仍留在父层。
  */
 
@@ -28,10 +28,10 @@ import { type NodeEditPatch, type Point } from "../../ui/mac/graph/plan-canvas";
 import { stageKeyOf } from "../../ui/mac/graph/stage-view";
 import { clamp, writeSize } from "../../ui/mac/split";
 import { withLayoutStamp } from "./format";
+import { PlanKeys, invalidate } from "./query-keys";
 import type { SheetKind } from "./sheet";
 import { type Draft, draftOf } from "./version";
 import type { UndoEntry } from "./use-undo";
-import type { PlanKeys } from "./use-plan-mutations";
 
 export interface UsePlanHandlersOptions {
   planId: string;
@@ -50,9 +50,6 @@ export interface UsePlanHandlersOptions {
   planNodes: PlanNode[];
   taskFingerprint: string;
   client: QueryClient;
-  /** 页面维护的 query key 工厂，hook 只读不建。 */
-  KEY: PlanKeys;
-  invalidate: (...keys: ReadonlyArray<readonly unknown[]>) => void;
   /** 顶部提示条：文案与 timer 都归父层，这里只决定何时提示。 */
   notify: (tone: "ok" | "bad", text: string) => void;
   refreshAll: () => void;
@@ -99,8 +96,6 @@ export function usePlanHandlers({
   planNodes,
   taskFingerprint,
   client,
-  KEY,
-  invalidate,
   notify,
   refreshAll,
   scheduleValidate,
@@ -250,13 +245,13 @@ export function usePlanHandlers({
           for (const item of depRemoved) await api.addPlanDep(planId, item.source, item.target);
         },
       });
-      invalidate(KEY.edges(planId));
+      invalidate(client, PlanKeys.edges(planId));
       refreshAll();
       scheduleValidate();
     } catch (error) {
       if (before) client.setQueryData(cacheKey, before);
       notify("bad", `删除连线失败：${(error as Error).message}`);
-      invalidate(KEY.edges(planId));
+      invalidate(client, PlanKeys.edges(planId));
     }
   }
 
@@ -308,7 +303,7 @@ export function usePlanHandlers({
               .then(() => undefined),
         });
       }
-      invalidate(KEY.nodes(planId), KEY.plan(planId), KEY.phases(planId));
+      invalidate(client, PlanKeys.nodes(planId), PlanKeys.plan(planId), PlanKeys.phases(planId));
       scheduleValidate();
     } catch (error) {
       if (before) client.setQueryData(cacheKey, before);
@@ -396,7 +391,7 @@ export function usePlanHandlers({
       );
       refreshAll();
       /* 版本变了，浮层里那份历史也就旧了 */
-      invalidate(KEY.taskVersions(planId));
+      invalidate(client, PlanKeys.taskVersions(planId));
       scheduleValidate();
     } catch (error) {
       notify("bad", (error as Error).message);
