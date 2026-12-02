@@ -96,3 +96,24 @@ jobs:
       - name: 构建
         working-directory: frontend
         run: npm run build
+
+  # 三条便宜守卫：只读、不跑用例（collect-only），几十秒内结束。
+  # 分别锁住「对外路径/方法」「测试数量」「CSS 前缀」，防止契约漂移与删测试换绿。
+  guards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # openapi 快照要 import app，test 计数要 collect pytest，故装 backend 依赖。
+      - name: 安装
+        run: |
+          python -m pip install -U pip
+          python -m pip install -r backend/requirements.txt pytest pytest-asyncio
+      - name: OpenAPI 路径快照
+        run: python tools/openapi_snapshot.py --check
+      - name: 用例计数
+        run: python tools/test_count_guard.py
+      - name: CSS 前缀
+        run: python tools/css_prefix_guard.py --strict
