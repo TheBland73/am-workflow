@@ -150,16 +150,73 @@ class LegacyHarness:
         )
 
     async def resume(self, run_id: str, decision: GateDecision) -> None:
-        raise HarnessError(
-            "LegacyHarness.resume 尚未接管：门的审批目前仍在 "
-            "backend/app/engine/gates.py。这是 P4 的收口点，"
-            "迁移前请继续走既有 /gates 路由。"
-        )
+        """把人工裁决交给旧内核的门流程（``Orchestrator.decide_gate``）。
+
+        只做三件事：校验门属于这个 run、把 ``GateDecision`` 翻成旧内核的关键字参数、
+        把旧内核的 ``GateError`` 翻译成 ``HarnessError``。裁决之后的重排、级联重置、
+        ``gate_decided`` 事件都由旧内核自己做完——契约约束 3 说的是
+        ``resume`` 不承担重算，不是"resume 什么都不做"。
+        """
+        orch = self._load_orchestrator()
+        gates = importlib.import_module("app.engine.gates")
+        gate = gates.get_gate(decision.gate_id)
+        if gate is None:
+            raise HarnessError(f"门不存在：gate_id={decision.gate_id}")
+        if gate.get("run_id") != run_id:
+            raise HarnessError(
+                f"门 {decision.gate_id} 属于 run {gate.get('run_id')}，"
+                f"与调用方给的 {run_id} 不一致"
+            )
+
+        if decision.edited_body and not decision.artifact_kind:
+            raise HarnessError(
+                "edited_body 必须同时给 artifact_kind：旧内核按 kind 找版本链，"
+                "只给正文无法决定写成哪个工件"
+            )
+
+        action = decision.action
+        if action == "edit_and_approve":
+            # 旧内核用「approve + artifact_body/artifact_kind」表达"改完再通过"
+            action = "approve"
+        elif action == "delegate":
+            # 委托是 API 层的编排（写 checkpoint_decided、改 decided_by、再 kick），
+            # 不属于门的裁决语义；交给调用方走 /gates/{id}/delegate。
+            raise HarnessError("delegate 不是门的裁决语义，请走 POST /api/gates/{id}/delegate")
+
+        try:
+            await orch.orchestrator.decide_gate(
+                gate_id=decision.gate_id,
+                action=action,
+                feedback=decision.feedback,
+                target_node=decision.target_node,
+                # 谁按的：契约里没有 actor 字段，用 harness 前缀标清来源，
+                # 免得审计链上把它误记成"人在 UI 上点的"。
+                decided_by="harness",
+                artifact_body=decision.edited_body,
+                artifact_kind=decision.artifact_kind,
+            )
+        except Exception as exc:  # 旧内核的 GateError 不在此进程可见（backend 不是本包的依赖）
+            raise HarnessError(f"门裁决失败：{type(exc).__name__}: {exc}") from exc
+
+    def _load_orchestrator(self) -> Any:
+        """按需取旧内核的 orchestrator 模块；每次都重新 import，测试打桩才看得见。"""
+        self._load()
+        orch = importlib.import_module("app.engine.orchestrator")
+        if getattr(orch, "orchestrator", None) is None:
+            raise HarnessError("app.engine.orchestrator 里没有 orchestrator 单例")
+        return orch
 
     async def recover(self, run_id: str | None = None) -> RecoveryReport:
+        """不委托：启动恢复由 ``backend/app/main.py`` 的 lifespan 做一次。
+
+        原因是不重复写——``Orchestrator.recover()`` 会把 running 的 attempt 判失败、
+        把 running 的节点打回 pending。若 harness 在服务运行中再调一次，会把**正在跑**
+        的尝试误判成"进程重启遗留"。所以这里只报事实，不做事。
+        """
         return RecoveryReport(
             notes=(
-                "恢复由 backend/app/main.py 启动流程执行（recover()），"
-                "LegacyHarness 不重复实现，避免双写。",
+                "恢复由 backend/app/main.py 启动流程执行（lifespan 里的 orchestrator.recover()），"
+                "LegacyHarness.resume 接管的是门的裁决，不承担恢复。",
+                f"调用参数 run_id={run_id!r}：旧内核的恢复是全局扫描，不支持单 run 粒度。",
             )
         )
