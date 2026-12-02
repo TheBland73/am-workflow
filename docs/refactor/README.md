@@ -52,14 +52,14 @@ docs/{adr,architecture,guides,refactor}                 见 docs/README.md
 | **P3 文档即事实源** | `artifacts/store.py` 收口为唯一写者 `DocStore`，实现 `DocOp`；`task.md` 可全量重建 | 重建 diff = 0；前端改图只发命令不改正文 | 未开始（ADR 0003 待写） |
 | **P4 抽 use-case** | `api/*` 里的业务下沉到 `domains/*/service.py`；路由变成薄层 | 每个路由函数 ≤ 60 行；OpenAPI 快照比对无差异 | 未开始 |
 | **P5 换芯** | 接入 `LangGraphHarness`（当前是抛错的占位） | ADR 0002 的三项前置齐备 + 3 条黄金用例全绿 | 未开始 |
-| **P6 前端收口** | `api/types.ts` 由 `specs/openapi` 生成；`PlanPage` 按功能拆包 | 前端单文件 ≤ 600 行（`PlanPage` 走例外表）；`types.ts` 出现"禁止手改"头注释 | **基本完成**：`api/types.ts` 1472 → `types/` 11 文件（最大 `run.ts` 365）、`api/client.ts` 627 → `client/` 12 文件（最大 `plans.ts` 152）、`graph/plan-canvas.tsx` 1428 → **530** + `graph/canvas/` 6 文件、`PlanPage.tsx` 3493 → 1790 → **1331** + `pages/plan/` 21 文件（新 `use-plan-handlers.ts`）、全部 8 个 `*.css` 超限文件改成"入口 + 分片"（最大分片 578 行）；`PlanPage` 剩余体量构成见 [02-执行方案.md](02-执行方案.md) §3.1 |
+| **P6 前端收口** | `api/types.ts` 由 `specs/openapi` 生成；`PlanPage` 按功能拆包 | 前端单文件 ≤ 600 行（`PlanPage` 走例外表）；`types.ts` 出现"禁止手改"头注释 | **基本完成**：`api/types.ts` 1472 → `types/` 11 文件（最大 `run.ts` 365）、`api/client.ts` 627 → `client/` 12 文件（最大 `plans.ts` 152）、`graph/plan-canvas.tsx` 1428 → **530** + `graph/canvas/` 6 文件、`PlanPage.tsx` 3493 → 1790 → **1291** + `pages/plan/` 26 文件（新 `query-keys.ts`、`use-plan-queries.ts`）、全部 8 个 `*.css` 超限文件改成"入口 + 分片"（最大分片 578 行）；`PlanPage` 剩余体量构成见 [02-执行方案.md](02-执行方案.md) §3.1 |
 
 阶段之间不是流水线：P1 与 P3 可并行，因为它们碰的文件不重叠。**P5 必须在最后**，理由见 ADR 0002 的"接 LangGraph 之前必须满足"。
 
 ## 5. 现状度量（基线 `1d7ffa2`）
 
 - 结构审计：**0 项失败 / 1 项警告 / 3 项通过**，且 CI 的 `structure` job 已是 `--strict`（硬门）。通过的三项是"顶层目录数"（8 个入库目录）、"无垃圾桶目录"、"无膨胀 util"。
-- 唯一告警是一条**显式例外**：`frontend/src/pages/PlanPage.tsx` 1331 行（上限 1331，2027-03-01 前复核），登记在 `specs/structure-exceptions.txt`；超上限或过期都会变成 FAIL。其余全部清零：后端 20 个超限文件、样式层 8 个、API 层 2 个、页面 8 个（`ProvidersPage` 1655 → 565、`GroupPage` 1624 → 598、`RunPage` 1311 → 546、`plan-canvas.tsx` 1428 → 530 等，见 [02-执行方案.md](02-执行方案.md) §3）。
+- 唯一告警是一条**显式例外**：`frontend/src/pages/PlanPage.tsx` 1291 行（上限 1291，2027-03-01 前复核），登记在 `specs/structure-exceptions.txt`；超上限或过期都会变成 FAIL。其余全部清零：后端 20 个超限文件、样式层 8 个、API 层 2 个、页面 8 个（`ProvidersPage` 1655 → 565、`GroupPage` 1624 → 598、`RunPage` 1311 → 546、`plan-canvas.tsx` 1428 → 530 等，见 [02-执行方案.md](02-执行方案.md) §3）。
 - 代码量：后端 248 个 py（含 65 个测试文件）、前端 142 个 ts/tsx、模板 2 份。
 - 测试：881 passed / 0 failed / 约 5 分。5 个基线自带的失败已于 `eb257cb` 修掉（4 个 `tests/test_analytics.py` 的契约断言补 `paused`、1 个 `tests/test_plan_compile.py:311` 是 `_GRAPH_LOCKED` 常量漏了 `committed` 的真回归）。
 - 三条守卫已在 CI：OpenAPI 快照（`specs/openapi.json`，112 path）、用例计数（≥ 881）、CSS 前缀白名单（10 个前缀）。

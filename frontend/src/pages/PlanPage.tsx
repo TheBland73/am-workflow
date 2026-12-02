@@ -45,6 +45,8 @@ import { useUndo } from "./plan/use-undo";
 import { useTeamAssign } from "./plan/use-team-assign";
 import { usePlanMutations } from "./plan/use-plan-mutations";
 import { usePlanHandlers } from "./plan/use-plan-handlers";
+import { PlanKeys, invalidate } from "./plan/query-keys";
+import { usePlanRefresh } from "./plan/use-plan-queries";
 /* 团队面板排在 plan/* 之后引入：它带来的 team.css 要落在节点选择器/角色面板之后。 */
 import { PlanTeamPanel } from "../ui/mac/team/plan-team-panel";
 /* 页面样式放在最后引入：CSS 产物按模块首次求值顺序拼接，本页的 plan.css /
@@ -70,26 +72,8 @@ export default function PlanPage() {
 
   /* ---------- 缓存键 / 失效 ---------- */
 
-  /* 失效键表：键只在这里拼一次，各 mutation 只挑自己要失效的那几条。
-     前缀键与精确键各给一个工厂（名字带 All 的是前缀），手抄才是粒度写串的来源。 */
-  const KEY = {
-    plan: (id: string) => ["plan", id] as const,
-    plans: () => ["plans"] as const,
-    /* ["plan-phases"] 扫所有计划的前缀，["plan-phases", id] 只扫本计划 */
-    phasesAll: () => ["plan-phases"] as const,
-    phases: (id: string) => ["plan-phases", id] as const,
-    nodes: (id: string) => ["plan-nodes", id] as const,
-    edges: (id: string) => ["plan-edges", id] as const,
-    activityAll: () => ["plan-activity"] as const,
-    snapshots: (id: string) => ["plan-snapshots", id] as const,
-    nodeRole: (id: string, nodeUid: string) => ["plan-node-role", id, nodeUid] as const,
-    taskVersions: (id: string) => ["task-versions", id] as const,
-  };
-
-  /* 逐条失效：入参顺序即发送顺序，全 void，不串行等 Promise。 */
-  function invalidate(...keys: ReadonlyArray<readonly unknown[]>) {
-    for (const queryKey of keys) void client.invalidateQueries({ queryKey });
-  }
+  /* 键表与 invalidate 都在 ./plan/query-keys.ts：mutation / handlers 两个子 hook
+     直接 import 同一份词汇表，页面不再把它当 props 往下递。 */
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   /* 运行态点开的那张卡：检视抽屉跟着它走，跟结构编辑的选中态分开存 */
@@ -122,7 +106,6 @@ export default function PlanPage() {
   /* 团队条的选项浮层：开合只影响这一行，关掉即还原，不参与页面上其他浮层的状态。 */
 
   const noteTimer = useRef<number | null>(null);
-  const validateTimer = useRef<number | null>(null);
   const streamRef = useRef<HTMLPreElement | null>(null);
   /* 生成流正文先攒在 ref，再按帧并进 state：每个 token 直接 setState 都要把
      已经收到的全文重拼一遍，长度线性增长时总拷贝量是平方级的，长篇输出会把
@@ -728,7 +711,7 @@ export default function PlanPage() {
     disabled: readOnly,
     onApplied: (entry) => {
       notify("ok", `已撤销：${entry.label}`);
-      invalidate(KEY.edges(planId), KEY.nodes(planId));
+      invalidate(client, PlanKeys.edges(planId), PlanKeys.nodes(planId));
       refreshAll();
       scheduleValidate();
     },
@@ -737,19 +720,9 @@ export default function PlanPage() {
   });
   const pushUndo = undo.record;
 
-  /* 画布上把 A 的把手拖到 B：节点 uid 去掉 node: 前缀再落库，
-     同一对节点已经有线就不重复建（后端会回 409）。 */
-  function connectNodes(from: string, to: string) {
-    if (readOnly || from === to) return;
-    const fromNode = from.startsWith("node:") ? from.slice(5) : from;
-    const toNode = to.startsWith("node:") ? to.slice(5) : to;
-    const exists = graphEdges.some((edge) => edge.from === from && edge.to === to);
-    if (exists) {
-      notify("bad", `${fromNode} → ${toNode} 已经有连线了`);
-      return;
-    }
-    connectEdge.mutate({ from: fromNode, to: toNode, kind: "flow" });
-  }
+  /* 画布连线的查重与转调在 pages/plan/use-plan-queries.ts 的 connectNodes 里：
+     那里的 hook 同时管着 refreshAll / scheduleValidate，三件事共用同一条刷新链，
+     所以它们一起搬过去，页面只留 pushUndo 与撤销栈。 */
 
   const activityItems = activityQuery.data?.items ?? [];
   const snapshotRows = snapshotsQuery.data?.items ?? [];
@@ -798,15 +771,15 @@ export default function PlanPage() {
       void api
         .compilePlan(planId, { force: true })
         .then(() => {
-          invalidate(KEY.nodes(planId), KEY.edges(planId));
+          invalidate(client, PlanKeys.nodes(planId), PlanKeys.edges(planId));
         })
         .catch(() => undefined);
-      invalidate(KEY.plan(planId), KEY.plans());
+      invalidate(client, PlanKeys.plan(planId), PlanKeys.plans());
       return;
     }
     resetGenText();
     setNote({ tone: "bad", text: "生成失败，查看计划错误信息" });
-    invalidate(KEY.plan(planId));
+    invalidate(client, PlanKeys.plan(planId));
   }), [planId, client, flushGenText, resetGenText]);
 
   useEffect(() => {
@@ -820,36 +793,27 @@ export default function PlanPage() {
 
   useEffect(() => () => {
     if (noteTimer.current) window.clearTimeout(noteTimer.current);
-    if (validateTimer.current) window.clearTimeout(validateTimer.current);
+    /* 校验防抖的 timer 归 use-plan-refresh 自己清（见 pages/plan/use-plan-queries.ts）。 */
     /* 离场时撤掉未提交的帧，否则回调落在已卸载组件上。 */
     if (genFlushRef.current !== null) window.cancelAnimationFrame(genFlushRef.current);
   }, []);
 
+  /* ---------- 刷新链 ---------- */
+
+  /* 全量失效 / 防抖校验 / 画布连线三件事共用一条链，一起搬进 use-plan-refresh：
+     连 `validateTimer` 的清理也跟着搬过去，父层那个卸载 effect 不必再管它。
+     getConnectEdge 传 getter 而不是 mutation 实例——usePlanMutations 反过来要本
+     hook 的 refreshAll / scheduleValidate，直接互指会在创建顺序上成环；连线是
+     事件回调，取值时 mutation 早已就绪，行为与直接引用一致。 */
+  const { refreshAll, scheduleValidate, connectNodes } = usePlanRefresh({
+    planId,
+    readOnly,
+    graphEdges,
+    notify,
+    getConnectEdge: () => connectEdge,
+  });
+
   /* ---------- mutations ---------- */
-
-  function refreshAll() {
-    invalidate(
-      KEY.plan(planId),
-      KEY.phasesAll(),
-      KEY.nodes(planId),
-      KEY.activityAll(),
-      KEY.snapshots(planId),
-      KEY.edges(planId),
-      KEY.plans(),
-    );
-  }
-
-  function scheduleValidate() {
-    if (validateTimer.current) window.clearTimeout(validateTimer.current);
-    validateTimer.current = window.setTimeout(async () => {
-      try {
-        await api.validatePlan(planId);
-        invalidate(KEY.plan(planId), KEY.phasesAll(), KEY.activityAll());
-      } catch (error) {
-        notify("bad", (error as Error).message);
-      }
-    }, 400);
-  }
 
   /* 11 个写操作（暂停/继续、布局、连线、换类型、生成/编译/取消/归档/回滚/提交）都在这个 hook 里：
      提示文案与失效顺序集中在那一边维护，页面只把 state setter 和刷新回调递进去。
@@ -868,8 +832,6 @@ export default function PlanPage() {
     commit,
   } = usePlanMutations({
     planId,
-    KEY,
-    invalidate,
     notify,
     refreshAll,
     scheduleValidate,
@@ -887,8 +849,8 @@ export default function PlanPage() {
 
   /* 页面级事件编排（画布 / 抽屉 / 选中 / 任务编辑）都在这个 hook 里：
      它只收当前 render 的派生值、setter 和父层回调，不持有 state / ref，
-     也不订阅任何东西；KEY / invalidate / notify / refreshAll / scheduleValidate
-     仍由这里注入，失效词汇与提示条文案不搬家。 */
+     也不订阅任何东西；notify / refreshAll / scheduleValidate 仍由这里注入，
+     提示条文案不搬家，失效词汇（PlanKeys / invalidate）由两侧子 hook 自己 import。 */
   const {
     addNode,
     removeGraphEdge,
@@ -929,8 +891,6 @@ export default function PlanPage() {
     planNodes,
     taskFingerprint,
     client,
-    KEY,
-    invalidate,
     notify,
     refreshAll,
     scheduleValidate,
