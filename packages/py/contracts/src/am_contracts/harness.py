@@ -143,6 +143,9 @@ class GateDecision:
     feedback: str | None = None
     target_node: str | None = None
     edited_body: str | None = None
+    # 「改完再通过」要把正文写成哪个工件：旧内核按 kind 找版本链，
+    # 所以必须和 edited_body 一起给；只给正文不给 kind 无法落盘。
+    artifact_kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
