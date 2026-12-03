@@ -14,6 +14,8 @@ from app.db.models import (
     new_run_id,
 )
 from app.engine import plan_compile, task_versions
+from app.engine.doc_read import role_of
+from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.planner import extract_sections
 
 from .common import (
@@ -22,20 +24,24 @@ from .common import (
 
 
 def _run_task_rows(s, run_id: str) -> list[dict]:
-    """把组会 taskgraph 节点落下的 Task 行拍成纯 dict（出 session 块再用）。"""
+    """把任务行拍成纯 dict（出 session 块再用），**文档优先**。
+
+    值以 ``task.md`` 为准：组会之后人可能在文档里改了验收标准或依赖，直接读库行会把
+    旧值编译进新计划。库行只补执行态（``node_key``）与文档还没收编的行。
+    """
     rows = (s.query(Task).filter(Task.run_id == run_id)
             .order_by(Task.wave.asc(), Task.id.asc()).all())
     return [
         {
-            "task_uid": row.task_uid,
-            "title": row.title,
-            "deps": [str(item) for item in (row.deps_json or [])],
-            "design_section": row.design_section or "",
-            "acceptance": list(row.test_cases_json or []),
-            "role_key": str((row.assignee_json or {}).get("role") or "dev"),
-            "node_key": row.node_key or "dev",
+            "task_uid": str(row["task_uid"]),
+            "title": str(row["title"]),
+            "deps": [str(item) for item in (row["deps"] or [])],
+            "design_section": row["design_section"] or "",
+            "acceptance": list(row["test_cases"] or []),
+            "role_key": role_of(row["assignee"]),
+            "node_key": str(row["node_key"] or "dev"),
         }
-        for row in rows
+        for row in doc_task_rows(run_id, rows)
     ]
 
 
