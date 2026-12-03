@@ -150,12 +150,12 @@ def line_count(path: Path) -> int:
         return 0
 
 
-_STATUS = re.compile(r"^状态：(现行|草稿|已废弃)\s*[｜|]\s*校准基线：`?[0-9a-f]{7,40}`?")
+_STATUS = re.compile(r"^状态：(现行|草稿|待办|已完成|已废弃)\s*[｜|]\s*校准基线：`?[0-9a-f]{7,40}`?")
 
 
 def check_header(path: Path, lines: list[str]) -> list[str]:
     """规范第 1 条：每份文档在第一个二级标题之前必须写明状态与校准基线。"""
-    problem = "缺少状态行：应在首个 `## ` 之前写 `状态：现行 ｜ 校准基线：<短 sha>`"
+    problem = "缺少状态行：应在首个 `## ` 之前写 `状态：现行 ｜ 校准基线：<短 sha>`（可选值：现行/草稿/待办/已完成/已废弃）"
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("## "):
