@@ -1,15 +1,22 @@
-"""task.md 的唯一写者内核（ADR 0003）：七个 patch 操作 + 解析 + 渲染 + 逆操作。
+"""task.md 的唯一写者内核（ADR 0003）：八个 patch 操作 + 逆操作。
 
 纯函数层：进去 ``str`` 出来 ``str``，不碰数据库、文件系统与 run 目录，落盘全部交给
 doc_store_file；先做纯函数是因为"文档只由 patch 生成"这条约束只能靠穷举单测守住，
 而穷举要求每次只喂一段字符串。
 文档形态与 :func:`app.engine.tasks.parse_tasks` 一致::
 
-    - [ ] 实现接口 <!-- id: T1; deps: ; design-section: 2; test-cases: TC-01; assignee: dev -->
+    - [ ] 实现接口 <!-- id: T1; deps: ; design-section: 2; test-cases: TC-01;
+          assignee: dev; wave: 0; status: pending; node-key: dev -->
+
+``SetStatus`` 是执行态写回的那一个：它把 ``running`` / ``failed`` 这类勾选框画不出来的状态
+写进 meta 的 ``status:``，同时让勾选框跟 ``done`` 对齐；``AddTask`` 一次写全八列，新行不需要
+后续补列。
 
 任务行之外（标题、说明、空行、换行风格）都是不透明文本。无损靠三件事：行模型（行内容 + 主换行 +
 末尾布尔，CRLF 进 CRLF 出）、切片免疫（只替换要改的切片，其余字符一个不变）、解析器复用（语义一律
-取自 ``parse_tasks``，本模块只用一条单行正则定位行号，对不上即报 format_mismatch，绝不带病改写）。
+取自 ``parse_tasks``，行定位只用一条单行正则，对不上即报 format_mismatch，绝不带病改写）。
+行模型与行定位在 :mod:`app.engine.doc_lines`：本模块顶到 600 行门禁后按 P2 惯例把它拆了出去，
+这里只剩操作与内容指纹。
 已知边界：原文档没有 ``deps:`` / ``test-cases:`` 键时，加过再撤销只清空值、不删键；任务行须独占一行。
 """
 from __future__ import annotations
@@ -20,10 +27,29 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Protocol
 
-from app.engine.tasks import parse_tasks
+from app.engine.doc_lines import (
+    _TASK_LINE_RE,
+    DocPatchError,
+    Task,
+    _insert_at,
+    _Lines,
+    _load,
+    _meta_dict,
+    _parse,
+    _pick,
+)
+from app.engine.doc_lines import (
+    parse as parse,
+)
+from app.engine.tasks import parse_tasks as parse_tasks
 
-#: 没有 ``design-section`` 的任务归到这个段键下。
-UNSECTIONED = "（未分节）"
+#: ``SetStatus`` / ``AddTask`` 允许写入的状态取值。不另造词表：``pending`` / ``done`` 是
+#: ``tasks.parse_tasks`` 从勾选框与 meta 读出的两种，其余六种是引擎已经在写的执行态
+#: （``doc_read`` 原先的"库值优先"分支列的就是它们，``runners`` / ``node_actions`` 落库也用这些）。
+TASK_STATUSES = (
+    "pending", "running", "done", "failed", "skipped",
+    "waiting_human", "blocked", "cancelled",
+)
 
 
 def content_hash(data: str | bytes) -> str:
@@ -32,18 +58,10 @@ def content_hash(data: str | bytes) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
-class DocPatchError(ValueError):
-    """patch 不合法。``message`` 给人看，``reason`` 给程序判定。"""
-
-    def __init__(self, message: str, *, reason: str) -> None:
-        super().__init__(message)
-        self.reason = reason
-
-
 class DocOp(Protocol):
     """patch 操作的形状（与 ``am_contracts.documents.DocOp`` 同名，输入是文档正文）。
 
-    ``inverse`` 给撤销这一步的操作；七个操作目前全部可逆，故恒不为 ``None``（"不可逆"只留状态位）。
+    ``inverse`` 给撤销这一步的操作；八个操作目前全部可逆，故恒不为 ``None``（"不可逆"只留状态位）。
     """
 
     name: str
@@ -55,144 +73,12 @@ class DocOp(Protocol):
     def inverse(self, text: str) -> DocOp | None: ...
 
 
-# 单行定位：语义同 tasks.TASK_LINE，但不允许跨行（跨行在 _parse 里报 format_mismatch）。
-_TASK_LINE_RE = re.compile(
-    r"^\s*-\s*\[(?P<mark>[ xX])\]\s+(?P<title>.+?)\s*<!--\s*(?P<meta>.+?)\s*-->\s*$"
-)
 # 标题里的序号前缀：``3 ``、``3.1 ``、``(3)``、``第三章``——改标题时保留。
 _ORDINAL_PREFIX = re.compile(
     r"^([0-9]+(?:\.[0-9]+)*[.、)．]?[ \t\u3000]+"
     r"|[（(][0-9]+(?:\.[0-9]+)*[)）][ \t\u3000]*"
     r"|第[0-9一二三四五六七八九十百零〇]+[章节步][ \t\u3000]*)"
 )
-_EOL_RE = re.compile(r"(\r\n|\n|\r)")  # 带捕获组：re.split 才会把分隔符留在结果里
-
-
-@dataclass(frozen=True, slots=True)
-class Task:
-    """一条任务行的只读视图。prefix/body/meta/tail 是原始切片。"""
-
-    index: int
-    line_no: int
-    uid: str
-    title: str
-    section: str | None
-    deps: tuple[str, ...]
-    acceptance: tuple[str, ...]
-    checkbox: str
-    prefix: str
-    body: str
-    meta: str
-    tail: str
-
-    @property
-    def section_key(self) -> str:
-        return self.section or UNSECTIONED
-
-    def render(self, *, title: str | None = None, meta: str | None = None) -> str:
-        """按切片重新拼出这一行；不传参就是原样（逐字节等于原行）。"""
-        head = self.prefix + (self.title if title is None else title) + self.body
-        return head + (self.meta if meta is None else meta) + self.tail
-
-
-@dataclass(slots=True)
-class _Lines:
-    """行模型：只存行内容，换行由 ``eol`` 统一给，末尾换行单独记一个布尔。"""
-
-    contents: list[str]
-    eol: str
-    trailing: bool
-
-    @classmethod
-    def from_text(cls, text: str) -> _Lines:
-        if not text:
-            return cls([], "\n", False)
-        contents = _EOL_RE.split(text)[0::2]
-        trailing = text.endswith(("\n", "\r"))
-        crlf = text.count("\r\n")
-        counts = (("\r\n", crlf), ("\n", text.count("\n") - crlf), ("\r", text.count("\r") - crlf))
-        best = max(count for _, count in counts)
-        eol = next((item for item, count in counts if count and count == best), "\n")
-        return cls(contents[:-1] if trailing else contents, eol, trailing)
-
-    def render(self) -> str:
-        if not self.contents:
-            return ""
-        body = self.eol.join(self.contents)
-        return body + self.eol if self.trailing else body
-
-
-def _meta_dict(raw: str) -> dict[str, str]:
-    """与 ``parse_tasks`` 内部的 meta 解析完全一致（``;`` 分隔、每段 ``key: value``）。"""
-    meta: dict[str, str] = {}
-    for part in raw.split(";"):
-        if ":" not in part:
-            continue
-        key, value = part.split(":", 1)
-        meta[key.strip().lower()] = value.strip()
-    return meta
-
-
-def _parse(lines: _Lines) -> list[Task]:
-    rows: list[tuple[int, re.Match[str]]] = []
-    for line_no, content in enumerate(lines.contents):
-        match = _TASK_LINE_RE.match(content)
-        if match is not None:
-            rows.append((line_no, match))
-    if not rows:
-        return []
-    canonical = parse_tasks(lines.render())
-    if len(canonical) != len(rows):
-        raise DocPatchError("task.md 里有跨行的任务行（必须独占一行），无法定位改写位置", reason="format_mismatch")
-    tasks: list[Task] = []
-    for position, (line_no, match) in enumerate(rows):
-        item = canonical[position]
-        uid = _meta_dict(match.group("meta")).get("id") or f"T{position + 1}"
-        title = match.group("title").strip()
-        if item["task_uid"] != uid or item["title"] != title:
-            raise DocPatchError(
-                f"第 {line_no + 1} 行的任务（{title}）解析结果与 parse_tasks 不一致", reason="format_mismatch"
-            )
-        tasks.append(Task(
-            index=position, line_no=line_no, uid=uid, title=title,
-            section=item["design_section"], deps=tuple(item["deps"]),
-            acceptance=tuple(item["test_cases"]), checkbox=match.group("mark"),
-            prefix=match.string[: match.start("title")],
-            body=match.string[match.end("title") : match.start("meta")],
-            meta=match.group("meta"), tail=match.string[match.end("meta") :],
-        ))
-    return tasks
-
-
-def parse(text: str) -> list[Task]:
-    """解析出所有任务行（语义来自 ``parse_tasks``，另带行号与原始切片）。"""
-    return _parse(_Lines.from_text(text))
-
-
-def _load(text: str) -> tuple[_Lines, list[Task]]:
-    lines = _Lines.from_text(text)
-    return lines, _parse(lines)
-
-
-def _pick(tasks: Sequence[Task], index: object, *, op: str) -> Task:
-    if isinstance(index, bool) or not isinstance(index, int):
-        raise DocPatchError(f"{op} 的任务序号必须是整数，收到 {index!r}", reason="index_not_int")
-    if 0 <= index < len(tasks):
-        return tasks[index]
-    span = f"0..{len(tasks) - 1}" if tasks else "（文档里还没有任务行）"
-    raise DocPatchError(
-        f"{op} 的任务序号 {index} 越界：当前共 {len(tasks)} 条任务，有效范围 {span}", reason="index_out_of_range"
-    )
-
-
-def _insert_at(lines: _Lines, tasks: Sequence[Task], index: int, content: str) -> None:
-    """把一行插到"第 index 条任务"的位置；``index == len(tasks)`` 时接在最后一条任务后面。"""
-    if index < len(tasks):
-        lines.contents.insert(tasks[index].line_no, content)
-    elif tasks:
-        lines.contents.insert(tasks[-1].line_no + 1, content)
-    else:
-        lines.contents.append(content)
 
 
 def _meta_span(meta: str, key: str) -> tuple[int, int] | None:
@@ -249,6 +135,15 @@ def _check_meta(value: str, *, what: str, reason: str, forbid_comma: bool = Fals
         raise DocPatchError(f"{what}不能包含逗号（meta 以逗号分隔条目）", reason=reason)
 
 
+def _check_status(status: str, *, op: str) -> None:
+    """状态必须是白名单里的一个；拼写错误在写盘之前就报，绝不写进一份读不懂的文档。"""
+    if status not in TASK_STATUSES:
+        raise DocPatchError(
+            f"{op} 不接受状态 {status!r}：只允许 {', '.join(TASK_STATUSES)}",
+            reason="status_not_allowed",
+        )
+
+
 def _dedupe(items: Iterable[str]) -> list[str]:
     out: list[str] = []
     for raw in items:
@@ -290,18 +185,29 @@ def _next_uid(tasks: Sequence[Task]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class AddTask:
-    """在 ``index`` 位置插入一条任务；``index == 任务数`` 表示追加到末尾。"""
+    """在 ``index`` 位置插入一条任务；``index == 任务数`` 表示追加到末尾。
+
+    一次写全八列：``wave`` / ``status`` / ``node-key`` 的默认值对应"计划刚生成、还没跑"，
+    老调用方只传前四个参数也得到一份完整文档行（不再有"缺列靠读侧回落"的行）。
+    """
 
     index: int
     title: str
     section: str = ""
     acceptance: Sequence[str] = ()
+    wave: int = 0
+    status: str = "pending"
+    node_key: str = ""
 
     name: ClassVar[str] = "AddTask"
 
     def validate(self, text: str) -> None:
         _check_title(self.title)
         _check_meta(self.section, what="分组名", reason="section_reserved")
+        _check_meta(self.node_key, what="节点键", reason="node_key_reserved")
+        if isinstance(self.wave, bool) or not isinstance(self.wave, int):
+            raise DocPatchError(f"AddTask 的 wave 必须是整数，收到 {self.wave!r}", reason="wave_not_int")
+        _check_status(self.status, op="AddTask")
         for item in self.acceptance:
             _check_meta(item, what="验收条", reason="acceptance_reserved", forbid_comma=True)
         _, tasks = _load(text)
@@ -315,9 +221,11 @@ class AddTask:
         lines, tasks = _load(text)
         meta = (
             f"id: {_next_uid(tasks)}; deps: ; design-section: {self.section.strip()}; "
-            f"test-cases: {', '.join(_dedupe(self.acceptance))}; assignee: dev"
+            f"test-cases: {', '.join(_dedupe(self.acceptance))}; assignee: dev; "
+            f"wave: {self.wave}; status: {self.status}; node-key: {self.node_key.strip()}"
         )
-        _insert_at(lines, tasks, self.index, f"- [ ] {self.title.strip()} <!-- {meta} -->")
+        mark = "x" if self.status == "done" else " "
+        _insert_at(lines, tasks, self.index, f"- [{mark}] {self.title.strip()} <!-- {meta} -->")
         return lines.render()
 
     def inverse(self, text: str) -> DocOp | None:
@@ -400,6 +308,39 @@ class SetAcceptance:
     def inverse(self, text: str) -> DocOp | None:
         task = _pick(_load(text)[1], self.index, op="SetAcceptance")
         return SetAcceptance(self.index, task.acceptance)
+
+
+@dataclass(frozen=True, slots=True)
+class SetStatus:
+    """把第 ``index`` 条任务的状态写进 meta 的 ``status:``，并同步勾选框。
+
+    勾选框是 ``status`` 的投影：``done`` → ``[x]``，其余（``running`` / ``failed`` / …）→ ``[ ]``。
+    两处必须一起改，否则"人看勾选框、程序看 meta"会出现两份互相打脸的状态。``inverse`` 用
+    改前切片整体还原，连"原文档没有 ``status:`` 键"这种 legacy 行也能逐字节回到原样。
+    """
+
+    index: int
+    status: str
+
+    name: ClassVar[str] = "SetStatus"
+
+    def validate(self, text: str) -> None:
+        _check_meta(self.status, what="状态", reason="status_reserved", forbid_comma=True)
+        _check_status(self.status, op="SetStatus")
+        _pick(_load(text)[1], self.index, op="SetStatus")
+
+    def apply(self, text: str) -> str:
+        lines, tasks = _load(text)
+        task = _pick(tasks, self.index, op="SetStatus")
+        lines.contents[task.line_no] = task.render(
+            meta=_set_meta(task.meta, "status", self.status),
+            checkbox="x" if self.status == "done" else " ",
+        )
+        return lines.render()
+
+    def inverse(self, text: str) -> DocOp | None:
+        task = _pick(_load(text)[1], self.index, op="SetStatus")
+        return _RestoreStatus(self.index, task.meta, task.checkbox)
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,6 +463,34 @@ class _RestoreLine:
 
     def inverse(self, text: str) -> DocOp | None:
         return DeleteTask(self.index)
+
+
+@dataclass(frozen=True, slots=True)
+class _RestoreStatus:
+    """``SetStatus`` 的逆操作：把 meta 与勾选框整体写回改前的切片。
+
+    比"再写一次旧状态"更强：原行没有 ``status:`` 键时，语义逆操作会补出一个键，逐字节
+    往返就断了；整体还原切片不受键在不在的影响。
+    """
+
+    index: int
+    meta: str
+    checkbox: str
+
+    name: ClassVar[str] = "_RestoreStatus"
+
+    def validate(self, text: str) -> None:
+        _pick(_load(text)[1], self.index, op="_RestoreStatus")
+
+    def apply(self, text: str) -> str:
+        lines, tasks = _load(text)
+        task = _pick(tasks, self.index, op="_RestoreStatus")
+        lines.contents[task.line_no] = task.render(meta=self.meta, checkbox=self.checkbox)
+        return lines.render()
+
+    def inverse(self, text: str) -> DocOp | None:
+        task = _pick(_load(text)[1], self.index, op="_RestoreStatus")
+        return _RestoreStatus(self.index, task.meta, task.checkbox)
 
 
 @dataclass(frozen=True, slots=True)
