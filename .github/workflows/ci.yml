@@ -93,6 +93,13 @@ jobs:
           python -m pip install -U pip
           python -m pip install -r backend/requirements.txt pytest pytest-asyncio ruff
           python -m ruff --version
+      - name: 装本地 harness 包
+        run: |
+          # harness 桥接（backend/app/engine/harness_bridge.py）按需 import am_harness。
+          # --no-deps 是必须的：am-harness 的 dependencies=["am-contracts"] 只有 uv 的
+          # workspace 表能解，pip 会去 PyPI 找不存在的包。
+          python -m pip install -e packages/py/contracts
+          python -m pip install --no-deps -e packages/py/harness
       # 规则集在 backend/ruff.toml（F/E/I/UP/B/SIM/RUF/PL 八族），这里不写 --select，
       # 免得 CI 与本地各持一套。mypy 这轮不上：实测 1339 条（宽松 override 下 215 条），
       # 数字与理由见 docs/refactor/02-执行方案.md §4 W2c。
