@@ -7,10 +7,9 @@ W4d 只反转了运行详情一个读点：内容取文档，执行态（``statu
 
 - 文档里有这条任务 → 八列全取文档；空值（没写 ``design-section`` / ``wave: 0`` /
   空 ``assignee`` / 空 ``node-key``）逐列回落库，库里也没有才用默认值；
-- 唯一的例外是 ``status``：勾选框只有 ``[ ]`` / ``[x]`` 两态，写不出 ``running`` /
-  ``failed`` / ``skipped`` 这类执行态，所以文档说 ``pending`` 而库里是这些态时保留库值
-  ——``[ ]`` 只说明"还没完成"，不是"没在跑"；文档说 ``done`` 或写了明确的 meta
-  ``status`` 时按文档；
+- ``status`` 也不再保留库值：执行态由 ``SetStatus`` 写回文档（``runners.common._mark_task``
+  改完库后尽力 patch 一行），所以文档写了什么就是什么；空 ``status`` 才回落库——那是
+  legacy 六列行，文档确实"没说"；
 - 文档不存在／解析不出任务行 → 原样返回库行（legacy run 行为不变）；
 - 库里有、文档里没有的行追加末尾，不丢数据。
 """
@@ -31,11 +30,6 @@ __all__ = ["TaskDocSnapshot", "read_task_doc", "role_of", "task_rows"]
 DOC_COLUMNS = (
     "title", "deps", "design_section", "test_cases",
     "assignee", "wave", "status", "node_key",
-)
-
-#: 勾选框表达不了的执行态：库里是这些值时，文档的 ``[ ]`` 只是"还没完成"，不是"没在跑"。
-_EXECUTION_ONLY = frozenset(
-    {"running", "failed", "skipped", "waiting_human", "blocked", "cancelled"}
 )
 
 
@@ -138,7 +132,7 @@ def _merge(task: Mapping[str, Any], db: Mapping[str, Any] | None) -> dict[str, A
     if node_key:
         row["node_key"] = node_key
     status = str(task.get("status") or "").strip()
-    if status and not (status == "pending" and row["status"] in _EXECUTION_ONLY):
+    if status:
         row["status"] = status
     return row
 

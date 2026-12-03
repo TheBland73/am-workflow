@@ -5,8 +5,8 @@
 
 - `expand`：文档报了 2 个任务、标题/分节/依赖都是新的，库里还是旧标题旧波次——
   展开出来的节点必须按文档建（名字、config、依赖、wave 全都来自文档）；
-- `parse`：文档改了标题、删了一行、加了一行——落库结果跟文档走，同时**不要**把正在
-  `running` 的执行态抹成 `pending`（`[ ]` 只说明没做完）；
+- `parse`：文档改了标题、删了一行、加了一行——落库结果跟文档走，文档里显式写的
+  执行态（如 `running`）也照原样落库（执行态由 `SetStatus` 写回文档，文档是唯一结论）；
 - legacy run（没有 task.md）：两个入口都老老实实读库，行为与改造前一致。
 """
 
@@ -216,12 +216,13 @@ def test_parse_writes_the_document_columns_back_into_the_table(ready):
     assert tasks["T2"]["assignee"] == {"role": "qa"}
 
 
-def test_parse_does_not_flatten_a_running_row_back_to_pending(ready):
-    """`[ ]` 只说明「没做完」：库里正在跑的 T1 不许被文档抹成 pending。"""
+def test_parse_keeps_the_running_status_written_in_the_document(ready):
+    """执行态已写进文档：`status: running` 落库仍是 running，不会被 `[ ]` 抹成 pending。"""
     run_id = f"r-w4e-parse-live-{uuid.uuid4().hex[:8]}"
     ready(run_id)
-    _add_task(run_id, "T1", status="running", wave=3)
-    write_artifact(run_id, "task", DOC, created_by="docs_agent")
+    _add_task(run_id, "T1", status="pending", wave=3)
+    live = DOC.replace("status: pending", "status: running", 1)
+    write_artifact(run_id, "task", live, created_by="docs_agent")
 
     asyncio.run(taskgraph_runner._taskgraph_parse(_ctx(run_id, "parse")))
 

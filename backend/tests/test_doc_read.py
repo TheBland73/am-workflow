@@ -5,8 +5,8 @@
 
 - 文档不存在（legacy run、刚建还没跑到的 run）时，行为与只读库**完全一致**；
 - 文档里有的行：八列都取文档，`status`/`wave`/`assignee`/`node-key` 也在文档里；
-- 文档装不下的执行态只有一个例外：行还没勾完（`pending`）而库里已经在
-  `running`/`failed`/... 时保留库值——`[ ]` 只说明「没做完」，不说明「没在跑」；
+- 执行态不再有例外：文档写了 `status` 就一律按文档（`running`/`failed` 也一样），
+  执行器改库之后会把状态写回文档；只有文档没写 `status` 的 legacy 行才回落库；
 - 文档里的空值回落库：`node-key:` 空着就继续用库的 `node_key`，`wave: 0` 同理；
 - 库里有、文档里还没有的行追加在末尾，不丢数据；
 - `GET /runs/{run_id}` 的响应结构一字不改。
@@ -148,9 +148,10 @@ def test_task_rows_prefers_doc_columns_over_the_table(ready):
     assert row["test_cases"] == ["TC-01"]
     assert row["wave"] == 1
     assert row["assignee"] == {"role": "qa"}
-    # 文档没写 `node-key`，回落库里的；`[ ]` 也不许把 running 抹成 pending
+    # 文档没写 `node-key`，回落库里的；写了 `status: pending` 就按文档——执行态由
+    # `SetStatus` 写回文档，读侧不再拿库里的 running 去覆盖它
     assert row["node_key"] == "dev"
-    assert row["status"] == "running"
+    assert row["status"] == "pending"
 
 
 def test_task_rows_appends_library_rows_the_doc_has_not_collected(ready):
@@ -180,8 +181,8 @@ def test_task_rows_uses_doc_values_when_library_has_no_row(ready):
     assert row["node_key"] == "dev"
 
 
-def test_run_detail_reads_columns_from_doc_and_live_state_from_the_table(ready):
-    """`GET /runs/{run_id}` 的真反转点：内容与调度看文档，只有进行中的执行态看库。"""
+def test_run_detail_reads_every_column_from_the_doc(ready):
+    """`GET /runs/{run_id}` 的真反转点：连执行态在内，八列一起看文档。"""
     run_id = f"r-w4-read-api-{uuid.uuid4().hex[:8]}"
     ready(run_id)
     with session_scope() as session:
@@ -227,7 +228,7 @@ def test_run_detail_reads_columns_from_doc_and_live_state_from_the_table(ready):
     assert tasks[0]["title"] == "文档里的标题"
     assert tasks[0]["test_cases"] == ["TC-01"]
     assert tasks[0]["wave"] == 1, "波次也跟着文档走了"
-    assert tasks[0]["status"] == "running", "进行中的执行态由库补上"
+    assert tasks[0]["status"] == "pending", "文档说了 pending 就是 pending，库里的 running 不再压过它"
     assert tasks[0]["assignee"] == {"role": "qa"}
     assert tasks[1]["title"] == "只在库里的任务"
 
