@@ -1,13 +1,18 @@
-"""task.md 的读入口：文档优先、库行兜底（W4 第 3 步）。
+"""task.md 的读入口：文档有的行整行信文档、文档缺这行才回落库（W4 第 3 步）。
 
-写侧已收口到 ``FileDocStore``（``app/artifacts/store.py`` 只把正文交给它，自己补索引行），读侧
-却还散在 ``Task`` 表上。这里给「一次运行的那几张任务」一个真源入口，并只在一个读点
-（``app/api/runs/crud.py`` 的运行详情）先反转。
+写侧已收口到 ``FileDocStore``（``app/artifacts/store.py`` 只把正文交给它，自己补索引行）。
+W4d 只反转了运行详情一个读点：内容取文档，执行态（``status``/``wave``/``node_key``/
+``assignee``）仍取库，因为当时的格式装不下这几列。W4e 把它们写进了文档
+（``wave`` / ``status`` 补齐，新增 ``node-key``），所以这里可以整行交给文档：
 
-约定：文档不存在或解析不出任务行 → 原样返回库行（legacy run 行为不变）；文档里有的行，
-``title``/``deps``/``design_section``/``test_cases`` 取文档（人改文档改的是这四列）；
-``status``/``wave``/``node_key``/``assignee`` 取库——``render_task_doc`` 连 ``wave`` 都不渲染，
-也写不出 ``running``；库里没有该行才回落文档；库里有、文档里没有的行追加末尾，不丢数据。
+- 文档里有这条任务 → 八列全取文档；空值（没写 ``design-section`` / ``wave: 0`` /
+  空 ``assignee`` / 空 ``node-key``）逐列回落库，库里也没有才用默认值；
+- 唯一的例外是 ``status``：勾选框只有 ``[ ]`` / ``[x]`` 两态，写不出 ``running`` /
+  ``failed`` / ``skipped`` 这类执行态，所以文档说 ``pending`` 而库里是这些态时保留库值
+  ——``[ ]`` 只说明"还没完成"，不是"没在跑"；文档说 ``done`` 或写了明确的 meta
+  ``status`` 时按文档；
+- 文档不存在／解析不出任务行 → 原样返回库行（legacy run 行为不变）；
+- 库里有、文档里没有的行追加末尾，不丢数据。
 """
 
 from __future__ import annotations
@@ -20,12 +25,18 @@ from app.artifacts.store import parse_front_matter
 from app.engine.doc_store import content_hash, parse_tasks
 from app.engine.doc_store_file import DocStoreError, FileDocStore
 
-__all__ = ["TaskDocSnapshot", "read_task_doc", "task_rows"]
+__all__ = ["TaskDocSnapshot", "read_task_doc", "role_of", "task_rows"]
 
-#: 文档能表达内容的列：人改文档改的就是这四列。
-CONTENT_FIELDS = ("title", "deps", "design_section", "test_cases")
-#: 执行态列：文档表达不了（或被执行改写），一律以库行为准。
-EXECUTION_FIELDS = ("status", "wave", "node_key", "assignee")
+#: 文档与库对齐后由文档说话的列，顺序与 ``render_task_line`` 的 meta 一致。
+DOC_COLUMNS = (
+    "title", "deps", "design_section", "test_cases",
+    "assignee", "wave", "status", "node_key",
+)
+
+#: 勾选框表达不了的执行态：库里是这些值时，文档的 ``[ ]`` 只是"还没完成"，不是"没在跑"。
+_EXECUTION_ONLY = frozenset(
+    {"running", "failed", "skipped", "waiting_human", "blocked", "cancelled"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +68,14 @@ def read_task_doc(run_id: str) -> TaskDocSnapshot:
     )
 
 
+def role_of(assignee: Mapping[str, Any] | None) -> str:
+    """``assignee`` 里的角色键：文档行是 ``role``，计划期旧行是 ``role_key``，兜底 dev。"""
+    data = assignee or {}
+    return str(data.get("role") or data.get("role_key") or "dev")
+
+
 def task_rows(run_id: str, fallback: Iterable[Any] | None = None) -> tuple[dict[str, Any], ...]:
-    """运行任务行：文档优先、库行补执行态；``fallback`` 是 ``Task`` 行或已拍平的 dict。"""
+    """运行任务行：文档有的行整行信文档，缺行回落库；``fallback`` 是 ``Task`` 行或 dict。"""
     base = [_from_row(row) for row in (fallback or ())]
     snapshot = read_task_doc(run_id)
     if not snapshot.tasks:
@@ -102,19 +119,27 @@ def _from_row(row: Any) -> dict[str, Any]:
 
 
 def _merge(task: Mapping[str, Any], db: Mapping[str, Any] | None) -> dict[str, Any]:
-    """文档出内容、库出执行态；库行缺失时逐列回落文档。"""
-    row = dict(db or _empty(str(task.get("task_uid") or "")))
-    role = str(task.get("assignee") or "").strip()
+    """文档行整行说话；文档留空的列回落库行，库里也没有就用默认值。"""
+    row = dict(db) if db else _empty(str(task.get("task_uid") or ""))
     row["task_uid"] = str(task.get("task_uid") or row["task_uid"])
     row["title"] = str(task.get("title") or row["title"])
     row["deps"] = _list(task.get("deps"))
-    row["design_section"] = task.get("design_section") or None
+    row["design_section"] = task.get("design_section") or row["design_section"]
     row["test_cases"] = _list(task.get("test_cases"))
-    if db is None:
-        row["assignee"] = {"role": role} if role else {}
-        row["status"] = str(task.get("status") or "pending")
-        row["wave"] = _int(task.get("wave"))
-        row["node_key"] = "dev"
+    role = str(task.get("assignee") or "").strip()
+    if role:
+        current = dict(row["assignee"])
+        # 角色一致就保留库里的附带信息（``phase`` 之类文档装不下的列），不一致以文档为准。
+        row["assignee"] = current if role_of(current) == role else {"role": role}
+    wave = _int(task.get("wave"))
+    if wave:
+        row["wave"] = wave
+    node_key = str(task.get("node_key") or "").strip()
+    if node_key:
+        row["node_key"] = node_key
+    status = str(task.get("status") or "").strip()
+    if status and not (status == "pending" and row["status"] in _EXECUTION_ONLY):
+        row["status"] = status
     return row
 
 

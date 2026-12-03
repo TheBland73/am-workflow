@@ -1,12 +1,13 @@
 """`doc_read` 是 task.md 的读入口：文档优先、库行兜底（W4 第 3 步）。
 
 写侧早就只剩一条路（`FileDocStore`），读侧还散在 `Task` 表上。这组用例钉住新入口的
-三条约定，以及「详情接口真的按文档说话」这件事：
+四条约定，以及「详情接口真的按文档说话」这件事：
 
 - 文档不存在（legacy run、刚建还没跑到的 run）时，行为与只读库**完全一致**；
-- 文档里有的行：`title`/`deps`/`design_section`/`test_cases` 取文档；
-  `status`/`wave`/`node_key`/`assignee` 这类执行态取库（文档表达不了 `running`，
-  `render_task_doc` 也不写 `wave`）；
+- 文档里有的行：八列都取文档，`status`/`wave`/`assignee`/`node-key` 也在文档里；
+- 文档装不下的执行态只有一个例外：行还没勾完（`pending`）而库里已经在
+  `running`/`failed`/... 时保留库值——`[ ]` 只说明「没做完」，不说明「没在跑」；
+- 文档里的空值回落库：`node-key:` 空着就继续用库的 `node_key`，`wave: 0` 同理；
 - 库里有、文档里还没有的行追加在末尾，不丢数据；
 - `GET /runs/{run_id}` 的响应结构一字不改。
 """
@@ -134,22 +135,22 @@ def test_task_rows_falls_back_to_library_rows_without_a_document(ready):
     assert task_rows(run_id) == ()
 
 
-def test_task_rows_prefers_doc_content_and_keeps_execution_state(ready):
+def test_task_rows_prefers_doc_columns_over_the_table(ready):
     run_id = f"r-w4-read-merge-{uuid.uuid4().hex[:8]}"
     ready(run_id)
     FileDocStore().write(run_id, DOC)
 
     (row,) = task_rows(run_id, [DB_ROW])
 
-    # 内容列：文档说话
+    # 八列都听文档的：计划期写进库的旧值不再压过文档
     assert row["title"] == "文档里的标题"
     assert row["design_section"] == "3.1"
     assert row["test_cases"] == ["TC-01"]
-    # 执行态列：库说话（文档改不动运行中的状态与调度）
-    assert row["status"] == "running"
-    assert row["wave"] == 3
+    assert row["wave"] == 1
+    assert row["assignee"] == {"role": "qa"}
+    # 文档没写 `node-key`，回落库里的；`[ ]` 也不许把 running 抹成 pending
     assert row["node_key"] == "dev"
-    assert row["assignee"] == {"role_key": "dev", "phase": "阶段一"}
+    assert row["status"] == "running"
 
 
 def test_task_rows_appends_library_rows_the_doc_has_not_collected(ready):
@@ -167,20 +168,20 @@ def test_task_rows_appends_library_rows_the_doc_has_not_collected(ready):
 def test_task_rows_uses_doc_values_when_library_has_no_row(ready):
     run_id = f"r-w4-read-doconly-{uuid.uuid4().hex[:8]}"
     ready(run_id)
-    body = DOC.replace("[ ]", "[x]")
+    body = DOC.replace("[ ]", "[x]").replace("status: pending", "status: done")
     FileDocStore().write(run_id, body)
 
     (row,) = task_rows(run_id)
 
     assert row["title"] == "文档里的标题"
-    assert row["status"] == "done", "库里没这行时，勾选状态就是结论"
+    assert row["status"] == "done", "库里没这行时，文档就是唯一结论"
     assert row["wave"] == 1
     assert row["assignee"] == {"role": "qa"}
     assert row["node_key"] == "dev"
 
 
-def test_run_detail_reads_content_from_the_doc_and_state_from_the_table(ready):
-    """`GET /runs/{run_id}` 的真反转点：内容看文档，执行态看库，结构不变。"""
+def test_run_detail_reads_columns_from_doc_and_live_state_from_the_table(ready):
+    """`GET /runs/{run_id}` 的真反转点：内容与调度看文档，只有进行中的执行态看库。"""
     run_id = f"r-w4-read-api-{uuid.uuid4().hex[:8]}"
     ready(run_id)
     with session_scope() as session:
@@ -225,8 +226,9 @@ def test_run_detail_reads_content_from_the_doc_and_state_from_the_table(ready):
     }
     assert tasks[0]["title"] == "文档里的标题"
     assert tasks[0]["test_cases"] == ["TC-01"]
-    assert tasks[0]["status"] == "running"
-    assert tasks[0]["assignee"]["role_key"] == "dev"
+    assert tasks[0]["wave"] == 1, "波次也跟着文档走了"
+    assert tasks[0]["status"] == "running", "进行中的执行态由库补上"
+    assert tasks[0]["assignee"] == {"role": "qa"}
     assert tasks[1]["title"] == "只在库里的任务"
 
 
