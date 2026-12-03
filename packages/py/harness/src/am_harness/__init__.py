@@ -6,6 +6,7 @@
 from am_contracts import Harness
 from am_harness.langgraph import LangGraphHarness
 from am_harness.legacy import LegacyHarness
+from am_harness.pending_store import PendingRow, PendingStore
 from am_harness.registry import available, get_harness, harness_for_run, register
 
 register("legacy", LegacyHarness)
@@ -15,6 +16,8 @@ __all__ = [
     "Harness",
     "LangGraphHarness",
     "LegacyHarness",
+    "PendingRow",
+    "PendingStore",
     "available",
     "get_harness",
     "harness_for_run",
