@@ -590,3 +590,6 @@ export function usePlanHandlers({
     handleNodeMove,
   };
 }
+
+/** 页面级事件编排的类型：PlanBody / PlanPage 都按它取句柄，不再重复形状。 */
+export type PlanHandlers = ReturnType<typeof usePlanHandlers>;

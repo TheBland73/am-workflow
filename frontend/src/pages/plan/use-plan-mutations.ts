@@ -200,3 +200,6 @@ export function usePlanMutations({
 }
 
 export type PlanMutations = ReturnType<typeof usePlanMutations>;
+
+/** 11 个写操作的类型：PlanBody 取 mutate/isPending，PlanPage 只取它需要的几个。 */
+export type PlanActions = ReturnType<typeof usePlanMutations>;
