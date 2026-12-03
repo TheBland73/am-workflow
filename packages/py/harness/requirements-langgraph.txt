@@ -7,3 +7,7 @@
 # 为什么单独一个文件：backend 的运行时不需要它（默认 harness 仍是 legacy），
 # 而 contracts job 只装 contracts + harness 两个包、不该被第三方图框架拖慢。
 langgraph>=1.2,<2
+# 检查点落 SQLite（可选）：只有 LangGraphHarness(checkpoint_path=...) 才用。
+# 缺它时构造期抛 HarnessError，run 级灰度（AM_HARNESS_ROLLOUT）会静默回落 legacy，
+# 所以 backend 运行时仍然不需要它。
+langgraph-checkpoint-sqlite>=3.1,<4
