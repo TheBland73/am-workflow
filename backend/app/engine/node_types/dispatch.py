@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from app.engine.node_types.catalog.common import PENDING_EXECUTORS
+from app.engine.node_types.catalog.common import LOOP_DEFAULT_MAX_ROUNDS, LOOP_MAX_ROUNDS_CAP, PENDING_EXECUTORS
 from app.engine.node_types.registry import NodeTypeError, resolve_executor
 
 Handler = Callable[..., Awaitable[dict]]
@@ -95,7 +95,7 @@ def _build() -> dict[str, Handler]:
 def handlers() -> dict[str, Handler]:
     global _handlers
     if _handlers is None:
-        _handlers = _build()
+        _handlers = {**_build(), "loop": _loop}
     return _handlers
 
 
@@ -158,3 +158,46 @@ async def dispatch(ctx) -> dict:
             fatal=True,
         )
     raise NodeFailureError(f"未知执行器 {executor}（节点类型 {key}）", fatal=True)
+
+
+# ---------------- loop 原语 ----------------
+#
+# 新增原语一律追加在文件末尾：本文件被文档按行号引用（`docs/guides/03-工程约定.md`、
+# `docs/architecture/04-节点与角色体系.md`），在既有分支之间插入会让一批 `path:line` 整体失效。
+# `handlers()` 负责把这里的实现并进 handler 表，`_build()` 不必再改。
+
+
+def round_budget(ctx) -> int:
+    """循环节点的轮数预算：配置缺失或非法回落到默认值，越界截到上限。"""
+    raw = (getattr(ctx, "config", None) or {}).get("max_rounds", LOOP_DEFAULT_MAX_ROUNDS)
+    try:
+        rounds = int(raw)
+    except (TypeError, ValueError):
+        rounds = LOOP_DEFAULT_MAX_ROUNDS
+    return max(1, min(rounds, LOOP_MAX_ROUNDS_CAP))
+
+
+async def _loop(ctx, legacy, summary, key) -> dict:
+    """循环原语：只回答"这一轮之后还跑不跑"，不自己执行内部子图。
+
+    终止判据只有轮数：同一节点每被调度一次就多一条 attempt（``attempt_no`` 从 1 递增），
+    超过预算即触达上限、走 ``exhausted`` 出边，否则走 ``done`` 继续。子图由编排器沿回边
+    重跑；"节点自己展开并驱动一段图"要等整图接管（W5-03）。
+
+    两点边界写在这里，免得后人当 bug 修：
+
+    1. 轮数用的是 ``attempt_no``，它和控制节点自身的失败重试共用同一个计数。``loop.until``
+       是 control 类型、本实现不抛错，所以实际只有回边会把它加上去——但若哪天给循环节点
+       配了重试，"重试一次"会被算成"多跑一轮"。
+    2. ``condition`` 表达式在这一层还不求值（与 ``condition`` 原语同阶段），所以这里不按
+       表达式提前退出；表达式留给整图接管后接。
+    """
+    budget = round_budget(ctx)
+    rounds = max(1, int(getattr(ctx, "attempt_no", 1) or 1))
+    exhausted = rounds > budget
+    text = (
+        f"循环触达上限（{budget} 轮），走 exhausted"
+        if exhausted
+        else f"循环第 {rounds}/{budget} 轮，走 done"
+    )
+    return {"summary": text, "rounds": rounds, "max_rounds": budget, "exhausted": exhausted}

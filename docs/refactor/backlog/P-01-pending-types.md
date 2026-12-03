@@ -1,4 +1,4 @@
-状态：待办 ｜ 校准基线：`99269bc`
+状态：已完成 ｜ 校准基线：`39d8221`
 
 # P-01 调色板隐藏的 5 个类型：实现或长期隐藏
 
@@ -91,3 +91,36 @@
 | `cd backend; python -m pytest tests/test_node_types.py -q` | 全绿，含隐藏组与可选组不相交那条 |
 
 回报里要写：决定是「实现」还是「长期隐藏」，以及对应的下一步。
+
+## 交付记录（本轮）
+
+**决定：`loop` 实现，其余三个长期隐藏。**
+
+| 类型 | 决定 | 依据 / 下一步 |
+|---|---|---|
+| `loop.until` | 实现 | 判据是轮数：`max_rounds` 默认 3、上限 50，越界截到上限；每被调度一轮 `attempt_no` 加一，超过预算走 `exhausted`，否则走 `done` |
+| `timer` | 长期隐藏 | 等整图接管（W5-03）：需要调度器"到点唤醒"，否则只能轮询，做出来也是假的 |
+| `http` | 长期隐藏 | 出网策略、超时、凭据三件事都没有归属，做了比没有更糟 |
+| `subflow` | 长期隐藏 | 值得做，但要落在 `backend/app/engine/plan_compile.py` 的编译期展开，不在分派层 |
+
+落地方式：
+
+- 已实现的 `loop` 从 `backend/app/engine/node_types/catalog/common.py` 的 `PENDING_EXECUTORS` 移出，调色板与分派层同源，没有只改一边；
+- 实现追加在 `backend/app/engine/node_types/dispatch.py` 末尾（`round_budget` + `_loop`），由 `handlers()` 并入 handler 表，`_build()` 一行未动——这两个文件被 `docs/guides/03-工程约定.md` 和 `docs/architecture/04-节点与角色体系.md` 按行号引用，插进既有分支之间会让一批 `路径:行号` 失效；
+- 剩下三条的长期决定写在 `backend/app/engine/node_types/catalog/common.py` 表后的注释里，`PENDING_EXECUTORS` 的值只留给人看的短名；
+- 这一层仍不求值 `condition` 表达式（与 `condition` 原语同阶段），提前退出留给整图接管后接。
+
+验收（本轮实跑）：
+
+| 命令 | 结果 |
+|---|---|
+| `cd backend; python -m pytest -q` | 1067 passed |
+| `cd backend; python -m ruff check app/engine/node_types/dispatch.py app/engine/node_types/catalog/common.py tests/test_node_types.py` | All checks passed |
+| `python tools/structure_audit.py --strict` | 0 失败 / 0 警告 / 4 通过 |
+| `python tools/docs_check.py --strict` | 0 问题 |
+| `python tools/openapi_snapshot.py --check` | 112 个 path 一致 |
+| `cd backend; python -m pytest tests/test_node_types.py -q` | 13 passed |
+| `python tools/test_count_guard.py` | 1067 = 基线（已 `--update`） |
+
+遗留，不属于本题：`cd backend; python -m ruff check app tests` 全量仍报 1 条 `RUF005`，位置 `backend/tests/test_tasks_list_doc.py:61`（`(…)+ extra_tasks` 建议写成 `*extra_tasks`）。该条由 `21a1ecd`（W4-03）带进来、HEAD 上即存在，与本题无关，所以没动那个文件；单独一次 chore 提交可清掉。
+
