@@ -93,7 +93,12 @@ def _children_by_key(nodes: list[Node]) -> dict[str, list[str]]:
 
 
 def _sync_task_status(s: Session, run_id: str, node_key: str, status: str) -> None:
-    """dev_<task_uid> 节点与 Task 表双向绑定：同步任务状态（review 报告会读 Task.status）。"""
+    """dev_<task_uid> 节点与 Task 表双向绑定：同步任务状态（review 报告会读 Task.status）。
+
+    文档现在是读入口的事实源，所以库行改完顺手把同一状态尽力 patch 进 ``task.md``——
+    只改库的话，评审报告会按文档里的旧状态决策。写回发生在事务提交之前：宁可让文档先说
+    pending（多跑一遍），也不让它停在 done（漏跑）。
+    """
     if not node_key.startswith("dev_"):
         return
     task_uid = node_key[len("dev_"):]
@@ -104,6 +109,9 @@ def _sync_task_status(s: Session, run_id: str, node_key: str, status: str) -> No
     )
     if row is not None:
         row.status = status
+        from app.engine.runners.common import _write_status_back
+
+        _write_status_back(run_id, task_uid, status)
 
 
 def _reset_downstream_impl(s: Session, run_id: str, node_key: str, *,
