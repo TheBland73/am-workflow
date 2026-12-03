@@ -127,9 +127,10 @@ jobs:
       - name: 类型
         working-directory: frontend
         run: npm run typecheck
-      - name: 单测
+      # 覆盖率的 lines/functions 阈值写在 vitest.config.ts，低于地板就 exit 1。
+      - name: 单测（含覆盖率阈值）
         working-directory: frontend
-        run: npm test
+        run: npm run test:coverage
       - name: 构建
         working-directory: frontend
         run: npm run build
