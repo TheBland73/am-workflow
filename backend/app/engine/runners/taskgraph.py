@@ -86,6 +86,9 @@ async def _taskgraph_parse(ctx: NodeContext) -> dict:
 
 async def _taskgraph_expand(ctx: NodeContext) -> dict:
     with session_scope() as s:
+        # 这条查询留着只为两件事：给 ``task_rows`` 当回落行（文档八列没有的列，如
+        # ``assignee_json["phase"]``，只能从库行来；本函数只取前五列），以及给 legacy run
+        # 提供 ``wave, id`` 顺序。
         tasks = s.query(Task).filter(Task.run_id == ctx.run_id).order_by(Task.wave, Task.id).all()
     # 执行图的来源是读入口而不是 Task 表：文档改了标题/依赖/分节/波次，展开出来的节点
     # 立刻跟着变。legacy run 没有文档，``task_rows`` 原样返回库行（顺序＝上面的 wave,id）。
