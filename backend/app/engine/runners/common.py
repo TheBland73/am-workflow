@@ -8,6 +8,8 @@ from app.artifacts.store import (
 )
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Task
+from app.engine.doc_read import role_of
+from app.engine.doc_read import task_rows as doc_task_rows
 
 
 def _agent_template(role_key: str) -> dict | None:
@@ -42,20 +44,24 @@ def _input_artifacts(run_id: str, kinds: list[str]) -> list[tuple[str, str]]:
 
 
 def _task_row(run_id: str, task_uid: str) -> dict | None:
+    """dev 自己那条任务：验收项/角色走读入口，文档里改了验收标准立刻生效。"""
     with session_scope() as s:
         row = (
             s.query(Task)
             .filter(Task.run_id == run_id, Task.task_uid == task_uid)
             .one_or_none()
         )
-        if row is None:
-            return None
+    fallback = [row] if row is not None else None
+    for view in doc_task_rows(run_id, fallback):
+        if view["task_uid"] != task_uid:
+            continue
         return {
-            "task_uid": row.task_uid, "title": row.title, "deps": list(row.deps_json or []),
-            "design_section": row.design_section, "test_cases": list(row.test_cases_json or []),
-            "wave": row.wave, "status": row.status,
-            "role_key": (row.assignee_json or {}).get("role_key") or "dev",
+            "task_uid": view["task_uid"], "title": view["title"],
+            "deps": list(view["deps"]), "design_section": view["design_section"],
+            "test_cases": list(view["test_cases"]), "wave": view["wave"],
+            "status": view["status"], "role_key": role_of(view["assignee"]),
         }
+    return None
 
 
 def _mark_task(run_id: str, task_uid: str, status: str) -> None:
