@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Run
-from app.engine import judge
+from app.engine import harness_adapter, judge
 from app.engine.roles import catalog as role_catalog
 from app.engine.runners import NodeContext, classify_failure
 
@@ -154,11 +154,17 @@ class SchedulingMixin:
         )
         timeout = self._timeout_for(node)
         heartbeat = asyncio.create_task(self._heartbeat(attempt_id))
+        # 灰度接线：legacy 仍走包级 execute_node（16 处测试打桩点就在它身上），
+        # 其它内核交给桥。两条路都产出同一种 result dict，下面的分流一行不改。
+        if harness_adapter.harness_name(run_id) == harness_adapter.LEGACY:
+            runner = execute_node(ctx)
+        else:
+            runner = harness_adapter.run_via_bridge(ctx)
         try:
             if timeout > 0:
-                result = await asyncio.wait_for(execute_node(ctx), timeout)
+                result = await asyncio.wait_for(runner, timeout)
             else:
-                result = await execute_node(ctx)
+                result = await runner
         except asyncio.CancelledError:
             # stop() / 进程退出：留下可诊断的 attempt 收据，节点回到可重入的 pending。
             self._fail_attempt(attempt_id, "运行被取消，attempt 未回执", reason_code="cancelled")

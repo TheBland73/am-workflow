@@ -8,6 +8,7 @@ import json
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Node, NodeAttempt, Run, Workflow
+from app.engine import harness_adapter
 from app.engine.manifest import content_hash, record
 from app.engine.run_status import set_run_status
 from app.engine.templates import phase_names
@@ -208,6 +209,7 @@ class PersistenceMixin:
             run.status = "finished"
             run.finished_at = _now()
         await emit(run_id, "run_finished", None, {"status": "finished"})
+        harness_adapter.forget(run_id)  # 终态清理执行内核实例；异常在适配层吞掉
 
     async def _fail(self, run_id: str, reason: str) -> None:
         with session_scope() as s:
@@ -218,3 +220,4 @@ class PersistenceMixin:
             run.error = reason
             run.finished_at = _now()
         await emit(run_id, "run_error", None, {"error": reason})
+        harness_adapter.forget(run_id)  # 失败也是终态，同样丢掉内核实例
