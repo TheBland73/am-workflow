@@ -6,7 +6,7 @@ import asyncio
 
 from app.db.base import session_scope
 from app.db.models import Gate, Node, Run
-from app.engine import judge
+from app.engine import harness_adapter, judge
 from app.engine.gates import GateError, gate_payload
 from app.engine.gates import decide_gate as _decide_gate
 
@@ -181,6 +181,12 @@ class GateMixin:
         if action == "reject" and result.get("reset_nodes"):
             await emit(result["run_id"], "nodes_reset", None,
                        {"nodes": result["reset_nodes"], "target": target_node})
+        # 灰度为非 legacy 内核时，把门的决定回放给它（legacy 一次都不碰桥；桥出错只记 warning）。
+        await harness_adapter.decide_gate(
+            result["run_id"], gate_id=gate_id, action=action, feedback=feedback,
+            target_node=target_node, edited_body=artifact_body,
+            artifact_kind=artifact_kind or gate_kind,
+        )
         self.kick(result["run_id"])
         return result
 
