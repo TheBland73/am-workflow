@@ -18,6 +18,7 @@ from app.db.models import (
     Task,
     Workflow,
 )
+from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.gates import gate_payload
 from app.engine.templates import (
     phase_names,
@@ -78,6 +79,17 @@ def get_run(run_id: str) -> dict:
         ):
             latest_attempts[attempt.node_id] = attempt
         tasks = s.query(Task).filter(Task.run_id == run_id).order_by(Task.wave, Task.id).all()
+        # 库行先拍平成 dict：task.md 的读取要在事务关掉之后做（单连接池），
+        # 文档优先、库行补执行态，见 app/engine/doc_read.py。
+        db_tasks = [
+            {
+                "task_uid": t.task_uid, "title": t.title, "deps": list(t.deps_json or []),
+                "design_section": t.design_section, "test_cases": list(t.test_cases_json or []),
+                "assignee": t.assignee_json or {}, "wave": t.wave, "status": t.status,
+                "node_key": t.node_key or "dev",
+            }
+            for t in tasks
+        ]
         gates = s.query(Gate).filter(Gate.run_id == run_id).order_by(Gate.id.desc()).all()
         event_stats = (
             s.query(
@@ -117,15 +129,6 @@ def get_run(run_id: str) -> dict:
         # 与 request_gate 共用同一份 payload：刷新/重载后卡片仍能拿到 title/description
         # （方案确认门的 description 含讨论未决项）。
         gate_rows = [gate_payload(s, g) for g in gates]
-        task_rows = [
-            {
-                "task_uid": t.task_uid, "title": t.title, "deps": list(t.deps_json or []),
-                "design_section": t.design_section, "test_cases": list(t.test_cases_json or []),
-                "assignee": t.assignee_json or {}, "wave": t.wave, "status": t.status,
-                "node_key": t.node_key or "dev",
-            }
-            for t in tasks
-        ]
         definition = dict(wf.definition_json or {}) if wf else {}
         names = phase_names(definition)
         phases = [
@@ -145,7 +148,7 @@ def get_run(run_id: str) -> dict:
                          "phases": phases},
             "phase_names": names,
             "nodes": node_rows,
-            "tasks": task_rows,
+            "tasks": [],
             "gates": gate_rows,
             "usage": {
                 "tokens_in": tokens_in, "tokens_out": tokens_out,
@@ -161,4 +164,6 @@ def get_run(run_id: str) -> dict:
         }
     # 单连接池：工件读取必须在上面的事务关闭之后，避免嵌套占用连接。
     snapshot["artifacts"] = list_artifacts(run_id)
+    # 任务表同理：以 task.md 为真源，文档缺失/残缺时才用库行，响应结构不变。
+    snapshot["tasks"] = list(doc_task_rows(run_id, db_tasks))
     return snapshot
