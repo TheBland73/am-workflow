@@ -29,6 +29,7 @@ from app.artifacts.store import (
 )
 from app.db.base import session_scope
 from app.db.models import Node, PlanNode, PlanTask, Run, Task
+from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.roles.spec import RoleError
 
 # 节点「算作有产出」的状态：回滚时这些要作废。
@@ -195,12 +196,18 @@ def task_row(run_id: str, task_uid: str) -> dict | None:
 
 
 def set_task_status(run_id: str, task_uid: str, status: str) -> bool:
+    """改任务状态：库走完再把同一状态补进 ``task.md``。
+
+    文档是读入口的事实源（``doc_read.task_rows``），只改库等于让评审报告读到旧值；
+    写回是尽力而为的投影，失败只 warning，不挡回滚/补丁这类人的操作。
+    """
     with session_scope() as s:
         row = s.query(Task).filter(Task.run_id == run_id, Task.task_uid == task_uid).first()
         if row is None:
             return False
         row.status = status
-        return True
+    _write_back(run_id, [(task_uid, status)])
+    return True
 
 
 def set_node_status(node_id: int, status: str, feedback: str | None = None) -> None:
@@ -360,6 +367,21 @@ def load_checkpoint(run_id: str, name: str) -> dict | None:
         return None
 
 
+def _doc_statuses(run_id: str, rows: Iterable[Any]) -> dict[str, str]:
+    """文档优先的任务状态表：文档写了 ``status`` 就是它，没写才回落库（legacy run 即库值）。"""
+    return {str(row["task_uid"]): str(row["status"]) for row in doc_task_rows(run_id, rows)}
+
+
+def _write_back(run_id: str, items: list[tuple[str, str]]) -> None:
+    """事务提交后把状态补进 ``task.md``：读入口以文档为准，落后就是决策读假值。"""
+    if not items:
+        return
+    from app.engine.runners.common import _write_status_back
+
+    for task_uid, status in items:
+        _write_status_back(run_id, task_uid, status)
+
+
 def apply_snapshot(run_id: str, snapshot: dict[str, Any], *,
                    scope: str = "nodes") -> dict[str, Any]:
     """按快照恢复节点/任务状态。``scope`` 决定恢复范围：
@@ -367,9 +389,13 @@ def apply_snapshot(run_id: str, snapshot: dict[str, Any], *,
     - ``nodes``：只复位节点状态（图级续跑的常态）；
     - ``tasks``：节点 + 任务状态一起复位；
     - ``full``：再加上 run 的当前阶段。
+
+    比的是**文档优先**的任务状态（``_doc_statuses``）：只比库行时，「文档说 done、库说
+    pending」会被当成「已经恢复过」而跳过，读入口随后仍旧按 done 走。
     """
     changed_nodes: list[str] = []
     changed_tasks: list[str] = []
+    restored: list[tuple[str, str]] = []
     nodes: list[dict] = list(snapshot.get("nodes") or [])
     tasks: list[dict] = list(snapshot.get("tasks") or [])
 
@@ -391,16 +417,19 @@ def apply_snapshot(run_id: str, snapshot: dict[str, Any], *,
             changed_nodes.append(str(item.get("node_key")))
 
         if scope in ("tasks", "full"):
+            current = _doc_statuses(run_id, s.query(Task).filter(Task.run_id == run_id).all())
             for item in tasks:
+                uid = str(item.get("task_uid") or "")
                 row = (
                     s.query(Task)
                     .filter(Task.run_id == run_id, Task.task_uid == item.get("task_uid"))
                     .first()
                 )
-                if row is None or row.status == item.get("status"):
+                if row is None or current.get(uid) == item.get("status"):
                     continue
                 row.status = str(item.get("status") or "pending")
-                changed_tasks.append(str(item.get("task_uid")))
+                changed_tasks.append(uid)
+                restored.append((uid, row.status))
 
         if scope == "full" and snapshot.get("run"):
             run = s.get(Run, run_id)
@@ -408,6 +437,7 @@ def apply_snapshot(run_id: str, snapshot: dict[str, Any], *,
             if run is not None and phase and hasattr(run, "current_phase"):
                 run.current_phase = phase
 
+    _write_back(run_id, restored)
     return {"scope": scope, "nodes": changed_nodes, "tasks": changed_tasks,
             "fingerprint": snapshot.get("fingerprint"), "created_at": snapshot.get("created_at")}
 
@@ -417,7 +447,8 @@ def invalidate_downstream(run_id: str, from_node_key: str, *,
     """作废下游：顺序在 ``from_node_key`` 之后的节点回到 pending，其任务回到 pending。
 
     只作废"已结算"的状态（done/failed/running/waiting_human）——本就 pending 的不用动，
-    这样日志里能一眼看出这次回滚真正影响了谁。
+    这样日志里能一眼看出这次回滚真正影响了谁。任务这边同样按**文档优先**的状态判定
+    "done"（``_doc_statuses``）：库说 pending、文档说 done 的任务也是要作废的。
     """
     rows = node_rows(run_id)
     anchor = next((r for r in rows if str(r["node_key"]) == from_node_key), None)
@@ -426,6 +457,7 @@ def invalidate_downstream(run_id: str, from_node_key: str, *,
     order = int(anchor.get("order_index") or 0)
 
     victims: list[str] = []
+    invalidated: list[tuple[str, str]] = []
     with session_scope() as s:
         for item in rows:
             key = str(item["node_key"])
@@ -445,9 +477,16 @@ def invalidate_downstream(run_id: str, from_node_key: str, *,
                 row.feedback = None
             victims.append(key)
         if victims:
-            s.query(Task).filter(
-                Task.run_id == run_id, Task.node_key.in_(victims), Task.status == "done"
-            ).update({Task.status: "pending"}, synchronize_session=False)
+            current = _doc_statuses(run_id, s.query(Task).filter(Task.run_id == run_id).all())
+            doomed = (
+                s.query(Task).filter(Task.run_id == run_id, Task.node_key.in_(victims)).all()
+            )
+            for row in doomed:
+                if current.get(str(row.task_uid)) != "done":
+                    continue
+                row.status = "pending"
+                invalidated.append((str(row.task_uid), "pending"))
+    _write_back(run_id, invalidated)
     return victims
 
 

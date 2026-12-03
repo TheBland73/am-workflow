@@ -7,11 +7,58 @@ from datetime import timedelta
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Meeting, Node, Run, Task
+from app.engine.doc_read import read_task_doc, task_rows
 from app.engine.gates import GateError
 from app.engine.runners import NodeContext, lesson_for
 
 from .base import _now
 from .runtime import emit
+
+
+def _doc_first_status(run_id: str) -> dict[str, str]:
+    """文档优先的任务状态表：文档写了 ``status`` 就是它，没写才回落库（legacy run 即库值）。"""
+    with session_scope() as s:
+        rows = s.query(Task).filter(Task.run_id == run_id).all()
+    return {str(row["task_uid"]): str(row["status"]) for row in task_rows(run_id, rows)}
+
+
+def _revert_tasks(run_id: str, task_uids: list[str], status: str = "pending") -> list[str]:
+    """把任务打回去：库与文档都改，返回真正动过的 uid。
+
+    要不要动手由文档说了算（``_doc_first_status``）：只比 ``Task.status`` 时，「文档说 done、
+    库说 pending」会被当成「已经回退过」而漏改，评审报告接着按 done 读。
+    写序先库后文档（同 ``runners.common._mark_task``）：回退动作不能被文档写失败挡住，
+    文档写回是尽力而为的投影，失败只 warning。
+    """
+    current = _doc_first_status(run_id)
+    changed = [uid for uid in task_uids if current.get(uid) not in (None, status)]
+    if not changed:
+        return []
+    with session_scope() as s:
+        for uid in changed:
+            row = s.query(Task).filter(Task.run_id == run_id, Task.task_uid == uid).one_or_none()
+            if row is not None:
+                row.status = status
+    from app.engine.runners.common import _write_status_back
+
+    for uid in changed:
+        _write_status_back(run_id, uid, status)
+    return changed
+
+
+def _node_keys(run_id: str) -> dict[str, str]:
+    """任务 uid → 承载它的节点 key：文档写了 ``node-key`` 就用文档的，没写才回落库。
+
+    空串一律保留（调用方靠它判断"这行没指定节点"），不做默认值归一。
+    """
+    with session_scope() as s:
+        rows = s.query(Task).filter(Task.run_id == run_id).all()
+        keys = {str(row.task_uid): str(row.node_key or "") for row in rows}
+    for task in read_task_doc(run_id).tasks:
+        node_key = str(task.get("node_key") or "").strip()
+        if node_key:
+            keys[str(task.get("task_uid") or "")] = node_key
+    return keys
 
 
 def _round_ceiling(configured: int) -> int:
@@ -234,15 +281,7 @@ class FailureMixin:
         for other in nodes:
             if other["node_key"] == "verify" and other["status"] in ("done", "failed", "running"):
                 self._update_node(other["id"], status="pending", drop=["retry_at"])
-        with session_scope() as s:
-            for uid in targets:
-                row = (
-                    s.query(Task)
-                    .filter(Task.run_id == run_id, Task.task_uid == uid)
-                    .one_or_none()
-                )
-                if row is not None:
-                    row.status = "pending"
+        _revert_tasks(run_id, targets)
         for uid in targets:
             self._update_node(dev_nodes[uid]["id"], status="pending",
                               feedback=message, drop=["retry_at"])
@@ -265,23 +304,18 @@ class FailureMixin:
         """任务 uid → 承载它的节点 key。
 
         角色层只认任务（"T3 不合格"），编排器只认节点（"dev_T3 要重跑"），这里做桥接。
-        顺序：任务行的 node_key → 旧模板的 dev_<uid> → 同名节点。
+        顺序：任务行的 node_key（文档优先） → 旧模板的 dev_<uid> → 同名节点。
         """
         by_key = {n["node_key"]: n for n in nodes}
         wanted: list[str] = []
-        with session_scope() as s:
-            rows = {
-                row.task_uid: row
-                for row in s.query(Task).filter(Task.run_id == run_id).all()
-            }
+        keys = _node_keys(run_id)
         for uid in targets:
             key = str(uid or "").strip()
             if not key:
                 continue
-            row = rows.get(key)
             candidates = []
-            if row is not None and (row.node_key or "").strip():
-                candidates.append(row.node_key)
+            if keys.get(key, "").strip():
+                candidates.append(keys[key])
             candidates.extend([f"dev_{key}", key])
             for candidate in candidates:
                 if candidate in by_key and candidate not in wanted:
@@ -458,15 +492,7 @@ class FailureMixin:
             round_no = int(config.get("round") or 1)
             self._update_node(review["id"], status="pending", feedback=message,
                               extra={"round": round_no + 1}, drop=["retry_at"])
-        with session_scope() as s:
-            for uid in wanted:
-                row = (
-                    s.query(Task)
-                    .filter(Task.run_id == run_id, Task.task_uid == uid)
-                    .one_or_none()
-                )
-                if row is not None:
-                    row.status = "pending"
+        _revert_tasks(run_id, wanted)
         self._set_run(run_id, status="running")
         await emit(run_id, "review_rework", review["id"] if review else None, {
             "targets": wanted, "feedback": message[:500],
