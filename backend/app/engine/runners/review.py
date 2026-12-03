@@ -11,6 +11,8 @@ from app.artifacts.store import (
 from app.db.base import session_scope
 from app.db.models import Node, Task
 from app.engine.agent_loop import _extract_json
+from app.engine.doc_read import role_of
+from app.engine.doc_read import task_rows as doc_task_rows
 from app.llm.pool import pool
 
 from .base import (
@@ -53,15 +55,18 @@ async def _run_review(ctx: NodeContext) -> dict:
             .order_by(Task.wave.asc(), Task.id.asc())
             .all()
         )
-        task_rows = [
-            {
-                "uid": t.task_uid, "title": t.title,
-                "acceptance": list(t.test_cases_json or []),
-                "role": (t.assignee_json or {}).get("role_key") or "dev",
-                "status": t.status,
-            }
-            for t in tasks
-        ]
+    # 评审清单也走读入口：文档里的标题/验收项就是评审标准，库里的执行态补状态列。
+    task_rows = [
+        {
+            "uid": row["task_uid"], "title": row["title"],
+            "acceptance": list(row["test_cases"]),
+            "assignee": row["assignee"], "status": row["status"], "wave": row["wave"],
+        }
+        for row in doc_task_rows(ctx.run_id, tasks)
+    ]
+    task_rows.sort(key=lambda row: row["wave"])  # 稳定排序：同一波内保持文档顺序
+    for row in task_rows:
+        row["role"] = role_of(row.pop("assignee"))
     task_lines = "\n".join(
         f"- {row['uid']} [{row['status']}] {row['title']}｜验收："
         f"{'；'.join(row['acceptance']) or '（未填写）'}"

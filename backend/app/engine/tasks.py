@@ -28,6 +28,9 @@ def parse_tasks(markdown: str) -> list[dict]:
             wave = int(meta.get("wave") or 0)
         except ValueError:
             wave = 0
+        # meta 里的 status 优先于勾选框：``[ ]`` 只能表达 pending/done，running/failed
+        # 这类执行态没有勾选框可画，只能写在 meta 里（W4e 把执行态也搬进文档）。
+        status = (meta.get("status") or "").strip()
         tasks.append(
             {
                 "task_uid": task_uid,
@@ -37,7 +40,9 @@ def parse_tasks(markdown: str) -> list[dict]:
                 "test_cases": tests,
                 "assignee": meta.get("assignee") or "dev",
                 "wave": wave,
-                "status": "done" if match.group(1).lower() == "x" else "pending",
+                "status": status or ("done" if match.group(1).lower() == "x" else "pending"),
+                # node-key 只在文档显式写了才有值；空串表示"文档没说"，读侧回落库。
+                "node_key": meta.get("node-key") or "",
             }
         )
     return tasks

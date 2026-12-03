@@ -8,6 +8,7 @@ from app.artifacts.store import (
 )
 from app.db.base import session_scope
 from app.db.models import Node, Task
+from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.events import emit
 from app.engine.graph import GraphError, compute_waves
 from app.engine.tasks import parse_tasks, validate_tasks
@@ -41,23 +42,26 @@ async def _taskgraph_parse(ctx: NodeContext) -> dict:
     created: list[dict] = []
     updated: list[dict] = []
     with session_scope() as s:
-        existing = {
-            row.task_uid: row
-            for row in s.query(Task).filter(Task.run_id == ctx.run_id).all()
-        }
+        rows = s.query(Task).filter(Task.run_id == ctx.run_id).all()
+        existing = {row.task_uid: row for row in rows}
+        # 差异比对的"现状"取读入口：文档有的行整行信文档，文档没写的列（``node-key``、
+        # 计划期的 ``wave``）回落库；这样再算差异时不会拿库里的旧值去覆盖文档。
+        current = {row["task_uid"]: row for row in doc_task_rows(ctx.run_id, rows)}
         wanted = {t["task_uid"] for t in parsed}
         for uid, row in existing.items():
             if uid not in wanted:
                 s.delete(row)
         for item in parsed:
             row = existing.get(item["task_uid"])
+            merged = current.get(item["task_uid"]) or item
+            assignee = dict(merged["assignee"]) or {"role": item["assignee"] or "dev"}
             if row is None:
                 row = Task(
                     run_id=ctx.run_id, task_uid=item["task_uid"], title=item["title"],
                     deps_json=item["deps"], design_section=item["design_section"],
-                    test_cases_json=item["test_cases"],
-                    assignee_json={"role": item["assignee"] or "dev"},
-                    wave=item["wave"], status=item["status"],
+                    test_cases_json=item["test_cases"], assignee_json=assignee,
+                    wave=item["wave"], status=merged["status"],
+                    node_key=merged["node_key"] or "dev",
                 )
                 s.add(row)
                 created.append({"task_uid": item["task_uid"], "title": item["title"],
@@ -67,7 +71,10 @@ async def _taskgraph_parse(ctx: NodeContext) -> dict:
                 row.deps_json = item["deps"]
                 row.design_section = item["design_section"]
                 row.test_cases_json = item["test_cases"]
+                row.assignee_json = assignee
                 row.wave = item["wave"]
+                row.status = merged["status"]
+                row.node_key = merged["node_key"] or row.node_key or "dev"
                 updated.append({"task_uid": item["task_uid"], "title": item["title"],
                                 "wave": item["wave"], "deps": item["deps"]})
     for item in created:
@@ -79,16 +86,20 @@ async def _taskgraph_parse(ctx: NodeContext) -> dict:
 
 async def _taskgraph_expand(ctx: NodeContext) -> dict:
     with session_scope() as s:
-        tasks = (
-            s.query(Task).filter(Task.run_id == ctx.run_id).order_by(Task.wave, Task.id).all()
-        )
-        task_list = [
-            {"task_uid": t.task_uid, "title": t.title, "deps": list(t.deps_json or []),
-             "wave": t.wave, "design_section": t.design_section}
-            for t in tasks
-        ]
+        tasks = s.query(Task).filter(Task.run_id == ctx.run_id).order_by(Task.wave, Task.id).all()
+    # 执行图的来源是读入口而不是 Task 表：文档改了标题/依赖/分节/波次，展开出来的节点
+    # 立刻跟着变。legacy run 没有文档，``task_rows`` 原样返回库行（顺序＝上面的 wave,id）。
+    task_list = [
+        {"task_uid": row["task_uid"], "title": row["title"], "deps": list(row["deps"]),
+         "wave": row["wave"], "design_section": row["design_section"]}
+        for row in doc_task_rows(ctx.run_id, tasks)
+    ]
     if not task_list:
         raise NodeFailureError("没有可展开的任务", fatal=True)
+    # 同一波内按读入口给的顺序（文档顺序）展开，稳定排序保证幂等。
+    task_list = [task for _, task in sorted(
+        enumerate(task_list), key=lambda pair: (pair[1]["wave"], pair[0])
+    )]
 
     created: list[dict] = []
     with session_scope() as s:
