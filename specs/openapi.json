@@ -1,5 +1,5 @@
 {
-  "path_count": 111,
+  "path_count": 112,
   "paths": {
     "/api/agent-templates": [
       "get",
@@ -50,6 +50,9 @@
     ],
     "/api/group-meetings": [
       "get",
+      "post"
+    ],
+    "/api/group-meetings/seat-plan/preview": [
       "post"
     ],
     "/api/group-meetings/{run_id}": [
