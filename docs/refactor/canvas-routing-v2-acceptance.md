@@ -28,7 +28,7 @@
 | `cd frontend; npx tsc --noEmit` | **exit 0**，无输出（0 error） |
 | `npx vitest run` | **14 文件 / 141 测试全绿**（5.19s） |
 | `python tools/css_prefix_guard.py` | 通过（`pc` 70、`rp` 37、`st` 35 均在白名单） |
-| `python tools/structure_audit.py` | 6 FAIL，全为仓库既有账：`backend/app/engine/node_actions.py:606`、`backend/app/meeting/calls.py:712`、`backend/app/engine/orchestrator/failures.py:805`、`GroupCreatePage.tsx:642`、`group-wizard/03-search.css:605`、`group/pipeline.tsx:682` → 本次新增 **0** 条 |
+| `python tools/structure_audit.py` | 6 FAIL，全为仓库既有账：`backend/app/engine/node_actions.py`（606 行）、`backend/app/meeting/calls.py`（712 行）、`backend/app/engine/orchestrator/failures.py`（805 行）、`GroupCreatePage.tsx`（642）、`group-wizard/03-search.css`（605）、`group/pipeline.tsx`（682）→ 本次新增 **0** 条。（行号为当次 `structure_audit` 的输出；这些文件此后都已拆分：`0f26674` 拆 `node_actions.py`→366、`calls.py`→384、`failures.py`→292，`a85ac66` 拆 `03-search.css` 为 `03-search-base.css`(216) + `03-search-roster.css`(390) 并把 `GroupCreatePage.tsx`(333)、`group/pipeline.tsx`(153) 迁到 `frontend/src/pages/` 下） |
 | `npx vite build` | 未重跑（按 lead 前提事实；注意须把 `$env:TEMP` 指到仓库内目录，否则 esbuild 在 `C:\Users\...\Temp` 上 `Access is denied`） |
 
 ### 0.3 自建取证驱动

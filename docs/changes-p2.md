@@ -69,7 +69,7 @@ build_android 跳过：缺少 ANDROID_SDK_ROOT、android/
 
 **【改动】**
 - 新增 `backend/app/engine/orchestrator/repair.py`：`EVIDENCE_HEAD="【失败证据】"`/`OUTPUT_LIMIT=4000`/`FIX_PREFIX="fix_"`/`REPAIR_ESCALATE_AFTER=2`；`fix_prompt`(:82) 拼装失败证据与最小改动要求（超长截断并标注）；`open_repair`(:156) 建 fix 节点并接依赖；`is_verify_node`(:101)/`collect_evidence`(:111)/`affected_task_uids`(:134)/`error_code`(:69)/`repair_extra`(:258)。
-- `backend/app/engine/orchestrator/failures.py:352` verify 失败不原地重试；`:380-387` 先 `open_repair`；`:423` 升级门 payload 带 `fix_history` + `evidence`。
+- `backend/app/engine/orchestrator/failures.py`：verify 失败不原地重试；先 `open_repair` 建 fix 节点再回流；升级门 payload 带 `fix_history` + `evidence`。（行号对应当次取证时的文件；该文件已由 `0f26674` 按职责拆分，现行位置是 `failures_flow.py:290` 的 retry 判定与 `:318-327` 的 verify 返工分支、`:355-372` 的升级门载荷）
 - 依赖方向：`verify.deps += fix_<task_uid>`（写成 `fix → verify` 会造成调度死锁）。
 
 **【为什么】** 失败后原地重试同一个 dev 节点，等于让模型在缺少错误现场的情况下重猜。把失败输出塞进新节点的 prompt，返工才有依据；「返工 2 次不行就交人」避免无限自动重试烧钱。
@@ -95,7 +95,7 @@ cd backend
 **【任务】** 同一 `error_code` 连续 3 次升级 → 直接 failed 并冻结现场（保存 workspace + 最后输出），禁止再 `request_gate`。
 
 **【改动】**
-- `backend/app/engine/orchestrator/failures.py`：`_ESCALATION_LIMIT = 3`(:29)；`_bump_escalation_streak`(:188) 把 streak 持久化到 `Node.config_json["escalation_streak"]`（重启不归零）；`_circuit_open`(:296) 达阈值 → `_freeze_scene`(:159) + `_set_run("failed")` + `scene_frozen` 事件，且门调用点前置检查（`:395/:459/:556/:645`）拒绝再开门；冻结落 `runs/<run_id>/frozen/<node_key>-attempt<n>/`（`MANIFEST.jsonl` / `FREEZE.json` / `<node_key>-last-output.txt`）。
+- `backend/app/engine/orchestrator/failures.py`：`_ESCALATION_LIMIT = 3`；`_bump_escalation_streak` 把 streak 持久化到 `Node.config_json["escalation_streak"]`（重启不归零）；`_circuit_open` 达阈值 → `_freeze_scene` + `_set_run("failed")` + `scene_frozen` 事件，且门调用点前置检查拒绝再开门；冻结落 `runs/<run_id>/frozen/<node_key>-attempt<n>/`（`MANIFEST.jsonl` / `FREEZE.json` / `<node_key>-last-output.txt`）。以上行号对应当次取证时的 805 行版本（`0f26674` 已把它拆到 `failures_flow.py`：`_ESCALATION_LIMIT:30`、`_freeze_scene:160`、`_bump_escalation_streak:189`、`_circuit_open:234`），四处门调用点现在是 `failures_flow.py:333`、`failures.py:99`、`failures.py:196`、`failures_role.py:37`。
 
 **【为什么】** 模型报同一个错时，恢复环会「失败 → 升级 → 人批 → 再失败 → 再升级」，永远不收敛。熔断 + 冻结现场让用户拿到可复盘的证据，而不是一个永远转圈的运行。
 
