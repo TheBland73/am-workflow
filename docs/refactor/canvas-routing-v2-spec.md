@@ -1,6 +1,8 @@
+状态：现行 ｜ 校准基线：97cca01
+
 # 画布连线 v2：路由 + 交互规格
 
-状态：待实现 ｜ 适用：`/plans/:id` 编排画布，`/runs/:id` 复用同一组件 ｜ 唯一事实源：本文件 + `canvas/route/types.ts`
+适用：`/plans/:id` 编排画布，`/runs/:id` 复用同一组件 ｜ 唯一事实源：本文件 + `canvas/route/types.ts`
 读者：A 批（路由引擎）、B 批（画布交互）、C 批（样式与页面接线）。三批并行，但都以本文件的契约和验收为准。
 
 本文件只定义「连线怎么算、怎么交互、怎么验收」，不改后端、不改数据结构、不新增 npm 依赖。所有坐标是画布世界坐标，单位 px。
@@ -15,6 +17,8 @@
 
 ## 1. 缺陷与根因
 
+> 本节是 v2 落地前的取证快照，`路径:行号` 记录的是当时（`8cf9037` 之前）的位置。相关前端文件已被 `e897fa0` 重写或迁移：`edges.ts` 现为 215 行薄兼容层（几何全部迁进 `canvas/route/`），`plan-canvas.tsx` 移到 `frontend/src/ui/mac/graph/plan-canvas.tsx`。因此这里不写 `edges.ts` 的行号，只按函数名/常量名指代旧实现；其余行号保留当时的取证结论，不再对应现行代码。
+
 ### 1.1 拖拽卡顿
 
 | 证据 | 根因 |
@@ -22,7 +26,7 @@
 | `frontend/src/ui/mac/graph/canvas/edge-layer.tsx:71` | `routeEdges(...)` 直接写在组件渲染体里；任何一次父组件重渲染都会全量重算，没有 `useMemo`，也没有「位置没变就跳过」。 |
 | `frontend/src/ui/mac/graph/canvas/plan-canvas.tsx:264` | `positionOf` 每次渲染新建；拖拽时它返回新的 `drag.point`，EdgeLayer 的入参身份每帧都变。 |
 | `frontend/src/ui/mac/graph/canvas/use-interactions.ts:271-280` | 每个 `pointermove` 都 `setDrag`，高刷新率鼠标一帧可触发多次；React 渲染次数跟着指针事件走，而不是跟着屏幕帧走。 |
-| `frontend/src/ui/mac/graph/canvas/edges.ts:266-271`、`:339-351` | 每条边都对全部节点做 `reduce` 求 `gapLeft` / `rightEdgeAt` / `leftEdgeAfter`；90 条边 × 60 个节点，且没有缓存。 |
+| 旧 `edges.ts` 的 `gapLeft` / `rightEdgeAt` / `leftEdgeAfter`（v2 前） | 每条边都对全部节点做 `reduce` 求列间隙与左右边缘；90 条边 × 60 个节点，且没有缓存。 |
 | `frontend/src/ui/mac/graph/canvas/edge-layer.tsx:95` | `edges.map` 每帧重建全部 `<g>`；节点卡也未 `memo`，`plan-canvas.tsx:348-367` 每次渲染新建回调，所有卡一起重渲染。 |
 | 全局 | 没有 `prev` 复用：拖一个节点也会把 90 条边全部重算，尽管只有它的邻边可能变化。 |
 
@@ -47,13 +51,13 @@
 
 - `node-card.tsx:211-226`：只有左右两个 12px 手柄；顶部/底部、整条边框、Shift+节点体都不能起线。
 - `use-interactions.ts:36-41`：`LinkDraft` 只有 `side: "out" | "in"`，没有物理边，也没有端口偏移。
-- `edges.ts:426-429`：`isForwardBox` 以 `to.x >= from.x + from.w + 20` 判定「正向」，20px 是拍脑袋阈值；不满足就掉进回退/叠放分支。
-- `edges.ts:197-204`：`boxOf` 固定 `NODE_W/NODE_H`，展开卡的真实高度不参与避障。
-- `edges.ts:432-462`：正向只走 H-V-H 三折，不允许「先下后右再上」这类更短路径。
+- 旧 `edges.ts` 的 `isForwardBox`（v2 前）：以 `to.x >= from.x + from.w + 20` 判定「正向」，20px 是拍脑袋阈值；不满足就掉进回退/叠放分支。
+- 旧 `edges.ts` 的 `boxOf`（v2 前）：固定 `NODE_W/NODE_H`，展开卡的真实高度不参与避障。
+- 旧 `edges.ts` 的正向走线（v2 前）：正向只走 H-V-H 三折，不允许「先下后右再上」这类更短路径。
 
 ### 1.4 连线展示诡异、几何硬编码
 
-`edges.ts:91-107` 把布局当成常量表：
+旧 `edges.ts` 的常量表（v2 前）把布局当成固定值：
 
 ```ts
 LANE_INSET = 16; LANE_STEP = 14; LANE_MIN = 5;
@@ -62,11 +66,11 @@ BACK_OFFSET = 34; BACK_LANE_GAP = 14; BACK_GUTTER = 14; STACK_STEP = 13; LANE_CL
 
 具体表现：
 
-- `edges.ts:297-319` 的泳道按固定 `LANE_INSET/LANE_STEP` 递增，空隙大时线挤在一边，空隙小时线叠在一起。
-- `edges.ts:467-485` 的回退线固定从 `BACK_OFFSET=34` 绕出，节点多时绕到别的卡上；`edges.ts:489-508` 的叠放线固定 `STACK_STEP=13`。
-- `edges.ts:266-270` 在找不到列间隙时用 `columnX - 44` 兜底，44 与真实间隙无关。
-- `edges.ts:585-604` 的预览线硬编码 `+24/+28`，与最终落线不是同一套几何。
-- `edges.ts:201` 的固定高度让连线穿过展开卡的任务列表。
+- 旧 `edges.ts` 的泳道（v2 前）按固定 `LANE_INSET/LANE_STEP` 递增，空隙大时线挤在一边，空隙小时线叠在一起。
+- 旧 `edges.ts` 的回退线（v2 前）固定从 `BACK_OFFSET=34` 绕出，节点多时绕到别的卡上；同文件的叠放线固定 `STACK_STEP=13`。
+- 旧 `edges.ts` 找不到列间隙时用 `columnX - 44` 兜底（v2 前），44 与真实间隙无关。
+- 旧 `edges.ts` 的预览线（v2 前）硬编码 `+24/+28`，与最终落线不是同一套几何。
+- 旧 `edges.ts` 的固定高度（`boxOf`，v2 前）让连线穿过展开卡的任务列表。
 - CSS `frontend/src/ui/mac/graph/canvas-css/02-node.css:116-119` 用 `top: 36px` 把展开卡的端口钉死，卡片内容一变就错位。
 
 ### 1.5 「节点在连线上」没有表达

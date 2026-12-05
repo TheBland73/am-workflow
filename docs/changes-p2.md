@@ -1,3 +1,5 @@
+状态：已完成 ｜ 校准基线：97cca01
+
 # P2 批次改动记录（AM-Workflow 补强 v1）
 
 - 批次：P2（P2-1 verify 可插拔注册表 / P2-2 build_android / P2-3 返工语义 / P2-4 无出口恢复环防护）
@@ -38,7 +40,7 @@ cd backend
 
 **【改动】**
 - 新增 `backend/app/engine/android.py`：`APK_REL`(:35) 固定产物路径；`platform_gate`(:44) 处理 `enabled_when`；`detect_toolchain`(:82) 探测 `ANDROID_SDK_ROOT` / `android/` / gradle；`run_build` 末尾生成 `apk_manifest.json`。
-- 节点定义在 `templates/sdlc_workflow_release.json`：`build_android`（`{"mode":"build_android","platform":"android"}`），经 `verify.py:36 _MODE_TARGETS` 路由到 `android.run_build`。
+- 节点定义在 `templates/sdlc_workflow_release.json`：`build_android`（`{"mode":"build_android","platform":"android"}`），经 `backend/app/engine/runners/verify.py:36 _MODE_TARGETS` 路由到 `android.run_build`。
 
 **【为什么】** Android 交付物不是「跑完命令」就算数，必须有能被 `aapt` 解析的 APK。环境缺 SDK 时判 skipped 并点名（而不是 failed 卡住整条流水线，也不是 warn 后当成功）——这符合规格「无 SDK 必须 skipped 且写明缺哪个组件」。
 

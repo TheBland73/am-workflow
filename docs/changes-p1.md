@@ -1,3 +1,5 @@
+状态：已完成 ｜ 校准基线：97cca01
+
 # P1 批次改动记录（AM-Workflow 补强 v1）
 
 - 批次：P1（P1-1 工作区 git 化+产物落地 / P1-2 release 阶段 / P1-3 AC→断言映射 / P1-4 成本看板）
@@ -95,7 +97,7 @@ package 节点 summary: 发布包 dist/app-v0.1.0.zip（sha256 前 12 位 86b1cb
 
 **【改动】**
 - 新增 `backend/app/engine/acceptance.py`：`parse_ac`(:94) 解析 `R<n>.GWT-<k>` 与编号列表；`collect_test_names`(:239) 扫工作区 `test_*.py` 里的 `def test_*`；`build_map`(:302) 产出映射表并汇总缺失项。
-- 节点 `acceptance_map`（`{"mode":"acceptance_map"}`）经 `verify.py:36 _MODE_TARGETS` 路由到 `acceptance.run_map`。
+- 节点 `acceptance_map`（`{"mode":"acceptance_map"}`）经 `backend/app/engine/runners/verify.py:36 _MODE_TARGETS` 路由到 `acceptance.run_map`。
 
 **【为什么】** 需求里的「应该支持 X」和代码里的 `test_*` 之间没有任何机械联系，验收标准最终只能靠人肉对齐。把缺失项做成失败而不是警告，才能逼出「需求写了就必须有测试」。
 
