@@ -60,82 +60,104 @@
   margin-left: auto;
 }
 
-/* 姝ｅ湪鎬濊€冿細蹇冭烦鏉°€備笁涓偣鍋氬懠鍚革紝涓嶅仛鏃嬭浆鈥斺€旀棆杞儚鍔犺浇澶辫触鐨勯噸璇曞浘鏍囥€?*/
+/* 引擎心跳：一条居中的状态带。左侧圆点直接复用顶部步骤条「进行中」的语言——
+   蓝色实心圆 + 圆内白色弧在转，外圈一道 accent-soft 静态光晕；主动画之外不加时间性动效。
+   主句 13.5/600 压住信息，轮次与计时降级成浅灰小标签，附注靠竖线退到三级灰。
+   整组 justify-content: center 收拢，容器也不再铺满通栏，蓝底只包住内容。 */
 .gp-think {
   display: flex;
   align-items: center;
-  gap: 9px;
+  justify-content: center;
   flex-wrap: wrap;
-  margin: 10px 0 0;
-  padding: 8px 12px;
-  border-radius: var(--mc-r-10);
-  background: rgba(0, 113, 227, 0.07);
-  box-shadow: inset 0 0 0 0.5px rgba(0, 113, 227, 0.28);
-  font-size: 12px;
-  line-height: 1.6;
-  color: #0a4b8c;
+  gap: 9px;
+  max-width: 760px;
+  margin: 10px auto 0;
+  padding: 10px 18px;
+  border-radius: var(--mc-r-12);
+  background: rgba(0, 113, 227, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(0, 113, 227, 0.14);
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--mc-label);
 }
 
-/* 心跳：一条窄轨道里跑光带 + 三个点错峰点亮。要的是「在流动」，不是「在闪」 */
-.gp-think-flow {
-  position: relative;
+/* 状态圆：18px 实心蓝 + 白色 2px 弧，转速与步骤条一致（1.6s linear）。
+   弧用真实子元素而非伪元素：动效可读、可测，也不受伪元素在个别引擎上的边角影响。 */
+.gp-think-bead {
   flex: none;
-  width: 84px;
-  height: 12px;
-  border-radius: 999px;
-  background: rgba(0, 113, 227, 0.14);
-  box-shadow: inset 0 0 0 0.5px rgba(0, 113, 227, 0.24);
-  overflow: hidden;
-}
-
-/* 光带：渐变从左扫到右，循环衔接不跳帧 */
-.gp-think-flow::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    rgba(0, 113, 227, 0) 0%,
-    rgba(0, 113, 227, 0.5) 42%,
-    rgba(0, 113, 227, 0.95) 50%,
-    rgba(0, 113, 227, 0.5) 58%,
-    rgba(0, 113, 227, 0) 100%
-  );
-  transform: translateX(-100%);
-  animation: gp-flow-run 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-
-/* 三个点被光带推着走：错峰缩放，读起来是脉冲在前进 */
-.gp-think-flow i {
-  position: absolute;
-  top: 50%;
-  width: 4px;
-  height: 4px;
-  margin-top: -2px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 113, 227, 0.35);
-  animation: gp-flow-pop 1.5s ease-in-out infinite;
+  background: var(--mc-accent);
+  box-shadow: 0 0 0 3px var(--mc-accent-soft);
 }
 
-.gp-think-flow i:nth-child(1) { left: 18%; animation-delay: 0s; }
-.gp-think-flow i:nth-child(2) { left: 48%; animation-delay: 0.15s; }
-.gp-think-flow i:nth-child(3) { left: 78%; animation-delay: 0.3s; }
-
-@keyframes gp-flow-run {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+.gp-think-arc {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.36);
+  border-top-color: #fff;
+  border-right-color: #fff;
+  animation: gp-step-spin 1.6s linear infinite;
 }
 
-@keyframes gp-flow-pop {
-  0%, 100% { transform: scale(0.7); opacity: 0.5; }
-  35% { transform: scale(1.4); opacity: 1; }
+/* 主句：这条带子里唯一的重量。speaker 与动作同字号，只靠字重分角色 */
+.gp-think-main,
+.gp-think-main b {
+  margin-right: 3px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--mc-label);
 }
 
-.gp-think-hint {
+/* 轮次 / 已用秒数：白底浅灰小标签，数字等宽，秒数跳动不推挤布局 */
+.gp-think-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--mc-r-6);
+  background: rgba(255, 255, 255, 0.55);
   color: var(--mc-label-2);
-  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 秒数：定宽 + 等宽数字，9→10→100 时整条不跟着左右抽动 */
+.gp-think-tag.is-time {
+  min-width: 58px;
+  text-align: center;
+}
+
+/* 附注：竖线分开，读不读都不影响主线 */
+.gp-think-hint {
+  margin-left: 4px;
+  padding-left: 14px;
+  border-left: 1px solid rgba(0, 0, 0, 0.08);
+  color: var(--mc-label-3);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+/* 窄窗口：附注另起一行居中，不留半截挂在右边 */
+@media (max-width: 760px) {
+  .gp-think {
+    row-gap: 6px;
+    padding: 10px 14px;
+  }
+
+  .gp-think-hint {
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+    text-align: center;
+  }
 }
 
 /* 娈佃惤缈婚〉锛氫竴娆″彧鐢讳竴娈碉紝闈犺繖鏉¤蛋璺?*/
@@ -194,6 +216,8 @@
   flex-direction: column;
 }
 
+/* 3 条轨道对应 DOM 的 3 个直接子元素：编号 / 正文块 / 动作块。
+   改 DOM 时必须同步改这里的轨道数，否则编号会被挤进 34px 列逐字换行。 */
 .gp-issue {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
@@ -212,6 +236,14 @@
   font-size: 11px;
   color: var(--mc-label-3);
   padding-top: 2px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 正文列是 grid 里的 minmax(0,1fr)，自身也要允许收缩，
+   否则长 location / 长路径会把整行撑出横向滚动。 */
+.gp-issue-body {
+  min-width: 0;
 }
 
 .gp-issue-head {
@@ -219,7 +251,15 @@
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
   margin-bottom: 3px;
+}
+
+/* 部位是一串可能很长的中文/路径（如「总体方案D2;里程碑M4验收」），
+   在正文列里按可用宽度换行，不撑破列宽。 */
+.gp-issue-head .gp-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .gp-issue-problem {
@@ -237,10 +277,18 @@
   word-break: break-word;
 }
 
+/* 动作列是 auto 轨：两个按钮横排、不换行、不被压缩。 */
 .gp-issue-acts {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.gp-issue-acts > .mc-btn {
+  flex: none;
+  white-space: nowrap;
 }
 
 .gp-meta {

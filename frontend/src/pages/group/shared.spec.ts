@@ -8,10 +8,12 @@ import {
   downloadMarkdown,
   errorText,
   foldStages,
+  gateCardKind,
   gateKind,
   gateSection,
   gateVerb,
   handoffState,
+  isGateConflict,
   resolveCurrentStage,
   resolveShownKey,
   runFlags,
@@ -170,6 +172,33 @@ describe("确认点归属与文案", () => {
     expect(gateSection(gate({ id: 1, node_key: "proposal_gate" }))).toBe("proposal");
     expect(gateSection(gate({ id: 1, node_key: "requirement_gate" }))).toBe("requirement");
     expect(gateSection(gate({ id: 1, node_key: "whatever" }))).toBe("proposal");
+  });
+});
+
+describe("门卡分流与冲突判定", () => {
+  it("gateCardKind 先用 kind，历史门靠节点类型/MEETING 关系兜底成升级卡", () => {
+    expect(gateCardKind(gate({ id: 1, kind: "Clarify" }))).toBe("clarify");
+    // 修复后失败转人工的门带 kind="escalation"；历史门 kind 为空，靠 node_type 兜底
+    expect(gateCardKind(gate({ id: 1, kind: "", node_type: "MEETING" }))).toBe("escalation");
+    expect(gateCardKind({ id: 1, kind: null, node_type: "meeting" } as unknown as Gate)).toBe("escalation");
+    expect(gateCardKind(gate({ id: 1, kind: "", node_type: "MEETING", meeting_id: 7 }))).toBe("escalation");
+    // 工件型门：node_type 不是 MEETING 也没有会议归属，就还是通过/驳回卡
+    expect(gateCardKind(gate({ id: 1, kind: "", node_type: "HUMAN_GATE" }))).toBe("");
+    expect(gateCardKind(gate({ id: 1, kind: "" }))).toBe("");
+    expect(gateCardKind(null)).toBe("");
+  });
+
+  it("isGateConflict 只认 409（后端把「门已处理」改成 409）", () => {
+    expect(isGateConflict({ status: 409 })).toBe(true);
+    expect(isGateConflict({ status: 404 })).toBe(false);
+    expect(isGateConflict(new Error("门已处理"))).toBe(false);
+    expect(isGateConflict("409")).toBe(false);
+    expect(isGateConflict(null)).toBe(false);
+    expect(isGateConflict(undefined)).toBe(false);
+  });
+
+  it("runFlags 在等人时仍然 live，只是 halted 置位", () => {
+    expect(runFlags("waiting_human")).toEqual({ live: true, halted: true });
   });
 });
 

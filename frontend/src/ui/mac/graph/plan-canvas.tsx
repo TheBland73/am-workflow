@@ -19,12 +19,15 @@ import { useCanvasViewport } from "./canvas/use-viewport";
  * 画布依赖：类型、度量、几何、着色都在 ./canvas/ 下。
  * 这里保留同名再导出，外部从 "plan-canvas" 导入的符号面不变。
  * ------------------------------------------------------------------ */
-import { GRID, MAX_K, MIN_K, clamp } from "./canvas/layout";
+import { GRID, MAX_K, MIN_K, clamp, nodePosition } from "./canvas/layout";
+import { overlaySignature } from "./canvas/metrics";
 import type {
   CanvasEdge,
-  EditDraft,
+  CanvasLinkDraft,
+  CanvasPerfSnapshot,
   EdgeRef,
   MenuState,
+  NodeSize,
   PlanCanvasProps,
   Point,
   View,
@@ -32,13 +35,16 @@ import type {
 
 export type {
   CanvasEdge,
+  CanvasLinkDraft,
+  CanvasLinkReason,
+  CanvasLinkResult,
   CanvasNode,
-  EditDraft,
+  CanvasPerfSnapshot,
   EdgeRef,
   LinkSide,
   MenuState,
-  NodeEditPatch,
   NodeTone,
+  NodeSize,
   PlanCanvasProps,
   Point,
   RunNodeBadge,
@@ -46,19 +52,30 @@ export type {
 } from "./canvas/types";
 export { EDGE_KINDS, EDGE_LOOK } from "./canvas/edges";
 
+/** 空集合常量：拖拽结束 / 没有穿越时复用同一个引用，`memo` 才不会被新 Set 打穿 */
+const NO_NODES: ReadonlySet<string> = Object.freeze(new Set<string>()) as ReadonlySet<string>;
+
 /**
- * 可编辑的计划图谱画布。
+ * 计划图谱画布：编排图和运行图是同一张图。
  * 纯 React + SVG：平移、缩放、拖节点、拖拽连线、选中连线删除、阶段分列。
  * 不依赖 @xyflow/react（已从依赖里移除）。
  *
- * 两条渲染规则：
+ * 三条渲染规则：
  *   1) 节点按「家族」上色（node-visual.ts），状态只留在小圆点 + 左侧细条上；
- *   2) 边按 kind 区分线型，rework / reject 从卡片下方绕回（back-edge），不穿卡片。
+ *   2) 边按 kind 区分线型，走线由 route/ 的正交路由引擎算（有价穿越会把被穿节点标出来）；
+ *   3) 卡片只读——节点代表一种节点类型，类型在新增时选，不在这里改；
+ *      卡片下方列的是它挂载的任务，点一下跳到左侧任务栏。
  *
- * 编辑约定（用户第 4 条诉求）：
- *   - 连线：悬停/选中后中点的 × 按钮、右键菜单、Delete/Backspace 三条路都能删；
- *   - 节点：双击或 Enter 就地编辑（标题 / 类型 / 角色 / 描述），Esc 取消、⌘/Ctrl+Enter 保存；
- *   - 选择：Shift 点选、Shift 拖框选，Delete 批量删；Ctrl+Z 的撤销栈在 PlanPage（图改动统一入口）。
+ * 性能约定（spec §5 / §7.2）：
+ *   - `EdgeLayer` 自己把位置/尺寸/边集压成签名做增量，PlanCanvas 只传稳定的 positionOf；
+ *   - 节点半透明在这一层**汇总**：静态并集来自 EdgeLayer，拖拽并集来自交互 hook，
+ *     按节点算成排序后的字符串签名传给 memo 化的卡片，不传 Set。
+ *
+ * 编辑约定：
+ *   - 连线：左右手柄 / 左右两条边 / Shift+节点体三条起线路（上下不可起线、也没有圆点）；
+ *     中点 × 按钮、右键菜单、Delete/Backspace 三条路都能删；
+ *   - 节点：右键菜单能删、能断开连线；拖动只改坐标（位置不算编排语义）；
+ *   - 选择：Shift 拖框选，Delete 批量删；Ctrl+Z 的撤销栈在 PlanPage。
  */
 
 export function PlanCanvas({
@@ -71,12 +88,14 @@ export function PlanCanvas({
   onTaskOpen,
   onMove,
   onConnect,
+  onLinkResult,
+  showLinkHints = true,
+  perfDebug = false,
+  routing,
+  linkHitSlop,
   onEdgeDelete,
-  onNodeEdit,
   onNodesDelete,
   onAddNode,
-  nodeTypes,
-  roles,
   readonly = false,
   compact = false,
   wrap,
@@ -96,6 +115,7 @@ export function PlanCanvas({
     setView,
     bounds,
     size,
+    sizes,
     toWorld,
     fit,
     userMoved,
@@ -110,45 +130,49 @@ export function PlanCanvas({
   const [edgeSel, setEdgeSel] = useState<EdgeRef | null>(null);
   const [hoverEdge, setHoverEdge] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState>(null);
-  const [editing, setEditing] = useState<{ uid: string; draft: EditDraft } | null>(null);
-  const [editBusy, setEditBusy] = useState(false);
   /** 多选：`selected` 是主选中（右侧面板认它），其余成员只在画布内参与批量删。 */
   const [selSet, setSelSet] = useState<string[]>(selected ? [selected] : []);
   const [confirmNodes, setConfirmNodes] = useState<string[] | null>(null);
+  /** EdgeLayer 交回的静态穿越并集；拖拽并集由交互 hook 给，两者在这里汇总 */
+  const [crossedStatic, setCrossedStatic] = useState<ReadonlySet<string>>(NO_NODES);
 
-  function focusCanvas() {
+  const focusCanvas = useCallback(() => {
     viewportRef.current?.focus({ preventScroll: true });
-  }
+  }, [viewportRef]);
 
-  function localPoint(clientX: number, clientY: number): Point {
+  const localPoint = useCallback((clientX: number, clientY: number): Point => {
     const box = viewportRef.current?.getBoundingClientRect();
     return { x: clientX - (box?.left ?? 0), y: clientY - (box?.top ?? 0) };
-  }
+  }, [viewportRef]);
 
   const {
+    mode,
     drag,
     link,
     marquee,
     panning,
+    linkCrossed,
     onPanePointerDown,
     onNodePointerDown: onNodeDown,
     onHandlePointerDown: onHandleDown,
     onPointerMove,
     onPointerUp,
+    onPointerCancel,
+    onPointerLeave,
+    cancelLink,
   } = useCanvasInteractions({
     nodes,
+    edges,
     pos,
+    sizes,
     view,
     readonly,
-    editing,
     menu,
     confirmNodes,
     selSet,
     viewportRef,
     toWorld,
     focusCanvas,
-    cancelEdit,
-    beginEdit,
     setPos,
     setView,
     setSelSet,
@@ -159,85 +183,54 @@ export function PlanCanvas({
     onSelect,
     onOpen,
     onConnect,
+    onLinkResult,
     onMove,
+    showLinkHints,
+    linkHitSlop,
   });
 
-  /* ---------- 选择 / 编辑 ---------- */
+  /* pointermove 次数：perfDebug 时随快照写进 window.__pcPerf（spec §5.3） */
+  const pointerMoves = useRef(0);
+  const handlePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      pointerMoves.current += 1;
+      onPointerMove(event);
+    },
+    [onPointerMove],
+  );
 
-  function beginEdit(uid: string) {
-    if (readonly || !onNodeEdit) return;
-    const node = nodes.find((item) => item.uid === uid);
-    if (!node) return;
-    setMenu(null);
-    setSelSet([uid]);
-    setEditing({
-      uid,
-      draft: {
-        title: node.title,
-        typeKey: node.typeKey ?? "",
-        roleKey: node.roleKey ?? "",
-        description: node.description ?? "",
-      },
-    });
-    onSelect(uid);
-  }
+  /* ---------- 选择 / 连线 / 删除 ---------- */
 
-  function cancelEdit() {
-    if (editBusy) return;
-    setEditing(null);
-  }
+  const deleteEdgeRef = useCallback(
+    (edge: EdgeRef) => {
+      if (!onEdgeDelete) return;
+      onEdgeDelete(edge.from, edge.to, edge.kind);
+      setEdgeSel(null);
+      setHoverEdge(null);
+      setMenu(null);
+    },
+    [onEdgeDelete],
+  );
 
-  async function commitEdit() {
-    if (!editing || !onNodeEdit || editBusy) return;
-    const draft = editing.draft;
-    const title = draft.title.trim();
-    if (!title) return;
-    setEditBusy(true);
-    try {
-      await onNodeEdit(editing.uid, {
-        title,
-        typeKey: draft.typeKey || undefined,
-        roleKey: draft.roleKey,
-        description: draft.description,
-      });
-      setEditing(null);
-    } catch {
-      /* 失败时保持编辑器打开：parent 已经 toast 了原因，用户改一下就能重试 */
-    } finally {
-      setEditBusy(false);
-    }
-  }
-
-  /** 编辑表单把改动回抛：只合并被改的字段，其余保持原样 */
-  function patchDraft(patch: Partial<EditDraft>) {
-    setEditing((current) => (current ? { ...current, draft: { ...current.draft, ...patch } } : current));
-  }
-
-  /** 节点卡 DOM 登记：展开卡「滚进视野」要拿它算真实矩形 */
-  function deleteEdgeRef(edge: EdgeRef) {
-    if (!onEdgeDelete) return;
-    onEdgeDelete(edge.from, edge.to, edge.kind);
-    setEdgeSel(null);
-    setHoverEdge(null);
-    setMenu(null);
-  }
-
-  function requestNodesDelete(uids: string[]) {
-    if (readonly || !onNodesDelete || uids.length === 0) return;
-    setMenu(null);
-    setConfirmNodes(uids);
-  }
+  const requestNodesDelete = useCallback(
+    (uids: string[]) => {
+      if (readonly || !onNodesDelete || uids.length === 0) return;
+      setMenu(null);
+      setConfirmNodes(uids);
+    },
+    [onNodesDelete, readonly],
+  );
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
-      /* 画布自己消化掉 Esc 时才 stopPropagation：
-         PlanPage 在 window 上监听 Esc 退出沉浸模式，不然一次 Esc 会把两层一起关掉。 */
-      if (editing) {
-        event.preventDefault();
+      /* 拖线中按 Esc：先把预览线收掉，别让 Page 的「退出沉浸模式」把两层一起关 */
+      if (link) {
         event.stopPropagation();
-        cancelEdit();
+        cancelLink();
         return;
       }
+      /* 画布自己消化掉 Esc 时才 stopPropagation：
+         PlanPage 在 window 上监听 Esc 退出沉浸模式，不然一次 Esc 会把两层一起关掉。 */
       if (menu) {
         event.stopPropagation();
         setMenu(null);
@@ -265,7 +258,6 @@ export function PlanCanvas({
       // 没有可取消的东西：把 Esc 留给页面（退出沉浸模式）
       return;
     }
-    if (editing) return; // 编辑器自己处理键盘，画布不要抢 Delete / Enter
     const ctrl = event.ctrlKey || event.metaKey;
     if (ctrl && event.key.toLowerCase() === "a" && !readonly) {
       event.preventDefault();
@@ -284,13 +276,19 @@ export function PlanCanvas({
         return;
       }
     }
-    if (event.key === "Enter" && !readonly && selSet.length === 1) {
+    if (event.key === "Enter" && selSet.length === 1) {
       event.preventDefault();
-      beginEdit(selSet[0]);
+      onOpen?.(selSet[0]);
     }
   }
 
   function onCanvasContextMenu(event: ReactMouseEvent<HTMLDivElement>) {
+    /* 拖线时右键 = 放弃这次连线（spec §6.5），不再叠一个菜单上来 */
+    if (link) {
+      event.preventDefault();
+      cancelLink();
+      return;
+    }
     const target = event.target as HTMLElement;
     if (target.closest("[data-ui]")) return;
     if (target.closest(".pc-edge-hit") || target.closest(".pc-edge-kill")) return;
@@ -300,46 +298,84 @@ export function PlanCanvas({
     setMenu({ kind: "canvas", x: point.x, y: point.y });
   }
 
-  function onNodeContextMenu(event: ReactMouseEvent<HTMLDivElement>, uid: string) {
-    event.preventDefault();
-    event.stopPropagation();
-    const point = localPoint(event.clientX, event.clientY);
-    setEdgeSel(null);
-    setSelSet((current) => (current.includes(uid) ? current : [uid]));
-    onSelect(uid);
-    setMenu({ kind: "node", x: point.x, y: point.y, uid });
-  }
+  const onNodeContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>, uid: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelLink();
+      const point = localPoint(event.clientX, event.clientY);
+      setEdgeSel(null);
+      setSelSet((current) => (current.includes(uid) ? current : [uid]));
+      onSelect(uid);
+      setMenu({ kind: "node", x: point.x, y: point.y, uid });
+    },
+    [cancelLink, localPoint, onSelect],
+  );
 
   /** 点中一条连线：焦点回画布，选中它，右侧面板跟到下游节点 */
-  function onEdgePick(ref: EdgeRef, to: string) {
-    focusCanvas();
-    setEdgeSel(ref);
-    onSelect(to);
-  }
+  const onEdgePick = useCallback(
+    (ref: EdgeRef, to: string) => {
+      focusCanvas();
+      setEdgeSel(ref);
+      onSelect(to);
+    },
+    [focusCanvas, onSelect],
+  );
 
-  function onEdgeContextMenu(event: ReactMouseEvent<SVGPathElement>, edge: CanvasEdge) {
-    event.preventDefault();
-    event.stopPropagation();
-    const point = localPoint(event.clientX, event.clientY);
-    const ref: EdgeRef = { from: edge.from, to: edge.to, kind: edge.kind ?? "flow" };
-    setEdgeSel(ref);
-    onSelect(edge.to);
-    setMenu({ kind: "edge", x: point.x, y: point.y, edge: ref });
-  }
+  const onEdgeContextMenu = useCallback(
+    (event: ReactMouseEvent<SVGPathElement>, edge: CanvasEdge) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const point = localPoint(event.clientX, event.clientY);
+      const ref: EdgeRef = { from: edge.from, to: edge.to, kind: edge.kind ?? "flow" };
+      setEdgeSel(ref);
+      onSelect(edge.to);
+      setMenu({ kind: "edge", x: point.x, y: point.y, edge: ref });
+    },
+    [localPoint, onSelect],
+  );
 
-  const positionOf = (uid: string) => (drag?.uid === uid ? drag.point : pos[uid] ?? { x: 0, y: 0 });
+  /* 唯一位置入口：拖拽中的卡读 drag.point，其余读布局坐标 */
+  const positionOf = useCallback((uid: string) => nodePosition(pos, drag, uid), [pos, drag]);
+
+  /* 拖拽并集 = 预览线扫过的节点 + 候选落点（spec §7.2 的唯一汇总点） */
+  const crossedDrag = useMemo(() => {
+    if (!link) return NO_NODES;
+    if (!link.over && linkCrossed.size === 0) return NO_NODES;
+    const out = new Set(linkCrossed);
+    if (link.over) out.add(link.over);
+    return out;
+  }, [link, linkCrossed]);
+
+  /* 全局并集只给开发联调看（`.is-crossing` 由 EdgeLayer 自己按 crossed 判），
+     不塞给每张卡 —— 否则一个节点被穿就会让 60 张卡全重渲染 */
+  const crossedAll = useMemo(() => {
+    if (crossedDrag.size === 0) return crossedStatic;
+    const out = new Set(crossedStatic);
+    for (const uid of crossedDrag) out.add(uid);
+    return out;
+  }, [crossedDrag, crossedStatic]);
+
+  useEffect(() => {
+    if (!perfDebug) return;
+    const current = window.__pcPerf as CanvasPerfSnapshot | undefined;
+    if (current) window.__pcPerf = { ...current, pointerMoves: pointerMoves.current };
+  }, [perfDebug, crossedAll]);
 
   /** 阶段列头不再画（用户要干净的画布）：保留列间距计算，见 buildLayout 的 HEAD_H */
-
 
   return (
     <div
       className={`pc-canvas${panning ? " is-panning" : ""}${link ? " is-linking" : ""}${marquee ? " is-marquee" : ""}`}
       ref={viewportRef}
       onPointerDown={onPanePointerDown}
-      onPointerMove={onPointerMove}
+      onPointerMove={handlePointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onPointerLeave={onPointerLeave}
+      onLostPointerCapture={() => {
+        if (mode.current === "link") cancelLink();
+      }}
       onKeyDown={onKeyDown}
       onContextMenu={onCanvasContextMenu}
       onDragStart={(event) => event.preventDefault()}
@@ -347,6 +383,7 @@ export function PlanCanvas({
       tabIndex={0}
       role="application"
       aria-label={`计划图谱画布：${nodes.length} 个节点，${edges.length} 条依赖`}
+      data-crossed={crossedAll.size > 0 ? crossedAll.size : undefined}
       style={{
         backgroundSize: `${GRID * view.k}px ${GRID * view.k}px`,
         backgroundPosition: `${view.x}px ${view.y}px`,
@@ -378,14 +415,13 @@ export function PlanCanvas({
       </div>
 
       <div className="pc-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
-        {null}
-
         <EdgeLayer
           uidSeed={uidSeed}
+          nodes={nodes}
           edges={edges}
           hiddenKinds={hiddenKinds}
           positionOf={positionOf}
-          pos={pos}
+          sizes={sizes}
           view={view}
           size={size}
           edgeSel={edgeSel}
@@ -397,6 +433,10 @@ export function PlanCanvas({
           onDelete={deleteEdgeRef}
           onContextMenu={onEdgeContextMenu}
           link={link}
+          routing={routing}
+          perfDebug={perfDebug}
+          pointerMoves={pointerMoves}
+          onCrossedChange={setCrossedStatic}
         />
 
         {marquee ? (
@@ -411,33 +451,33 @@ export function PlanCanvas({
           />
         ) : null}
 
-        {nodes.map((node) => (
-          <PlanNodeCard
-            key={node.uid}
-            node={node}
-            point={positionOf(node.uid)}
-            selected={selSet.includes(node.uid)}
-            primary={selected === node.uid}
-            editing={editing}
-            linkTarget={link?.over === node.uid}
-            compact={compact}
-            readonly={readonly}
-            editBusy={editBusy}
-            runNodes={runNodes}
-            nodeTypes={nodeTypes}
-            roles={roles}
-            onPointerDown={onNodeDown}
-            onContextMenu={onNodeContextMenu}
-            onEnterEdit={beginEdit}
-            onSelect={onSelect}
-            onHandleDown={onHandleDown}
-            onTaskOpen={onTaskOpen}
-            onDraftChange={patchDraft}
-            onCommit={commitEdit}
-            onCancel={cancelEdit}
-            registerRef={registerNodeRef}
-          />
-        ))}
+        {nodes.map((node) => {
+          const point = positionOf(node.uid);
+          return (
+            <PlanNodeCard
+              key={node.uid}
+              node={node}
+              x={point.x}
+              y={point.y}
+              selected={selSet.includes(node.uid)}
+              primary={selected === node.uid}
+              linkTarget={link?.over === node.uid}
+              overlay={overlaySignature(crossedStatic.has(node.uid), crossedDrag.has(node.uid), link?.from === node.uid)}
+              compact={compact}
+              readonly={readonly}
+              linking={Boolean(link)}
+              showLinkHints={showLinkHints}
+              runNodes={runNodes}
+              onPointerDown={onNodeDown}
+              onContextMenu={onNodeContextMenu}
+              onSelect={onSelect}
+              onOpen={onOpen}
+              onHandleDown={onHandleDown}
+              onTaskOpen={onTaskOpen}
+              registerRef={registerNodeRef}
+            />
+          );
+        })}
       </div>
 
       {menu ? (
@@ -447,12 +487,10 @@ export function PlanCanvas({
           size={size}
           selSet={selSet}
           readonly={readonly}
-          canEdit={Boolean(onNodeEdit)}
           canDeleteEdges={Boolean(onEdgeDelete)}
           canDeleteNodes={Boolean(onNodesDelete)}
           canAddNode={Boolean(onAddNode)}
           onClose={() => setMenu(null)}
-          onEdit={beginEdit}
           onOpen={(uid) => onOpen?.(uid)}
           onDisconnect={(uid) => {
             edges
@@ -517,7 +555,7 @@ export function PlanCanvas({
 
       {!readonly && nodes.length > 0 ? (
         <div className="pc-help" data-ui>
-          <span>双击节点编辑</span>
+          <span>双击节点看详情</span>
           <span>Shift 拖框选</span>
           <span>Delete 删节点 / 删连线</span>
           <span>Ctrl+Z 撤销</span>

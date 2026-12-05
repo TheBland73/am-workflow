@@ -18,11 +18,13 @@ import { useState } from "react";
 import { Empty } from "../../ui/mac/kit";
 import { Icon } from "../../ui/mac/icons";
 import { PlanTeamPanel } from "../../ui/mac/team/plan-team-panel";
+import type { CanvasLinkResult } from "../../ui/mac/graph/canvas/types";
 import { type PlanTab } from "./columns";
 import { FlowTab } from "./flow-tab";
 import { GraphTab } from "./graph-tab";
 import { PlanDock } from "./plan-dock";
 import { PlanRail } from "./rail";
+import { ActivityTab } from "./activity-tab";
 import { TasksTab } from "./tasks-tab";
 import { PlanViewBar } from "./view-bar";
 import type { PlanActions } from "./use-plan-mutations";
@@ -53,7 +55,10 @@ export interface PlanBodyProps {
   stream: PlanStream;
   actions: PlanActions;
   handlers: PlanHandlers;
-  /** 画布连线的查重与转调在 usePlanRefresh 里，和刷新链同源，单独传。 */
+  /** 连线结果（新签名）：带 ok / reason，页面据此出提示与乐观上图。 */
+  onLinkResult?: (result: CanvasLinkResult) => void;
+  /** @deprecated 由 onLinkResult 取代；父层还没迁移时可以只给这一条。
+      连线的判因与提示在 usePlanRefresh 里，和刷新链同源，单独传。 */
   connectNodes: (from: string, to: string) => void;
   /** ?run=<runId>：非空时画布才挂运行徽标。 */
   overlayRunId: string;
@@ -63,7 +68,7 @@ export interface PlanBodyProps {
 }
 
 export function PlanBody({
-  planId, data, graph, stream, actions, handlers, connectNodes, overlayRunId, undo, ui,
+  planId, data, graph, stream, actions, handlers, onLinkResult, connectNodes, overlayRunId, undo, ui,
 }: PlanBodyProps) {
   /* 视图条里的「聚焦某节点」提示与活动区展开：只有本组件内联的这两个子面板读它们。 */
   const [focusSection, setFocusSection] = useState<string | null>(null);
@@ -100,7 +105,7 @@ export function PlanBody({
           tab={ui.tab}
           onTab={ui.onTab}
           stageCount={stageNodes.length}
-          activityCount={activityItems.length}
+          activityCount={data.changelogItems.length}
           nodeCount={canvasNodes.length}
           edgeCount={canvasEdges.length}
           stageEdgeCount={stageEdges.length}
@@ -132,13 +137,14 @@ export function PlanBody({
           />
         ) : null}
 
-        {/* ---------- 活动 ---------- */}
+        {/* ---------- 活动：变更日志 ---------- */}
         {ui.tab === "activity" ? (
-          <section className="mc-plan-sec">
-            <div className="mc-plan-empty">
-              <Empty icon="clock" title="具体活动" hint="接口已就绪，活动内容待接入。" />
-            </div>
-          </section>
+          <ActivityTab
+            items={data.changelogItems}
+            error={data.changelogQuery.error ? String(data.changelogQuery.error.message ?? data.changelogQuery.error) : null}
+            loading={data.changelogQuery.isLoading}
+            runId={plan?.run_id ?? null}
+          />
         ) : null}
 
         {/* ---------- 流程 ---------- */}
@@ -178,13 +184,12 @@ export function PlanBody({
               onOpen={handlers.handleNodeOpen}
               onTaskOpen={handlers.openTaskByUid}
               onMove={handlers.handleNodeMove}
+              onLinkResult={onLinkResult ?? ((result: CanvasLinkResult) => connectNodes(result.from, result.to))}
               onConnect={connectNodes}
               onEdgeDelete={handlers.removeGraphEdge}
-              onNodeEdit={handlers.saveNodeEdit}
               onNodesDelete={handlers.deleteNodes}
               onAddNode={handlers.addNode}
               nodeTypes={data.nodeTypesQuery.data?.items ?? []}
-              roles={data.roleCatalogQuery.data?.roles ?? []}
               readonly={ui.locked}
               undoCount={undo.undoCount}
               onUndo={() => void undo.undoLast()}

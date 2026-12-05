@@ -91,6 +91,8 @@ const KIND_LABEL: Record<string, string> = {
   exchange: "交锋",
   exchange_summary: "交锋小结",
   proposal_check: "核对方案",
+  author_revise: "方案修订",
+  author_revise_fill: "方案补齐",
   roster_proposal: "名单提议",
   agenda: "议程",
   brief: "说明",
@@ -107,11 +109,13 @@ const KIND_LABEL: Record<string, string> = {
   report: "汇报",
   checkpoint: "检查点",
   deliver: "交付",
+  error: "故障",
 };
 
-/** 流程事件：居中浅底，不参与「谁在跟谁说话」的观感。 */
+/** 流程事件：居中浅底，不参与「谁在跟谁说话」的观感。
+ *  `error` 也走这条：一条模型调用失败的横幅居中显示，比让它冒充某个人的发言更诚实。 */
 const SYSTEM_KINDS = new Set([
-  "decision", "verdict", "summary", "system", "note", "agenda", "brief",
+  "decision", "verdict", "summary", "system", "note", "agenda", "brief", "error",
 ]);
 
 /** 用户的插话：右侧气泡。后端落库时 kind 是 user_intervention、speaker 是「用户」。 */
@@ -429,7 +433,7 @@ function ChatStreamView({
               ) : null}
 
               {system ? (
-                <div className="gcs-sys">
+                <div className={`gcs-sys${turn.kind === "error" ? " is-error" : ""}`}>
                   <span className="gcs-sys-label">
                     {turn.speaker || "组会"} · {kindLabel(turn.kind)}
                   </span>

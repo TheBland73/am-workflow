@@ -142,6 +142,20 @@ export function usePlanData({
     enabled: Boolean(planId),
   });
 
+  /* 变更日志：计划侧（编译/校验/提交）与运行侧（节点完成/失败、门判定）是同一张表，
+     所以这里同时带上 plan_id 与 run_id（plan.run_id 提交后才有），活动 tab 直接用。
+     跟着运行状态轮询：跑着的时候用户最想看的就是「刚才那步写了什么」。 */
+  const changelogQuery = useQuery({
+    queryKey: ["plan-changelog", planId, plan?.run_id ?? ""],
+    queryFn: () => api.changelogs({ planId, runId: plan?.run_id ?? undefined, limit: 200 }),
+    enabled: Boolean(planId),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      const last = items[0]?.action;
+      return last === "failed" || last === "finished" ? false : 5000;
+    },
+  });
+
   /* 运行叠加层：同一个对象、同一张画布，运行态只是多一层染色与一条状态带。
      结构编辑在运行态下不禁用（禁改属于下一迭代），但卡片颜色一律以运行状态为准。 */
   const overlayQuery = useQuery({
@@ -244,6 +258,7 @@ export function usePlanData({
   });
 
   const activityItems = activityQuery.data?.items ?? [];
+  const changelogItems = changelogQuery.data?.items ?? [];
   const snapshotRows = snapshotsQuery.data?.items ?? [];
 
   return {
@@ -284,6 +299,8 @@ export function usePlanData({
     roleNames,
     team,
     activityItems,
+    changelogQuery,
+    changelogItems,
     snapshotRows,
   };
 }

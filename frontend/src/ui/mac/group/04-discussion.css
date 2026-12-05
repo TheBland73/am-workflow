@@ -319,6 +319,19 @@
   margin-bottom: 2px;
 }
 
+/* 模型调用失败：一条横幅说清谁、哪一步、哪个模型，别让它看起来像某人说了句话。 */
+.gcs-sys.is-error {
+  background: color-mix(in srgb, var(--mc-danger) 10%, transparent);
+  color: var(--mc-danger);
+  text-align: left;
+  border-left: 2px solid var(--mc-danger);
+}
+
+.gcs-sys.is-error .gcs-sys-label {
+  color: var(--mc-danger);
+  opacity: 0.85;
+}
+
 .gcs-typing {
   align-self: center;
   display: inline-flex;

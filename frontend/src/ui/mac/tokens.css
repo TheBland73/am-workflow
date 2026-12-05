@@ -45,6 +45,20 @@
   --mc-dur: 180ms;
   --mc-dur-fast: 110ms;
 
+  /* 步骤条专用：低灰不再承担正文，正文用 ink-quiet(5.1:1)；轨道与徽标文字按对比度取值。 */
+  --mc-steps-ink: var(--mc-label);
+  --mc-steps-ink-quiet: var(--mc-label-2);
+  --mc-warn-ink: #8a5a00;
+  --mc-badge-ink: #5a3a00;
+  --mc-track-done: rgba(0, 0, 0, 0.34);
+  --mc-track-todo: rgba(0, 0, 0, 0.1);
+  --mc-track-arrow: rgba(0, 0, 0, 0.32);
+  --mc-track-arrow-walked: rgba(0, 0, 0, 0.52);
+  --mc-pending-ring: rgba(0, 0, 0, 0.16);
+  --mc-focus-hairline: rgba(0, 0, 0, 0.28);
+  --mc-rail-surface: rgba(250, 250, 252, 0.96);
+  --mc-focus-surface: #ffffff;
+
   --mc-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --mc-font-mono: "SF Mono", ui-monospace, "Cascadia Mono", "JetBrains Mono", Menlo, Consolas,

@@ -28,6 +28,8 @@ const KIND_LABEL: Record<string, string> = {
   human: "人工",
   summary: "小结",
   verdict: "结论",
+  author_revise: "方案修订",
+  author_revise_fill: "方案补齐",
 };
 
 const POINT_STATUS: Record<string, string> = {

@@ -13,13 +13,11 @@ export interface CanvasMenuProps {
   size: { w: number; h: number };
   selSet: string[];
   readonly: boolean;
-  /** 有 onNodeEdit / onEdgeDelete / onNodesDelete / onAddNode 才允许对应动作 */
-  canEdit: boolean;
+  /** 有 onEdgeDelete / onNodesDelete / onAddNode 才允许对应动作 */
   canDeleteEdges: boolean;
   canDeleteNodes: boolean;
   canAddNode: boolean;
   onClose: () => void;
-  onEdit: (uid: string) => void;
   onOpen: (uid: string) => void;
   onDisconnect: (uid: string) => void;
   onDeleteNode: (uids: string[]) => void;
@@ -36,12 +34,10 @@ export function CanvasMenu({
   size,
   selSet,
   readonly,
-  canEdit,
   canDeleteEdges,
   canDeleteNodes,
   canAddNode,
   onClose,
-  onEdit,
   onOpen,
   onDisconnect,
   onDeleteNode,
@@ -100,15 +96,6 @@ export function CanvasMenu({
             {node.badge ?? node.uid}
             <span className="pc-menu-kind">{node.typeKey ?? "NODE"}</span>
           </div>
-          <button
-            type="button"
-            role="menuitem"
-            className="pc-menu-item"
-            disabled={readonly || !canEdit}
-            onClick={() => onEdit(node.uid)}
-          >
-            编辑节点
-          </button>
           <button
             type="button"
             role="menuitem"

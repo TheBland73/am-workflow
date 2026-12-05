@@ -164,6 +164,36 @@ function tagOf(family: NodeFamily, typeKey?: string | null): string {
   return segment ? segment.toUpperCase() : "NODE";
 }
 
+/* 节点默认名是中文类型名（开始 / 开发 / 校验 / 复核 / 验收门 / 结束，见
+ * backend/app/engine/plan_graph.py），而卡片顶部的类型标签已经是英文（VERIFYNODE…）。
+ * 一张卡上英中混排不好看，所以卡面把「默认名」换成对应英文短标题；用户自己改过的名字
+ * 字典里查不到，原样显示 —— 改名不会被这张表吃掉。中文原名留在悬停提示里。 */
+const DEFAULT_NAME_EN: Record<string, string> = {
+  开始: "Start",
+  结束: "End",
+  开发: "Develop",
+  校验: "Verify",
+  复核: "Review",
+  验收门: "Approval",
+  设计: "Design",
+  测试: "Test",
+  汇总: "Merge",
+};
+
+/** Card title: default type names turn English, everything the user named stays put. */
+export function displayName(name?: string | null): string {
+  const raw = (name ?? "").trim();
+  if (!raw) return "";
+  const exact = DEFAULT_NAME_EN[raw];
+  if (exact) return exact;
+  for (const [cn, en] of Object.entries(DEFAULT_NAME_EN)) {
+    /* 分组节点带后缀（`校验· QA Gate` / `开发（前端）`）：只换前缀，后缀原样留着 */
+    const rest = raw.slice(cn.length);
+    if (raw.startsWith(cn) && /^[·\s(（]/.test(rest)) return en + rest;
+  }
+  return raw;
+}
+
 /** `#rrggbb` + alpha → an rgba() string the card can drop straight into a CSS variable. */
 function rgba(hex: string, alpha: number): string {
   const value = hex.replace("#", "");

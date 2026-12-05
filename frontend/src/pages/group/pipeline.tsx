@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { Gate, GroupDetail, MeetingIssue } from "../../api/types";
 import { Icon } from "../../ui/mac/icons";
 import { Btn, Chip, Empty, KV } from "../../ui/mac/kit";
@@ -6,7 +8,7 @@ import type { GateDecide } from "./gates";
 import { GateList } from "./gates";
 import { Markdown } from "./markdown";
 import type { StageKey, StageRow } from "./shared";
-import { budgetLabel, gateSection, RENDERED_STAGES, SECTION_LABEL, sectionClass, STATE_NOTE } from "./shared";
+import { budgetLabel, gateSection, RENDERED_STAGES, SECTION_LABEL, sectionClass } from "./shared";
 
 /* ---------- 意见账本（多方评价） ---------- */
 
@@ -20,29 +22,58 @@ function IssueLedger({
   if (!issues.length) return null;
   return (
     <div className="gp-ledger">
-      {issues.map((issue) => (
-        <div key={issue.id} className="gp-issue">
-          <div className="gp-issue-head">
+      {issues.map((issue) => {
+        const hasMeta = Boolean(issue.location) || issue.accepted === true || issue.accepted === false;
+        return (
+          /* .gp-issue 是 3 轨 grid（34px 编号 / minmax(0,1fr) 正文 / auto 动作），
+             DOM 的直接子元素也必须恰好 3 个且顺序一致：编号 → 正文块 → 动作块。
+             多包一层或把编号塞进 head，轨道就会错位到 34px 列里竖排。 */
+          <div key={issue.id} className="gp-issue">
             <span className="gp-issue-id">{issue.id}</span>
-            {issue.location ? <span className="gp-note">{issue.location}</span> : null}
-            {issue.accepted === true ? <Chip tone="ok">已采纳</Chip> : null}
-            {issue.accepted === false ? <Chip tone="bad">已驳回</Chip> : null}
+            <div className="gp-issue-body">
+              {hasMeta ? (
+                <div className="gp-issue-head">
+                  {issue.location ? <span className="gp-note">{issue.location}</span> : null}
+                  {issue.accepted === true ? <Chip tone="ok">已采纳</Chip> : null}
+                  {issue.accepted === false ? <Chip tone="bad">已驳回</Chip> : null}
+                </div>
+              ) : null}
+              <div className="gp-issue-problem">{issue.problem || issue.category || "(没有描述)"}</div>
+              {issue.suggestion ? <div className="gp-issue-fix">建议：{issue.suggestion}</div> : null}
+            </div>
+            <div className="gp-issue-acts">
+              <Btn onClick={() => void onPatch(issue, true)}>采纳</Btn>
+              <Btn onClick={() => void onPatch(issue, false)}>驳回</Btn>
+            </div>
           </div>
-          <div className="gp-issue-problem">{issue.problem || issue.category || "(没有描述)"}</div>
-          {issue.suggestion ? <div className="gp-issue-fix">建议：{issue.suggestion}</div> : null}
-          <div className="gp-issue-acts">
-            <Btn onClick={() => void onPatch(issue, true)}>采纳</Btn>
-            <Btn onClick={() => void onPatch(issue, false)}>驳回</Btn>
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
-/* ---------- 步骤条 / 各段面板 / 分页 / 其余段 ---------- */
+/* ---------- 步骤条：聚焦式刻度尺 / 各段面板 / 分页 ---------- */
 
-/** 顶上步骤条：按 detail.stages 数据驱动，后端加段这里自动多一格。 */
+/** 段状态 → 短状态词，只出现在聚焦段的副标签里。 */
+const STATE_WORD: Record<string, string> = {
+  done: "已完成",
+  active: "进行中",
+  blocked: "受阻",
+  pending: "待办",
+};
+
+/** 容器宽度决定两侧预览几段、要不要显示标签：不按窗口宽度算，侧栏收放时同一窗口差 152px。 */
+function previewOf(width: number): { previews: number; tier: string } {
+  if (!width) return { previews: 2, tier: "auto" };
+  if (width >= 560) return { previews: 2, tier: "full" };
+  if (width >= 460) return { previews: 1, tier: "pair" };
+  if (width >= 360) return { previews: 1, tier: "points" };
+  return { previews: 0, tier: "min" };
+}
+
+/** 顶上步骤条：聚焦式刻度尺。
+ *  当前段是一张白卡（172 宽、带状态本色内环），两侧各留 1–2 段淡化预览，放不下的远端折成「·3 / 5·」chip。
+ *  颜色只表示状态，尺寸与表面只表示「我在看哪一段」，连接线只表示走到哪。 */
 export function StepBar({
   rows,
   shownKey,
@@ -54,34 +85,170 @@ export function StepBar({
   gates: Gate[];
   onSelect: (key: StageKey) => void;
 }) {
-  return (
-    <nav className="gp-steps" aria-label="组会分段">
-      {rows.map((row) => {
-        const waiting = gates.filter((gate) => gateSection(gate) === row.key).length;
-        const isShown = row.key === shownKey;
-        return (
-          <button
-            key={row.key}
-            type="button"
-            className={`gp-step is-${row.state}${isShown ? " is-active" : ""}`}
-            onClick={() => onSelect(row.key)}
-            aria-current={isShown ? "step" : undefined}
-            title={waiting ? `${row.label} · ${waiting} 项待处理` : row.label}
-          >
-            <span className="gp-step-mark">
-              {row.state === "done" ? (
-                <Icon name="check" size={12} />
-              ) : row.state === "blocked" ? (
-                <Icon name="alert" size={12} />
-              ) : (
-                <i />
-              )}
-              {waiting ? <b className="gp-step-count">{waiting}</b> : null}
-            </span>
+  const navRef = useRef<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (box) setWidth(box.width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const total = rows.length;
+  const currentIndex = Math.max(0, rows.findIndex((row) => row.key === shownKey));
+  const { previews, tier } = previewOf(width);
+  const waitingOf = (key: StageKey) => gates.filter((gate) => gateSection(gate) === key).length;
+
+  const leftStart = Math.max(0, currentIndex - previews);
+  const rightEnd = Math.min(total - 1, currentIndex + previews);
+  const foldLeft = leftStart;
+  const foldRight = total - 1 - rightEnd;
+
+  const jump = (key: StageKey) => {
+    onSelect(key);
+    requestAnimationFrame(() => {
+      navRef.current?.querySelector<HTMLButtonElement>(`[data-step="${key}"]`)?.focus();
+    });
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    const span = event.key === "PageDown" ? 3 : event.key === "PageUp" ? -3 : 0;
+    let next = -1;
+    if (event.key === "ArrowRight") next = currentIndex + 1;
+    else if (event.key === "ArrowLeft") next = currentIndex - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = total - 1;
+    else if (span) next = currentIndex + span;
+    else return;
+    const target = rows[Math.min(total - 1, Math.max(0, next))];
+    if (!target) return;
+    event.preventDefault();
+    jump(target.key);
+  };
+
+  /* 聚焦窗口：只画当前段和两侧各 1–2 段；窗口居中，两侧留白各由一条虚线接到折叠 chip。 */
+  const windowNodes: ReactNode[] = [];
+
+  for (let index = leftStart; index <= rightEnd; index += 1) {
+    const row = rows[index];
+    const isCurrent = index === currentIndex;
+    const waiting = waitingOf(row.key);
+    const stateClass = row.state === "active" ? "is-running" : `is-${row.state}`;
+    const cls = [
+      "gp-step",
+      stateClass,
+      isCurrent ? "is-current" : index < currentIndex ? "is-prev" : "is-next",
+      !isCurrent && Math.abs(index - currentIndex) === 2 ? "is-point" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    if (index > leftStart) {
+      const prev = rows[index - 1];
+      const cut = prev.state === "blocked";
+      const walked = prev.state === "done" || prev.state === "active";
+      const wide = isCurrent || index - 1 === currentIndex;
+      windowNodes.push(
+        <span
+          key={`link-${prev.key}`}
+          className={[
+            "gp-steps-link",
+            cut ? "is-cut" : walked ? "is-walked" : "",
+            wide ? "is-wide" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          aria-hidden
+        />,
+      );
+    }
+
+    windowNodes.push(
+      <button
+        key={row.key}
+        type="button"
+        data-step={row.key}
+        className={cls}
+        onClick={() => onSelect(row.key)}
+        tabIndex={isCurrent ? 0 : -1}
+        aria-current={isCurrent ? "step" : undefined}
+        aria-label={`第 ${index + 1} 段 ${row.label}，${STATE_WORD[row.state] ?? row.state}${
+          waiting ? `，${waiting} 项待办` : ""
+        }`}
+        title={waiting ? `${row.label} · ${waiting} 项待处理` : row.label}
+      >
+        <span className="gp-step-mark">
+          {row.state === "done" ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
+          {row.state === "active" ? <i className="gp-step-arc" /> : null}
+          {row.state === "blocked" ? <Icon name="alert" size={11} strokeWidth={2.2} /> : null}
+        </span>
+        <span className="gp-step-txt">
+          <span className="gp-step-line">
             <span className="gp-step-label">{row.label}</span>
-          </button>
-        );
-      })}
+            {waiting ? <b className="gp-step-count">{waiting}</b> : null}
+          </span>
+          {isCurrent ? (
+            <span className="gp-step-sub">
+              {index + 1}/{total} · {STATE_WORD[row.state] ?? row.state}
+            </span>
+          ) : null}
+        </span>
+      </button>,
+    );
+  }
+
+  const leftTarget = rows[leftStart - 1];
+  const rightTarget = rows[rightEnd + 1];
+
+  return (
+    <nav
+      ref={navRef}
+      className="gp-steps"
+      data-tier={tier}
+      aria-label={`组会分段，共 ${total} 段`}
+      onKeyDown={onKeyDown}
+    >
+      {/* 左侧：还有几段没展开，点一下跳过去；虚线把 chip 接到聚焦窗口 */}
+      <div className="gp-steps-side">
+        {foldLeft > 0 ? (
+          <>
+            <button
+              type="button"
+              className="gp-step-chip"
+              onClick={() => leftTarget && jump(leftTarget.key)}
+              aria-label={`前面还有 ${foldLeft} 段，跳到第 ${leftStart} 段`}
+            >
+              ·{foldLeft}
+            </button>
+            <span className="gp-steps-fill" aria-hidden />
+          </>
+        ) : null}
+      </div>
+
+      <div className="gp-steps-window">{windowNodes}</div>
+
+      <div className="gp-steps-side is-right">
+        {foldRight > 0 ? (
+          <>
+            <span className="gp-steps-fill" aria-hidden />
+            <button
+              type="button"
+              className="gp-step-chip"
+              onClick={() => rightTarget && jump(rightTarget.key)}
+              aria-label={`后面还有 ${foldRight} 段，跳到第 ${rightEnd + 2} 段`}
+            >
+              {foldRight}·
+            </button>
+          </>
+        ) : null}
+      </div>
     </nav>
   );
 }
@@ -135,6 +302,7 @@ export function ProposalSection({
   onGatesDone,
   onEditRoster,
   onDecideGate,
+  onResync,
 }: {
   body: string;
   shown: boolean;
@@ -145,6 +313,7 @@ export function ProposalSection({
   onGatesDone: () => void;
   onEditRoster: () => void;
   onDecideGate: GateDecide;
+  onResync?: () => void;
 }) {
   return (
     <section className={className} id="gp-sec-proposal" hidden={!shown}>
@@ -159,7 +328,7 @@ export function ProposalSection({
       ) : (
         <Empty icon="layers" title="建设方案还没生成" hint={hint} />
       )}
-      <GateList gates={gates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} />
+      <GateList gates={gates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} onResync={onResync} />
     </section>
   );
 }
@@ -177,6 +346,7 @@ export function ReviewSection({
   onGatesDone,
   onEditRoster,
   onDecideGate,
+  onResync,
 }: {
   issues: MeetingIssue[];
   verdict: string;
@@ -189,6 +359,7 @@ export function ReviewSection({
   onGatesDone: () => void;
   onEditRoster: () => void;
   onDecideGate: GateDecide;
+  onResync?: () => void;
 }) {
   return (
     <section className={className} id="gp-sec-review" hidden={!shown}>
@@ -207,7 +378,7 @@ export function ReviewSection({
       ) : (
         <Empty icon="eye" title="多方评价还没开始" hint={hint} />
       )}
-      <GateList gates={gates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} />
+      <GateList gates={gates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} onResync={onResync} />
     </section>
   );
 }
@@ -225,6 +396,7 @@ export function RequirementSection({
   onGatesDone,
   onEditRoster,
   onDecideGate,
+  onResync,
 }: {
   body: string;
   shown: boolean;
@@ -237,6 +409,7 @@ export function RequirementSection({
   onGatesDone: () => void;
   onEditRoster: () => void;
   onDecideGate: GateDecide;
+  onResync?: () => void;
 }) {
   return (
     <section className={className} id="gp-sec-requirement" hidden={!shown}>
@@ -256,7 +429,7 @@ export function RequirementSection({
       ) : (
         <Empty icon="file" title="需求规格还没生成" hint={hint} />
       )}
-      <GateList gates={gates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} />
+      <GateList gates={gates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} onResync={onResync} />
     </section>
   );
 }
@@ -275,6 +448,7 @@ export function GenericStageSections({
   onGatesDone,
   onEditRoster,
   onDecideGate,
+  onResync,
 }: {
   rows: StageRow[];
   stageBodies: Record<string, string>;
@@ -285,6 +459,7 @@ export function GenericStageSections({
   onGatesDone: () => void;
   onEditRoster: () => void;
   onDecideGate: GateDecide;
+  onResync?: () => void;
 }) {
   return (
     <>
@@ -333,6 +508,7 @@ export function GenericStageSections({
                 onDone={onGatesDone}
                 onEditRoster={onEditRoster}
                 onDecide={onDecideGate}
+                onResync={onResync}
               />
             </section>
           );
@@ -345,16 +521,10 @@ export function GenericStageSections({
 export function Pager({
   prev,
   next,
-  pos,
-  total,
-  openCount,
   onSelect,
 }: {
   prev: StageRow | null;
   next: StageRow | null;
-  pos: number;
-  total: number;
-  openCount: number;
   onSelect: (key: StageKey) => void;
 }) {
   return (
@@ -367,10 +537,6 @@ export function Pager({
       >
         ← 上一条{prev ? `：${prev.label}` : ""}
       </button>
-      <span className="gp-pager-pos">
-        第 {pos} / {total} 段
-        {openCount ? ` · ${openCount} 项待处理` : ""}
-      </span>
       <button
         type="button"
         className="gp-pager-btn"
@@ -383,54 +549,14 @@ export function Pager({
   );
 }
 
-/** 其余段只留一行标题：内容收起来了，不是被删了。 */
-export function OthersList({
-  rows,
-  shownKey,
-  waitingOf,
-  onSelect,
-}: {
-  rows: StageRow[];
-  shownKey: StageKey;
-  waitingOf: (key: StageKey) => number;
-  onSelect: (key: StageKey) => void;
-}) {
-  return (
-    <div className="gp-others">
-      <div className="gp-others-head">
-        另外 {Math.max(0, rows.length - 1)} 段（点这里或上方步骤条查看）
-      </div>
-      {rows
-        .filter((row) => row.key !== shownKey)
-        .map((row) => {
-          const waiting = waitingOf(row.key);
-          return (
-            <button
-              key={row.key}
-              type="button"
-              className={`gp-other is-${row.state}`}
-              onClick={() => onSelect(row.key)}
-            >
-              <span className="gp-other-mark" />
-              <span className="gp-other-label">{row.label}</span>
-              <span className="gp-other-note">
-                {waiting
-                  ? `共 ${waiting} 项待处理 · 点上方步骤条查看`
-                  : STATE_NOTE[row.state]}
-              </span>
-            </button>
-          );
-        })}
-    </div>
-  );
-}
-
-/* ---------- 阶段装配：方案 → 评价 → 需求 → 通用段 + 分页 + 其余段 ---------- */
+/* ---------- 阶段装配：方案 → 评价 → 需求 → 通用段 + 分页 ---------- */
 
 export type StageActions = {
   onGatesDone: () => void;
   onEditRoster: () => void;
   onDecideGate: GateDecide;
+  /** 门卡判定失败（非 409）时催一次重取：让陈旧的确认点有机会被刷新掉。 */
+  onResync?: () => void;
 };
 
 /**
@@ -478,14 +604,16 @@ export function StageArea({
   };
 
   const issues = detail.meeting?.issues ?? [];
-  const reviewGate = detail.gates.find((gate) => gateSection(gate) === "review") ?? null;
-  const reviewDecision = (reviewGate?.decision ?? {}) as Record<string, unknown>;
+  // 评审结论取「最近一次已判定的评审门」：传给 GateList 的 gates 只有未决门，
+  // 用它找 verdict 会在门一判定后就变空。
+  const reviewGates = detail.gates.filter((gate) => gateSection(gate) === "review");
+  const reviewDecided = [...reviewGates].reverse().find((gate) => gate.status !== "open") ?? null;
+  const reviewDecision = ((reviewDecided ?? reviewGates[reviewGates.length - 1])?.decision ?? {}) as Record<string, unknown>;
   const reviewVerdict = String(
     reviewDecision.verdict ?? reviewDecision.result ?? reviewDecision.status ?? "",
   ).trim();
 
   const shownIndex = stageRows.findIndex((row) => row.key === shownKey);
-  const shownPos = shownIndex >= 0 ? shownIndex + 1 : 1;
   const prevRow = shownIndex > 0 ? stageRows[shownIndex - 1] : null;
   const nextRow =
     shownIndex >= 0 && shownIndex < stageRows.length - 1 ? stageRows[shownIndex + 1] : null;
@@ -502,6 +630,7 @@ export function StageArea({
         onGatesDone={actions.onGatesDone}
         onEditRoster={actions.onEditRoster}
         onDecideGate={actions.onDecideGate}
+        onResync={actions.onResync}
       />
 
       <ReviewSection
@@ -516,6 +645,7 @@ export function StageArea({
         onGatesDone={actions.onGatesDone}
         onEditRoster={actions.onEditRoster}
         onDecideGate={actions.onDecideGate}
+        onResync={actions.onResync}
       />
 
       <RequirementSection
@@ -530,6 +660,7 @@ export function StageArea({
         onGatesDone={actions.onGatesDone}
         onEditRoster={actions.onEditRoster}
         onDecideGate={actions.onDecideGate}
+        onResync={actions.onResync}
       />
 
       <GenericStageSections
@@ -542,23 +673,10 @@ export function StageArea({
         onGatesDone={actions.onGatesDone}
         onEditRoster={actions.onEditRoster}
         onDecideGate={actions.onDecideGate}
+        onResync={actions.onResync}
       />
 
-      <Pager
-        prev={prevRow}
-        next={nextRow}
-        pos={shownPos}
-        total={stageRows.length}
-        openCount={gates.length}
-        onSelect={onSelectStage}
-      />
-
-      <OthersList
-        rows={stageRows}
-        shownKey={shownKey}
-        waitingOf={(key) => gatesIn(key).length}
-        onSelect={onSelectStage}
-      />
+      <Pager prev={prevRow} next={nextRow} onSelect={onSelectStage} />
     </>
   );
 }

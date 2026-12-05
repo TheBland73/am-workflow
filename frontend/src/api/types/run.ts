@@ -155,6 +155,8 @@ export interface Gate {
   id: number;
   node_id: number;
   node_key: string;
+  /** 门所属节点的类型（MEETING / HUMAN_GATE …）；历史快照可能没有。 */
+  node_type?: string;
   status: string;
   feedback: string | null;
   decided_by: string | null;

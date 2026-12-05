@@ -23,12 +23,14 @@ import {
   gateKind,
   gateVerb,
   handoffState,
+  isGateConflict,
   MEETING_EVENTS,
   MEETING_STREAM_TYPES,
   POLL_MS,
   QUICK_KINDS,
   resolveCurrentStage,
   resolveShownKey,
+  RESYNC_MS,
   runFlags,
   SECTION_LABEL,
   sectionClass,
@@ -80,10 +82,8 @@ export default function GroupPage() {
   const [thinking, setThinking] = useState<Thinking | null>(null);
   /** 用户手动点开的段；空串＝跟着引擎走。 */
   const [pickedStage, setPickedStage] = useState<StageKey>("");
-  /** 这条 run 在磁盘上的落点（存储根 / run 目录 / records 文件）。 */
+  /** 这条 run 在磁盘上的落点：标题下只显示这一行目录。 */
   const [store, setStore] = useState<RunStorage | null>(null);
-  const [preview, setPreview] = useState<{ name: string; body: string } | null>(null);
-  const [exporting, setExporting] = useState(false);
   const [handoffBusy, setHandoffBusy] = useState(false);
   const [messageApi, holder] = message.useMessage();
 
@@ -152,6 +152,11 @@ export default function GroupPage() {
 
   loadRef.current = (reset = false) => void load(reset);
 
+  /** 门卡判定失败（非 409）时催一次重取：陈旧的卡还有机会被刷新掉。 */
+  const resync = useCallback(() => {
+    void load(false);
+  }, [load]);
+
   /* 首屏进入 / 切换 run：清空增量游标后整份重取 */
   useEffect(() => {
     setLoading(true);
@@ -169,29 +174,6 @@ export default function GroupPage() {
       alive = false;
     };
   }, [runId, turns.length]);
-
-  const exportRecords = async () => {
-    setExporting(true);
-    try {
-      const next = await api.exportRecords(runId);
-      setStore(next);
-      setPreview(null);
-      messageApi.success("组会记录已写到 records/");
-    } catch (exc) {
-      messageApi.error((exc as Error).message || "导出失败");
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const openRecord = async (name: string) => {
-    try {
-      const file = await api.readRecord(runId, name);
-      setPreview({ name: file.name, body: file.content });
-    } catch (exc) {
-      messageApi.error((exc as Error).message || "读不到这个文件");
-    }
-  };
 
   /** 任务图已经落地、可以交给编排器了；已经交接过的 run 也留着入口去打开编排图。 */
   const { planId, canHandoff } = handoffState(detail);
@@ -218,9 +200,9 @@ export default function GroupPage() {
   /** 详情到手之前不建流：此时 status 还是占位 pending。 */
   const ready = detail !== null;
 
-  /* 实时主路径：run 事件流，相关事件到就增量拉一次 */
+  /* 实时主路径：run 事件流，相关事件到就增量拉一次（等人时也留着：决定可能来自别处） */
   useEffect(() => {
-    if (!runId || !ready || !live || halted) return undefined;
+    if (!runId || !ready || !live) return undefined;
     const stop = subscribeRun(
       runId,
       (event: StreamEvent) => {
@@ -238,6 +220,7 @@ export default function GroupPage() {
           return;
         }
         if (event.type === "meeting_turn_started" || event.type === "meeting_turn_finished"
+          || event.type === "meeting_error"
           || event.type === "meeting_finished") {
           setThinking(null);
         }
@@ -252,7 +235,7 @@ export default function GroupPage() {
       MEETING_STREAM_TYPES,
     );
     return stop;
-  }, [runId, ready, live, halted]);
+  }, [runId, ready, live]);
 
   /* 心跳断流 6 秒就撤掉状态条：模型已经返回或调用已经断了，别让人盯着假的"正在思考" */
   useEffect(() => {
@@ -261,13 +244,14 @@ export default function GroupPage() {
     return () => window.clearTimeout(timer);
   }, [thinking]);
 
-  /* 兜底轮询：SSE 不可用时补漏；页面切到后台就停手 */
+  /* 兜底轮询：SSE 不可用时补漏；页面切到后台就停手。
+     等人时不关，只放慢到 RESYNC_MS：提交回答后刷新被后端热重启掐断时，页面还能自己长回来。 */
   useEffect(() => {
-    if (!runId || !ready || !live || halted) return undefined;
+    if (!runId || !ready || !live) return undefined;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       loadRef.current(false);
-    }, POLL_MS);
+    }, halted ? RESYNC_MS : POLL_MS);
     return () => window.clearInterval(timer);
   }, [runId, ready, live, halted]);
 
@@ -413,20 +397,41 @@ export default function GroupPage() {
 
   const quickGates = openGates.filter((gate) => QUICK_KINDS.has(gateKind(gate)));
 
+  /**
+   * 一键确认：逐门判定，单项失败不拖垮整批。
+   *
+   * 409 ＝ 这扇门已经被处理过（重复点击 / 另一个标签页先点），算已完成继续下一门；
+   * 其它错误只记下，整批跑完统一重取快照，再把成功与失败分别说清楚。
+   */
   const quickConfirm = async () => {
     if (!quickGates.length) return;
     setBusy(true);
+    let done = 0;
+    const failures: string[] = [];
     try {
       for (const gate of quickGates) {
-        await api.decideGate(gate.id, "approve", { feedback: "", data: {} });
+        try {
+          await api.decideGate(gate.id, "approve", { feedback: "", data: {} });
+          done += 1;
+        } catch (err) {
+          if (isGateConflict(err)) {
+            // 已经处理过：按完成计，继续下一门
+            done += 1;
+            continue;
+          }
+          failures.push(`${gateVerb(gate)}：${errorText(err)}`);
+        }
       }
-      messageApi.success(`已确认 ${quickGates.length} 项，组会继续往下走`);
-      await load(false);
-    } catch (err) {
-      messageApi.error(errorText(err));
     } finally {
       setBusy(false);
     }
+    await load(false);
+    if (failures.length) {
+      messageApi.warning(
+        `${failures.length} 项没确认成功：${failures[0]}${failures.length > 1 ? "（其余同类）" : ""}`,
+      );
+    }
+    if (done) messageApi.success(`已确认 ${done} 项，组会继续往下走`);
   };
 
   const removeGroup = async () => {
@@ -493,6 +498,7 @@ export default function GroupPage() {
     onGatesDone: () => void load(false),
     onEditRoster: () => navigate(`/runs/${runId}`),
     onDecideGate: decideArtifactGate,
+    onResync: resync,
   };
 
   if (!runId) return <GroupMissingPage holder={holder} />;
@@ -506,8 +512,10 @@ export default function GroupPage() {
       {holder}
       <GroupHeader
         detail={detail} status={status} live={live} halted={halted}
-        openGates={openGates} turns={turns.length} busy={busy}
-        onBack={() => navigate("/group")} onRefresh={() => void load(true)} onRemove={() => void removeGroup()}
+        openGates={openGates} dir={store?.dir ?? ""} busy={busy}
+        onBack={() => navigate("/group")} onRefresh={() => void load(true)}
+        onReveal={() => void api.revealPath(store?.dir).catch(() => undefined)}
+        onRemove={() => void removeGroup()}
       />
 
       {error ? <div className="gp-error">{error}</div> : null}
@@ -558,6 +566,7 @@ export default function GroupPage() {
             onGatesDone={gateActions.onGatesDone}
             onEditRoster={gateActions.onEditRoster}
             onDecideGate={gateActions.onDecideGate}
+            onResync={gateActions.onResync}
           />
 
           <StageArea
@@ -579,16 +588,8 @@ export default function GroupPage() {
             canHandoff={canHandoff}
             planId={planId}
             handoffBusy={handoffBusy}
-            store={store}
-            preview={preview}
-            exporting={exporting}
-            convergence={detail.convergence}
             onOpenPlan={() => navigate(`/plans/${planId}`)}
             onHandoff={() => void handoff()}
-            onExport={() => void exportRecords()}
-            onReveal={() => void api.revealPath(store?.dir).catch(() => undefined)}
-            onOpenRecord={(name) => void openRecord(name)}
-            onClosePreview={() => setPreview(null)}
           />
         </>
       ) : null}

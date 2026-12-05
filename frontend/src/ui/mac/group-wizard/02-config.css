@@ -393,3 +393,182 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+
+/* =====================================================================
+   新建组会 · 参数页设置行（2026-12-04）
+
+   上一版每一行都是「标签独占一行 + 控件 + 一整条浅蓝胶囊提示」，五个参数撑出
+   一屏半：提示被当成按钮读，行高被提示撑到 60px，「2 至 3」的「至」用同一个
+   胶囊渲染，看上去像三个并排按钮。这一版：
+   1) 三节小标题（讨论 / 评审与预算 / 自动化），节内是定宽标签 + 控件，提示
+      退成 11px 弱文字跟在控件同一行，不再填充背景；
+   2) 收敛规则与自动化级别收成分段控件，只显示当前选项的一句说明——六张 99px
+      的大卡和卡片第三行的原始取值（unanimous / L2）一起消失；
+   3) 预算输入加宽到 148px，placeholder 不再被截断。
+   ===================================================================== */
+
+.mc-gw-run {
+  gap: 14px;
+}
+
+.mc-gw-set {
+  display: flex;
+  flex-direction: column;
+}
+
+.mc-gw-set + .mc-gw-set {
+  margin-top: 4px;
+}
+
+.mc-gw-set-cap {
+  padding: 8px 0 6px;
+  color: var(--mc-label-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.mc-gw-set-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--mc-sep);
+}
+
+.mc-gw-set-row:last-child {
+  border-bottom: 1px solid var(--mc-sep);
+}
+
+.mc-gw-set-k {
+  color: var(--mc-label);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mc-gw-set-v {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.mc-gw-set-hint {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--mc-label-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 「2 – 3」中间的破折号：纯文本，不再用胶囊 */
+.mc-gw-sep {
+  color: var(--mc-label-3);
+  font-size: 12px;
+}
+
+.mc-gw-num.is-wide {
+  width: 148px;
+}
+
+/* ---------- 分段控件（收敛规则 / 自动化级别） ---------- */
+
+.mc-gw-radio {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--mc-sep);
+  border-radius: 9px;
+  background: var(--mc-bg-sunken);
+}
+
+.mc-gw-radio button {
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--mc-dur-fast) var(--mc-ease),
+    color var(--mc-dur-fast) var(--mc-ease);
+}
+
+.mc-gw-radio button:hover {
+  color: var(--mc-label);
+}
+
+.mc-gw-radio button.is-on {
+  background: var(--mc-bg-raised);
+  color: var(--mc-label);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgba(16, 18, 22, 0.1),
+    0 0 0 1px var(--mc-sep);
+}
+
+/* ---------- 确认页：参数摘要的小标签 ---------- */
+
+.mc-gw-chipset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.mc-gw-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.mc-gw-chip i {
+  color: var(--mc-label-3);
+  font-size: 10.5px;
+  font-style: normal;
+}
+
+.mc-gw-mat-tag {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--mc-bg-sunken);
+  color: var(--mc-label-3);
+  font-size: 10px;
+  font-weight: 400;
+  vertical-align: 1px;
+}
+
+/* ---------- 第二轮微调：让标签真的看得见 ---------- */
+
+/* --mc-bg-sunken 是 #fafafa，铺在白卡面上等于没铺：参数摘要和「可选」标签
+   在截图里看着只是一串排比文字。加一层内描边，边界才立得住。 */
+.mc-gw-chip {
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+.mc-gw-mat-tag {
+  color: var(--mc-label-2);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+/* 背景材料空态：左对齐的一句提示，虚线压淡，别做成「等着往里拖东西」的槽。 */
+.mc-gw-mat .mc-gw-empty-line {
+  padding: 11px 13px;
+  border: 1px dashed var(--mc-sep);
+  border-radius: 8px;
+  text-align: left;
+  line-height: 1.6;
+}

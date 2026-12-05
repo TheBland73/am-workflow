@@ -306,6 +306,25 @@ export interface PlanActivityItem {
   run_id?: string | null;
 }
 
+/** 变更日志：工作流自己写下的流水（编译、建运行、节点完成/失败、门判定）。 */
+export interface ChangeLogItem {
+  id: number;
+  run_id: string | null;
+  plan_id: string | null;
+  kind: "plan" | "node" | "gate" | "artifact" | "task" | "meeting" | "run" | string;
+  action: string;
+  title: string;
+  ref: string | null;
+  detail: string | null;
+  actor: string | null;
+  created_at: string | null;
+}
+
+export interface ChangeLogs {
+  total: number;
+  items: ChangeLogItem[];
+}
+
 export interface PlanActivity {
   plan_id: string;
   items: PlanActivityItem[];

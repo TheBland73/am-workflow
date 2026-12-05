@@ -28,7 +28,7 @@ export function PlanViewBar({
           /* 计数一律取画布真正画出来的量：阶段 = 阶段卡数，任务 = 卡片数，
              不再用 tasks.length，避免「tab 写 19、画布画 18」。 */
           { value: "flow", label: "工作流监视", count: stageCount },
-          { value: "activity", label: "具体活动", count: activityCount },
+          { value: "activity", label: "变更日志", count: activityCount },
           { value: "graph", label: "编排图表", count: nodeCount },
         ]}
         value={tab}

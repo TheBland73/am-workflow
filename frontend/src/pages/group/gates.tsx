@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { Gate } from "../../api/types";
 import { CheckpointCard } from "../../ui/mac/checkpoint-card";
 import { Btn, Chip } from "../../ui/mac/kit";
-import { artifactVerb, errorText, gateKind, gateSection, SECTION_LABEL } from "./shared";
+import { artifactVerb, errorText, gateCardKind, gateSection, isGateConflict, SECTION_LABEL } from "./shared";
 
 /* ---------- 工件型人工门：通过 / 驳回 ---------- */
 
@@ -13,10 +13,13 @@ function ArtifactGateCard({
   gate,
   onDone,
   onDecide,
+  onResync,
 }: {
   gate: Gate;
   onDone: () => void;
   onDecide: GateDecide;
+  /** 判定失败（非 409）时催一次重取：这扇门可能已经在别处处理过。 */
+  onResync?: () => void;
 }) {
   const [feedback, setFeedback] = useState("");
   const [pending, setPending] = useState<"approve" | "reject" | null>(null);
@@ -31,8 +34,16 @@ function ArtifactGateCard({
       setPending(null);
       onDone();
     } catch (err) {
+      if (isGateConflict(err)) {
+        // 409 ＝ 这扇门已经被处理过：不算错误，重取一次让卡消失
+        setError("");
+        setPending(null);
+        onDone();
+        return;
+      }
       setError(errorText(err));
       setPending(null);
+      onResync?.();
     }
   };
 
@@ -79,22 +90,31 @@ export function GateList({
   onDone,
   onEditRoster,
   onDecide,
+  onResync,
 }: {
   gates: Gate[];
   onDone: () => void;
   onEditRoster: () => void;
   onDecide: GateDecide;
+  onResync?: () => void;
 }) {
   if (!gates.length) return null;
   return (
     <div className="gp-gates">
-      {gates.map((gate) =>
-        gateKind(gate) ? (
-          <CheckpointCard key={gate.id} gate={gate} onDone={onDone} onEditRoster={onEditRoster} />
+      {gates.map((gate) => {
+        const kind = gateCardKind(gate);
+        return kind ? (
+          <CheckpointCard
+            key={gate.id}
+            gate={{ ...gate, kind }}
+            onDone={onDone}
+            onEditRoster={onEditRoster}
+            onResync={onResync}
+          />
         ) : (
-          <ArtifactGateCard key={gate.id} gate={gate} onDone={onDone} onDecide={onDecide} />
-        ),
-      )}
+          <ArtifactGateCard key={gate.id} gate={gate} onDone={onDone} onDecide={onDecide} onResync={onResync} />
+        );
+      })}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type {
   GroupDetail,
   GroupListItem,
   GroupTurn,
+  SeatPreview,
 } from "../types";
 import { request } from "./core";
 
@@ -28,6 +29,11 @@ export const groupsApi = {
   /** 发起组会：idea + 组员 + 参数交给后端组装 run 的 config。 */
   createGroupMeeting: (body: GroupCreateIn) =>
     request<{ run_id: string; stage: string; meeting_id: number | null }>("/group-meetings", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  /** 席位预览：与建会同一份请求体，只算四席够不够，不落库、不建 run。 */
+  previewSeatPlan: (body: GroupCreateIn) =>
+    request<SeatPreview>("/group-meetings/seat-plan/preview", {
       method: "POST", body: JSON.stringify(body),
     }),
   /** 组会详情聚合：run + 六段流水线 + 会议 + 收敛度 + 门 + 工件。 */

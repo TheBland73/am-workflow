@@ -212,6 +212,7 @@ export default function PlanPage() {
     layoutRef,
     planEdges,
     planNodes,
+    nodeTypes: nodeTypesQuery.data?.items ?? [],
     taskFingerprint,
     client,
     notify,
@@ -404,9 +405,9 @@ export default function PlanPage() {
         versionDetailError={errorMessage(taskVersionQuery.error)}
         versionDetail={taskVersionQuery.data}
         nodeTypes={nodeTypesQuery.data?.items ?? []}
+        roleNames={data.roleNames}
         nodeTypesLoading={nodeTypesQuery.isLoading}
         nodeTypesError={errorMessage(nodeTypesQuery.error)}
-        switching={actions.switchNodeType.isPending}
         commitMode={commitMode}
         commitBudget={commitBudget}
         commitReview={commitReview}
@@ -425,8 +426,9 @@ export default function PlanPage() {
           setDraft(null);
           setConfirmDelete(false);
         }}
-        onSwitchType={(typeKey) => {
-          if (selectedNodeUid) actions.switchNodeType.mutate({ nodeUid: selectedNodeUid, typeKey });
+        onPickTask={(uid) => {
+          setSheet("none");
+          handlers.pickTask(uid);
         }}
         onCommitMode={setCommitMode}
         onCommitBudget={setCommitBudget}

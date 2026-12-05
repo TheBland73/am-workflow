@@ -281,7 +281,9 @@
 
 .mc-snap-item {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  /* 行内只有 3 个直接子元素（版本 / 元信息 / 时间）；末位那条 auto 轨自「历史」标记挪进下拉触发器后
+     就一直空着，gap 却仍计一次，行尾比别的行多缩 8px。三轨即够。 */
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 5px 6px;

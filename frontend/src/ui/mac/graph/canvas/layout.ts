@@ -3,10 +3,12 @@
  * `autoLayout` 是纯函数：给定节点与换列宽度，算每个节点的世界坐标。
  */
 
-import type { CanvasNode, Point } from "./types";
+import type { CanvasNode, NodeSize, Point } from "./types";
 
 export const NODE_W = 176;
-export const NODE_H = 92;
+/* 卡面只剩「类型 / 名字 / 状态」三行，92px 里有三分之一是空的；
+   72px 刚好装下它们，画布多出来的高度留给行间距。 */
+export const NODE_H = 72;
 /* 排版只认 NODE_H：展开卡向下长出来的那截是「浮」在下一行上的（z-index + 阴影），
    不参与 autoLayout，所以点开一张卡不会把别的卡顶走。 */
 export const PAD_X = 48;
@@ -15,8 +17,13 @@ export const PAD_Y = 48;
 export const MAX_NODE_TASKS = 8;
 /** 列头一行小字占据的高度 */
 export const HEAD_H = 26;
-export const COL_GAP = 36;
+/* 列距 = 卡宽 + 空隙，和后端 plan_graph.COLUMN_WIDTH 取同一个值：
+   编译坐标（0/220/440…）与画布格点必须是同一套数，否则拖一下就会错半列。 */
+export const COLUMN_W = 220;
+export const COL_GAP = COLUMN_W - NODE_W;
 export const ROW_GAP = 18;
+/** 一整行的高度：卡高 + 行间空隙。上下错开的卡吸到这条格线上就自动对齐 */
+export const ROW_H = NODE_H + ROW_GAP;
 export const MIN_K = 0.3;
 export const MAX_K = 1.6;
 /** 自动适配时的最小缩放：再小卡片文字就看不清了，宁可留给用户拖动 */
@@ -27,9 +34,6 @@ export const GRID = 16;
 export const DOUBLE_PRESS_MS = 320;
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/* ── 运行结果行：数字缩写 ─────────────────────────────────────────────── */
-/** 卡片只有 176px：token 一律缩到 4 个字符内（842 / 1.2k / 12.4k / 1.2M）。 */
 
 export const MAX_ROWS = 5;
 /** 折行后，上下两条列带之间的行距 */
@@ -68,4 +72,43 @@ export function autoLayout(nodes: CanvasNode[], wrap?: number): Record<string, P
     bandRows = Math.max(bandRows, rows);
   });
   return out;
+}
+
+/* ── 拖动吸附 ───────────────────────────────────────────────────────────
+   横竖用同一套：都吸 16px 网格纸。上下移动不该比左右更「钝」，
+   所以纵向不再按整行 ROW_H(90) 跳，和横向一模一样。 */
+
+/* ── 尺寸与位置：唯一入口 ──────────────────────────────────────────────
+   路由（EdgeLayer）与命中（use-interactions）必须读同一份矩形，否则「看起来
+   在卡上、判定却空了」。实测尺寸缺省时回退固定卡面（首帧 / jsdom / 未挂载）。 */
+
+const FALLBACK_SIZE: NodeSize = { w: NODE_W, h: NODE_H };
+
+/** 卡片实测尺寸；没有可用实测值就回退 `NODE_W/NODE_H` */
+export function sizeOf(sizes: Record<string, NodeSize> | undefined, uid: string): NodeSize {
+  const size = sizes?.[uid];
+  return size && size.w > 0 && size.h > 0 ? size : FALLBACK_SIZE;
+}
+
+/**
+ * 节点在**世界坐标**里的位置：拖拽中的那张卡读 `drag.point`，其余读布局坐标。
+ * 拖节点时它的连线要跟着手指走；不这么写就会出现「线留在原地、卡在手上」。
+ */
+export function nodePosition(
+  pos: Record<string, Point>,
+  drag: { uid: string; point: Point } | null,
+  uid: string,
+): Point {
+  if (drag?.uid === uid) return drag.point;
+  return pos[uid] ?? { x: 0, y: 0 };
+}
+
+/** 拖动吸附：x、y 都对齐 16px 网格纸。 */
+export function snapNodePoint(point: Point): Point {
+  /* 归一到 +0：Math.round(-0.4) 会给出 -0，存进布局里会出现 "-0" 这种坐标 */
+  const snap = (value: number) => {
+    const snapped = Math.round(value / GRID) * GRID;
+    return snapped === 0 ? 0 : snapped;
+  };
+  return { x: snap(point.x), y: snap(point.y) };
 }

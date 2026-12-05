@@ -161,7 +161,22 @@ export function usePlanGraph({ planId, overlayRunId, viewing, data, selectedUid 
   const graphFamilies = useMemo(() => graphFamiliesOf(orderedNodeCards), [orderedNodeCards]);
   /* 节点卡与任务卡各用一套坐标：节点卡的 key 以 ``node:`` 开头，
      老的任务坐标不会被套到节点上（否则卡片会散落到奇怪的位置）。 */
-  const nodeLayout = useMemo(() => filterNodeLayout(layout), [layout]);
+  const savedNodeLayout = useMemo(() => filterNodeLayout(layout), [layout]);
+  /* 编译出来的坐标是这张图的「正规排布」：六列一条线，列宽由后端定。
+     没有它画布只能按 phaseIndex 自动铺，六个节点全挤在第一列竖着叠。 */
+  const compiledLayout = useMemo(() => {
+    const out: Record<string, Point> = {};
+    planNodes.forEach((node) => {
+      if (node.x == null || node.y == null) return;
+      out[`node:${node.node_uid}`] = { x: node.x, y: node.y };
+    });
+    return out;
+  }, [planNodes]);
+  /* 优先级：用户拖过的位置 > 编译器排的列 > 画布的自动铺排。 */
+  const nodeLayout = useMemo(
+    () => ({ ...compiledLayout, ...savedNodeLayout }),
+    [compiledLayout, savedNodeLayout],
+  );
   /* 「工作流监视」是粗颗粒度视图：一张卡 = 一个阶段，卡只报完成度与聚合状态。
      细到任务、可拖拽连线的图在「编排图表」里。 */
   const stageCells = useMemo(() => buildStageCells(graphColumns), [graphColumns]);

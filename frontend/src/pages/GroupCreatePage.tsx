@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import type { AgentTemplate, GroupCreateIn } from "../api/types";
+import type { AgentTemplate, GroupCreateIn, SeatPreview } from "../api/types";
 import { Shell } from "../ui/mac/Shell";
 import { Btn, PageHeader } from "../ui/mac/kit";
 import { Icon } from "../ui/mac/icons";
@@ -26,11 +26,15 @@ import "../ui/mac/group-wizard.css";
 import {
   CLOSURE_RULES,
   EMPTY,
-  ENGINEERING_SEATS,
   EXAMPLES,
   LEVELS,
+  SEAT_LABELS,
   STEPS,
+  familyRank,
+  groupCreateBody,
   joinable,
+  seatBlockReason,
+  seatFixCandidates,
   type Draft,
   type StepKey,
 } from "./group-create/model";
@@ -41,6 +45,34 @@ export default function GroupCreatePage() {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [err, setErr] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  /** 最近一次成功的席位预览：请求失败时不清空，四格继续显示上一次读数。 */
+  const [seatPreview, setSeatPreview] = useState<SeatPreview | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  /** 预览请求序号：后发的覆盖先发的，旧的迟到响应直接丢弃。 */
+  const seatSeq = useRef(0);
+
+  /** 席位体检：成员 / 评审人数 / 代理开关 / 等级变化后 300ms 打一次预览。
+   *  失败静默——预览只做提示，本地不阻塞表单；成功才覆盖上一次读数。 */
+  useEffect(() => {
+    if (draft.members.length === 0) {
+      seatSeq.current += 1;
+      setSeatPreview(null);
+      return;
+    }
+    const seq = ++seatSeq.current;
+    const timer = window.setTimeout(() => {
+      api
+        .previewSeatPlan(groupCreateBody(draftRef.current))
+        .then((data) => {
+          if (seq === seatSeq.current) setSeatPreview(data);
+        })
+        .catch(() => {
+          /* 静默：后端不可用时保留最后一次成功的 seats，表单照常可提交。 */
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [draft.members, draft.reviewersMin, draft.reviewersMax, draft.proxy, draft.level]);
 
   const templates = useQuery({
     queryKey: ["templates", "group-picker"],
@@ -48,7 +80,7 @@ export default function GroupCreatePage() {
     staleTime: 60_000,
   });
 
-  /** 组员候选：能参加讨论会的角色 + 搜索词，按第一个标签分组，人多的一组靠前。 */
+  /** 组员候选：能参加讨论会的角色 + 搜索词，按能力家族归组（家族顺序固定）。 */
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const list = (templates.data?.items ?? [])
@@ -63,8 +95,12 @@ export default function GroupCreatePage() {
     }
     return [...map.entries()]
       .map(([key, items]) => ({ key, items }))
-      .sort((a, b) => b.items.length - a.items.length || a.key.localeCompare(b.key));
+      .sort((a, b) => familyRank(a.key) - familyRank(b.key) || a.key.localeCompare(b.key));
   }, [templates.data, query]);
+
+  /** 铺成一维矩阵：家族只作角色卡上的标签，不再各起一节标题——13 个角色 12 个家族，
+     一节一个标题会把整页撑出三屏，人反而看不全。 */
+  const roles = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
   /** 能当组员的角色总数：搜索没命中时用它区分「没有角色」与「没有匹配」。 */
   const joinableCount = useMemo(
@@ -80,6 +116,10 @@ export default function GroupCreatePage() {
     [templates.data, draft.members],
   );
 
+  /** 参数页的分段控件与确认页的参数摘要共用：都把「值」翻成人能读的一句。 */
+  const closureRule = CLOSURE_RULES.find((rule) => rule.value === draft.closureRule) ?? CLOSURE_RULES[0];
+  const levelInfo = LEVELS.find((level) => level.value === draft.level) ?? LEVELS[1];
+
   const create = useMutation({
     mutationFn: (body: GroupCreateIn) => api.createGroupMeeting(body),
     onSuccess: (data) => navigate(`/group/${data.run_id}`, { replace: true }),
@@ -87,7 +127,12 @@ export default function GroupCreatePage() {
   });
 
   const index = STEPS.findIndex((item) => item.key === step);
+  const seats = seatPreview?.seats ?? [];
   const why = blocked();
+  /** 确认页只拦硬条件：席位不足仍允许提交，由后端 400 给具体文案。 */
+  const confirmWhy = blocked(true);
+  /** 推进条上的原因：确认页不再把「席位不足」当拦路牌，改由按钮旁的 fineprint 提示。 */
+  const footWhy = step === "confirm" ? confirmWhy : why;
 
   function patch(next: Partial<Draft>) {
     setDraft((prev) => ({ ...prev, ...next }));
@@ -105,24 +150,32 @@ export default function GroupCreatePage() {
     setErr(null);
   }
 
-  /** 一键把工程席拉进来：讨论会里有人替「能不能做」说话，评审也更容易凑够人。 */
+  /** 一键把工程席拉进来：优先补预览点名缺的角色，没有 fix 时退回默认工程席。 */
   function addEngineering() {
     const available = new Set((templates.data?.items ?? []).map((item) => item.role_key));
-    const seats = ENGINEERING_SEATS.filter((key) => available.has(key));
-    if (!seats.length) return;
+    const fixes = seatFixCandidates(seatPreview?.plan.gaps, draft.members).filter((key) =>
+      available.has(key),
+    );
+    if (!fixes.length) return;
     setDraft((prev) => ({
       ...prev,
-      members: Array.from(new Set([...prev.members, ...seats])),
+      members: Array.from(new Set([...prev.members, ...fixes])),
     }));
     setErr(null);
   }
 
-  function blocked(): string | null {
+  function blocked(allowSeatGap = false): string | null {
     if (!draft.idea.trim()) return "先写一句想法，组会没有议题就开不起来。";
     if (draft.idea.trim().length < 8) return "想法太短了，多写两句：要解决什么、给谁用。";
+    // 四格体检：讨论/评审凑不齐人就开不了场。预览还没回来（seats 为空）时不拦，
+    // 避免首屏误报；确认页传 allowSeatGap，席位不足只提示、不锁提交按钮。
+    if (!allowSeatGap) {
+      const seat = seatBlockReason(seats);
+      if (seat) return seat;
+    }
     // 组员这一项只在离开第一步之后才拦。第一步就要人把组员选完，而选组员的界面
     // 在第二步，等于把人锁死在第一屏 —— 之前就是这么卡住的。
-    if (step !== "idea" && draft.members.length < 1) return "至少选一位组员，否则没人发言。";
+    if (step !== "idea" && draft.members.length < 1) return "至少选择一位参会角色，否则组会无法进入讨论阶段。";
     return null;
   }
 
@@ -144,28 +197,11 @@ export default function GroupCreatePage() {
       return;
     }
     if (draft.members.length < 1) {
-      setErr("至少选一位组员，否则没人发言。");
+      setErr("至少选择一位参会角色，否则组会无法进入讨论阶段。");
       setStep("members");
       return;
     }
-    const min = Math.min(5, Math.max(1, Number(draft.reviewersMin) || 2));
-    const max = Math.min(5, Math.max(min, Number(draft.reviewersMax) || min));
-    const rounds = Math.min(6, Math.max(2, Number(draft.roundsMax) || 5));
-    const budget = Number(draft.budget);
-    create.mutate({
-      idea: draft.idea.trim(),
-      members: draft.members.map((roleKey) => ({ role_key: roleKey })),
-      params: {
-        rounds_max: rounds,
-        closure_rule: draft.closureRule,
-        proxy_enabled: draft.proxy,
-        reviewers_min: min,
-        reviewers_max: max,
-      },
-      level: draft.level,
-      materials: draft.materials.filter((item) => item.content.trim().length > 0),
-      ...(Number.isFinite(budget) && budget > 0 ? { budget_tokens: budget } : {}),
-    });
+    create.mutate(groupCreateBody(draft));
   }
 
   return (
@@ -183,7 +219,7 @@ export default function GroupCreatePage() {
       />
 
       <div className="mc-body">
-        <div className="mc-scroll mc-gw">
+        <div className={`mc-scroll mc-gw${step === "members" ? " is-wide" : ""}`}>
           <div className="mc-gw-sheet">
             <div className="mc-gw-prog">
               {STEPS.map((item, at) => (
@@ -235,224 +271,297 @@ export default function GroupCreatePage() {
           ) : null}
 
           {step === "members" ? (
-            <div className="mc-gw-panel">
-              <h2 className="mc-gw-title">谁来说话？</h2>
-              <p className="mc-gw-lead">
-                从「角色」里的角色模板挑人，按标签分组。建议 3–5 位，覆盖产品、研发、测试三种视角；
-                人越多耗时线性增长，收益递减。只列「能参加哪种组会」勾了「讨论」的角色。
-              </p>
-
-              <div className="mc-gw-quick">
-                <button type="button" className="mc-btn" onClick={addEngineering}>
-                  + 工程席（dev / design / task_breaker）
-                </button>
-                <span className="mc-gw-quick-note">
-                  不拉工程角色，讨论会里就没人替「能不能做」说话；评审也可能因为凑不出评审人而停下。
+            <div className="mc-gw-panel mc-gw-roster">
+              <div className="mc-gw-roster-head">
+                <h2 className="mc-gw-title">参会角色</h2>
+                <span className="mc-gw-roster-count">
+                  {picked.length} / {joinableCount} 已选
                 </span>
               </div>
+              <p className="mc-gw-lead">
+                候选为「角色」页中标注可参加讨论会的模板，按能力家族相邻排列。建议选{" "}
+                <span className="mc-gw-nowrap">3 至 5 位</span>
+                ，覆盖产品、工程、测试三类视角；人数越多，耗时与费用越高。
+              </p>
 
-              <div className="mc-gw-picked">
-                {picked.length === 0 ? (
-                  <span className="mc-gw-empty-line">还没有组员</span>
-                ) : (
-                  <>
-                    <b>{picked.length} 位</b>
-                    {picked.map((template) => (
+              <div className="mc-gw-roster-tools">
+                <label className="mc-gw-search">
+                  <Icon name="search" size={13} />
+                  <input
+                    value={query}
+                    placeholder="按名称、标识、简介或标签检索，如 architect、测试"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                  {query ? (
+                    <button type="button" className="mc-gw-search-clear" onClick={() => setQuery("")}>
+                      <Icon name="close" size={11} />
+                    </button>
+                  ) : null}
+                </label>
+                <button type="button" className="mc-gw-roster-act" onClick={addEngineering}>
+                  <Icon name="plus" size={11} />
+                  补齐工程角色
+                </button>
+              </div>
+
+              {picked.length > 0 ? (
+                <div className="mc-gw-picked">
+                  <b>已选 {picked.length} 位</b>
+                  {picked.map((template) => (
+                    <button
+                      key={template.role_key}
+                      type="button"
+                      className="mc-gw-tag"
+                      onClick={() => toggleMember(template.role_key)}
+                      title="点击移除"
+                    >
+                      {template.name}
+                      <Icon name="close" size={9} />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="mc-gw-roster-clear"
+                    onClick={() => patch({ members: [] })}
+                  >
+                    清空
+                  </button>
+                </div>
+              ) : null}
+
+              {templates.isLoading ? (
+                <span className="mc-gw-note">正在加载角色目录…</span>
+              ) : templates.isError ? (
+                <span className="mc-gw-err">角色目录加载失败：{(templates.error as Error).message}</span>
+              ) : joinableCount === 0 ? (
+                <span className="mc-gw-empty-line">
+                  角色目录中没有可参与讨论会的模板：请在「角色」页将「能参加哪种组会」勾选「讨论」。
+                </span>
+              ) : roles.length === 0 ? (
+                <span className="mc-gw-empty-line">无匹配角色，请调整检索关键词。</span>
+              ) : (
+                <div className="mc-gw-roster-grid">
+                  {roles.map((template) => {
+                    const on = draft.members.includes(template.role_key);
+                    return (
                       <button
                         key={template.role_key}
                         type="button"
-                        className="mc-gw-tag"
+                        className={`mc-gw-member${on ? " is-on" : ""}`}
                         onClick={() => toggleMember(template.role_key)}
-                        title="点击移除"
+                        aria-pressed={on}
+                        title={on ? "从名单中移除" : "加入名单"}
                       >
-                        {template.name}
-                        <Icon name="close" size={9} />
+                        <span className="mc-gw-member-head">
+                          <span className="mc-gw-member-name">{template.name}</span>
+                          <span className="mc-gw-member-key">{template.role_key}</span>
+                          <span className="mc-gw-member-mark">
+                            {on ? <Icon name="check" size={9} /> : null}
+                          </span>
+                        </span>
+                        <span className="mc-gw-member-desc">
+                          {templateBrief(template) || "未填写简介"}
+                        </span>
+                        <span className="mc-gw-member-tags">
+                          <span className="mc-gw-tag">{templateGroup(template)}</span>
+                          {templateTags(template)
+                            .slice(1)
+                            .map((tag) => (
+                              <span key={tag} className="mc-gw-tag is-muted">
+                                {tag}
+                              </span>
+                            ))}
+                          {template.builtin ? null : <span className="mc-gw-tag is-muted">自建</span>}
+                        </span>
                       </button>
-                    ))}
-                  </>
-                )}
-              </div>
-
-              <label className="mc-gw-search">
-                <Icon name="search" size={13} />
-                <input
-                  value={query}
-                  placeholder="搜角色名、key、简介或标签，例如 architect、测试"
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-                {query ? (
-                  <button type="button" className="mc-gw-search-clear" onClick={() => setQuery("")}>
-                    <Icon name="close" size={11} />
-                  </button>
-                ) : null}
-              </label>
-
-              {templates.isLoading ? (
-                <span className="mc-gw-note">正在取角色目录…</span>
-              ) : templates.isError ? (
-                <span className="mc-gw-err">角色目录取不到：{(templates.error as Error).message}</span>
-              ) : joinableCount === 0 ? (
-                <span className="mc-gw-empty-line">
-                  角色目录里没有能参加讨论会的角色：到「角色」页把「能参加哪种组会」勾上「讨论」。
-                </span>
-              ) : groups.length === 0 ? (
-                <span className="mc-gw-empty-line">没有匹配的角色，换个关键词试试。</span>
-              ) : (
-                groups.map((group) => (
-                  <div key={group.key} className="mc-gw-group is-plain">
-                    <div className="mc-gw-group-head">
-                      {group.key}
-                      <span>{group.items.length}</span>
-                    </div>
-                    <div className="mc-gw-members">
-                      {group.items.map((template) => {
-                        const on = draft.members.includes(template.role_key);
-                        return (
-                          <button
-                            key={template.role_key}
-                            type="button"
-                            className={`mc-gw-member${on ? " is-on" : ""}`}
-                            onClick={() => toggleMember(template.role_key)}
-                          >
-                            <span className="mc-gw-member-head">
-                              <span className="mc-gw-member-name">{template.name}</span>
-                              <span className="mc-gw-member-key">{template.role_key}</span>
-                              {on ? <Icon name="check" size={11} /> : null}
-                            </span>
-                            <span className="mc-gw-member-desc">
-                              {templateBrief(template) || "还没有写简介"}
-                            </span>
-                            <span className="mc-gw-member-tags">
-                              {templateTags(template).map((tag) => (
-                                <span key={tag} className="mc-gw-tag is-muted">
-                                  {tag}
-                                </span>
-                              ))}
-                              {template.builtin ? <span className="mc-gw-tag is-muted">内置</span> : null}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))
+                    );
+                  })}
+                </div>
               )}
 
-              {hiddenCount > 0 ? (
-                <span className="mc-gw-note">
-                  另有 {hiddenCount} 个角色没勾「讨论」，不参与组会；要加人就到「角色」页改。
-                </span>
+              {seats.length > 0 ? (
+                <div
+                  className="mc-gw-picked mc-gw-seat-strip"
+                  title={seatPreview?.hint}
+                  aria-label="席位实时体检"
+                  style={{
+                    gap: 6,
+                    padding: "6px 10px",
+                    border: "1px solid var(--mc-sep)",
+                    borderRadius: 8,
+                    background: "var(--mc-bg-sunken)",
+                  }}
+                >
+                  <b>席位</b>
+                  {seats.map((seat) => (
+                    <span
+                      key={seat.seat}
+                      className={`mc-gw-tag${seat.ok ? " is-muted" : ""}`}
+                      title={`${seat.label || SEAT_LABELS[seat.seat]} ${seat.have}/${seat.need}${
+                        seat.members.length ? ` · ${seat.members.join("、")}` : ""
+                      }`}
+                      style={
+                        seat.ok
+                          ? undefined
+                          : {
+                              color: "var(--mc-danger)",
+                              background: "color-mix(in srgb, var(--mc-danger) 10%, transparent)",
+                              boxShadow: "inset 0 0 0 1px var(--mc-danger)",
+                            }
+                      }
+                    >
+                      {seat.label || SEAT_LABELS[seat.seat]} {seat.have}/{seat.need}
+                    </span>
+                  ))}
+                </div>
               ) : null}
+
+              <p className="mc-gw-fineprint">
+                {seatPreview?.hint ? `${seatPreview.hint} ` : null}
+                未选工程角色时，讨论阶段缺少可行性判断，评审阶段也可能因评审人数不足而中止。
+                {hiddenCount > 0
+                  ? `另有 ${hiddenCount} 个角色模板未包含「讨论」，不参与组会；如需加入请在「角色」页调整。`
+                  : null}
+              </p>
             </div>
           ) : null}
 
           {step === "params" ? (
-            <div className="mc-gw-panel">
-              <h2 className="mc-gw-title">让组会怎么开？</h2>
-              <p className="mc-gw-lead">轮次上限决定「最多吵多久」，收敛规则决定「什么时候算谈拢」。</p>
+            <div className="mc-gw-panel mc-gw-run">
+              <h2 className="mc-gw-title">运行参数</h2>
+              <p className="mc-gw-lead">以下参数仅作用于本次组会，默认值适用于多数场景。</p>
 
-              <div className="mc-gw-row">
-                <span>讨论轮次上限</span>
-                <input
-                  className="mc-gw-num"
-                  type="number"
-                  min={2}
-                  max={6}
-                  value={draft.roundsMax}
-                  onChange={(event) => patch({ roundsMax: event.target.value.replace(/[^\d]/g, "") })}
-                />
-                <span className="mc-gw-note">2–6 轮；到上限仍未一致会转成「轮次用尽」确认点</span>
-              </div>
+              <div className="mc-gw-set">
+                <div className="mc-gw-set-cap">讨论</div>
 
-              <div className="mc-gw-group">
-                <div className="mc-gw-group-head">收敛规则</div>
-                <div className="mc-gw-choices">
-                  {CLOSURE_RULES.map((rule) => (
-                    <button
-                      key={rule.value}
-                      type="button"
-                      className={`mc-gw-choice${draft.closureRule === rule.value ? " is-on" : ""}`}
-                      onClick={() => patch({ closureRule: rule.value })}
-                    >
-                      <span>{rule.label}</span>
-                      <span>{rule.hint}</span>
-                      <span className="mc-gw-choice-key">{rule.value}</span>
-                    </button>
-                  ))}
+                <div className="mc-gw-set-row">
+                  <span className="mc-gw-set-k">轮次上限</span>
+                  <span className="mc-gw-set-v">
+                    <input
+                      className="mc-gw-num"
+                      type="number"
+                      min={2}
+                      max={6}
+                      value={draft.roundsMax}
+                      onChange={(event) => patch({ roundsMax: event.target.value.replace(/[^\d]/g, "") })}
+                    />
+                    <span className="mc-gw-set-hint">2–6；到上限转「轮次用尽」确认点。</span>
+                  </span>
+                </div>
+
+                <div className="mc-gw-set-row">
+                  <span className="mc-gw-set-k">收敛规则</span>
+                  <span className="mc-gw-set-v">
+                    <span className="mc-gw-radio" role="radiogroup" aria-label="收敛规则">
+                      {CLOSURE_RULES.map((rule) => (
+                        <button
+                          key={rule.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={draft.closureRule === rule.value}
+                          className={draft.closureRule === rule.value ? "is-on" : ""}
+                          onClick={() => patch({ closureRule: rule.value })}
+                        >
+                          {rule.label}
+                        </button>
+                      ))}
+                    </span>
+                    <span className="mc-gw-set-hint">{closureRule.hint}</span>
+                  </span>
                 </div>
               </div>
 
-              <div className="mc-gw-row">
-                <span>有澄清问题时先让主持人代答</span>
-                <button
-                  type="button"
-                  className={`mc-gw-toggle${draft.proxy ? " is-on" : ""}`}
-                  onClick={() => patch({ proxy: !draft.proxy })}
-                  aria-pressed={draft.proxy}
-                >
-                  <span className="mc-gw-toggle-track">
-                    <i />
+              <div className="mc-gw-set">
+                <div className="mc-gw-set-cap">评审与预算</div>
+
+                <div className="mc-gw-set-row">
+                  <span className="mc-gw-set-k">评审人数</span>
+                  <span className="mc-gw-set-v">
+                    <input
+                      className="mc-gw-num"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={draft.reviewersMin}
+                      onChange={(event) =>
+                        patch({ reviewersMin: event.target.value.replace(/[^\d]/g, "") })
+                      }
+                    />
+                    <span className="mc-gw-sep">–</span>
+                    <input
+                      className="mc-gw-num"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={draft.reviewersMax}
+                      onChange={(event) =>
+                        patch({ reviewersMax: event.target.value.replace(/[^\d]/g, "") })
+                      }
+                    />
+                    <span className="mc-gw-set-hint">1–5 位，跨家族评审形成交叉意见。</span>
                   </span>
-                  {draft.proxy ? "开" : "关"}
-                </button>
-                <span className="mc-gw-note">开启后未答的澄清问题记为假设，不阻塞组会</span>
+                </div>
+
+                <div className="mc-gw-set-row">
+                  <span className="mc-gw-set-k">预算 token</span>
+                  <span className="mc-gw-set-v">
+                    <input
+                      className="mc-gw-num is-wide"
+                      type="number"
+                      min={0}
+                      step={1000}
+                      placeholder="默认上限"
+                      value={draft.budget}
+                      onChange={(event) => patch({ budget: event.target.value.replace(/[^\d]/g, "") })}
+                    />
+                    <span className="mc-gw-set-hint">留空取默认上限；超出即中止本次组会。</span>
+                  </span>
+                </div>
               </div>
 
-              <div className="mc-gw-row">
-                <span>评价人数</span>
-                <input
-                  className="mc-gw-num"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={draft.reviewersMin}
-                  onChange={(event) =>
-                    patch({ reviewersMin: event.target.value.replace(/[^\d]/g, "") })
-                  }
-                />
-                <span className="mc-gw-note">至</span>
-                <input
-                  className="mc-gw-num"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={draft.reviewersMax}
-                  onChange={(event) =>
-                    patch({ reviewersMax: event.target.value.replace(/[^\d]/g, "") })
-                  }
-                />
-                <span className="mc-gw-note">位评审（1–5），多为不同家族以形成交叉意见</span>
-              </div>
+              <div className="mc-gw-set">
+                <div className="mc-gw-set-cap">自动化</div>
 
-              <div className="mc-gw-row">
-                <span>预算 token</span>
-                <input
-                  className="mc-gw-num"
-                  type="number"
-                  min={0}
-                  step={1000}
-                  placeholder="留空用默认"
-                  value={draft.budget}
-                  onChange={(event) => patch({ budget: event.target.value.replace(/[^\d]/g, "") })}
-                />
-                <span className="mc-gw-note">这一场组会最多烧多少 token；超了会被预算闸掐断</span>
-              </div>
+                <div className="mc-gw-set-row">
+                  <span className="mc-gw-set-k">自动化级别</span>
+                  <span className="mc-gw-set-v">
+                    <span className="mc-gw-radio" role="radiogroup" aria-label="自动化级别">
+                      {LEVELS.map((level) => (
+                        <button
+                          key={level.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={draft.level === level.value}
+                          className={draft.level === level.value ? "is-on" : ""}
+                          onClick={() => patch({ level: level.value })}
+                          title={level.hint}
+                        >
+                          {level.label.replace(/^L\d+\s*/, "")}
+                        </button>
+                      ))}
+                    </span>
+                    <span className="mc-gw-set-hint">
+                      {levelInfo.value} · {levelInfo.hint}
+                    </span>
+                  </span>
+                </div>
 
-              <div className="mc-gw-group">
-                <div className="mc-gw-group-head">自动化级别</div>
-                <div className="mc-gw-choices">
-                  {LEVELS.map((level) => (
+                <div className="mc-gw-set-row">
+                  <span className="mc-gw-set-k">主持人代答</span>
+                  <span className="mc-gw-set-v">
                     <button
-                      key={level.value}
                       type="button"
-                      className={`mc-gw-choice${draft.level === level.value ? " is-on" : ""}`}
-                      onClick={() => patch({ level: level.value })}
+                      className={`mc-gw-toggle${draft.proxy ? " is-on" : ""}`}
+                      onClick={() => patch({ proxy: !draft.proxy })}
+                      aria-pressed={draft.proxy}
                     >
-                      <span>{level.label}</span>
-                      <span>{level.hint}</span>
-                      <span className="mc-gw-choice-key">{level.value}</span>
+                      <span className="mc-gw-toggle-track">
+                        <i />
+                      </span>
+                      {draft.proxy ? "开" : "关"}
                     </button>
-                  ))}
+                    <span className="mc-gw-set-hint">澄清问题未获答复时记为假设，不阻塞流程。</span>
+                  </span>
                 </div>
               </div>
             </div>
@@ -460,43 +569,65 @@ export default function GroupCreatePage() {
 
           {step === "confirm" ? (
             <div className="mc-gw-panel">
-              <h2 className="mc-gw-title">确认一下就开场</h2>
-              <p className="mc-gw-lead">开场后组员会自己讨论，你只在确认点出现。</p>
+              <h2 className="mc-gw-title">确认并开始组会</h2>
+              <p className="mc-gw-lead">开始后按协议自动推进，仅在确认点暂停、等待你的裁决。</p>
 
               <div className="mc-gw-sum">
                 <div className="mc-gw-sum-row">
-                  <span className="mc-gw-sum-k">想法</span>
-                  <span className="mc-gw-sum-v">{draft.idea.trim() || "（空）"}</span>
+                  <span className="mc-gw-sum-k">议题</span>
+                  <span className="mc-gw-sum-v">{draft.idea.trim() || "（未填写）"}</span>
                 </div>
                 <div className="mc-gw-sum-row">
-                  <span className="mc-gw-sum-k">组员</span>
+                  <span className="mc-gw-sum-k">参会角色</span>
                   <span className="mc-gw-sum-v">
-                    {picked.length ? picked.map((role) => role.name).join(" · ") : "（未选）"}
+                    {picked.length ? picked.map((role) => role.name).join(" · ") : "（未选择）"}
                   </span>
                 </div>
                 <div className="mc-gw-sum-row">
-                  <span className="mc-gw-sum-k">参数</span>
-                  <span className="mc-gw-sum-v">
-                    最多 {draft.roundsMax || "5"} 轮 ·{" "}
-                    {CLOSURE_RULES.find((rule) => rule.value === draft.closureRule)?.label} · 评价{" "}
-                    {draft.reviewersMin || "2"}–{draft.reviewersMax || "3"} 人 · 主持人代答
-                    {draft.proxy ? "开" : "关"} · {draft.level} · 预算{" "}
-                    {draft.budget ? `${draft.budget} tokens` : "默认"}
+                  <span className="mc-gw-sum-k">运行参数</span>
+                  <span className="mc-gw-sum-v mc-gw-chipset">
+                    <span className="mc-gw-chip">
+                      <i>轮次</i>
+                      {draft.roundsMax || "5"}
+                    </span>
+                    <span className="mc-gw-chip">
+                      <i>收敛</i>
+                      {closureRule.label}
+                    </span>
+                    <span className="mc-gw-chip">
+                      <i>评审</i>
+                      {draft.reviewersMin || "2"}–{draft.reviewersMax || "3"} 位
+                    </span>
+                    <span className="mc-gw-chip">
+                      <i>主持人代答</i>
+                      {draft.proxy ? "开" : "关"}
+                    </span>
+                    <span className="mc-gw-chip">
+                      <i>自动化</i>
+                      {levelInfo.value} {levelInfo.label.replace(/^L\d+\s*/, "")}
+                    </span>
+                    <span className="mc-gw-chip">
+                      <i>预算</i>
+                      {draft.budget ? `${draft.budget} tokens` : "默认上限"}
+                    </span>
                   </span>
                 </div>
               </div>
 
               <div className="mc-gw-mat">
                 <div className="mc-gw-mat-head">
-                  <span>背景材料（可选）</span>
+                  <span>
+                    背景材料
+                    <span className="mc-gw-mat-tag">可选</span>
+                  </span>
                   <Btn onClick={() => patch({ materials: [...draft.materials, { name: "", content: "" }] })}>
                     <Icon name="plus" size={12} />
-                    加一份
+                    添加材料
                   </Btn>
                 </div>
                 {draft.materials.length === 0 ? (
                   <span className="mc-gw-empty-line">
-                    贴一段需求原文、接口文档或报错日志，组员会把它当共同背景。
+                    可粘贴需求原文、接口文档或报错日志，作为全体参会角色的共同背景材料。
                   </span>
                 ) : (
                   draft.materials.map((material, at) => (
@@ -549,15 +680,24 @@ export default function GroupCreatePage() {
           <span>
             {index + 1} / {STEPS.length} · {STEPS[index].label}
           </span>
-          {why ? <span className="mc-gw-reason">{why}</span> : null}
+          {footWhy ? <span className="mc-gw-reason">{footWhy}</span> : null}
           <span className="mc-gw-foot-right">
+            {step === "confirm" && seatPreview && !seatPreview.ok && seatPreview.hint ? (
+              <span
+                className="mc-gw-fineprint"
+                title={seatPreview.hint}
+                style={{ maxWidth: 280, textAlign: "right" }}
+              >
+                {seatPreview.hint}
+              </span>
+            ) : null}
             {index > 0 ? (
               <Btn onClick={() => setStep(STEPS[index - 1].key)}>上一步</Btn>
             ) : (
               <span />
             )}
             {step === "confirm" ? (
-              <Btn primary onClick={submit} disabled={create.isPending || Boolean(why)}>
+              <Btn primary onClick={submit} disabled={create.isPending || Boolean(confirmWhy)}>
                 {create.isPending ? "正在开局…" : "开始组会"}
               </Btn>
             ) : (

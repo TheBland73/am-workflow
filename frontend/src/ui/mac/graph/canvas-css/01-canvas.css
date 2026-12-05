@@ -102,6 +102,23 @@
   stroke-width: 2.4px;
 }
 
+/* 有节点被拖线穿过（EdgeLayer 把静态 crossed 并集翻成这个类）：
+   相关边加深一档，告诉用户「这根线和被扫过的卡有关系」。
+   加深做在 <g> 上，和 .is-on 叠加时仍由下面那条规则拉回 1 —— 选中永远最亮。 */
+.pc-edge.is-crossing {
+  opacity: 0.9;
+  transition: opacity 120ms var(--mc-ease);
+}
+
+.pc-edge.is-crossing.is-on,
+.pc-edge.is-on {
+  opacity: 1;
+}
+
+.pc-edge.is-hover {
+  opacity: 1;
+}
+
 /* 线上的类型药丸：白底 + 同色 1px 描边，压在导线中点上；文字由标签决定 */
 .pc-edge-chip-bg {
   fill: #ffffff;
@@ -122,6 +139,42 @@
   stroke: var(--mc-accent);
   stroke-width: 2;
   stroke-dasharray: 4.4 3.2;
+}
+
+/* 拖拽预览：虚线自己往前跑（dashoffset 递减 = 从起点流向光标），
+   静止的虚线和静态依赖线长得一样，用户分不清「这是我在拖的」还是「已经有的」。
+   当前实现把预览画在 .pc-edge-temp 上；B 批换成 .pc-edge.is-live 后同一套动画继续用。 */
+.pc-edge-temp,
+.pc-edge.is-live .pc-edge-line {
+  animation: pc-edge-flow 800ms linear infinite;
+}
+
+/* 预览线的线型由 .pc-edge-line 的内联 strokeDasharray 决定（实线 kind 没有虚线），
+   那样流动就看不见了 —— 拖拽预览统一强制成虚线，动效才有载体。 */
+.pc-edge.is-live .pc-edge-line {
+  stroke-dasharray: 4.4 3.2 !important;
+}
+
+.pc-edge.is-live {
+  opacity: 1;
+  pointer-events: none;
+}
+
+@keyframes pc-edge-flow {
+  from {
+    stroke-dashoffset: 7.6;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* 降级：前庭敏感的用户看到的是「一条静态虚线」，信息一点没少 */
+@media (prefers-reduced-motion: reduce) {
+  .pc-edge-temp,
+  .pc-edge.is-live .pc-edge-line {
+    animation: none;
+  }
 }
 
 /* ── 节点 ─────────────────────────────────────────────────────────────── */

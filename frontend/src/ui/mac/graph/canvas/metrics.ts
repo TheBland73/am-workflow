@@ -93,4 +93,15 @@ export function badgeOf(node: CanvasNode, map?: Record<string, RunNodeBadge>): R
   return null;
 }
 
-/** 单列最多容纳的节点数：超过就折成下一列，避免一列被拉成一条长线 */
+/**
+ * 半透明叠加位签名（见 spec §7.2）：`t`=静态连线穿过、`x`=拖拽经过/候选落点、
+ * `s`=连线源（保持不透明）。固定按 s < t < x 拼，等价于「取到就 push 再 sort」，
+ * 但不分配数组 —— 这个函数每帧每张卡都要跑一次。
+ */
+export function overlaySignature(traversed: boolean, crossed: boolean, source: boolean): string {
+  let out = "";
+  if (source) out += "s";
+  if (traversed) out += "t";
+  if (crossed) out += "x";
+  return out;
+}

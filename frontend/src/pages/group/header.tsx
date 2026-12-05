@@ -4,7 +4,7 @@ import type { Gate, GroupDetail } from "../../api/types";
 import { Icon } from "../../ui/mac/icons";
 import { Btn, Chip, Empty, PageHeader } from "../../ui/mac/kit";
 import { Shell } from "../../ui/mac/Shell";
-import { absTime, ideaTitle, tokens } from "../../ui/mac/run-format";
+import { ideaTitle } from "../../ui/mac/run-format";
 import { statusLabel, waitingBadge } from "./shared";
 
 /* ---------- 页头：状态徽标 / 元信息 / 三个动作 ---------- */
@@ -16,10 +16,11 @@ export function GroupHeader({
   live,
   halted,
   openGates,
-  turns,
+  dir,
   busy,
   onBack,
   onRefresh,
+  onReveal,
   onRemove,
 }: {
   detail: GroupDetail | null;
@@ -27,10 +28,12 @@ export function GroupHeader({
   live: boolean;
   halted: boolean;
   openGates: Gate[];
-  turns: number;
+  /** 这条 run 的落盘目录：标题下只留这一行信息。 */
+  dir: string;
   busy: boolean;
   onBack: () => void;
   onRefresh: () => void;
+  onReveal: () => void;
   onRemove: () => void;
 }) {
   const title = detail ? ideaTitle(detail.run.idea) : "组会";
@@ -53,9 +56,16 @@ export function GroupHeader({
         </>
       }
       sub={
-        detail
-          ? `创建于 ${absTime(detail.run.created_at)} · ${turns} 条发言 · ${tokens(detail.run.spent_tokens)} tokens`
-          : "正在读取组会…"
+        dir ? (
+          <button type="button" className="gp-dir" onClick={onReveal} title="在资源管理器里打开这一场的落盘目录">
+            <Icon name="open" size={11} />
+            <code>{dir}</code>
+          </button>
+        ) : detail ? (
+          "正在读取落盘目录…"
+        ) : (
+          "正在读取组会…"
+        )
       }
       right={
         <>
