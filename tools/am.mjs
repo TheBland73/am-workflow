@@ -526,9 +526,58 @@ function distUsable() {
 
 /* ---------- 浏览器 ---------- */
 
+/**
+ * 默认用 Chrome 打开（用户口径）；找不到再退 Edge，都没有才交给系统默认。
+ * 想换：环境变量 `AM_BROWSER=edge`（或 chrome / default）。
+ * 路径都按 Windows 的三种安装位置找：Program Files / Program Files (x86) / LocalAppData。
+ */
+const BROWSER_EXE = {
+  chrome: [
+    "Google/Chrome/Application/chrome.exe",
+    "Google/Chrome Beta/Application/chrome.exe",
+  ],
+  edge: ["Microsoft/Edge/Application/msedge.exe"],
+};
+
+function browserRoots() {
+  return [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
+}
+
+function findBrowser(key) {
+  const rels = BROWSER_EXE[key] || [];
+  for (const root of browserRoots()) {
+    for (const rel of rels) {
+      const exe = path.join(root, ...rel.split("/"));
+      if (existsSync(exe)) return exe;
+    }
+  }
+  return null;
+}
+
 function openBrowser(url) {
   if (!url) return;
+  const want = String(process.env.AM_BROWSER || "chrome").trim().toLowerCase();
+  if (want === "default" || want === "system" || want === "auto") {
+    try {
+      spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    } catch {
+      console.log(`   手动打开：${url}`);
+    }
+    return;
+  }
+  const order = want === "edge" ? ["edge", "chrome"] : ["chrome", "edge"];
+  for (const key of order) {
+    const exe = findBrowser(key);
+    if (!exe) continue;
+    try {
+      spawn(exe, ["--new-window", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      return;
+    } catch {
+      /* 落到下一个候选 */
+    }
+  }
   try {
+    console.log("   没找到 Chrome/Edge，改用系统默认浏览器");
     spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   } catch {
     console.log(`   手动打开：${url}`);
@@ -1005,6 +1054,8 @@ function usage() {
   am start --prod             生产模式：构建产物，单端口同源托管
   am start --no-browser       不自动开浏览器
   am start --rebuild          prod 下强制重新构建前端
+  am open                     打开界面（默认 Chrome，找不到退 Edge）
+                             换浏览器：AM_BROWSER=edge / chrome / default
   am stop                     全部停掉（含网关与残留 supervisor）
   am restart                  重启
   am status [--json]          看状态与实际端口（--json 给脚本读）
