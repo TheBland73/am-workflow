@@ -250,7 +250,7 @@ class ReviewProtocol(ReviewSteps, MeetingProtocol):
             raise NodeFailureError("评审会议需要建设方案工件，但方案还没有产出", fatal=True)
         if not _ledger_points(mtg):
             raise NodeFailureError("评审会议需要讨论会议的决策点账本，但账本是空的", fatal=True)
-        self._ensure_participants(mtg)
+        await self._ensure_participants(mtg)
         hint = _family_hint(mtg)                      # 详设 §8.1 的评审者异家族检查
         mtg.set_state(family_hint=hint)
         if hint:
