@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -33,7 +33,7 @@ _PASS_OUTPUT = "[exit code: 0]\n4 passed in 0.12s"
 class _FakeToolbox:
     """记录 ``run_command`` 调用并按需返回四段输出；不启子进程。"""
 
-    instances: list[_FakeToolbox] = []
+    instances: ClassVar[list[_FakeToolbox]] = []
     outcome: ToolOutcome = ToolOutcome(_PASS_OUTPUT)
 
     def __init__(self, workspace: Path, allow_shell: bool = False) -> None:

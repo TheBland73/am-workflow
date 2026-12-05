@@ -460,7 +460,7 @@ def commit_plan(
                         f"快照 v{published.version}；波次 {base_wave + 3} 层；"
                         f"评审门 {'开' if review else '关'}、验收门 {'开' if accept_gate else '关'}"
                     ),
-                    actor=actor if "actor" in locals() else "plan.commit",
+                    actor="plan.commit",
                 )
         run_id = plan.run_id or run_id
     if created_run and run_id:

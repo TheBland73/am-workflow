@@ -36,7 +36,7 @@ def _git(cwd: Path, *args: str) -> str:
     }
     proc = subprocess.run(
         ["git", *_IDENTITY, *args], cwd=str(cwd), env=env, capture_output=True,
-        text=True, encoding="utf-8", errors="replace", timeout=120,
+        text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
     )
     assert proc.returncode == 0, f"git {' '.join(args)} 失败：{proc.stderr}"
     return proc.stdout.strip()

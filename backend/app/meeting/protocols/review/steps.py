@@ -9,7 +9,6 @@ from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.meeting import minutes, review_rules, store
 from app.meeting.calls import speak_many
 from app.meeting.protocols.base import advance, done, reroute_or_escalate
-from app.meeting.seats import record_seat_degrade, resolve_seat
 
 from .constants import (
     MODE_NAMES,

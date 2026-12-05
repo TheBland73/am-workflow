@@ -325,7 +325,7 @@ class _Builder:
         return self.add(name=name, type_key=DEV_TYPE, role_key=_type_role(DEV_TYPE))
 
 
-def _groups(tasks: list[TaskState], group_by: str) -> "OrderedDict[str, list[TaskState]]":
+def _groups(tasks: list[TaskState], group_by: str) -> OrderedDict[str, list[TaskState]]:
     """按粒度分组：``type`` 全并一组，``section`` 一章一组（保持文档顺序）。"""
     groups: OrderedDict[str, list[TaskState]] = OrderedDict()
     if group_by == "type":
@@ -369,8 +369,7 @@ def _retire(nodes: list[NodeState], keep: set[str], sections: set[str]) -> list[
             continue
         name = clean_name(node.name, "")
         legacy = (
-            node.type_key == STAGE_TYPE
-            or node.type_key == "control.merger"
+            node.type_key in (STAGE_TYPE, "control.merger")
             or name in _LEGACY_NAMES
             or name.endswith(LANE_QA_SUFFIX)
             or name.startswith(f"{DEV_NAME} · ")
@@ -525,9 +524,9 @@ __all__ = [
     "MAX_NAME",
     "NON_LANE_TYPE_KEYS",
     "ROW_HEIGHT",
-    "START_SPEC",
     "STAGE_SPEC",
     "STAGE_TYPE",
+    "START_SPEC",
     "Edge",
     "EdgeState",
     "NewNode",

@@ -58,7 +58,7 @@ def _seed(run_id: str, *, doc: str | None, statuses: dict[str, str] | None = Non
             idea_text="读侧文档优先", config_json={},
         ))
         session.flush()
-        for uid, title, wave in (("T1", "4 落库", 1), ("T2", "5 联调", 2)) + extra_tasks:
+        for uid, title, wave in [("T1", "4 落库", 1), ("T2", "5 联调", 2), *extra_tasks]:
             session.add(Task(
                 run_id=run_id, task_uid=uid, title=title, deps_json=[],
                 design_section="", test_cases_json=[], assignee_json={"role": "dev"},

@@ -119,7 +119,7 @@ def note(
                 actor=actor,
             )
         return True
-    except Exception:  # noqa: BLE001 - 日志失败绝不能让工作流停下
+    except Exception:
         return False
 
 

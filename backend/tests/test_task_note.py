@@ -15,9 +15,16 @@ from app.db.base import init_db, session_scope
 from app.db.models import Run, Task, Workflow
 from app.engine.doc_read import task_note, task_rows
 
-DOC = """# 任务清单
+#: T3 的元信息注释单独成段：整行拼进 DOC 会超过 120 列，这里按内容分段再拼回去。
+_T3_LINE = (
+    "- [ ] 实现 service 层 "
+    "<!-- id: T3; deps: T1,T2; design-section: 4.4; test-cases: TC-07; "
+    "assignee: dev; wave: 2; status: pending -->"
+)
 
-- [ ] 实现 service 层 <!-- id: T3; deps: T1,T2; design-section: 4.4; test-cases: TC-07; assignee: dev; wave: 2; status: pending -->
+DOC = f"""# 任务清单
+
+{_T3_LINE}
 
     交付物：`TaskService` 实现 4.4 全部签名。
 
