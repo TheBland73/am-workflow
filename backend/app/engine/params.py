@@ -36,6 +36,79 @@ VALID_DECIDERS: dict[str, tuple[str, ...]] = {
 _KIND_LABEL = {"int": "整数", "float": "数字", "bool": "布尔值"}
 
 
+# —— 输出 token 预算（P0-4）：模型条目可以用 max_output_tokens 覆盖默认值 ——
+#: 输出上限的下界：再小就写不出完整的一节方案
+MIN_OUTPUT_TOKENS = 256
+#: 完全未配置时的兜底：沿用旧的 4096，老模型与老库的行为因此不变
+FALLBACK_OUTPUT_TOKENS = 4096
+#: 输入侧至少要留下的空间：输出上限不能把整个上下文窗口吃光
+OUTPUT_INPUT_HEADROOM = 1024
+#: 模型名的默认输出上限：deepseek 两个模型放开到 32768（预设里 8192 会腰斩长方案）
+DEFAULT_OUTPUT_TOKENS: dict[str, int] = {
+    "deepseek-chat": 32768,
+    "deepseek-reasoner": 32768,
+}
+#: 历史默认值：预设/老库里写死的 4096、8192 不算用户显式覆盖
+LEGACY_OUTPUT_TOKENS = frozenset({4096, 8192})
+
+
+def output_ceiling(context_window: int) -> int:
+    """输出上限的上界：上下文窗口减去给输入预留的空间，不低于 MIN_OUTPUT_TOKENS。"""
+    window = int(context_window or 0)
+    if window <= MIN_OUTPUT_TOKENS + OUTPUT_INPUT_HEADROOM:
+        return MIN_OUTPUT_TOKENS
+    return window - OUTPUT_INPUT_HEADROOM
+
+
+def _output_spec(context_window: int) -> dict:
+    """把输出上限塞进 _coerce 的参数表形状，越界文案与其它参数保持一致。"""
+    return {"type": "int", "title": "模型的最大输出 token",
+            "min": MIN_OUTPUT_TOKENS, "max": output_ceiling(context_window)}
+
+
+def _as_int(value) -> int | None:
+    """能当整数看就当整数看；bool 不算（True 不该被当成 1）。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def output_token_limit(model_name: str, context_window: int,
+                       configured: int | None = None) -> tuple[int | None, str | None]:
+    """归一化模型条目的 max_output_tokens，返回 (生效值, 中文错误文案)。
+
+    判定顺序：
+    - configured 为空或等于历史默认（4096/8192）时，deepseek 系列改用
+      DEFAULT_OUTPUT_TOKENS 里的新默认 32768；其它模型仍以 configured 为准。
+    - 越界不静默截断：返回 (None, 错误文案)，由调用方回落到兜底值并把错误报出去。
+    """
+    name = str(model_name or "").strip().lower()
+    raw = _as_int(configured)
+    default = DEFAULT_OUTPUT_TOKENS.get(name)
+    if default is not None and (raw is None or raw in LEGACY_OUTPUT_TOKENS):
+        raw = default
+    if raw is None:
+        return None, None
+    value, error = _coerce("max_output_tokens", _output_spec(context_window), raw)
+    return (value if isinstance(value, int) else None), error
+
+
+def output_cap_for(model) -> tuple[int, str | None]:
+    """模型（ModelInfo 或同形对象）单次请求的输出上限，返回 (上限, 错误文案)。
+
+    完全未配置时按「旧兜底 4096 与窗口上界取小」处理，保证老模型行为不变。
+    """
+    name = str(getattr(model, "model_name", "") or "")
+    window = int(getattr(model, "context_window", 0) or 0)
+    limit, error = output_token_limit(name, window, getattr(model, "max_output_tokens", None))
+    if limit is None:
+        return min(FALLBACK_OUTPUT_TOKENS, output_ceiling(window)), error
+    return limit, error
+
+
 def _coerce(key: str, spec: dict, raw) -> tuple[object | None, str | None]:
     kind = spec.get("type", "str")
     title = spec.get("title", key)
@@ -166,16 +239,43 @@ def validate_run_config(definition: dict, config: dict | None) -> list[str]:
     return errors + validate_rosters(rosters)
 
 
+def _resolve_decider(definition: dict | None, run_config: dict | None, checkpoint: str,
+                     default: str) -> tuple[str, str]:
+    """判定者与它的来源，返回 (判定者, "override" | "preset" | "default")。
+
+    解析顺序：逐确认点覆盖 > 自动化等级预设 > 默认值。形状不合法的那一层直接跳过
+    （配置形状由 validate_run_config 负责报错，这里不做二次崩溃）。
+    """
+    automation = (run_config or {}).get("automation")
+    automation = automation if isinstance(automation, dict) else {}
+    overrides = automation.get("checkpoints")
+    override = overrides.get(checkpoint) if isinstance(overrides, dict) else None
+    if override:
+        return str(override), "override"
+    levels = (definition or {}).get("automation_levels")
+    levels = levels if isinstance(levels, dict) else {}
+    preset = levels.get(str(automation.get("level") or DEFAULT_LEVEL))
+    preset = preset if isinstance(preset, dict) else {}
+    value = preset.get(checkpoint)
+    if value:
+        return str(value), "preset"
+    return str(default), "default"
+
+
 def decider_for(run_config: dict | None, definition: dict | None, checkpoint: str,
                 default: str = "human") -> str:
     """逐确认点覆盖 > 自动化等级预设 > 默认值。"""
-    automation = dict((run_config or {}).get("automation") or {})
-    override = dict(automation.get("checkpoints") or {}).get(checkpoint)
-    if override:
-        return str(override)
-    levels = dict((definition or {}).get("automation_levels") or {})
-    preset = levels.get(str(automation.get("level") or DEFAULT_LEVEL)) or {}
-    return str(preset.get(checkpoint) or default)
+    return _resolve_decider(definition, run_config, checkpoint, default)[0]
+
+
+def decider_source(definition: dict | None, config: dict | None, checkpoint: str,
+                   default: str = "human") -> str:
+    """某个确认点的判定者来自哪一层：override（显式覆盖）/ preset（等级预设）/ default（兜底）。
+
+    与 ``decider_for`` 共用同一条解析链；``default`` 只参与取值、不影响来源判定 ——
+    预设里恰好写成同一个值也算 preset，调用方才能区分「配置生效」与「碰巧一样」。
+    """
+    return _resolve_decider(definition, config, checkpoint, default)[1]
 
 
 def apply_run_config(run_id: str, definition: dict, config: dict | None,

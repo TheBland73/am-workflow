@@ -37,7 +37,6 @@ from .common import (
 )
 from .dev import (
     _COMMAND_MISSING_MARKERS,
-    _NO_TESTS_MARKERS,
     ROLE_INTENT,
     _is_dynamic_skip,
     _run_dev,
@@ -52,7 +51,6 @@ __all__ = [
     "DEFAULT_INPUTS",
     "ROLE_INTENT",
     "_COMMAND_MISSING_MARKERS",
-    "_NO_TESTS_MARKERS",
     "_REVIEW_SYSTEM",
     "_SKIP_DIRS",
     "_TEXT_SUFFIXES",

@@ -6,6 +6,7 @@ API 用例用 TestClient（同时屏蔽 orchestrator.kick/start，避免后台�
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -245,6 +246,42 @@ def test_node_detail_events_filtered_by_node_and_ordered(api) -> None:
 
 
 # ---------------- retry ----------------
+def test_retry_recovers_a_failed_run(api) -> None:
+    """failed 不是终态：改完配置能直接重试，run 回到 running 并记下这次人工重试。"""
+    run_id = _new_run(status="failed")
+    ids = _add_nodes(run_id, [{"key": "a", "status": "failed"}])
+    detail = _detail(api, ids["a"])
+    assert detail["run_status"] == "failed"
+    assert detail["can_retry"] is True and detail["can_reset"] is True
+
+    response = api.post(f"/api/nodes/{ids['a']}/retry", json={"feedback": "已补上任务槽"})
+
+    assert response.status_code == 200, response.text
+    assert _run_status(run_id) == "running"
+    assert _node(ids["a"]).status != "failed"
+    config = dict(_node(ids["a"]).config_json or {})
+    assert config.get("last_human_retry_at"), "重试要留下时间戳，熔断据此不再翻旧账"
+    _finish(run_id)
+
+
+def test_escalation_repeated_ignores_gates_decided_before_a_human_retry() -> None:
+    """人工重试过之后，旧门上的同一句话不该再把节点判死。"""
+    run_id = _new_run(status="running")
+    ids = _add_nodes(run_id, [{"key": "a", "status": "failed"}])
+    message = "节点挂载不合法：必需任务槽是空的"
+    with session_scope() as s:
+        s.add(Gate(run_id=run_id, node_id=ids["a"], status="approved", feedback=message,
+                   decision_json={"action": "approve"},
+                   decided_at=datetime(2026, 1, 1, tzinfo=UTC)))
+    orchestrator = Orchestrator()
+
+    assert orchestrator._escalation_repeated(ids["a"], message) is True
+
+    _update_node(ids["a"], config_json={"last_human_retry_at": "2026-06-01T00:00:00+00:00"})
+    assert orchestrator._escalation_repeated(ids["a"], message) is False
+    _finish(run_id)
+
+
 def test_retry_rejects_terminal_run(api) -> None:
     run_id = _new_run(status="finished")
     ids = _add_nodes(run_id, [{"key": "a", "status": "done"}])
@@ -388,7 +425,9 @@ def test_reset_clears_scheduling_keys_and_resets_downstream(api) -> None:
     assert set(body["reset_nodes"]) == {"c"}
     node = _node(ids["b"])
     assert node.status == "pending"
-    assert node.config_json == {"instruction": "保留我"}
+    config = dict(node.config_json or {})
+    assert config.pop("last_human_retry_at", None), "人工重试要留时间戳给熔断用"
+    assert config == {"instruction": "保留我"}
     assert _node(ids["c"]).status == "pending"
     assert _run_status(run_id) == "running"
     payload = _events(run_id, "node_reset")[-1]["payload"]
@@ -751,4 +790,5 @@ def test_retry_without_feedback_clears_a_stale_user_feedback(api) -> None:
     config = _node(node_id).config_json
     assert "feedback" not in config and "feedback_kind" not in config
     assert config["feedback_seq"] == 3          # 序号只增不减，避免旧会议误判为新反馈
+    assert config.get("last_human_retry_at")     # 人工重试时间戳
     _finish(run_id)

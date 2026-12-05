@@ -50,6 +50,13 @@ def mounted_tasks(run_id: str, node_key: str) -> list[dict]:
     return [row for row in support.task_rows(run_id) if str(row.get("node_key") or "") == node_key]
 
 
+def run_tasks(run_id: str) -> list[dict]:
+    """运行期：整轮运行的任务集（``task_scope="run"`` 的判定角色用）。"""
+    from app.engine.roles import support
+
+    return support.task_rows(run_id)
+
+
 def planned_tasks(plan_id: str, node_uid: str) -> list[dict]:
     """计划期：这个节点在计划里挂载的任务（编排前预览用）。"""
     from app.engine.roles import support
@@ -162,7 +169,16 @@ def task_set_view(spec: RoleSpec, tasks: list[dict], issues: list[dict]) -> dict
 
 def build_context(ctx: Any, spec: RoleSpec,
                   tasks: list[dict] | None = None) -> RoleContext:
-    rows = mounted_tasks(ctx.run_id, ctx.node_key) if tasks is None else tasks
+    if tasks is not None:
+        rows = tasks
+    elif spec.task_scope == "run":
+        rows = run_tasks(ctx.run_id)
+    else:
+        rows = mounted_tasks(ctx.run_id, ctx.node_key)
+    if spec.task_scope == "run":
+        # 判定角色按工件审全量任务：节点上没挂任务是正常的，不做槽装配校验。
+        # 强行要求"必需槽必须有人"只会把合法的判定节点拦在启动前（trace_check 事故）。
+        return RoleContext(spec=spec, node=ctx, tasks=rows, slots={}, mount_issues=[])
     slots, issues = build_slots(spec, rows)
     return RoleContext(spec=spec, node=ctx, tasks=rows, slots=slots, mount_issues=issues)
 
@@ -186,8 +202,12 @@ def plan_task_set(plan_id: str, node_uid: str, role_key: str = "") -> dict[str, 
     if spec is None:
         spec = catalog.ROLES[node_role or catalog.role_for_type_key(type_key)]
     tasks = planned_tasks(plan_id, node_uid)
-    _slots, issues = build_slots(spec, tasks)
-    view = task_set_view(spec, tasks, issues)
+    if spec.task_scope == "run":
+        # 判定角色不装配任务，计划期也不该报"必需槽为空"
+        view = task_set_view(spec, tasks, [])
+    else:
+        _slots, issues = build_slots(spec, tasks)
+        view = task_set_view(spec, tasks, issues)
     view["plan_id"] = plan_id
     view["node_uid"] = node_uid
     view["node_role"] = node_role

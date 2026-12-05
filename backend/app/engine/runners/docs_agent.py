@@ -6,11 +6,20 @@ from app.artifacts.store import (
     strip_outer_fence,
     write_artifact,
 )
+from app.db.base import session_scope
+from app.db.models import Event
 from app.engine.context import build_system, build_user, doc_output_rules
+from app.engine.continuation import (
+    MAX_CONTINUATIONS,
+    continuation_messages,
+    looks_truncated,
+    stitch,
+)
 from app.engine.events import emit
 from app.engine.validate import validate_artifact
 from app.llm.budget import ContextBudget
-from app.llm.pool import pool
+from app.llm.pool import ProviderError, pool
+from app.llm.types import Message
 from app.memory.store import memory_block
 
 from .base import (
@@ -24,6 +33,46 @@ from .common import (
     _input_artifacts,
 )
 from .runtime import run_agent
+
+
+def _latest_verify_evidence(run_id: str) -> str:
+    """交付节点的验证证据：events 表里最近一条 verify 节点的完成事件。
+
+    verify 的执行结果（命令、退出码、输出）只活在事件流里，不在工件正文中；
+    changelog 直接看输入工件只能写“未提供退出码”。这里把它捞成一条补充输入。
+    查不到返回空串，由调用方决定不加——绝不塞空条目进上下文。
+    """
+    with session_scope() as s:
+        rows = (
+            s.query(Event)
+            .filter(Event.run_id == run_id, Event.type == "node_finished")
+            .order_by(Event.seq.desc())
+            .limit(500)  # verify 紧邻 delivery，正常 run 不会积下 500 条完成事件
+            .all()
+        )
+    for row in rows:
+        payload = row.payload_json or {}
+        node_key = str(payload.get("node_key") or "")
+        summary = str(payload.get("summary") or "")
+        if not (node_key.lower().startswith("verify") or "验证通过" in summary):
+            continue
+        # node_finished 本身就代表节点已成功结束；payload 若显式带状态则优先用它
+        status = str(payload.get("status") or "done")
+        ts = row.ts.isoformat() if row.ts else ""
+        lines = [f"节点：{node_key or 'verify'}", f"状态：{status}"]
+        if ts:
+            lines.append(f"时间：{ts}")
+        if summary:
+            lines.append(f"摘要：{summary}")
+        command = str(payload.get("command") or "")
+        if command:
+            lines.append(f"命令：{command}")
+        output = str(payload.get("output") or "").strip()
+        if output:
+            # 退出码和 “Ran N tests / OK” 只在输出尾部，掐太狠等于没给证据
+            lines.append(f"输出尾部：{output[-600:]}")
+        return "\n".join(lines)
+    return ""
 
 
 async def _run_doc_agent(ctx: NodeContext) -> dict:
@@ -43,13 +92,22 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
     if not kind:
         raise NodeFailureError("AGENT 节点缺少 config.artifact", fatal=True)
     inputs = list((ctx.config or {}).get("inputs") or DEFAULT_INPUTS.get(kind, []))
+    # changelog 的「成本摘要」（P1-4）由 _input_artifacts 内部按需注入：有就带上，没有就省略。
+    # 这里保持两参数调用 —— 测试与补丁按 (run_id, kinds) 打桩，多一个关键字会破签名。
     artifacts = _input_artifacts(ctx.run_id, inputs)
     missing = [k for k in inputs if k not in {label for label, _ in artifacts}]
     if missing:
         await emit(ctx.run_id, "node_log", ctx.node_id,
                    {"level": "warn", "message": f"输入工件缺失：{', '.join(missing)}"})
+    if kind == "changelog":
+        # 交付文档要引用 verify 的执行结果，而它只在事件流里：补一条输入工件
+        evidence = _latest_verify_evidence(ctx.run_id)
+        if evidence:
+            artifacts.append(("verify_result", evidence))
 
     previous = _artifact_body(ctx.run_id, kind) if (ctx.config or {}).get("append") else ""
+    # 任务工件的模块覆盖校验要对照设计正文：从输入工件里取，拿不到就按老行为跳过
+    design_text = next((text for label, text in artifacts if label == "design"), None)
     memory = memory_block(role_key=role, run_id=ctx.run_id)
     budget = ContextBudget(model.context_window, model.max_output_tokens)
     system_prompt = build_system(template["system_prompt"], memory, doc_output_rules(kind))
@@ -76,9 +134,52 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
         max_steps=max(1, int(template["max_steps"] or 3)),
     )
     body = strip_outer_fence(result.content)
+
+    def _cut_off(answer) -> bool:
+        """这次输出是不是被长度上限截断（用量缺失时按「顶满上限」的启发式判不了，就不续写）。"""
+        usage = getattr(answer, "usage", None)
+        return looks_truncated(getattr(answer, "stop_reason", ""),
+                               getattr(usage, "output_tokens", 0) or 0, budget.max_output)
+
+    # 正文比单次输出上限长时供应商只会置 stop_reason=length：接着要，别把半篇当全文
+    # 送校验（校验失败 → 重试同样失败 → 同因熔断，缺陷 run df1209a8dff3 的同族路径）。
+    continuations = 0
+    while continuations < MAX_CONTINUATIONS and _cut_off(result):
+        continuations += 1
+        try:
+            extra = await run_agent(
+                run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
+                system_prompt=system_prompt, user_prompt="", toolbox=None, max_steps=1,
+                extra_messages=[
+                    Message(role="user", content=user_prompt),
+                    *(Message(role=role, content=text)
+                      for role, text in continuation_messages(body)),
+                ])
+        except ProviderError as exc:
+            # 续写这段没打通：已写出的正文照样送校验（下面的告警会说明它可能不完整），
+            # 不为了一段续写把整份文档判死、让人重跑一遍节点。
+            await emit(ctx.run_id, "node_log", ctx.node_id, {
+                "level": "warn",
+                "message": f"文档续写第 {continuations} 段失败，保留已有正文：{exc}"[:300]})
+            break
+        if not extra.content.strip():
+            break
+        merged = stitch(body, strip_outer_fence(extra.content))
+        if merged == body:
+            # 一个字符都没接上（模型把上一段又写了一遍）：再问只会拿到同样的东西
+            break
+        body = merged
+        result = extra
+    if _cut_off(result):
+        await emit(ctx.run_id, "node_log", ctx.node_id, {
+            "level": "warn",
+            "message": (f"{kind} 的输出被截断（finish_reason="
+                        f"{getattr(result, 'stop_reason', '') or 'unknown'}，"
+                        f"续写 {continuations} 次）；这份工件可能不完整，"
+                        "请调大模型的最大输出后重试这一步")[:300]})
     if previous:
         body = previous.rstrip() + "\n\n---\n\n" + body
-    issues = validate_artifact(kind, body)
+    issues = validate_artifact(kind, body, design_text)
     if issues:
         raise NodeFailureError("工件校验未通过：" + "；".join(issues))
     record = write_artifact(

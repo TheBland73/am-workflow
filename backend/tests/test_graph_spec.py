@@ -44,11 +44,12 @@ def _dataclass_fields(path: Path, class_name: str) -> list[str]:
 
 
 def three_section_plan():
+    """三节课的图：按设计章节分组建，正好三条并行开发边，便于验证分层。"""
     tasks = [
         TaskState(index=index, design_section=section)
         for index, section in enumerate(SECTIONS)
     ]
-    return plan_graph([], tasks)
+    return plan_graph([], tasks, group_by="section")
 
 
 def test_keys_match_contract_shape() -> None:
@@ -63,8 +64,10 @@ def test_spec_carries_every_node_and_edge() -> None:
     spec = to_graph_spec(planned)
 
     assert set(spec) == set(SPEC_KEYS)
-    assert len(spec["nodes"]) == len(planned.nodes) == 11
-    assert len(spec["edges"]) == len(planned.managed) == 19
+    # Start + 3 个开发 + 校验 + 复核 + 验收门 + End
+    assert len(spec["nodes"]) == len(planned.nodes) == 8
+    # 3N + 4：3 条并行 + 3 条交付 + 校验/裁决/通过 + 1 条返工 + 驳回
+    assert len(spec["edges"]) == len(planned.managed) == 13
     uids = {node["uid"] for node in spec["nodes"]}
     for edge in spec["edges"]:
         assert set(edge) == set(EDGE_KEYS)
@@ -84,20 +87,21 @@ def test_phases_start_single_and_end_last() -> None:
     spec = to_graph_spec(three_section_plan())
     phases = spec["phases"]
 
-    assert [phase["index"] for phase in phases] == [1, 2, 3, 4, 5, 6, 7]
+    # 六列：开始 / 开发 / 校验 / 复核 / 验收门 / 结束
+    assert [phase["index"] for phase in phases] == [1, 2, 3, 4, 5, 6]
     start = next(node for node in spec["nodes"] if node["type_key"] == "entry.start")
     end = next(node for node in spec["nodes"] if node["type_key"] == "entry.end")
-    qa_gates = {node["uid"] for node in spec["nodes"] if node["type_key"] == "judge.sqa"}
-    merge = next(node for node in spec["nodes"] if node["type_key"] == "control.merger")
+    stage = next(node for node in spec["nodes"] if node["type_key"] == "judge.sqa")
+    guard = next(node for node in spec["nodes"] if node["type_key"] == "judge.senior")
+    gate = next(node for node in spec["nodes"] if node["type_key"] == "human.gate")
+    devs = {node["uid"] for node in spec["nodes"] if node["type_key"] == "exec.dev"}
 
-    # Start 独占第一层；三个 QA 门并排在第三层；End 在最后一层
     assert phases[0]["nodes"] == [start["uid"]]
-    assert set(phases[2]["nodes"]) == qa_gates
+    assert set(phases[1]["nodes"]) == devs
+    assert phases[2]["nodes"] == [stage["uid"]]
+    assert phases[3]["nodes"] == [guard["uid"]]
+    assert phases[4]["nodes"] == [gate["uid"]]
     assert phases[-1]["nodes"] == [end["uid"]]
-    # Merge 必须排在所有 QA 门之后（join 边）
-    merge_phase = next(phase for phase in phases if merge["uid"] in phase["nodes"])
-    qa_phase = next(phase for phase in phases if set(phase["nodes"]) == qa_gates)
-    assert merge_phase["index"] > qa_phase["index"]
 
 
 def test_back_edges_do_not_create_phases() -> None:
@@ -105,7 +109,7 @@ def test_back_edges_do_not_create_phases() -> None:
     planned = three_section_plan()
     assert any(kind in {"rework", "reject"} for *_rest, kind, _l, _c in planned.managed)
     spec = to_graph_spec(planned)  # 不抛异常即说明回退边被排除在分层之外
-    assert len(spec["phases"]) == 7
+    assert len(spec["phases"]) == 6
 
 
 def test_hash_is_stable_and_sensitive() -> None:

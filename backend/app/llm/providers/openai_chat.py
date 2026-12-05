@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 import httpx
 
 from app.conversation.telemetry import parse_cached_tokens
+from app.llm import health
 from app.llm.providers.base import ProtocolAdapter
 from app.llm.types import (
     GenParams,
@@ -20,6 +21,14 @@ from app.llm.types import (
 )
 
 _RETRY_STATUS = {429, 500, 502, 503, 504}
+
+# 连不上类错误：对面没有在服务（端口没开、域名解析不了、连接被拒），等一秒再撞一次
+# 只是让人多等一秒。这类失败不重试，并给该地址记一个健康标记，让选模型时避开它。
+_CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol)
+
+
+def _is_connect_failure(exc: BaseException) -> bool:
+    return isinstance(exc, _CONNECT_ERRORS)
 
 
 def _wire_messages(messages: list[Message]) -> list[dict]:
@@ -141,12 +150,16 @@ class OpenAIChatAdapter(ProtocolAdapter):
                                              headers=self._headers())
                 if resp.status_code >= 400:
                     raise _friendly_error(resp.status_code, resp.content)
+                health.mark_ok(self.base_url)
                 return _parse_message(resp.json())
             except (httpx.HTTPError, ProviderError) as exc:
                 err = exc if isinstance(exc, ProviderError) else ProviderError(
                     f"无法连接供应商：{exc}", None
                 )
                 last_error = err
+                if _is_connect_failure(exc):
+                    health.mark_down(self.base_url)
+                    raise err from (None if err is exc else exc)
                 retryable = (
                     isinstance(exc, httpx.HTTPError)
                     or (err.status_code in _RETRY_STATUS)
@@ -167,12 +180,16 @@ class OpenAIChatAdapter(ProtocolAdapter):
                 async for event in self._stream_once(payload):
                     started = True
                     yield event
+                health.mark_ok(self.base_url)
                 return
             except (httpx.HTTPError, ProviderError) as exc:
                 err = exc if isinstance(exc, ProviderError) else ProviderError(
                     f"无法连接供应商：{exc}", None
                 )
                 last_error = err
+                if _is_connect_failure(exc):
+                    health.mark_down(self.base_url)
+                    raise err from (None if err is exc else exc)
                 retryable = isinstance(exc, httpx.HTTPError) or err.status_code in _RETRY_STATUS
                 if attempt == 0 and retryable and not started:
                     await asyncio.sleep(1.0)

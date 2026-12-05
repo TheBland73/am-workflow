@@ -1,7 +1,7 @@
 """确认协议 / 纯查询与表格格式化：只读 store 与工件，不写状态、不调模型。"""
 from __future__ import annotations
 
-from app.artifacts.store import parse_front_matter, read_artifact
+from app.artifacts.store import latest_artifact, parse_front_matter, read_artifact
 from app.conversation.builder import Segment
 from app.engine.runners import NodeFailureError
 from app.meeting import confirm_rules, render, review_rules, store
@@ -67,6 +67,25 @@ def _ledger_points(mtg) -> list[dict]:
 def _spec_text(mtg) -> str:
     raw = read_artifact(mtg.run_id, "requirement")
     return parse_front_matter(raw)[1].strip() if raw else ""
+
+
+def _baseline_lines(mtg) -> str:
+    """报告里写清"这份结论是对着哪一版需求、哪一版账本得出的"。
+
+    没有基线，事后既证明不了结论有效，也说不清下一轮该改哪儿：
+    评审意见里"报告未写需求版本"这类意见就是缺这一节。
+    """
+    record = latest_artifact(mtg.run_id, "requirement") or {}
+    points = _ledger_points(mtg)
+    closed = confirm_rules.closed_points(points)
+    requirements = confirm_rules.parse_requirements(_spec_text(mtg))
+    lines = [
+        f"- 需求规格：requirement v{record.get('version') or '—'}"
+        f"（{len(requirements)} 条需求）",
+        f"- 决策点账本：{len(points)} 条（已了结 {len(closed)} 条）",
+        f"- 核对轮次：第 {_flow(mtg)} 轮",
+    ]
+    return "\n".join(lines)
 
 
 def _spec_bodies(text: str) -> dict:

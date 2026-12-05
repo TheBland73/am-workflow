@@ -10,7 +10,7 @@ from app.conversation.builder import Segment
 from app.db.base import init_db, session_scope
 from app.db.models import MeetingIntervention, Node, Run, Workflow
 from app.engine.events import load_events
-from app.engine.runners import NodeContext
+from app.engine.runners import NodeContext, NodeFailureError
 from app.engine.templates import seed_defaults
 from app.llm.types import Usage
 from app.meeting import calls, store
@@ -99,8 +99,9 @@ def test_speak_rejects_bad_structured_output(monkeypatch) -> None:
     with pytest.raises(CallOutputError):
         _speak(mtg, speaker, segments=[], instruction="请写立场",
                structured=_is_list_of_strings)
-    # JSON 能解析、只是内容不合要求：属于协议层判断，不重发
-    assert len(seen) == 1
+    # JSON 能解析、只是内容不合要求：校验错误也补发一次（带着这一步要求的写法），
+    # 补发还是不合要求才判失败——不重发的话模型看不到示例只会原样再错一遍
+    assert len(seen) == 2
 
 
 def test_speak_repairs_unparsable_output_with_one_resend(monkeypatch) -> None:
@@ -477,7 +478,7 @@ def test_charter_caps_scale_down_on_a_small_budget() -> None:
     assert charter == 4000 and materials == 2000 and charter + materials <= 8000
 
 
-# ---------------- 单次输出上限的截断提示 ----------------
+# ---------------- 单次输出上限的截断：先续写，续不完才告警 ----------------
 def _cap_model():
     """窗口 1600、最大输出 256：输出预留被 15% 窗口压到 240，单次上限仍取 256 下限。"""
     return SimpleNamespace(id=1, model_name="mock-cap", display_name="Mock Cap",
@@ -485,9 +486,15 @@ def _cap_model():
 
 
 def _install_capped_output(monkeypatch, output_tokens: int) -> None:
+    """每次都顶到（或不顶）上限的假模型：不回 stop_reason，专测额度启发式这条兜底。
+
+    每次给的正文不同，否则拼接逻辑会判定「一个字符都没接上」提前停手。
+    """
+    rounds = iter(range(1, 100))
+
     async def fake_run_agent(**kwargs):
-        return SimpleNamespace(content="立场", usage=Usage(100, output_tokens, 0), steps=1,
-                               stopped_by="final")
+        return SimpleNamespace(content=f"立场{next(rounds)}", usage=Usage(100, output_tokens, 0),
+                               steps=1, stopped_by="final")
 
     monkeypatch.setattr(calls, "run_agent", fake_run_agent)
     monkeypatch.setattr(calls, "_model_for", lambda participant: _cap_model())
@@ -497,16 +504,18 @@ def _node_log_payloads(mtg: MeetingSession) -> list[dict]:
     return [e["payload"] for e in load_events(mtg.run_id) if e["type"] == "node_log"]
 
 
-def test_speak_warns_when_the_output_reaches_the_cap(monkeypatch) -> None:
-    """输出顶到单次上限时提示可能被截断：自由文本（如建设方案）只提示，由人决定调大上限。"""
+def test_speak_continues_then_warns_when_the_output_stays_truncated(monkeypatch) -> None:
+    """顶满上限先接着要；两次续写仍顶满才告警，并把累计用量与续写次数说清楚。"""
     _install_capped_output(monkeypatch, 256)
     mtg, (_, speaker) = _meeting()
-    _speak(mtg, speaker, segments=[], instruction="请写立场")
-    warnings = [payload for payload in _node_log_payloads(mtg)
+    result = _speak(mtg, speaker, segments=[], instruction="请写立场")
+    assert result["truncated"] is True
+    assert result["continuations"] == 2
+    warnings = [payload["message"] for payload in _node_log_payloads(mtg)
                 if payload.get("level") == "warn"]
-    assert any("可能被截断" in payload.get("message", "") for payload in warnings)
-    assert any("【架构】" in payload["message"] and "256 token" in payload["message"]
-               for payload in warnings)
+    assert any("【架构】" in message and "输出被截断" in message and "768 token" in message
+               and "续写 2 次" in message and "finish_reason=unknown" in message
+               for message in warnings)
 
 
 def test_speak_does_not_warn_below_the_cap(monkeypatch) -> None:
@@ -514,7 +523,7 @@ def test_speak_does_not_warn_below_the_cap(monkeypatch) -> None:
     mtg, (_, speaker) = _meeting()
     _speak(mtg, speaker, segments=[], instruction="请写立场")
     assert [payload for payload in _node_log_payloads(mtg)
-            if "可能被截断" in payload.get("message", "")] == []
+            if "输出被截断" in payload.get("message", "")] == []
 
 
 # ---------------- 评审/需求确认会议：没有主持人时插话由主席回应 ----------------
@@ -566,3 +575,55 @@ def test_speak_rejects_blank_content_without_leaving_a_turn(monkeypatch) -> None
     assert "meeting_turn_started" not in types
     assert "meeting_turn_finished" not in types
     assert store.list_turns(mtg.meeting_id) == []
+
+
+# ---------------- 供应商连不上：留下一条看得见的错误发言 ----------------
+def _failing_run_agent(monkeypatch, message: str) -> None:
+    """把 run_agent 换成一打就断的供应商：模拟「地址没有人应答」。"""
+    from app.llm.types import ProviderError
+
+    async def fake_run_agent(**kwargs):
+        raise ProviderError(message)
+
+    monkeypatch.setattr(calls, "run_agent", fake_run_agent)
+    monkeypatch.setattr(calls, "_model_for", lambda participant: MODEL)
+
+
+def test_provider_failure_leaves_an_error_turn_and_event(monkeypatch) -> None:
+    """连不上供应商时会议一个字都写不出来：落一条 kind=error 的发言，
+    前端才有东西可显示（当时的表现是页面一直空轮询，看起来像卡死）。"""
+    _failing_run_agent(monkeypatch, "无法连接供应商：All connection attempts failed")
+    mtg, (_, speaker) = _meeting()
+
+    with pytest.raises(NodeFailureError, match="无法连接供应商"):
+        _speak(mtg, speaker, segments=[], instruction="请写立场")
+
+    turns = store.list_turns(mtg.meeting_id)
+    assert len(turns) == 1
+    assert turns[0]["kind"] == "error"
+    assert turns[0]["content"] == "无法连接供应商：All connection attempts failed"
+    assert turns[0]["speaker_name"] == "架构"
+    assert turns[0]["seq"] == 1
+
+    errors = [e for e in load_events(mtg.run_id) if e["type"] == "meeting_error"]
+    assert len(errors) == 1
+    payload = errors[0]["payload"]
+    assert payload["turn_id"] == turns[0]["id"]
+    assert payload["seq"] == 1
+    assert payload["model"] == MODEL.model_name
+    assert "无法连接供应商" in payload["error"]
+
+
+def test_repeated_provider_failure_does_not_fill_the_room_with_banners(monkeypatch) -> None:
+    """同一原因的连续重试只留一条横幅：重试是引擎的事，不该让页面被同样的红条刷满。"""
+    _failing_run_agent(monkeypatch, "无法连接供应商：All connection attempts failed")
+    mtg, (_, speaker) = _meeting()
+
+    for _ in range(3):
+        with pytest.raises(NodeFailureError):
+            _speak(mtg, speaker, segments=[], instruction="请写立场")
+
+    turns = store.list_turns(mtg.meeting_id)
+    assert [t["kind"] for t in turns] == ["error"]
+    assert len([e for e in load_events(mtg.run_id) if e["type"] == "meeting_error"]) == 1
+

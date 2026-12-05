@@ -28,6 +28,12 @@ for stale in _TMP_ROOT.glob("am-workflow-test-*"):
     except OSError:
         pass
 _TMP = Path(tempfile.mkdtemp(prefix=f"am-workflow-test-{os.getpid()}-", dir=_TMP_ROOT))
+# 受限宿主（AppContainer/沙箱）下 mkdtemp 建出的目录会带上只允许创建者的 ACL，
+# 之后的子目录创建会 WinError 5。给一个显式目录入口，由调用方预先建好可写目录。
+_OVERRIDE = os.environ.get("AM_TEST_TMP")
+if _OVERRIDE:
+    _TMP = Path(_OVERRIDE)
+    _TMP.mkdir(parents=True, exist_ok=True)
 atexit.register(lambda: shutil.rmtree(_TMP, ignore_errors=True))
 
 

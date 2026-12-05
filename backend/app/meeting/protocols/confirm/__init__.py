@@ -95,8 +95,7 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
 
     async def step_prepare(self, mtg):
         if _done(mtg, "prepare"):
-            state = mtg.state()
-            return advance("merge" if state.get("mechanical") else "expect")
+            return advance("expect")
         if not read_artifact(mtg.run_id, "requirement"):
             raise NodeFailureError("需求确认会议需要需求规格工件，但规格还没有产出", fatal=True)
         self._ensure_participants(mtg)
@@ -124,7 +123,9 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
         await emit(mtg.run_id, "review_round_started", mtg.node_id, {
             "meeting_id": mtg.meeting_id, "round": flow, "protocol": "confirm",
             "incremental": flow > 1, "rounds_max": mtg.max_rounds()})
-        return advance("merge" if changes["mechanical"] else "expect")
+        # 机械核对没通过也要照样做模型侧核对：只靠机械项判死会让"改对了但字面还命中"
+        # 的需求永远翻不了案（trace_check 事故里 confirm 连转 5 轮都栽在这上面）。
+        return advance("expect")
 
     def _ensure_participants(self, mtg) -> None:
         existing = {(row["mode"], row["role_key"], row["display_name"])

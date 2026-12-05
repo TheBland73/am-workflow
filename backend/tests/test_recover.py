@@ -19,7 +19,7 @@ from app.engine.templates import seed_defaults
 
 
 def _run(status: str, **nodes) -> tuple[str, dict[str, int]]:
-    """一个运行和它的几个节点。节点参数写状态，或 {"status": …, "config": …}。"""
+    """一个运行和它的几个节点。节点参数写状态，或 {"status": …, "config": …, "max_attempts": …}。"""
     init_db()
     seed_defaults()
     run_id = new_run_id()
@@ -32,6 +32,7 @@ def _run(status: str, **nodes) -> tuple[str, dict[str, int]]:
             normalized = {"status": spec} if isinstance(spec, str) else spec
             node = Node(node_key=key, type="AGENT", name=key, run_id=run_id,
                         status=normalized["status"], order_index=order,
+                        max_attempts=normalized.get("max_attempts", 3),
                         config_json=normalized.get("config") or {})
             s.add(node)
             s.flush()
@@ -39,9 +40,10 @@ def _run(status: str, **nodes) -> tuple[str, dict[str, int]]:
     return run_id, ids
 
 
-def _attempt(node_id: int, status: str = "running") -> int:
+def _attempt(node_id: int, status: str = "running", *, attempt_no: int = 1,
+             error: str | None = None) -> int:
     with session_scope() as s:
-        row = NodeAttempt(node_id=node_id, attempt_no=1, status=status)
+        row = NodeAttempt(node_id=node_id, attempt_no=attempt_no, status=status, error=error)
         s.add(row)
         s.flush()
         return row.id
@@ -122,10 +124,54 @@ def test_a_waiting_node_without_an_open_gate_gets_a_new_one_with_the_feedback(
 
     opened = open_gate_for_run(run_id)
     assert opened is not None and opened["node_id"] == nodes["gate"]
-    assert get_gate(opened["id"])["feedback"] == "请补充验收标准"
+    body = get_gate(opened["id"])
+    assert body["feedback"] == "请补充验收标准"
+    # 补开的门是失败升级门：带类型与载荷，前端才知道这是一张「需要你决定」的卡。
+    assert body["kind"] == "escalation"
+    assert body["payload"]["feedback"] == "请补充验收标准"
+    assert body["payload"]["targets"] == ["gate"]
     assert _gates(run_id) == [(decided_id, nodes["gate"], "approved"),
                               (opened["id"], nodes["gate"], "open")]
     assert run_id not in started
+
+
+def test_a_decided_gate_with_no_waiting_node_restarts_the_run(started) -> None:
+    """门在崩溃前已被裁决、节点也回到了待调度：恢复要重新拉起运行，而不是永远挂着。"""
+    run_id, nodes = _run("waiting_human", collect="pending")
+    with session_scope() as s:
+        s.add(Gate(run_id=run_id, node_id=nodes["collect"], status="approved"))
+
+    _recover()
+
+    assert run_id in started
+    with session_scope() as s:
+        opens = s.query(Gate).filter(Gate.run_id == run_id, Gate.status == "open").count()
+    assert opens == 0                       # 已裁决的门不重开，只是把运行接着跑
+    assert _node_statuses(run_id) == {"collect": "pending"}
+
+
+def test_restart_noops_do_not_eat_the_retry_budget() -> None:
+    """3 次预算里 2 次是热重启空转：真实只跑过 1 次，仍要带反馈重试而不是转人工。"""
+    run_id, nodes = _run("running", discuss={"status": "running", "max_attempts": 3})
+    node_id = nodes["discuss"]
+    for attempt_no in (1, 2):
+        _attempt(node_id, "failed", attempt_no=attempt_no,
+                 error="进程重启，未回执的 attempt 作废")
+    current = _attempt(node_id, "running", attempt_no=3)
+    _, loaded = orchestrator._load(run_id)
+    node = next(item for item in loaded if item["id"] == node_id)
+
+    asyncio.run(orchestrator._handle_failure(run_id, node, current, 3, "模型调用失败", False))
+
+    with session_scope() as s:
+        row = s.get(Node, node_id)
+        assert row.status == "pending"
+        assert row.config_json["feedback"] == "模型调用失败"
+        assert row.config_json["feedback_kind"] == "auto_retry"
+    assert open_gate_for_run(run_id) is None       # 没转人工
+    with session_scope() as s:
+        attempts = s.query(NodeAttempt).filter(NodeAttempt.node_id == node_id).all()
+    assert len(attempts) == 3                      # 三次收据都在，只是两次不算预算
 
 
 def test_an_interrupted_node_in_a_waiting_run_is_reset_without_restarting(

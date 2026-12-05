@@ -108,6 +108,10 @@ class RoleSpec:
     delegates: str = "none"  # 内部真正干活的执行原语：prompt / command / manual / none
     task_slots: tuple[TaskSlot, ...] = ()
     mount_policy: str = "advisory"
+    # 任务来源：mounted = 只看挂在本节点上的任务（缺必需槽即挂载不合法）；
+    # run = 看整轮运行的任务集（判定角色按工件审全量任务，节点本身不必挂任务）。
+    # 后者不做槽校验：它的槽只是"审哪些任务"的说明，不是装配契约。
+    task_scope: str = "mounted"
     evidence: tuple[str, ...] = ()
     stage: str = ""
     blocking: bool = True   # 是否阻塞主链（false = 旁路观测）
@@ -134,6 +138,7 @@ class RoleSpec:
             "delegates": self.delegates,
             "task_slots": [slot.to_dict() for slot in self.task_slots],
             "mount_policy": self.mount_policy,
+            "task_scope": self.task_scope,
             "evidence": list(self.evidence),
             "stage": self.stage,
             "blocking": self.blocking,

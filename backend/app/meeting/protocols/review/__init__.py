@@ -30,6 +30,8 @@ from app.artifacts.store import (
     write_artifact,
 )
 from app.conversation.builder import Segment
+from app.db.base import session_scope
+from app.db.models import NodeAttempt
 from app.engine.events import emit
 from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
@@ -59,8 +61,19 @@ from .constants import (
     REVIEW_POINTS_INSTRUCTION,
     REVIEW_RULE_INSTRUCTION,
     REVIEW_WITH_POINTS_INSTRUCTION,
+    REVISE_FILL_INSTRUCTION,
+    REVISE_FILL_ROUNDS,
+    REVISE_ROUND_INSTRUCTION,
+    REVISE_SECTION_INSTRUCTION,
     REVISION_VERIFY_INSTRUCTION,
     Validator,
+)
+from .repair import (
+    _fill_request,
+    _merge_missing_sections,
+    _missing_titles,
+    _revise_failure_message,
+    _revision_issues,
 )
 from .state import (
     _FILL_ORDER,
@@ -149,6 +162,48 @@ async def _round_started(mtg) -> None:
         "meeting_id": mtg.meeting_id, "round": flow, "protocol": "review",
         "incremental": flow > 1,
         "rounds_max": int(mtg.params().get("rounds_max") or 3)})
+
+
+# ---------------- 分段修订的辅助 ----------------
+def _fill_segments(missing: list[str], draft: str, round_no: int) -> list[Segment]:
+    """分节补写的输入：缺哪节就只写哪节的指令，每节一条；第二轮再说明只补剩下的。
+
+    标题清单仍由 repair 的 `_fill_request` 产出（合并时按它逐节落位），
+    逐节指令只补充"这一节该写什么"，两段拼在一起才构成一次分节改写。
+    """
+    sections = "\n".join(REVISE_SECTION_INSTRUCTION.format(section=title) for title in missing)
+    head = REVISE_ROUND_INSTRUCTION.format(round_no=round_no) if round_no > 1 else ""
+    body = "\n".join(part for part in (head, "## 分节改写要求", sections) if part)
+    return [Segment("append", _fill_request(missing, draft), name="缺失章节"),
+            Segment("append", body, name="分节要求")]
+
+
+def _missing_suffix(draft: str) -> str:
+    """报错文案末尾点名仍缺的章节：改稿的人一眼能看出还要补哪几节。"""
+    missing = _missing_titles(draft)
+    return f"\n方案修订后仍缺章节：{'、'.join(missing)}" if missing else ""
+
+
+def _record_revise_usage(mtg, spoken: list[dict]) -> None:
+    """把本轮修订的输出量与停止原因记到 attempt 上（成本归集与截断排查都看这两个字段）。
+
+    口径：
+    - tokens_out 取「agent 循环已累加的值」与「本轮各段发言自报 output_tokens 之和」的较大者。
+      前者是真实累加，后者覆盖复用路径与假客户端（同一批 token 不重复计）。
+    - finish_reason 记最后一次发言的停止原因，length 即被输出上限截断。
+    """
+    attempt_id = int(getattr(mtg.ctx, "attempt_id", 0) or 0)
+    if not attempt_id:
+        return
+    tokens_out = sum(int(row.get("output_tokens") or 0) for row in spoken)
+    stop_reason = str((spoken[-1] if spoken else {}).get("stop_reason") or "")
+    with session_scope() as s:
+        attempt = s.get(NodeAttempt, attempt_id)
+        if attempt is None:
+            return
+        attempt.tokens_out = max(int(attempt.tokens_out or 0), tokens_out)
+        if stop_reason:
+            attempt.finish_reason = stop_reason[:40]
 
 
 # ---------------- 协议 ----------------
@@ -391,18 +446,47 @@ class ReviewProtocol(ReviewSteps, MeetingProtocol):
             segments=[Segment("append", f"## 文字级修改意见\n{listing}", name="修改意见")],
             instruction=AUTHOR_REVISE_INSTRUCTION, turn_round=_flow(mtg))
         draft = strip_outer_fence(result["content"]).strip()
+        fill_key = f"{key}:fill"
+        repaired = False
+        spoken: list[dict] = [result]
         try:
-            issues = validate_artifact("proposal", draft)
-            missing = [title for title in proposal.PROPOSAL_SECTIONS if title not in draft]
-            if missing:
-                issues.append("方案缺少这些章节：" + "、".join(missing))
-            if "## 修改说明" not in draft:
-                issues.append("修订版缺少「## 修改说明」一节")
-            if issues:
-                raise NodeFailureError("修订后的方案校验未通过：" + "；".join(issues))
+            # 分段改写：每轮只补"这一轮还缺的节"，最多 REVISE_FILL_ROUNDS 轮（默认 2）
+            for round_no in range(1, REVISE_FILL_ROUNDS + 1):
+                missing = _missing_titles(draft)
+                # 只有「缺章节」这一类问题时才分节补写：正文过短之类的非章节问题补章节也救不回来，
+                # 直接按原样报错，免得白花一次同样限长的调用。
+                if not missing or validate_artifact("proposal", draft):
+                    break
+                if round_no > 1:
+                    # 上一轮的补丁没补全：先丢掉旧补丁再问一次，否则复用路径会把同一份残缺补丁拿回来
+                    forget_turn(mtg, fill_key)
+                fill = await _reuse_or_speak(
+                    mtg, fill_key,
+                    participant=_author(mtg), kind="author_revise",
+                    turn_kind="author_revise_fill", charter=_charter(mtg),
+                    segments=_fill_segments(missing, draft, round_no),
+                    instruction=REVISE_FILL_INSTRUCTION, turn_round=_flow(mtg))
+                spoken.append(fill)
+                draft = _merge_missing_sections(
+                    draft, strip_outer_fence(fill["content"]).strip(), missing)
+                repaired = True
+                if fill.get("truncated"):
+                    # 补丁这段也被截断：它是这次没补全的直接原因，文案按它报；
+                    # 硬截断说明"一次写不下"，换一轮只写仍缺的节才有意义
+                    result = fill
+                    continue
+                # 内容性缺失（模型没写那几节）：同一件事再问一遍也不会变，交给上层重试换稿
+                break
+            if _revision_issues(draft, repaired=repaired):
+                raise NodeFailureError(
+                    _revise_failure_message(result, draft, repaired=repaired)
+                    + _missing_suffix(draft))
         except NodeFailureError:
             forget_turn(mtg, key)        # 坏稿不再复用：重试要重新问模型
+            forget_turn(mtg, fill_key)   # 补丁同样丢掉，否则重试拿回的还是同一份残缺补丁
             raise
+        finally:
+            _record_revise_usage(mtg, spoken)
         discussion = _discussion(mtg)
         clarifications = (discussion["state"].get("clarifications") or []) if discussion else []
         body = proposal.compose(draft, points=_ledger_points(mtg),

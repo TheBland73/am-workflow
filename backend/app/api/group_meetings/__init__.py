@@ -20,6 +20,7 @@ from . import delete as delete
 from . import models as models
 from . import plan as plan
 from . import points as points
+from . import seat_preview as seat_preview
 from . import stage as stage
 from . import views as views
 from .common import DEFAULT_CHECKPOINTS as DEFAULT_CHECKPOINTS

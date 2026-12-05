@@ -28,7 +28,7 @@ IDEA = "组会：讨论一个小团队协作工具的第一版范围"
 MEMBERS = ["architect", "ux", "qa"]
 CHAIN = ["idea", "discuss", "gate_proposal", "review", "gate_review", "requirement",
          "confirm", "gate_requirement", "design", "gate_design", "tasks", "taskgraph",
-         "gate_tasks", "expand_exec", "verify", "delivery"]
+         "trace_check", "gate_tasks", "expand_exec", "verify", "delivery"]
 
 DESIGN = """# 设计规格
 
@@ -123,7 +123,8 @@ def test_template_covers_idea_to_delivery(monkeypatch) -> None:
     assert deps["gate_design"] == ["design"]
     assert deps["tasks"] == ["gate_design"]
     assert deps["taskgraph"] == ["tasks"]
-    assert deps["gate_tasks"] == ["taskgraph"]
+    assert deps["trace_check"] == ["taskgraph"]      # 守卫节点串在任务图与人工确认门之间
+    assert deps["gate_tasks"] == ["trace_check"]     # 守卫先跑完，人工门才开
     assert deps["expand_exec"] == ["gate_tasks"]
     assert deps["verify"] == ["expand_exec"]
     assert deps["delivery"] == ["verify"]
@@ -165,19 +166,24 @@ def test_design_and_tasks_nodes_declare_artifacts(monkeypatch) -> None:
 def test_gate_defaults_stop_only_at_key_points(monkeypatch) -> None:
     from app.api import group_meetings as api
 
-    assert api.DEFAULT_CHECKPOINTS == {"proposal": "human", "review": "auto"}
+    # 兜底表现在是空表：判定者交给 automation_levels 的等级预设；硬写
+    # {"proposal": "human", "review": "auto"} 会把 L1 的 review=human 盖掉。
+    assert api.DEFAULT_CHECKPOINTS == {}
     with _client(monkeypatch):
         definition = workflow_definition("group_meeting")
-    for level in ("L1", "L2", "L3"):
+    for level in ("L1", "L2"):
         preset = definition["automation_levels"][level]
-        assert preset["design_gate"] == "auto"
-        assert preset["tasks_gate"] == "auto"
-    run_config = {"automation": {"level": "L1", "checkpoints": dict(api.DEFAULT_CHECKPOINTS)}}
+        assert preset["design_gate"] == "model"
+        assert preset["tasks_gate"] == "model"
+    l3 = definition["automation_levels"]["L3"]
+    assert l3["design_gate"] == "auto"
+    assert l3["tasks_gate"] == "auto"
+    run_config = {"automation": {"level": "L1"}}
     assert params_module.decider_for(run_config, definition, "proposal") == "human"
     assert params_module.decider_for(run_config, definition, "requirement") == "human"
-    assert params_module.decider_for(run_config, definition, "design_gate") == "auto"
-    assert params_module.decider_for(run_config, definition, "tasks_gate") == "auto"
-    assert params_module.decider_for(run_config, definition, "review") == "auto"
+    assert params_module.decider_for(run_config, definition, "design_gate") == "model"
+    assert params_module.decider_for(run_config, definition, "tasks_gate") == "model"
+    assert params_module.decider_for(run_config, definition, "review") == "human"
 
 
 # ---------------- C. 设计 / 分解节点产出工件 ----------------
@@ -276,7 +282,8 @@ def test_old_run_without_tail_nodes_stays_done(monkeypatch) -> None:
     assert tail["design"] == "pending" and tail["delivery"] == "pending"
 
 
-def test_verify_dynamic_tolerates_missing_tests() -> None:
-    assert runners._is_dynamic_skip("Ran 0 tests in 0.000s\n\nNO TESTS RAN")
+def test_verify_dynamic_rejects_zero_tests() -> None:
+    """语义收紧后：0 测试是失败，不再是可容忍跳过；环境缺命令仍按跳过处理。"""
+    assert not runners._is_dynamic_skip("Ran 0 tests in 0.000s\n\nNO TESTS RAN")
     assert runners._is_dynamic_skip("'python' is not recognized as an internal command")
     assert not runners._is_dynamic_skip("AssertionError: boom")

@@ -464,7 +464,7 @@ def test_delegate_meeting_checkpoints_lands_the_fallback_decision() -> None:
         # 已经决定过的门不能再交
         assert client.post(f"/api/gates/{gate_id}/delegate").status_code == 400
 
-    # 会议节点上不带类型的安全网确认点不能交
+    # 会议节点上不带类型的历史门就是失败转人工门：代点＝接受现状，不再当「不能交」
     with session_scope() as s:
         node = s.get(Node, node_id)
         node.status = "waiting_human"
@@ -474,7 +474,13 @@ def test_delegate_meeting_checkpoints_lands_the_fallback_decision() -> None:
         s.flush()
         plain_gate_id = gate.id
     with TestClient(app) as client:
-        assert client.post(f"/api/gates/{plain_gate_id}/delegate").status_code == 400
+        response = client.post(f"/api/gates/{plain_gate_id}/delegate")
+        assert response.status_code == 202, response.text
+
+    plain_row = _gate(plain_gate_id)
+    assert plain_row["status"] == "approved"
+    assert plain_row["decided_by"] == "user-delegated"
+    assert get_decision(plain_gate_id)["data"]["option"] == "accept"
 
 
 # ---------------- 同一家族的提示 ----------------

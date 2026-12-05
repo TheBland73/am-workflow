@@ -12,6 +12,7 @@ from app.db.models import (
 )
 from app.engine.materials import check_materials, free_material_name
 from app.engine.params import validate_run_config
+from app.engine.seats import build_seat_plan, explain
 from app.engine.templates import workflow_definition
 
 from .common import (
@@ -35,12 +36,25 @@ from .stage import (
 )
 
 
+def _preset_deciders(definition: dict, level: str) -> dict:
+    """某个自动化等级的确认点预设（浅拷贝），给前端与其它读取点回读用。
+
+    等级不存在时返回空字典：那种情况由 ``validate_run_config`` 报「未知的自动化等级」，
+    这里不再造一份假的回显。
+    """
+    levels = definition.get("automation_levels")
+    preset = levels.get(level) if isinstance(levels, dict) else None
+    return dict(preset) if isinstance(preset, dict) else {}
+
+
 def _build_config(payload: GroupMeetingIn) -> dict:
     """组会请求 → run 级配置。
 
     形状按契约 §2.2-B：顶层放 level / checkpoints / params / rosters 供前端回读；
-    真正生效的位置是 ``automation.level`` 与 ``automation.checkpoints``（见 engine/params.py），
-    所以两处都写，避免读的人分不清哪份是真的。
+    真正生效的位置是 ``automation.level`` 与 ``automation.checkpoints``（见 engine/params.py）。
+    顶层 ``checkpoints`` 只是「该等级预设解析结果」的回显，建会接口拿到模板后再填
+    （``_preset_deciders``）；``automation.checkpoints`` 只放**显式覆盖** —— 建会表单
+    没有逐点覆盖，所以是空表，否则会把等级预设盖掉。
     """
     params_in = payload.params or GroupParamsIn()
     discussion: dict = {}
@@ -65,7 +79,7 @@ def _build_config(payload: GroupMeetingIn) -> dict:
     config: dict = {
         "level": payload.level,
         "checkpoints": checkpoints,
-        "automation": {"level": payload.level, "checkpoints": dict(checkpoints)},
+        "automation": {"level": payload.level, "checkpoints": {}},
     }
     if params:
         config["params"] = params
@@ -91,6 +105,16 @@ async def create_group_meeting(payload: GroupMeetingIn) -> dict:
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(400, str(exc)) from exc
     config = _build_config(payload)
+    # 顶层 checkpoints 只是回显：换成这个等级预设解析出来的判定者表；
+    # 真正生效的仍是 automation.level + automation.checkpoints（本次没有显式覆盖）。
+    config["checkpoints"] = _preset_deciders(definition, payload.level)
+    plan = build_seat_plan(config, definition)
+    config["seat_map"] = plan
+    rosters = config.setdefault("rosters", {})
+    if (isinstance(rosters, dict) and "reviewers" not in rosters
+            and plan["review"]["members"]):
+        # 用户没点名评审者：把推演出的评审席写成名单，运行期协议不用再猜
+        rosters["reviewers"] = {"role_keys": list(plan["review"]["members"])}
     used: set[str] = set()
     materials: list[tuple[str, str]] = []
     for index, item in enumerate(payload.materials):
@@ -100,6 +124,8 @@ async def create_group_meeting(payload: GroupMeetingIn) -> dict:
     errors = _create_errors(definition, config, materials)
     if errors:
         raise HTTPException(400, "运行级配置不合法：" + "；".join(errors))
+    if plan["gaps"]:
+        raise HTTPException(400, "成员席位不足：" + explain(plan))
     snapshot = await create_run(RunIn(
         idea=payload.idea, template_key=GROUP_TEMPLATE_KEY, budget_tokens=payload.budget_tokens,
         config=config, materials=payload.materials))

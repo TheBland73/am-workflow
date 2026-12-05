@@ -27,9 +27,14 @@ from app.engine.feedback import with_feedback
 from app.engine.run_status import set_run_status
 
 TERMINAL_RUN_STATUS = frozenset({"finished", "failed", "stopped"})
+# failed 不是"这一轮已经不可挽回"：把失败的节点修好（补任务、改配置、换角色）之后
+# 应当能接着跑。只有 finished / stopped 才是真的收口——一次挂载错误把整轮锁死，
+# 等于把"改完再试"这条唯一出路也堵上了。
+RECOVERABLE_RUN_STATUS = frozenset({"failed"})
 
 # config_json 中的调度状态键：人工动作不得让它们残留（§2「reset 清调度键」）。
-_SCHEDULING_KEYS = ("feedback", "retry_at", "retry_count", "escalation", "escalation_reason")
+_SCHEDULING_KEYS = ("feedback", "retry_at", "retry_count", "escalation", "escalation_reason",
+                    "escalation_repeated")
 
 # 契约 §1 常量：config_json 里由调度器独占、外部（未来的配置编辑）永不可写的键。
 PROTECTED_CONFIG_KEYS = {
@@ -81,6 +86,24 @@ def _clean_scheduling_config(config: dict | None) -> dict:
     for key in _SCHEDULING_KEYS:
         cleaned.pop(key, None)
     return cleaned
+
+
+def stamp_human_retry(config: dict | None) -> dict:
+    """记下"人刚刚要求再跑一次"的时刻（公共实现，升级门 approve 也走这里）。
+
+    调度器用它区分两种同因失败：人工处理过之前的那次（该熔断）
+    与人工明确重试之后的这次（该重新给机会）。格式固定为 UTC、秒级、带 ``+00:00`` 后缀
+    （``2026-12-05T09:35:43+00:00``）：``orchestrator._human_retry_since`` 用
+    ``datetime.fromisoformat`` 解析后去掉时区，再与门上的 ``decided_at`` 截到秒比较；
+    多一份格式就多一处对不齐的隐患（缺陷 run df1209a8dff3 的成因之一）。
+    """
+    stamped = _clean_scheduling_config(config)
+    stamped["last_human_retry_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+    return stamped
+
+
+# 旧私有名保留：同仓已有调用/测试按这个名字引用，改名不该连带改它们的语义。
+_stamp_human_retry = stamp_human_retry
 
 
 def _children_by_key(nodes: list[Node]) -> dict[str, list[str]]:
@@ -135,7 +158,7 @@ def _reset_downstream_impl(s: Session, run_id: str, node_key: str, *,
 
 
 def _ensure_run_active(run: Run) -> None:
-    if run.status in TERMINAL_RUN_STATUS:
+    if run.status in TERMINAL_RUN_STATUS and run.status not in RECOVERABLE_RUN_STATUS:
         raise NodeActionError(
             "run_terminal",
             f"运行已结束（{run.status}），不能再修改节点",
@@ -156,7 +179,7 @@ def _ensure_node_not_running(node: Node) -> None:
 
 def _resume_run(s: Session, run: Run) -> None:
     """动作之后把 run 从等待态唤回 running；仍有其他待决门时保持 waiting_human。"""
-    if run.status in TERMINAL_RUN_STATUS:
+    if run.status in TERMINAL_RUN_STATUS and run.status not in RECOVERABLE_RUN_STATUS:
         return
     # 会话是 autoflush=False：先 flush 让本事务内关闭门的状态对下面的 count 可见。
     s.flush()
@@ -239,8 +262,9 @@ def _has_output_artifact(s: Session, node: Node) -> bool:
 
 
 def action_flags(node: Node, run: Run) -> dict:
-    """按 §2 矩阵推导 can_*；run 终态时全部为 False。"""
-    run_terminal = run is None or run.status in TERMINAL_RUN_STATUS
+    """按 §2 矩阵推导 can_*；run 真终态时全部为 False（failed 恢复后仍可操作）。"""
+    run_terminal = run is None or (
+        run.status in TERMINAL_RUN_STATUS and run.status not in RECOVERABLE_RUN_STATUS)
     status = node.status
     is_gate = node.type == "HUMAN_GATE"
     session = object_session(node)
@@ -455,10 +479,11 @@ def apply_retry(node: Node, run: Run, *, feedback: str | None,
     closed = close_open_gates(
         s, node.id, decided_by="human-retry", feedback=feedback
     )
-    config = with_feedback(_clean_scheduling_config(node.config_json), None)
-    if feedback:
-        # 与 with_feedback 同一口径：会议运行器靠 feedback_kind/feedback_seq 认出待复议的反馈
-        config = with_feedback(config, feedback, "user")
+    config = stamp_human_retry(node.config_json)
+    # 与 with_feedback 同一口径：会议运行器靠 feedback_kind/feedback_seq 认出待复议的反馈；
+    # 不带反馈的重试要清掉上一次的意见，否则会议会把旧意见再复议一遍。
+    config = (with_feedback(config, feedback, "user") if feedback
+              else with_feedback(config, None))
     node.config_json = config
     node.status = "pending"
     _resume_run(s, run)
@@ -479,7 +504,7 @@ def apply_reset(s: Session, node: Node, run: Run, *, reset_downstream: bool = Tr
     _ensure_node_not_running(node)
     _ensure_no_open_gate_bypass(s, node)
     before = node.status
-    node.config_json = with_feedback(_clean_scheduling_config(node.config_json), None)
+    node.config_json = stamp_human_retry(node.config_json)
     node.status = "pending"
     # 保留门的原始反馈（升级原因）供审计，人工动作用 decided_by 区分。
     closed = close_open_gates(s, node.id, decided_by="human-reset", feedback=None)

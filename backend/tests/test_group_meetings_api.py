@@ -25,7 +25,7 @@ STAGE_KEYS = ["idea", "discuss", "proposal", "review", "requirement", "confirm",
               "design", "design_gate", "tasks", "taskgraph", "exec", "delivery"]
 NODE_KEYS = ["idea", "discuss", "gate_proposal", "review", "gate_review", "requirement",
              "confirm", "gate_requirement", "design", "gate_design", "tasks", "taskgraph",
-             "gate_tasks", "expand_exec", "verify", "delivery"]
+             "trace_check", "gate_tasks", "expand_exec", "verify", "delivery"]
 TAIL_KEYS = NODE_KEYS[8:]
 
 
@@ -97,7 +97,7 @@ def test_template_is_seeded(monkeypatch) -> None:
     with _client(monkeypatch) as client:
         items = client.get("/api/workflows").json()["items"]
     row = next(item for item in items if item["template_key"] == "group_meeting")
-    assert row["node_count"] == 16
+    assert row["node_count"] == 17
 
 
 # ---------------- B. 创建 ----------------

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from app.db.base import Base
 from app.db.models._helpers import new_run_id, utcnow
+from app.db.models.changelog import ChangeLog
 from app.db.models.manifests import (
     Manifest,
 )
@@ -74,6 +75,7 @@ __all__ = [
     "AppSetting",
     "Artifact",
     "Base",
+    "ChangeLog",
     "Conversation",
     "ConversationMessage",
     "DecisionPoint",

@@ -2,7 +2,8 @@
 
 - 全局一个**存储根目录**，一条 run 一个文件夹：`<根>/<run_id>/{artifacts,records,workspace,logs}`
 - 组会记录（发言全文、门账本、索引）在每次发言/门决定后自动同步到 `records/`
-- 这里同时给界面提供「改目录 / 打开目录 / 看记录 / 导出记录」四个动作
+- 这里给界面提供「改目录 / 打开目录 / 看落盘情况」三个动作；`records/` 只落盘，
+  网页端不再列文件、不导出、不读单文件（要看得去资源管理器）
 """
 from __future__ import annotations
 
@@ -116,33 +117,4 @@ def group_storage(run_id: str) -> dict:
         "records": records.list_files(run_id),
         "artifacts": artifacts,
         "bytes": storage.dir_size(storage.run_dir(run_id)),
-    }
-
-
-@router.post("/group-meetings/{run_id}/records/export")
-def export_records(run_id: str) -> dict:
-    with session_scope() as s:
-        if s.get(Run, run_id) is None:
-            raise HTTPException(404, "组会不存在")
-    try:
-        result = records.sync_run(run_id, force=True)
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    result["records"] = records.list_files(run_id)
-    return result
-
-
-@router.get("/group-meetings/{run_id}/records/{name}")
-def read_record(run_id: str, name: str) -> dict:
-    if "/" in name or "\\" in name or name.startswith("."):
-        raise HTTPException(400, "文件名不合法")
-    path = storage.records_dir(run_id) / name
-    if not path.exists() or not path.is_file():
-        raise HTTPException(404, "记录文件不存在")
-    if path.stat().st_size > 2_000_000:
-        raise HTTPException(413, "这个记录文件太大，请在本地打开")
-    return {
-        "name": name,
-        "path": str(path),
-        "content": path.read_text(encoding="utf-8", errors="replace"),
     }

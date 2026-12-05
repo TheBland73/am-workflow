@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,11 @@ ARTIFACT_KINDS = [
     "task",
     "test",
     "changelog",
+    # 发布阶段（P0-3/P1-2）：交付清单、验收映射、APK 清单、成本摘要
+    "delivery_manifest",
+    "acceptance_map",
+    "apk_manifest",
+    "cost_summary",
 ]
 
 _META_KEYS = ("id", "kind", "status", "version", "inputs", "created")
@@ -181,6 +187,26 @@ def write_artifact(run_id: str, kind: str, body: str, *, created_by: str | None 
         s.flush()
         return {"kind": kind, "version": version, "path": rel_path,
                 "created_by_node": created_by, "status": status}
+
+
+def write_json_artifact(run_id: str, kind: str, data: dict, *,
+                        created_by: str | None = None, status: str = "draft") -> dict:
+    """把一份结构化数据落成工件：正文是**合法 JSON 文本**，机器可直接反序列化。
+
+    专给发布阶段这类"工件本身就是数据"的场景用（``delivery_manifest``、
+    ``acceptance_map``、``apk_manifest``、``cost_summary``）：调用方拿到 dict 就写，
+    不用自己序列化，也不用担心手工拼字符串写出半截 JSON。
+
+    实现上仍然走 :func:`write_artifact`，所以版本号、superseded 翻转、索引行、
+    DocStore 例外（``task``）等规则完全一致；正文用 ``ensure_ascii=False`` + 两空格缩进，
+    中文可读，``parse_front_matter`` 按 ``---`` 切三段的解析方式对 JSON 正文同样安全
+    （JSON 里不会出现裸的 ``---`` 单行分隔符，除非它本身在字符串里且独占一行——这种
+    正文请先自己转义成 ``\\n``，本函数只负责序列化）。
+    """
+    if not isinstance(data, dict):
+        raise ValueError(f"JSON 工件的正文必须是 dict，收到 {type(data).__name__}")
+    body = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False)
+    return write_artifact(run_id, kind, body, created_by=created_by, status=status)
 
 
 def adopt_artifact(run_id: str, kind: str, *, created_by: str | None = None,

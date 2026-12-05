@@ -19,6 +19,13 @@ _COLUMNS = {
     "section": ("方案章节", "章节", "位置"),
     "priority": ("优先级",),
 }
+# 需求正文里的元信息行：写的是"这轮改了什么"，不是需求内容本身。
+# 「删除 R12 正文中的「待定」表述」这种句子出现在这里，不能算需求还留着待定。
+_CHANGELOG_LINE = re.compile(
+    r"^\s*(修改说明|变更说明|变更记录|修订记录|版本说明|审查意见处理|本轮修改)\s*[：:]")
+# 否定语境里的「待定」：描述"已消解"而不是"仍悬空"。
+_PENDING_NEGATED = re.compile(
+    r"(删除|移除|去掉|清除|取消|不再|已无|不含|无须|无需)[^。；\n]{0,20}待定")
 
 
 def parse_requirements(text: str) -> list[dict]:
@@ -126,6 +133,22 @@ def closed_points(points: list[dict]) -> list[dict]:
     return [point for point in points if point.get("status") in ("agreed", "ruled")]
 
 
+def pending_wording(body: str) -> list[str]:
+    """正文里真正还悬着的「待定」。返回命中的行，空列表表示干净。
+
+    两类别字面命中要放过，否则核对会变成"谁提过待定谁就永远不过"的死结：
+    1) 元信息行（修改说明/变更记录）——它写的是"已删除待定"这类处置动作；
+    2) 否定语境（删除…待定、不再待定）——同一句话里的处置结论。
+    """
+    hits: list[str] = []
+    for line in str(body or "").splitlines():
+        if _CHANGELOG_LINE.match(line):
+            continue
+        if "待定" in _PENDING_NEGATED.sub("", line):
+            hits.append(line.strip())
+    return hits
+
+
 def mechanical_check(text: str, points: list[dict]) -> list[str]:
     """详设 §9.2 的七条机械核对规则。每条说明都写明需求编号或决策点编号。"""
     requirements = parse_requirements(text)
@@ -169,7 +192,7 @@ def mechanical_check(text: str, points: list[dict]) -> list[str]:
                           "也没有列入非需求类决策")
 
     for requirement in requirements:
-        if "待定" in requirement["body"]:
+        if pending_wording(requirement["body"]):
             issues.append(f"{requirement['id']} 的正文里有「待定」")
     for requirement in requirements:
         if not re.search(r"WHEN\s+[^\n]+?\s+THE SYSTEM SHALL\s+\S", requirement["body"],

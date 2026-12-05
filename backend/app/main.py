@@ -18,6 +18,7 @@ from app.api import (
     agent_templates,
     analytics,
     artifacts,
+    changelog,
     gates,
     group_meetings,
     meetings,
@@ -82,7 +83,7 @@ async def cache_headers(request, call_next):
 
 API_PREFIX = "/api"
 for module in (providers, model_entries, agent_templates, runs, artifacts, gates,
-               group_meetings, tasks, nodes, memories, plans, meetings, node_types,
+               group_meetings, tasks, nodes, memories, plans, meetings, node_types, changelog,
                workflows, roles, team, analytics, storage_api):
     app.include_router(module.router, prefix=API_PREFIX)
 
@@ -131,3 +132,4 @@ else:
             "api": "/api",
             "docs": "/docs",
         }
+

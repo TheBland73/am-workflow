@@ -76,10 +76,13 @@ def ensure_nodes(session: Session, plan_id: str) -> list[PlanNode]:
     幂等：已有节点就只补「还没有归属」的任务（按章节找同名节点，找不到就新建）。
     """
     tasks = session.query(PlanTask).filter(PlanTask.plan_id == plan_id).all()
-    if not tasks:
-        return []
 
     nodes = session.query(PlanNode).filter(PlanNode.plan_id == plan_id).all()
+    if not tasks:
+        # 计划还没生成任务时，编译出来的骨架节点照样要能被读到：
+        # 画布靠 GET /nodes 渲染，返回空数组等于让人看不见整张图。
+        return sorted(nodes, key=lambda node: (node.order_index, node.id or 0))
+
     by_name = {node.name: node for node in nodes}
 
     # 按章节分组（None 归「未分组」），保持文档里的出现顺序
@@ -89,6 +92,10 @@ def ensure_nodes(session: Session, plan_id: str) -> list[PlanNode]:
 
     order = len(nodes)
     for section, members in groups.items():
+        # 整章任务都已经挂在某个节点上（按类型成图时是同一个「开发」节点）：
+        # 这一章就不能再补一个同名节点，否则每读一次会多出一批没人用的空节点。
+        if all(task.node_uid for task in members):
+            continue
         name = clean_name(section, "未分组")
         node = by_name.get(name)
         if node is None:

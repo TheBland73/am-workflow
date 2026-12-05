@@ -4,6 +4,12 @@
 间接验证，断言只能落在 HTTP 响应和库里的行上；现在形状、编号、坐标都能直接断言。
 
 数据都是最小的：一个「空计划」、一个「三章节计划」、一个「已绑定计划」。
+
+新形状（N = 开发节点数）恒为：
+
+    Start ─并行→ Dev_1..N ─交付→ QA ─校验→ Guard ─裁决→ Gate ─通过→ End
+                  ↑                  │                     │
+                  └──── 返工 ────────┘                     └── 驳回 ─→ QA
 """
 from __future__ import annotations
 
@@ -11,10 +17,11 @@ import pytest
 
 from app.engine.plan_graph import (
     COLUMN_WIDTH,
+    DEV_TYPE,
     EDGE_KINDS,
-    LANE_QA_SUFFIX,
-    LANE_QA_TYPE,
-    LANE_TYPE,
+    GATE_TYPE,
+    GUARD_TYPE,
+    STAGE_TYPE,
     EdgeState,
     NodeState,
     PlanGraphError,
@@ -22,7 +29,7 @@ from app.engine.plan_graph import (
     plan_graph,
 )
 
-FRAME_TYPES = ("entry.start", "control.merger", "judge.senior", "human.gate", "entry.end")
+FRAME_TYPES = ("entry.start", DEV_TYPE, STAGE_TYPE, GUARD_TYPE, GATE_TYPE, "entry.end")
 
 
 def three_sections() -> tuple[list[NodeState], list[TaskState]]:
@@ -36,85 +43,160 @@ def three_sections() -> tuple[list[NodeState], list[TaskState]]:
     return [], tasks
 
 
-def test_empty_plan_only_gets_frame_nodes() -> None:
+def _kinds(planned) -> dict[str, int]:
+    kinds = dict.fromkeys(EDGE_KINDS, 0)
+    for edge in planned.managed:
+        kinds[edge[2]] += 1
+    return kinds
+
+
+def test_empty_plan_gets_one_node_per_type() -> None:
     planned = plan_graph([], [], layout=False)
 
     assert [node.type_key for node in planned.new_nodes] == list(FRAME_TYPES)
-    # 没有车道时只剩「汇合 → 判定 → 人审 → 结束」加一条驳回
-    assert [edge[2] for edge in planned.managed] == ["flow", "flow", "approve", "reject"]
-    assert planned.lanes == []
-    assert planned.assignments == {}
+    # 空计划也走同一条形状：并行 + 交付 + 校验 + 裁决 + 通过 + 驳回 + 返工
+    assert [edge[2] for edge in planned.managed] == [
+        "parallel",
+        "flow",
+        "flow",
+        "flow",
+        "approve",
+        "reject",
+        "rework",
+    ]
+    assert planned.lanes != []
+    assert [node.name for node in planned.new_nodes] == [
+        "开始",
+        "开发",
+        "校验",
+        "复核",
+        "验收门",
+        "结束",
+    ]
 
 
 def test_frame_uids_are_allocated_from_one() -> None:
     planned = plan_graph([], [], layout=False)
-    assert [node.uid for node in planned.new_nodes] == ["N1", "N2", "N3", "N4", "N5"]
+    assert [node.uid for node in planned.new_nodes] == ["N1", "N2", "N3", "N4", "N5", "N6"]
 
 
 def test_existing_frames_are_reused_not_duplicated() -> None:
     nodes = [NodeState(uid="N1", type_key="entry.start", name="Start")]
     planned = plan_graph(nodes, [], layout=False)
 
-    assert [node.uid for node in planned.new_nodes] == ["N2", "N3", "N4", "N5"]
-    # Start 被复用：新节点里没有 entry.start，骨架边的起点都是既有的 N1
+    assert [node.uid for node in planned.new_nodes] == ["N2", "N3", "N4", "N5", "N6"]
     assert "entry.start" not in {node.type_key for node in planned.new_nodes}
-    # 没有车道，Start 没有出边；骨架边从既有的 N2(Merge) 开始
-    assert "N1" not in {edge[0] for edge in planned.managed}
+    # 旧英文名改回类型名（force 编译时落地）
+    assert planned.renames.get("N1") == "开始"
+    # 复用后 Start 仍有出边：并行扇出到开发节点
+    assert "N1" in {edge[0] for edge in planned.managed}
 
 
-def test_three_sections_build_three_lanes_and_three_qa_gates() -> None:
+def test_default_group_by_type_mounts_every_task_on_one_dev_node() -> None:
     nodes, tasks = three_sections()
     planned = plan_graph(nodes, tasks, layout=False)
 
-    lanes = [node for node in planned.new_nodes if node.type_key == LANE_TYPE]
-    qa_gates = [node for node in planned.new_nodes if node.type_key == LANE_QA_TYPE]
-    assert [lane.name for lane in lanes] == ["需求分析", "架构设计", "接口实现"]
-    assert [gate.name for gate in qa_gates] == [
-        f"需求分析{LANE_QA_SUFFIX}",
-        f"架构设计{LANE_QA_SUFFIX}",
-        f"接口实现{LANE_QA_SUFFIX}",
-    ]
-    # 6 个未绑定任务按章节聚合成 3 条车道，每章两个任务都挂到同一条
-    assert planned.assignments == {0: lanes[0].uid, 1: lanes[0].uid, 2: lanes[1].uid,
-                                   3: lanes[1].uid, 4: lanes[2].uid, 5: lanes[2].uid}
+    devs = [node for node in planned.new_nodes if node.type_key == DEV_TYPE]
+    assert [dev.name for dev in devs] == ["开发"]
+    # 所有任务都挂同一个开发节点：节点数是 6，不是 13
+    assert planned.assignments == {index: devs[0].uid for index in range(6)}
+    assert planned.lanes == [devs[0].uid]
+    assert len(planned.new_nodes) == 6
+
+
+def test_group_by_section_builds_one_dev_node_per_section() -> None:
+    nodes, tasks = three_sections()
+    planned = plan_graph(nodes, tasks, layout=False, group_by="section")
+
+    devs = [node for node in planned.new_nodes if node.type_key == DEV_TYPE]
+    assert [dev.name for dev in devs] == ["开发 · 需求分析", "开发 · 架构设计", "开发 · 接口实现"]
+    assert planned.assignments == {
+        0: devs[0].uid,
+        1: devs[0].uid,
+        2: devs[1].uid,
+        3: devs[1].uid,
+        4: devs[2].uid,
+        5: devs[2].uid,
+    }
     assert len(planned.lanes) == 3
 
 
-def test_edge_shape_and_counts_match_the_documented_graph() -> None:
+def test_edge_counts_follow_three_n_plus_four() -> None:
+    for group_by, devs in (("type", 1), ("section", 3)):
+        nodes, tasks = three_sections()
+        planned = plan_graph(nodes, tasks, layout=False, group_by=group_by)
+        assert len(planned.managed) == 3 * devs + 4
+        kinds = _kinds(planned)
+        assert kinds["parallel"] == devs
+        assert kinds["flow"] == devs + 2  # 交付 N + 校验 1 + 裁决 1
+        assert kinds["rework"] == devs
+        assert kinds["reject"] == 1
+        assert kinds["approve"] == 1
+        # 不再有 join 与第二套回退：旧图的 4N+4 里有两条回退扇出
+        assert kinds["join"] == 0
+
+
+def test_every_edge_has_a_runtime_meaning() -> None:
     nodes, tasks = three_sections()
     planned = plan_graph(nodes, tasks, layout=False)
-
-    kinds = dict.fromkeys(EDGE_KINDS, 0)
-    for edge in planned.managed:
-        kinds[edge[2]] += 1
-
-    # 3 车道：3 扇出 + 3 REVIEW + 3 JOIN + 3 门回退 + 3 判定回退
-    # 固定部分：汇合→判定、判定→人审、人审→结束（approve）、人审→判定（reject）
-    assert kinds == {"flow": 5, "parallel": 3, "join": 3, "rework": 6, "reject": 1, "approve": 1}
-    assert len(planned.managed) == 19
-    assert len(planned.new_nodes) == 11  # 5 骨架 + 3 车道 + 3 QA 门
+    labels = {edge[3] for edge in planned.managed}
+    assert labels == {"并行", "交付", "校验", "裁决", "通过", "驳回", "返工"}
+    # 条件只在需要判定的回退/放行边上出现
+    conditioned = {edge[2] for edge in planned.managed if edge[4]}
+    assert conditioned == {"approve", "reject", "rework"}
 
 
-def test_tasks_already_bound_to_nodes_reuse_them() -> None:
-    nodes = [NodeState(uid="N6", type_key="agent.task", name="支付模块")]
+def test_tasks_already_bound_to_a_dev_node_are_reused() -> None:
+    nodes = [NodeState(uid="N6", type_key=DEV_TYPE, name="开发")]
     tasks = [TaskState(index=0, node_uid="N6", design_section="支付模块")]
     planned = plan_graph(nodes, tasks, layout=False)
 
-    # 只剩骨架 + 给这条车道配的一个 QA 门，没有新车道
-    assert [node.type_key for node in planned.new_nodes] == [*FRAME_TYPES, LANE_QA_TYPE]
     assert planned.lanes == ["N6"]
-    # 已经绑好的任务不再回填
     assert planned.assignments == {}
+    # 骨架补齐：开始 / 校验 / 复核 / 验收门 / 结束
+    assert [node.type_key for node in planned.new_nodes] == [
+        "entry.start",
+        STAGE_TYPE,
+        GUARD_TYPE,
+        GATE_TYPE,
+        "entry.end",
+    ]
 
 
-def test_same_section_name_reuses_existing_node() -> None:
-    nodes = [NodeState(uid="N1", type_key=LANE_TYPE, name="接口实现", role_key="dev")]
-    tasks = [TaskState(index=0, node_uid=None, design_section="3 接口实现")]
+def test_legacy_section_named_dev_node_is_renamed_to_its_type() -> None:
+    nodes = [NodeState(uid="N2", type_key=DEV_TYPE, name="2 模块划分（ui 行）", role_key="dev")]
+    tasks = [TaskState(index=0, node_uid="N2", design_section="2 模块划分（ui 行）")]
     planned = plan_graph(nodes, tasks, layout=False)
 
-    # 序号前缀被 clean_name 去掉后同名 → 复用 N1，不再造第二条车道
-    assert planned.lanes == ["N1"]
-    assert planned.assignments == {0: "N1"}
+    assert planned.lanes == ["N2"]
+    assert planned.renames == {"N2": "开发"}
+
+
+def test_legacy_lane_gates_and_merge_are_retired() -> None:
+    nodes = [
+        NodeState(uid="N1", type_key="entry.start", name="Start"),
+        NodeState(uid="N2", type_key=DEV_TYPE, name="开发"),
+        NodeState(uid="N3", type_key=STAGE_TYPE, name="模块划分（ui 行）· QA Gate"),
+        NodeState(uid="N4", type_key="control.merger", name="Merge"),
+        NodeState(uid="N5", type_key=GUARD_TYPE, name="Spec Integrity Guard"),
+        NodeState(uid="N6", type_key=GATE_TYPE, name="Acceptance Gate"),
+        NodeState(uid="N7", type_key="entry.end", name="End"),
+    ]
+    planned = plan_graph(nodes, [], layout=False)
+
+    # 旧的 QA 门被复用成唯一的「校验」节点（按类型复用优先于退休）；Merge 不在新形状里 → 退休
+    assert set(planned.retire) == {"N4"}
+    assert planned.renames.get("N3") == "校验"
+    assert {node.uid for node in planned.nodes if node.uid not in planned.retire} == {
+        "N1",
+        "N2",
+        "N3",
+        "N5",
+        "N6",
+        "N7",
+    }
+    assert planned.renames.get("N5") == "复核"
+    assert planned.renames.get("N6") == "验收门"
 
 
 def test_plan_graph_is_deterministic() -> None:
@@ -127,20 +209,24 @@ def test_plan_graph_is_deterministic() -> None:
     assert [node.uid for node in first.new_nodes] == [node.uid for node in second.new_nodes]
 
 
-def test_layout_puts_start_left_of_merge() -> None:
+def test_layout_puts_each_stage_in_its_own_column() -> None:
     nodes, tasks = three_sections()
     planned = plan_graph(nodes, tasks)
+    by_type = {node.type_key: node.uid for node in planned.new_nodes}
 
-    start = next(node for node in planned.new_nodes if node.type_key == "entry.start")
-    merge = next(node for node in planned.new_nodes if node.type_key == "control.merger")
-    end = next(node for node in planned.new_nodes if node.type_key == "entry.end")
-
-    assert planned.positions[start.uid][0] == 0.0
-    assert planned.positions[merge.uid][0] > planned.positions[start.uid][0]
-    # End 通过 approve 边连过去，必须排在 Merge 右边，不能被排到第 0 列
-    assert planned.positions[end.uid][0] > planned.positions[merge.uid][0]
-    assert planned.positions[start.uid][1] == 0.0
+    columns = {uid: planned.positions[uid][0] for uid in by_type.values()}
+    # 开始 → 开发 → 校验 → 复核 → 验收门 → 结束，一列一个阶段
+    assert [
+        columns[by_type[key]]
+        for key in ("entry.start", DEV_TYPE, STAGE_TYPE, GUARD_TYPE, GATE_TYPE, "entry.end")
+    ] == [0.0, COLUMN_WIDTH, 2 * COLUMN_WIDTH, 3 * COLUMN_WIDTH, 4 * COLUMN_WIDTH, 5 * COLUMN_WIDTH]
+    assert planned.positions[by_type["entry.start"]][1] == 0.0
     assert all(x % COLUMN_WIDTH == 0 for x, _y in planned.positions.values())
+
+
+def test_unknown_group_by_is_rejected() -> None:
+    with pytest.raises(PlanGraphError, match="group_by"):
+        plan_graph([], [], layout=False, group_by="module")
 
 
 def test_manual_edges_are_kept_and_not_repeated() -> None:
@@ -151,7 +237,6 @@ def test_manual_edges_are_kept_and_not_repeated() -> None:
 
     assert [edge.index for edge in planned.manual] == [0]
     assert "m" not in {edge[3] for edge in planned.managed}
-    # 手加边参与校验，但不会进 managed（不会被覆盖标签）
     assert manual.as_tuple() not in planned.managed
 
 
@@ -168,15 +253,14 @@ def test_unknown_edge_kind_is_rejected() -> None:
 
 
 def test_forward_cycle_is_rejected() -> None:
-    # 骨架里已有 N2(Merge) → N3(判定)；再手加一条 N3 → N2 就成环
-    back = EdgeState(index=0, from_node="N3", to_node="N2", kind="flow")
+    # 形状里已有 N1→N2→N3；再手加一条 N3→N1 就成环
+    back = EdgeState(index=0, from_node="N3", to_node="N1", kind="flow")
     with pytest.raises(PlanGraphError, match="cycle"):
         plan_graph([], [], [back], layout=False)
 
 
 def test_duplicate_manual_edge_is_rejected() -> None:
-    # 两条一模一样的手加边：库里有唯一键兜底，这里也要在写库前拦住
-    first = EdgeState(index=0, from_node="N2", to_node="N3", kind="parallel")
-    second = EdgeState(index=1, from_node="N2", to_node="N3", kind="parallel")
+    first = EdgeState(index=0, from_node="N1", to_node="N3", kind="parallel")
+    second = EdgeState(index=1, from_node="N1", to_node="N3", kind="parallel")
     with pytest.raises(PlanGraphError, match="duplicate"):
         plan_graph([], [], [first, second], layout=False)

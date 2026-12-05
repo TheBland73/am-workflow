@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,6 +30,7 @@ from app.db.models import (
     new_run_id,
     utcnow,
 )
+from app.engine import changelog
 from app.engine import team as team_engine
 from app.engine.doc_render import render_task_doc
 from app.engine.doc_store_file import FileDocStore
@@ -42,6 +44,30 @@ from app.engine.versioning import definition_hash
 
 #: 文档层的日志口。写不出来只在这里留痕，不往上抛。
 doc_logger = logging.getLogger("am-workflow.docstore")
+
+
+#: 设计正文里的入口路径：``todo_app/__main__.py``、``main.py``、``__main__.py`` 这类写法。
+#: 这是「最低保障」而不是推断器 —— 只做字面提取，识别技术栈、猜启动命令的事不在这里做。
+_ENTRY_PATH_RE = re.compile(r"[A-Za-z0-9_.\-/\\]{1,200}\.py")
+_ENTRY_BASENAMES = {"main.py", "__main__.py"}
+
+
+def _infer_entry_point(text: str) -> str | None:
+    """从设计正文里取第一个可运行入口路径；没有就返回 None。
+
+    ``smoke`` 不自动推断：同一份入口在 Flask / FastAPI / CLI 下的启动方式完全不同，
+    硬猜只会制造假失败，留给模板或 API 显式覆盖（verify 节点支持 entry / smoke 两个键）。
+    """
+    if not text:
+        return None
+    for match in _ENTRY_PATH_RE.finditer(text):
+        value = match.group(0).replace("\\", "/")
+        if value.rsplit("/", 1)[-1] not in _ENTRY_BASENAMES:
+            continue
+        if value.startswith("./"):
+            value = value[2:]
+        return value
+    return None
 
 
 class PlanCommitError(Exception):
@@ -328,6 +354,16 @@ def commit_plan(
                 accept_deps: list[str] = list(dev_keys)
                 if dev_keys:
                     nodes_created += 1
+                    # verify：单测退出码之外，再带上「入口存在 / 冒烟启动」两级校验的配置。
+                    # 入口只做最低保障提取（设计正文里出现 main.py / __main__.py 才写），
+                    # 提取不到就不写这个键（不写 None）；smoke 由模板 / API 显式覆盖。
+                    verify_config: dict[str, Any] = {
+                        "type_key": "verify.command",
+                        "command": 'python -m unittest discover -s . -p "test_*.py"',
+                    }
+                    inferred_entry = _infer_entry_point(design_text)
+                    if inferred_entry:
+                        verify_config["entry"] = inferred_entry
                     s.add(
                         Node(
                             run_id=run_id,
@@ -337,10 +373,7 @@ def commit_plan(
                             phase="execution",
                             status="pending",
                             deps_json=dev_keys,
-                            config_json={
-                                "type_key": "verify.command",
-      "command": 'python -m unittest discover -s . -p "test_*.py"'
-                            },
+                            config_json=verify_config,
                             max_attempts=2,
                             order_index=len(rows),
                             wave=base_wave + 1,
@@ -414,6 +447,21 @@ def commit_plan(
                 plan.run_id = run_id
                 plan.updated_at = utcnow()
                 created_run = True
+                # 提交是编排 → 运行的转折点：日志里要能看出这次运行是从哪版计划、
+                # 多少个任务、几个波次折出来的，后面排查「图上 N 个节点为什么只跑了 M 个」全靠它。
+                changelog.record(
+                    s,
+                    kind="run",
+                    action="committed",
+                    title=f"从计划 {plan_id} 建运行：{len(rows)} 个任务 / {len(phase_order)} 个阶段",
+                    run_id=run_id,
+                    plan_id=plan_id,
+                    detail=(
+                        f"快照 v{published.version}；波次 {base_wave + 3} 层；"
+                        f"评审门 {'开' if review else '关'}、验收门 {'开' if accept_gate else '关'}"
+                    ),
+                    actor=actor if "actor" in locals() else "plan.commit",
+                )
         run_id = plan.run_id or run_id
     if created_run and run_id:
         write_artifact(
@@ -436,3 +484,4 @@ def commit_plan(
         review_gate=review_gate,
         accept_gate=accept_gate_created,
     )
+

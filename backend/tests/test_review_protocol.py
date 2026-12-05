@@ -1371,13 +1371,17 @@ def test_precheck_rejects_a_returned_verdict_without_user_acceptance() -> None:
         False, "评审结论为退回，讨论会议需要先复议")
 
 
-def _first_then(first: str, rest: str):
-    """第一次调用回第一份，之后一直回第二份。"""
+def _twice_then(first: str, rest: str):
+    """前两次调用都回第一份，之后回第二份。
+
+    缺章节的首稿会触发一次定向补齐；让补齐也拿回同一份残缺稿，这次修订才确实失败，
+    重试才是「丢掉坏稿再问一次」而不是「补齐顺手救回来了」。
+    """
     calls: list[int] = []
 
     def reply(text: str) -> str:
         calls.append(1)
-        return first if len(calls) == 1 else rest
+        return first if len(calls) <= 2 else rest
 
     return reply
 
@@ -1385,7 +1389,7 @@ def _first_then(first: str, rest: str):
 def test_a_rejected_revision_is_asked_again_on_retry(monkeypatch) -> None:
     """修订稿校验不过要丢掉这一步的复用键：重试时重新问模型，拿到合格稿写出新版。"""
     seen: list[dict] = []
-    install(monkeypatch, _replies(author_revise=_first_then(PROPOSAL, REVISED_PROPOSAL)), seen)
+    install(monkeypatch, _replies(author_revise=_twice_then(PROPOSAL, REVISED_PROPOSAL)), seen)
     run_id, node_id = _review_run()
     mtg = _review_session(run_id, node_id, phase="revise", state={"issues": [dict(ISSUE)]})
     protocol = review_module.ReviewProtocol()
@@ -1399,5 +1403,6 @@ def test_a_rejected_revision_is_asked_again_on_retry(monkeypatch) -> None:
 
     asyncio.run(protocol._revise(mtg, targets))
 
-    assert Counter(call["kind"] for call in seen)["author_revise"] == 2
+    # 首稿 + 补齐各一次；重试再问一次首稿，这一次就合格了
+    assert Counter(call["kind"] for call in seen)["author_revise"] == 3
     assert parse_front_matter(read_artifact(run_id, "proposal"))[0]["version"] == 2

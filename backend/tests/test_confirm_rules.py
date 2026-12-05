@@ -112,6 +112,23 @@ def test_pending_wording_in_a_requirement_is_reported() -> None:
     assert any("R2" in issue and "待定" in issue for issue in issues)
 
 
+def test_a_changelog_line_that_removes_pending_wording_is_ignored() -> None:
+    """修改说明里写「删除…待定…」是在报告清理动作，不是需求还悬着。"""
+    spec = SPEC.replace(
+        "WHEN 负责人打开列表 THE SYSTEM SHALL 按时间排序。\n",
+        "WHEN 负责人打开列表 THE SYSTEM SHALL 按时间排序。\n"
+        "修改说明：回应 C27，删除 R2 正文与验收标准中的「待定」「待定不可验收」表述。\n")
+    issues = mechanical_check(spec, POINTS)
+    assert not [issue for issue in issues if "待定" in issue]
+
+
+def test_a_negated_pending_mention_inside_the_body_is_ignored() -> None:
+    """正文里写「不再待定」是在消解悬置，不能当成还留着待定。"""
+    spec = SPEC.replace("按时间倒序显示", "按时间倒序显示（字段不再待定）")
+    issues = mechanical_check(spec, POINTS)
+    assert issues == []
+
+
 def test_missing_ears_and_acceptance_are_two_separate_issues() -> None:
     spec = SPEC.replace(
         "WHEN 团队成员提交反馈 THE SYSTEM SHALL 保存反馈内容。\n"

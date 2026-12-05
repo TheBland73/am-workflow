@@ -47,7 +47,7 @@ DEFAULT_INPUTS: dict[str, list[str]] = {
     "discussion": ["idea"],
     "proposal": ["idea", "discussion"],
     "review": ["proposal"],
-    "requirement": ["proposal"],
+    "requirement": ["idea", "proposal"],
     "design": ["requirement", "proposal"],
     "task": ["design"],
     "test": ["design"],

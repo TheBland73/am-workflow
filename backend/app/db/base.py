@@ -119,8 +119,17 @@ def _ensure_columns() -> None:
     tables = set(inspector.get_table_names())
     additions: dict[str, dict[str, str]] = {
         "agent_templates": {"builtin_hash": "VARCHAR(64)", "meta_json": "JSON"},
-        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER"},
-        "plans": {"layout_json": "JSON"},
+        # checkpoint_json：节点开始/结束时的工区摘要与 changed 标记（P0-5，老行 NULL）
+        "node_attempts": {
+            "heartbeat_at": "DATETIME",
+            "cached_tokens": "INTEGER",
+            "checkpoint_json": "JSON",
+            # finish_reason：最后一次调用的停止原因（P0-4，老行 NULL 由读取处兜底）
+            "finish_reason": "VARCHAR(40)",
+        },
+        "plans": {"layout_json": "JSON", "graph_json": "JSON"},
+        # 编译托管的边：NULL = 老数据，按「托管」处理（重编译会刷新）
+        "plan_edges": {"managed": "BOOLEAN DEFAULT 1"},
         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
         "plan_nodes": {"role_key": "VARCHAR(32)", "description": "TEXT"},
         "plan_snapshots": {

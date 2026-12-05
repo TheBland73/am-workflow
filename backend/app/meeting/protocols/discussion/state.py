@@ -170,7 +170,9 @@ def _settle_round(mtg) -> dict:
         supporters = [f"{stance.get('name')}：{stance.get('reason')}"
                       for stance in (point.get("stances") or {}).values()
                       if stance.get("level") in (1, 2) and stance.get("reason")]
-        _close(mtg, index, "agreed", _conclusion_of(point), "；".join(supporters)[:600])
+        # 账本是确认会议的核对依据：截断会让下游拿着半句结论去核对，
+        # 既判不了走样也补不回落点。存全文，渲染侧按需再收。
+        _close(mtg, index, "agreed", _conclusion_of(point), "；".join(supporters))
     return result
 
 

@@ -251,6 +251,18 @@ def list_turns(meeting_id: int, since_seq: int = 0, limit: int = 500) -> list[di
         return [_turn_dict(r) for r in rows]
 
 
+def last_turn(meeting_id: int) -> dict | None:
+    """这场会议的最后一条发言。用于同类故障横幅去重：重试不该在页面上排成一排一样的红条。"""
+    with session_scope() as s:
+        row = (
+            s.query(MeetingTurn)
+            .filter(MeetingTurn.meeting_id == meeting_id)
+            .order_by(MeetingTurn.seq.desc())
+            .first()
+        )
+        return _turn_dict(row) if row else None
+
+
 def completed_speakers(meeting_id: int, *, phase: str, round: int, kind: str) -> set[int]:
     """某步骤某轮里，已经有完整发言的参会者。中断后重入时据此跳过，不重复调用。
 

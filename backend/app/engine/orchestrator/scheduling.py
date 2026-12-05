@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Run
-from app.engine import harness_adapter, judge
+from app.engine import changelog, harness_adapter, judge
 from app.engine.roles import catalog as role_catalog
 from app.engine.runners import NodeContext, classify_failure
 
@@ -214,6 +214,14 @@ class SchedulingMixin:
         await emit(run_id, "node_finished", node["id"], {
             "node_key": node["node_key"], "attempt": attempt_no, **result,
         })
+        # 运行侧主线的留痕：图上一个节点跑完了，changelog 里就要有一行，
+        # 交付时 `artifacts/changelog.md` 就是这次运行的自述。
+        changelog.note_node(
+            node, "finished", f"节点「{node['name']}」完成", run_id=run_id,
+            detail=(f"第 {attempt_no} 次尝试；"
+                    + (f"结论 {verdict}；" if verdict else "")
+                    + (f"产物 {result.get('artifact')}" if result.get("artifact") else "无新产物")),
+        )
 
     def _deps_done(self, node: dict, nodes: list[dict]) -> bool:
         status = {n["node_key"]: n["status"] for n in nodes}
@@ -266,3 +274,4 @@ class SchedulingMixin:
         except ValueError:
             return None
         return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+

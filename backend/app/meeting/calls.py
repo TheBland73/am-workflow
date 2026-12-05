@@ -27,12 +27,19 @@ from app.conversation.compact import (
 from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
 from app.engine.agent_loop import _extract_json, run_agent
+from app.engine.continuation import (
+    CONTINUE_INSTRUCTION,
+    MAX_CONTINUATIONS,
+    TAIL_CHARS,
+    looks_truncated,
+    stitch,
+)
 from app.engine.events import emit
 from app.engine.runners import NodeFailureError
 from app.engine.usage import BudgetExceededError
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 from app.llm.pool import ProviderError, pool
-from app.llm.types import Message
+from app.llm.types import Message, Usage
 from app.meeting import store
 from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
 from app.meeting.session import MeetingSession
@@ -55,6 +62,92 @@ class CallOutputError(RuntimeError):
 JSON_REPAIR_INSTRUCTION = (
     "你上一次的输出不是符合要求的 JSON。请只重新输出一个 JSON 对象："
     "不要解释、不要 Markdown 围栏、不要任何前后缀文字，字段与示例完全一致。")
+
+# 续写不是无限重试：两段足够接上绝大多数被腰斩的长文，再多就是模型在原地打转。
+# 判定/指令/拼接与文档 Agent 共用一份（app.engine.continuation），这里只留适配。
+_CONTINUATION_TAIL = TAIL_CHARS
+
+
+def _looks_truncated(result, cap: int) -> bool:
+    """这次输出是不是被长度上限截断（stop_reason 优先，缺失时退回顶满上限的启发式）。"""
+    return looks_truncated(getattr(result, "stop_reason", ""),
+                           result.usage.output_tokens, cap)
+
+
+_merge_continuation = stitch      # 兼容旧名：整篇重写与接续尾巴由 stitch 分流
+
+
+async def _continued_output(mtg: MeetingSession, participant: dict, *, kind: str,
+                            turn_kind: str, model, built, result, cap: int,
+                            temperature: float) -> tuple[str, Usage, str, int, bool]:
+    """被截断就接着要：最多 MAX_CONTINUATIONS 轮。
+
+    返回 (正文, 累计用量, 停止原因, 轮数, 最终是否仍截断)。「仍截断」单独返回而不是
+    从最后一次结果临时算：续写返回空正文或无法推进时会提前停，此时上一轮的截断状态
+    才是真相，按空回复判会把它伪装成「写完了」。
+    """
+    content = result.content
+    usage = Usage(input_tokens=result.usage.input_tokens,
+                  output_tokens=result.usage.output_tokens,
+                  cached_tokens=result.usage.cached_tokens)
+    stop_reason = str(getattr(result, "stop_reason", "") or "")
+    truncated = _looks_truncated(result, cap)
+    rounds = 0
+    while truncated and rounds < MAX_CONTINUATIONS:
+        rounds += 1
+        started = time.monotonic()
+        heartbeat = asyncio.create_task(
+            _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
+        try:
+            result = await run_agent(
+                run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
+                model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None,
+                max_steps=1, temperature=temperature, quiet=True,
+                token_extra={"meeting_id": mtg.meeting_id, "continuation": rounds},
+                extra_messages=[
+                    *built.messages[1:],
+                    Message(role="assistant", content=content[-_CONTINUATION_TAIL:]),
+                    Message(role="user", content=CONTINUE_INSTRUCTION),
+                ])
+        except ProviderError as exc:
+            # 续写这段没打通：已经写出的正文照样落盘（下面的截断告警会说明它不完整），
+            # 不为了一段续写把整次发言判死、让节点把整场会议重跑一遍。
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "warn",
+                "message": f"【{participant['display_name']}】续写第 {rounds} 段失败，"
+                           f"保留已有正文：{exc}"[:300]})
+            break
+        finally:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+        usage.input_tokens += result.usage.input_tokens
+        usage.output_tokens += result.usage.output_tokens
+        usage.cached_tokens += result.usage.cached_tokens
+        if not result.content.strip():
+            # 续写返回空正文（多半是思考把额度又吃光了）：保留已有正文与截断状态退出
+            break
+        merged = _merge_continuation(content, result.content)
+        if merged == content:
+            # 一个字符都没接上（模型把上一段又写了一遍）：再问只会拿到同样的东西
+            break
+        content = merged
+        stop_reason = str(getattr(result, "stop_reason", "") or "")
+        truncated = _looks_truncated(result, cap)
+    return content, usage, stop_reason, rounds, truncated
+
+
+def _repair_prompt(instruction: str, problem: BaseException) -> str:
+    """补发时的纠正指令：把这一步要求的写法原文再贴一次，模型才改得动。
+
+    只喊「按格式重发」不够——模型常常是没看到示例（例如「格式同上」指向的示例已被
+    上下文过滤），看不到示例就会原样再错一遍。
+    """
+    lines = [JSON_REPAIR_INSTRUCTION]
+    shape = str(instruction or "").strip()
+    if shape:
+        lines.append(f"这一步要求的写法（照它输出，字段一个都不能少）：\n{shape}")
+    lines.append(f"上一次的问题：{problem}")
+    return "\n".join(lines)
 
 
 def parse_structured(content: str, validator: Validator | None = None) -> dict:
@@ -287,13 +380,46 @@ async def _thinking(mtg: MeetingSession, participant: dict, *, kind: str,
         return
 
 
+async def _record_error_turn(mtg: MeetingSession, speaker_name: str, *, kind: str,
+                            model, error: BaseException) -> int | None:
+    """把一次模型调用失败落成一条 kind="error" 的发言，并推一条 meeting_error 事件。
+
+    供应商连不上时整场会议一个字都写不出来，前端只会反复轮询空结果——看起来就是「卡住」。
+    把它落成一条真实发言，会议页才有东西可显示（谁、哪一步、哪个模型、什么原因），
+    人也不用去翻日志猜。同一原因的连续重试只留一条，避免页面被同样的红条刷满。
+    """
+    text = str(error) or error.__class__.__name__
+    text = text[:2000]
+    previous = store.last_turn(mtg.meeting_id)
+    if previous and previous["kind"] == "error" and previous["content"] == text:
+        return None
+    turn_id = store.add_turn(
+        mtg.meeting_id, round=mtg.round_no() or 1, phase=_phase(mtg), speaker_id=None,
+        speaker_name=speaker_name or "系统", kind="error", content=text,
+        model_id=getattr(model, "id", None))
+    provider = getattr(model, "provider", None)
+    await emit(mtg.run_id, "meeting_error", mtg.node_id, {
+        "meeting_id": mtg.meeting_id, "turn_id": turn_id,
+        "seq": store.turn_seq(mtg.meeting_id, turn_id),
+        "speaker": speaker_name, "call": kind, "error": text[:500],
+        "model": getattr(model, "model_name", None),
+        "provider": getattr(provider, "name", None),
+        "base_url": getattr(provider, "base_url", None),
+    })
+    return turn_id
+
+
 async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind: str,
                 segments: list[Segment], instruction: str,
                 charter: list[Segment] | None = None,
                 structured: Validator | None = None, decision_point_id: int | None = None,
                 temperature: float = 0.4, turn_round: int | None = None,
                 drain: bool = True) -> dict:
-    """让一个参会者发言一次。返回 {"turn_id", "content", "data"}。
+    """让一个参会者发言一次。
+
+    返回 {"turn_id", "content", "data", "truncated", "stop_reason", "output_tokens",
+    "continuations"}：前三个是原有契约；后四个记录「这次有没有写完」，供上层决定是否
+    重发或提示（自由文本被长度上限腰斩时会自动续写，最多 MAX_CONTINUATIONS 轮）。
 
     发出去的上下文依次是：共用的系统提示 → 会议章程（所有角色相同，由协议经 charter 传入）→
     这个角色的人设 → segments（账本快照与本轮的逐字发言）→ 尾部的指令与调用标识。
@@ -336,8 +462,14 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
             temperature=temperature, quiet=True,
             token_extra={"meeting_id": mtg.meeting_id},
             extra_messages=built.messages[1:])
-    except BaseException:
+    except BaseException as exc:
         heartbeat.cancel()
+        await asyncio.gather(heartbeat, return_exceptions=True)
+        if isinstance(exc, ProviderError):
+            # 供应商这通电话没打通：留下一条可见的错误发言，再按节点失败上抛。
+            # 不这么做的话，页面除了「正在思考」什么也看不到，节点却已经在重试或失速。
+            await _record_error_turn(mtg, speaker_name, kind=kind, model=model, error=exc)
+            raise NodeFailureError(str(exc)) from exc
         raise
     heartbeat.cancel()
     await asyncio.gather(heartbeat, return_exceptions=True)
@@ -345,57 +477,85 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
         # 思考型模型可能把输出额度全花在推理上：空正文不算说完，一行都不落，
         # 让节点级重试重新发言。不留空壳，前端也就永远看不到空气泡。
         raise CallOutputError("模型返回了空正文（可能把输出额度用在了推理上）")
-    if result.usage.output_tokens >= cap:
-        # 自由文本（如建设方案）被截断时供应商不会报错：只提示，由人决定是否调大上限
-        message = (f"【{speaker_name}】的输出达到单次上限（{cap} token），可能被截断；"
-                   f"需要更长的输出，请在模型设置里调大最大输出")
-        await emit(mtg.run_id, "node_log", mtg.node_id,
-                   {"level": "warn", "message": message[:300]})
+    content = result.content
+    stop_reason = str(getattr(result, "stop_reason", "") or "")
+    usage = Usage(input_tokens=result.usage.input_tokens,
+                  output_tokens=result.usage.output_tokens,
+                  cached_tokens=result.usage.cached_tokens)
+    continuations = 0
+    truncated = False
+    if structured is None:
+        # 自由文本（整篇方案、长篇发言）被腰斩时供应商不会报错：接着要，别把半篇当全文
+        content, usage, stop_reason, continuations, truncated = await _continued_output(
+            mtg, participant, kind=kind, turn_kind=turn_kind, model=model, built=built,
+            result=result, cap=cap, temperature=temperature)
     if structured:
-        try:
-            data = parse_structured(result.content, structured)
-        except CallOutputError as exc:
-            if not exc.unparsable:
-                raise
-            # 连 JSON 都没解析出来：只重发这一句。节点级重试会把整场会议
-            # （前面所有轮次）推倒重来，代价是分钟级；补一次「按格式重发」通常就够。
-            await emit(mtg.run_id, "node_log", mtg.node_id, {
-                "level": "warn",
-                "message": f"【{speaker_name}】的输出不合要求（{exc}），已要求按格式重发一次"[:300]})
-            started = time.monotonic()
-            heartbeat = asyncio.create_task(
-                _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
+        data = None
+        for attempt in (1, 2):
             try:
-                result = await run_agent(
-                    run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
-                    model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
-                    toolbox=None, max_steps=1, temperature=temperature, quiet=True,
-                    token_extra={"meeting_id": mtg.meeting_id, "repair": True},
-                    extra_messages=[
-                        *built.messages[1:],
-                        Message(role="assistant", content=result.content[-4000:]),
-                        Message(
-                            role="user",
-                            content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}",
-                        ),
-                    ])
-            except BaseException:
+                data = parse_structured(result.content, structured)
+                break
+            except CallOutputError as problem:
+                if attempt == 2:
+                    raise
+                # 不合要求只重发这一句：节点级重试会把整场会议（前面所有轮次）推倒重来，
+                # 代价是分钟级。JSON 都没解析出来要重发；JSON 合法但语义错的同样要重发——
+                # 后者多半是模型没看到示例（例如「格式同上」指向的示例已被上下文过滤），
+                # 补发时把这一步要求的写法原文带上，它才改得动。
+                await emit(mtg.run_id, "node_log", mtg.node_id, {
+                    "level": "warn",
+                    "message": (f"【{speaker_name}】的输出不合要求（{problem}），"
+                                "已要求按格式重发一次")[:300]})
+                started = time.monotonic()
+                heartbeat = asyncio.create_task(
+                    _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
+                try:
+                    result = await run_agent(
+                        run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
+                        model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
+                        toolbox=None, max_steps=1, temperature=temperature, quiet=True,
+                        token_extra={"meeting_id": mtg.meeting_id, "repair": True},
+                        extra_messages=[
+                            *built.messages[1:],
+                            Message(role="assistant", content=result.content[-4000:]),
+                            Message(role="user",
+                                    content=_repair_prompt(instruction, problem)),
+                        ])
+                except BaseException as failure:
+                    heartbeat.cancel()
+                    await asyncio.gather(heartbeat, return_exceptions=True)
+                    if isinstance(failure, ProviderError):
+                        await _record_error_turn(mtg, speaker_name, kind=kind, model=model,
+                                                 error=failure)
+                        raise NodeFailureError(str(failure)) from failure
+                    raise
                 heartbeat.cancel()
-                raise
-            heartbeat.cancel()
-            await asyncio.gather(heartbeat, return_exceptions=True)
-            if not result.content.strip():
-                raise CallOutputError("按格式重发时模型返回了空正文") from exc
-            data = parse_structured(result.content, structured)
+                await asyncio.gather(heartbeat, return_exceptions=True)
+                if not result.content.strip():
+                    raise CallOutputError("按格式重发时模型返回了空正文") from problem
+                # 补发后的解析同样在 try 里：解析器这次再抛，按补发失败处理，
+                # 而不是让异常从 try 外面穿出去
+        # 结构化路径只认最终那次结果（补发成功就用补发的内容与用量），告警也按它判
+        content, usage = result.content, result.usage
+        stop_reason = str(getattr(result, "stop_reason", "") or "")
+        truncated = _looks_truncated(result, cap)
     else:
         data = None
+    if truncated:
+        # 续写也写不完：正文照样落盘，但必须让人知道它不完整，而不是静默当成写完
+        message = (f"【{speaker_name}】的输出被截断（finish_reason="
+                   f"{stop_reason or 'unknown'}，累计输出 {usage.output_tokens} token，"
+                   f"续写 {continuations} 次）；本次发言可能不完整，"
+                   "请调大模型的最大输出后重试这一步")
+        await emit(mtg.run_id, "node_log", mtg.node_id,
+                   {"level": "warn", "message": message[:300]})
     # 正文与用量同一次落盘：发言行一出现就是完整的，前端按 since_seq 增量拉取不会先拿到空行。
     turn_id = store.add_turn(
         mtg.meeting_id, round=turn_round or mtg.round_no(), phase=_phase(mtg),
         speaker_id=speaker_id, speaker_name=speaker_name, kind=turn_kind,
-        decision_point_id=decision_point_id, content=result.content, structured=data,
-        tokens_in=result.usage.input_tokens, tokens_out=result.usage.output_tokens,
-        cached_tokens=result.usage.cached_tokens, model_id=model.id)
+        decision_point_id=decision_point_id, content=content, structured=data,
+        tokens_in=usage.input_tokens, tokens_out=usage.output_tokens,
+        cached_tokens=usage.cached_tokens, model_id=model.id)
     await emit(mtg.run_id, "meeting_turn_started", mtg.node_id, {
         "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
         "speaker_id": speaker_id, "kind": turn_kind, "decision_point_id": decision_point_id,
@@ -403,12 +563,14 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
         "call": kind})
     await emit(mtg.run_id, "meeting_turn_finished", mtg.node_id, {
         "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
-        "kind": turn_kind, "tokens_in": result.usage.input_tokens,
-        "tokens_out": result.usage.output_tokens, "cached_tokens": result.usage.cached_tokens,
-        "summary": result.content[:200]})
+        "kind": turn_kind, "tokens_in": usage.input_tokens,
+        "tokens_out": usage.output_tokens, "cached_tokens": usage.cached_tokens,
+        "summary": content[:200]})
     await emit(mtg.run_id, "node_log", mtg.node_id,
-               {"level": "info", "message": f"【{speaker_name}】{result.content[:200]}"})
-    return {"turn_id": turn_id, "content": result.content, "data": data}
+               {"level": "info", "message": f"【{speaker_name}】{content[:200]}"})
+    return {"turn_id": turn_id, "content": content, "data": data, "truncated": truncated,
+            "stop_reason": stop_reason, "output_tokens": usage.output_tokens,
+            "continuations": continuations}
 
 
 async def reuse_or_speak(mtg: MeetingSession, key: str, *, require_data: bool = False,

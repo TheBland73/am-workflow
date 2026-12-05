@@ -6,6 +6,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -37,6 +38,8 @@ class Plan(Base):
     raw_output: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    # 图的编排口径：{"group_by": "type"|"section"}，画布「按类型/按章节」切换就写这里。
+    graph_json: Mapped[dict] = mapped_column(JSON, default=dict)
     # 画布坐标：{task_uid: {"x": float, "y": float}}，由前端拖拽后回写。
     layout_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -104,5 +107,7 @@ class PlanEdge(Base):
     kind: Mapped[str] = mapped_column(String(20), default="flow")
     label: Mapped[str] = mapped_column(String(40), default="")
     condition: Mapped[str] = mapped_column(String(200), default="")
+    # 编译托管的边：重编译时按新计划刷新/删除；用户手加的边 managed=False，永不动。
+    managed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

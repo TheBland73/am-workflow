@@ -18,6 +18,7 @@ from app.db.models import (
     Task,
     Workflow,
 )
+from app.engine.cost import per_node_usage
 from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.gates import gate_payload
 from app.engine.templates import (
@@ -166,4 +167,7 @@ def get_run(run_id: str) -> dict:
     snapshot["artifacts"] = list_artifacts(run_id)
     # 任务表同理：以 task.md 为真源，文档缺失/残缺时才用库行，响应结构不变。
     snapshot["tasks"] = list(doc_task_rows(run_id, db_tasks))
+    # 每节点成本（P1-4）：只新增 per_node，原有 tokens_* / total / budget 一个字段都不动；
+    # 它与上面的 tokens_in/tokens_out 同源，sum(per_node) 与 usage.used 精确相等。
+    snapshot["usage"]["per_node"] = per_node_usage(run_id)
     return snapshot

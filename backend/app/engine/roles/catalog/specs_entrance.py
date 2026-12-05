@@ -48,6 +48,7 @@ ENTRANCE_SPECS: tuple[RoleSpec, ...] = (
         criteria="trace",
         task_slots=(SLOT_TRACE,),
         mount_policy="strict",
+        task_scope="run",
         evidence=("spec_fingerprint", "broken_links", "declared_sections"),
         stage="entrance",
         description="开工前确认规格自洽：需求条目有验收标准、设计分节能对上需求、任务能对上分节；断链即阻断启动。",

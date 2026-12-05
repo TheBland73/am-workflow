@@ -10,6 +10,7 @@ from app.artifacts.store import (
 )
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Task
+from app.engine.cost import COST_SUMMARY_KIND, cost_summary
 from app.engine.doc_read import read_task_doc, role_of
 from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.doc_store import DocPatchError, SetStatus
@@ -41,12 +42,35 @@ def _artifact_body(run_id: str, kind: str) -> str:
     return body.strip()
 
 
-def _input_artifacts(run_id: str, kinds: list[str]) -> list[tuple[str, str]]:
+def _input_artifacts(run_id: str, kinds: list[str], *,
+                     inject: list[str] | None = None) -> list[tuple[str, str]]:
+    """按顺序取输入工件正文。
+
+    ``inject`` 是"有就注入"的附加工件（例如并行代理产出的 ``cost_summary``）：
+    存在且正文非空才追加，已经在 ``kinds`` 里的不重复，缺失**静默跳过**——
+    这类工件不属于必需输入，拿不到就由 prompt 写"未提供"，不把节点判失败。
+    """
     out: list[tuple[str, str]] = []
     for kind in kinds:
         body = _artifact_body(run_id, kind)
         if body:
             out.append((kind, body))
+    for kind in inject or []:
+        if any(name == kind for name, _body in out):
+            continue
+        body = _artifact_body(run_id, kind)
+        if not body and kind == COST_SUMMARY_KIND:
+            # 成本摘要（P1-4）不落工件：按需从 attempt / 确认点 / 干预记录里现算，
+            # 只读派生，拿不到就是空串（该段输入随之省略）。
+            body = cost_summary(run_id)
+        if body:
+            out.append((kind, body))
+    if not any(name == COST_SUMMARY_KIND for name, _body in out):
+        # 成本摘要（P1-4）不落工件：按需从 attempt / 确认点 / 干预记录里现算，
+        # 只读派生，拿不到就是空串（该段输入随之省略）。
+        summary = cost_summary(run_id)
+        if summary:
+            out.append((COST_SUMMARY_KIND, summary))
     return out
 
 

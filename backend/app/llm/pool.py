@@ -8,13 +8,27 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, ModelEntry, ProviderConfig
+from app.llm import health
 from app.llm.crypto import decrypt_key
 from app.llm.providers import ADAPTERS
 from app.llm.providers.base import ProtocolAdapter
 from app.llm.types import GenParams, Message, ProviderError
+
+# 本机地址：开发期塞进来的 Mock 供应商都长这样，它们的存在不该压过真实供应商。
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "0.0.0.0", "[::1]"}
+
+
+def is_loopback_base_url(base_url: str | None) -> bool:
+    """这个 base_url 是否指向本机（含 localhost）。解析失败按"不是本机"处理。"""
+    try:
+        host = (urlsplit((base_url or "").strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in _LOOPBACK_HOSTS
 
 
 @dataclass
@@ -104,13 +118,23 @@ class ModelPool:
     def role_model_candidates(self, role_key: str) -> list[ModelInfo]:
         """这个角色可用的模型，按优先级排好：显式绑定的在前，其后是启用的供应商下的启用模型。
 
+        排序键（从前到后）：
+        - 最近连不上的排最后：`llm.health` 里还有冷却期的供应商，压根没人应答，
+          再让它排第一只会把整场会议卡在同一个地址上；
+        - 显式绑定优先：用户在角色模板里点过名的模型先上；
+        - 本机地址靠后：开发期塞进来的 Mock 供应商（127.0.0.1）没有进程在跑时，
+          不该按 id 顺序抢走生产发言——这条正是「加了 key 却仍连不上」的成因；
+        - 最后才按 id 稳定排序。
+
         pick_role_model 取第一个；要在候选里另做选择的调用方（如裁决模型的异构优先）用它。
         """
+        bound_id: int | None = None
         candidates: list[int] = []
         with session_scope() as s:
             template = s.query(AgentTemplate).filter(AgentTemplate.role_key == role_key).first()
             if template and template.default_model_id:
-                candidates.append(template.default_model_id)
+                bound_id = template.default_model_id
+                candidates.append(bound_id)
             rows = (
                 s.query(ModelEntry.id)
                 .join(ProviderConfig, ProviderConfig.id == ModelEntry.provider_id)
@@ -125,7 +149,12 @@ class ModelPool:
                 models.append(self.load_model(model_id))
             except ProviderError:
                 continue
-        return models
+        return sorted(models, key=lambda model: (
+            health.is_down(model.provider.base_url if model.provider else None),
+            0 if model.id == bound_id else 1,
+            is_loopback_base_url(model.provider.base_url if model.provider else None),
+            model.id,
+        ))
 
     def pick_role_model(self, role_key: str) -> ModelInfo | None:
         candidates = self.role_model_candidates(role_key)

@@ -3,15 +3,45 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 
 from app.db.base import session_scope
 from app.db.models import Gate, Node, Run
-from app.engine import harness_adapter, judge
+from app.engine import changelog, harness_adapter, judge
 from app.engine.gates import GateError, gate_payload
 from app.engine.gates import decide_gate as _decide_gate
 
 from .base import _now
 from .runtime import emit
+
+
+def _normalize_reason(text: str | None) -> str:
+    """失败原因归一：所有空白（含全角空格）折成单个半角空格再比较。
+
+    同一条原因会以不同面貌落库：模板拼接的 ``补齐这些章节## 目标与成功标准`` 没有分隔符，
+    模型输出的换行/缩进/全角空格也各不相同。逐字比既会把同因漏判（于是又开一扇同款门），
+    也会把不同因误判成同因（于是判死）。
+    """
+    return " ".join(str(text or "").split())
+
+
+#: 「同因」扫描最多看多少扇带反馈的已决门。窗口只压带反馈的门：会议节点每个确认点都会
+#: 建门、feedback 为空，若先按"最近 5 扇"一刀切，真正的同因门会被它们挤出窗口，熔断于是
+#: 静默失效（review 节点本身就出现过 6 扇门）。
+_REPEAT_SCAN_LIMIT = 200
+
+
+def _decided_no_later_than(decided_at, since) -> bool:
+    """门是否在人要求重跑的那一刻（含同一秒）之前就已经裁决。
+
+    ``last_human_retry_at`` 是秒级字符串，``Gate.decided_at`` 带微秒：不截断的话同一次
+    approve 会"看起来"晚于它自己写下的时间戳，于是被当成人已处理过的证据——那正是
+    df1209a8dff3 里"点通过等于没点"的熔断路径。
+    """
+    if since is None or decided_at is None:
+        return False
+    naive = decided_at.replace(tzinfo=None) if decided_at.tzinfo else decided_at
+    return naive.replace(microsecond=0) <= since
 
 
 class GateMixin:
@@ -102,21 +132,57 @@ class GateMixin:
         return result["action"]
 
     def _escalation_repeated(self, node_id: int, message: str) -> bool:
-        """同一节点、同一条失败原因，人工已经处理过（同意/驳回）就说明再开同款门没用。"""
-        wanted = (message or "").strip()
+        """同一节点、同一条失败原因，人**在上一次要求重跑之后**已经把门处理过（同意/驳回）。
+
+        判死语义（与 ``failures._handle_failure`` 的顺序保持一致）：
+
+        - 重试预算还有 → 先带反馈重试，根本走不到这里；
+        - 预算用完 → 同因再次出现：如果人**在重跑之前**已经处理过同因门（同意或驳回），
+          说明再开一扇同款门也推进不了，判死，让人先去改配置/补组员；
+        - 人**上一次处理就是点「通过」**（node.config 记了 ``last_human_retry_at``）等于
+          "重新给一次机会"：该时刻（含同一秒）以前裁决的门全部作废，本次 approve 自己
+          也不算数（``decided_at`` 与时间戳同为秒级比较）。所以完整语义是：
+          人工 approve 之后，节点先拿到一整轮 ``max_attempts`` 的重试预算，同因失败一次
+          只够触发重试；预算再次耗尽后允许把这一步**再转一次人工**，而不是当场判死。
+          只有当人在预算耗尽后既不重跑也不放行（或旧数据里根本没有重试时间戳）时，
+          那扇已经处理过的同因门才会终止运行。
+
+        "同因"按空白归一后比较（见 :func:`_normalize_reason`）：换行、缩进、全角空格
+        不该把同一条原因当成两条。
+        """
+        wanted = _normalize_reason(message)
         if not wanted:
             return False
+        since = self._human_retry_since(node_id)
         with session_scope() as s:
             rows = (s.query(Gate)
-                    .filter(Gate.node_id == node_id, Gate.status != "open")
-                    .order_by(Gate.id.desc()).limit(5).all())
+                    .filter(Gate.node_id == node_id, Gate.status != "open",
+                            Gate.feedback.isnot(None))
+                    .order_by(Gate.id.desc()).limit(_REPEAT_SCAN_LIMIT).all())
             for row in rows:
-                if (row.feedback or "").strip() != wanted:
+                if _normalize_reason(row.feedback) != wanted:
+                    continue
+                # 人已经要求重跑：那一刻以前（含同一次升级门的 approve）的处理记录作废
+                if _decided_no_later_than(row.decided_at, since):
                     continue
                 action = str((row.decision_json or {}).get("action") or "")
                 if action in ("approve", "reject"):
                     return True
         return False
+
+    def _human_retry_since(self, node_id: int):
+        with session_scope() as s:
+            row = s.query(Node).filter(Node.id == node_id).first()
+            raw = str(((row.config_json if row else None) or {}).get("last_human_retry_at") or "")
+        if not raw:
+            return None
+        try:
+            stamp = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        # 存的是「UTC、秒级、带 +00:00」的字符串：统一去掉时区后与 decided_at 比较，
+        # 免得 naive/aware 相减报错（时间戳与门裁决的秒级对齐见 _decided_no_later_than）
+        return stamp.replace(tzinfo=None) if stamp.tzinfo else stamp
 
     async def _gate_to_human(self, run_id: str, node: dict, reason: str) -> str:
         """判不了就留给人：已有决定的不动，否则保证有一扇开着的门，原因写进 hint。"""
@@ -130,7 +196,17 @@ class GateMixin:
         self._update_node(node["id"], status="waiting_human", extra={"hint": reason})
         if not is_open:
             from app.engine.gates import request_gate
-            request_gate(run_id, node["id"])
+
+            # 判定失败转人工：门带上类型与载荷，前端按升级卡展示原因与目标。
+            request_gate(
+                run_id, node["id"], feedback=reason, kind="escalation",
+                payload={
+                    "title": f"{node['name']}：需要你决定",
+                    "description": reason,
+                    "feedback": reason,
+                    "targets": [node["node_key"]],
+                },
+            )
         with session_scope() as s:
             gate = (s.query(Gate)
                     .filter(Gate.node_id == node["id"], Gate.status == "open")
@@ -181,6 +257,20 @@ class GateMixin:
         if action == "reject" and result.get("reset_nodes"):
             await emit(result["run_id"], "nodes_reset", None,
                        {"nodes": result["reset_nodes"], "target": target_node})
+        # 门的决定是工作流里最需要留痕的一步：谁批的、驳了谁、驳完把哪几个节点打回。
+        changelog.note(
+            run_id=result["run_id"],
+            kind="gate",
+            action="approved" if action == "approve" else "rejected",
+            title=f"确认点 #{gate_id} 被{decided_by}判「{action}」",
+            ref=target_node or (f"gate:{gate_id}"),
+            detail=(
+                f"类型 {gate_kind or '—'}；"
+                + (f"驳回后重置 {len(result['reset_nodes'])} 个节点；" if result.get("reset_nodes") else "")
+                + ((feedback or "").strip()[:400] or "无附言")
+            ),
+            actor=decided_by,
+        )
         # 灰度为非 legacy 内核时，把门的决定回放给它（legacy 一次都不碰桥；桥出错只记 warning）。
         await harness_adapter.decide_gate(
             result["run_id"], gate_id=gate_id, action=action, feedback=feedback,
@@ -235,3 +325,4 @@ class GateMixin:
             if gate is None:
                 raise GateError("门不存在")
             return gate.run_id
+

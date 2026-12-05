@@ -18,7 +18,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import time
+from pathlib import Path
 
 import httpx
 
@@ -62,9 +64,10 @@ def snapshot(client: httpx.Client, run_id: str) -> dict:
     return resp.json()
 
 
-def create_run(client: httpx.Client, idea: str, full_history: bool = False) -> str:
+def create_run(client: httpx.Client, idea: str, full_history: bool = False,
+               template_key: str = "sdlc_v1") -> str:
     """建运行；只有要求时才带运行级配置，避免多发字段。"""
-    body: dict = {"idea": idea, "template_key": "sdlc_v1"}
+    body: dict = {"idea": idea, "template_key": template_key}
     if full_history:
         body["config"] = {"params": {"discussion": {"full_history": True}}}
     resp = client.post("/runs", json=body)
@@ -72,10 +75,58 @@ def create_run(client: httpx.Client, idea: str, full_history: bool = False) -> s
     return resp.json()["run"]["id"]
 
 
+def _runs_root() -> Path:
+    """运行工作区根目录：与后端同一口径（``AM_RUNS_DIR`` 优先，默认 ``<repo>/runs``）。"""
+    override = os.environ.get("AM_RUNS_DIR")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[2] / "runs"
+
+
+def seed_delivery_trio(run_id: str) -> None:
+    """给演示工作区补「交付三件套」，让发布打包节点能真的产出清单。
+
+    Mock 供应商的开发者只会写 ``<module>.py`` 与 ``test_<module>.py``，没有 README /
+    docs/INSTALL.md / 可执行入口；不补这三样，``release_package`` 会按设计硬失败
+    （那条失败路径由 ``tests/test_release_package.py`` 单独覆盖）。本函数只在显式传
+    ``--seed-trio`` 时执行，属于演示夹具，不改变产品行为。
+    """
+    workspace = _runs_root() / run_id / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "docs").mkdir(parents=True, exist_ok=True)
+    (workspace / "README.md").write_text(
+        "# AM-Workflow 演示程序\n\n"
+        "## 安装\n\n```\npython -m pip install -e .\n```\n\n"
+        "## 运行\n\n```\npython .\n```\n\n"
+        "## 参数\n\n无。\n\n"
+        "## 退出码\n\n0 成功；1 输入非法。\n",
+        encoding="utf-8",
+    )
+    (workspace / "docs" / "INSTALL.md").write_text(
+        "# 安装说明\n\n1. Python 3.13+\n2. `python -m pip install -e .`\n"
+        "3. `python .` 启动，`Ctrl+C` 退出。\n",
+        encoding="utf-8",
+    )
+    (workspace / "__main__.py").write_text(
+        '"""演示入口：``python .`` 可直接跑。"""\n\n'
+        "def main() -> int:\n"
+        '    print("AM-Workflow demo ok")\n'
+        "    return 0\n\n\n"
+        'if __name__ == "__main__":\n'
+        "    raise SystemExit(main())\n",
+        encoding="utf-8",
+    )
+    print(f"[seed] 已补交付三件套到 {workspace}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8099/api")
     parser.add_argument("--idea", default=DEFAULT_IDEA)
+    parser.add_argument("--template", default="sdlc_v1",
+                        help="工作流模板 key；发布演示用 sdlc_v1_release")
+    parser.add_argument("--seed-trio", action="store_true",
+                        help="建运行后立刻给工作区补 README/docs/INSTALL.md/__main__.py（发布演示用）")
     parser.add_argument("--auto", action="store_true", help="自动批准所有门（Mock 演示用）")
     parser.add_argument("--demo-reject", action="store_true",
                         help="在需求门演示一次驳回 + 反馈 + 重跑")
@@ -181,8 +232,11 @@ def main() -> None:
 
     with httpx.Client(base_url=args.base, timeout=60.0) as client:
         ensure_provider(client)
-        run_id = create_run(client, args.idea, full_history=args.full_history)
-        print(f"[run] {run_id} 已创建，idea 已落盘")
+        run_id = create_run(client, args.idea, full_history=args.full_history,
+                            template_key=args.template)
+        print(f"[run] {run_id} 已创建，idea 已落盘（template={args.template}）")
+        if args.seed_trio:
+            seed_delivery_trio(run_id)
 
         rejected = False
         deadline = time.time() + args.timeout

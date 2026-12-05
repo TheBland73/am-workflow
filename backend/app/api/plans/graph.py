@@ -39,6 +39,8 @@ class PlanEdgeCreate(BaseModel):
 class PlanCompileBody(BaseModel):
     force: bool = False
     layout: bool = True
+    # 开发节点的切分口径：type = 一个「开发」节点挂全部任务；section = 每个设计章节一个开发节点
+    group_by: str | None = None
 
 
 def _edge_dict(edge: PlanEdge) -> dict:
@@ -84,11 +86,15 @@ def _ensure_compilable(s: Session, plan: Plan) -> None:
 
 
 def _graph_error(exc: ValueError) -> HTTPException:
+    # 编译期的「口径不认识」要能让前端区分出来：重试同样参数没意义，得换口径。
+    code = getattr(exc, "code", "") or "graph_invalid"
+    if code != "invalid_group_by":
+        code = "graph_invalid"
     return _error(
         400,
-        "graph_invalid",
+        code,
         str(exc),
-        "Fix the offending edge and try again.",
+        "Pick group_by=type or section, or fix the offending edge and try again.",
     )
 
 
@@ -201,7 +207,11 @@ def delete_plan_edge(
 
 @router.post("/plans/{plan_id}/compile")
 def compile_plan_graph(plan_id: str, payload: PlanCompileBody | None = None) -> dict:
-    """把设计章节编译成并行图：扇出 → 汇合 → 判定 → 人审 → 结束。"""
+    """按节点类型编译成唯一形状：开发 =并行=> 校验 =校验=> 复核 =裁决=> 验收门 =通过=> 结束。
+
+    校验节点驳回打回验收门，验收门驳回打回校验；``group_by="section"`` 时按设计章节
+    拆成多个开发节点，默认 ``type`` 让整张图只有一个「开发」节点。
+    """
     body = payload or PlanCompileBody()
     with session_scope() as s:
         plan = s.get(Plan, plan_id)
@@ -210,7 +220,11 @@ def compile_plan_graph(plan_id: str, payload: PlanCompileBody | None = None) -> 
         _ensure_compilable(s, plan)
         try:
             return plan_compile.compile_plan(
-                s, plan, force=body.force, layout=body.layout
+                s,
+                plan,
+                force=body.force,
+                layout=body.layout,
+                group_by=body.group_by,
             )
         except ValueError as exc:
             raise _graph_error(exc) from exc

@@ -325,10 +325,11 @@ async def test_runtime_strict_mount_blocks_before_handler(monkeypatch):
         return RoleResult(summary="不该跑到这里")
 
     _patch_registry(monkeypatch, "pass", fake)
-    # 找一个 strict 且带必需槽的角色
+    # 找一个 strict、带必需槽、且任务来自挂载的角色（task_scope="run" 的判定角色不做槽校验）
     spec = next(
         s for s in role_catalog.ROLE_SPECS
-        if s.mount_policy == "strict" and any(slot.required for slot in s.task_slots)
+        if s.mount_policy == "strict" and s.task_scope == "mounted"
+        and any(slot.required for slot in s.task_slots)
     )
     ctx = _ctx(run_id=run_id, node_id=node_id, config={"role_key": spec.role_key})
     with pytest.raises(NodeFailure):
@@ -468,6 +469,44 @@ def _plan() -> tuple[str, str]:
             )
         s.flush()
         return plan_id, node.node_uid
+
+
+def test_judge_roles_read_the_whole_run_instead_of_their_own_mount():
+    """判定角色看整轮任务：它们的 handler 本来就说"没挂任务就看整轮"，不该被槽校验拦死。
+
+    组会流水线里的 trace_check 没有可挂的任务（任务是 dev 产出、node_key 是 dev），
+    旧行为据此判「必需槽为空」并直接把整轮运行打成 failed。
+    """
+    for key in ("traceability_check", "spec_integrity_guard"):
+        assert role_catalog.ROLES[key].task_scope == "run", key
+    assert role_catalog.ROLES["requirement_writer"].task_scope == "mounted"
+
+    run_id, node_id = _make_run()
+    ctx = _ctx(run_id=run_id, node_id=node_id, config={"role_key": "traceability_check"})
+    rows = [{"task_uid": "T1", "node_key": "dev", "role_key": "dev"}]
+    rc = mounts.build_context(ctx, role_catalog.ROLES["traceability_check"], tasks=rows)
+
+    assert [task["task_uid"] for task in rc.tasks] == ["T1"]
+    assert rc.mount_issues == [] and rc.slots == {}
+
+
+def test_run_scope_roles_read_every_task_of_the_run(monkeypatch):
+    """不传任务时，run 作用域的角色自己去取整轮任务，不再按 node_key 过滤。"""
+    run_id, node_id = _make_run()
+    asked: list[str] = []
+
+    def fake_rows(rid: str) -> list[dict]:
+        asked.append(rid)
+        return [{"task_uid": "T7", "node_key": "dev"}]
+
+    monkeypatch.setattr(mounts, "run_tasks", fake_rows)
+    ctx = _ctx(run_id=run_id, node_id=node_id, config={"role_key": "traceability_check"})
+
+    rc = mounts.build_context(ctx, role_catalog.ROLES["traceability_check"])
+
+    assert asked == [run_id]
+    assert [task["task_uid"] for task in rc.tasks] == ["T7"]
+    assert rc.mount_issues == []
 
 
 def test_plan_node_role_can_be_overridden_and_cleared():

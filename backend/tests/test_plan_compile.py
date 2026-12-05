@@ -1,4 +1,4 @@
-"""编排图编译（ORCH-02）：扇出/汇合/回退形状、幂等、坐标稳定、守卫与状态边界。"""
+"""编排图编译（ORCH-02）：按类型成图、按章节拆分、幂等、坐标稳定、守卫与状态边界。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -27,7 +27,7 @@ def make_plan(client: TestClient, name: str = "图编译样例") -> str:
 
 
 def seed_tasks(plan_id: str) -> None:
-    """三个章节、三条任务，正好对应三条车道。"""
+    """三个章节、三条任务：默认压成一个「开发」节点，按章节拆就是三个。"""
     from app.engine.planner import extract_sections, normalize_node_key
 
     sections = extract_sections(DESIGN)
@@ -73,68 +73,120 @@ def positions(client: TestClient, plan_id: str) -> dict[str, tuple[float, float]
     return {item["node_uid"]: (item["x"], item["y"]) for item in nodes_of(client, plan_id)}
 
 
-def test_compile_builds_parallel_graph_with_join_and_rework() -> None:
+def by_type(client: TestClient, plan_id: str) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for item in nodes_of(client, plan_id):
+        grouped.setdefault(item["type_key"], []).append(item)
+    return grouped
+
+
+def test_compile_builds_one_node_per_type() -> None:
     with TestClient(app) as client:
-        plan_id = make_plan(client, "并行图形状")
+        plan_id = make_plan(client, "按类型成图")
         seed_tasks(plan_id)
 
         compiled = client.post(f"/api/plans/{plan_id}/compile", json={})
         assert compiled.status_code == 200, compiled.text
         result = compiled.json()
         assert result["plan_id"] == plan_id
+        assert result["group_by"] == "type"
+        # 全部任务压在一个「开发」节点下：节点不再按模块划分膨胀
+        assert result["nodes"] == 6
+        assert result["edges"] == 7
 
-        nodes = nodes_of(client, plan_id)
-        lanes = [item for item in nodes if item["type_key"] == "exec.dev"]
-        qa_gates = [item for item in nodes if item["type_key"] == "judge.sqa"]
-        assert len(lanes) >= 2, "三条任务应该编译出至少两条车道，不能被串成一条线"
-        assert len(qa_gates) == len(lanes), "每条车道要有自己的 QA 门（异构模型防御的落点）"
-        lane_uids = {item["node_uid"] for item in lanes}
-        qa_uids = {item["node_uid"] for item in qa_gates}
-        # 5 个骨架节点 + 每车道 车道节点 + QA 门
-        assert result["nodes"] == 5 + 2 * len(lanes)
+        grouped = by_type(client, plan_id)
+        assert [item["name"] for item in grouped["exec.dev"]] == ["开发"]
+        assert [item["name"] for item in grouped["judge.sqa"]] == ["校验"]
+        assert [item["name"] for item in grouped["judge.senior"]] == ["复核"]
+        assert [item["name"] for item in grouped["human.gate"]] == ["验收门"]
+        assert [item["name"] for item in grouped["entry.start"]] == ["开始"]
+        assert [item["name"] for item in grouped["entry.end"]] == ["结束"]
+        # 每条节点都从节点类型来：类型没了才轮得到名字
+        assert set(grouped) == {
+            "entry.start",
+            "exec.dev",
+            "judge.sqa",
+            "judge.senior",
+            "human.gate",
+            "entry.end",
+        }
+
+        dev = grouped["exec.dev"][0]["node_uid"]
+        qa = grouped["judge.sqa"][0]["node_uid"]
+        guard = grouped["judge.senior"][0]["node_uid"]
+        gate = grouped["human.gate"][0]["node_uid"]
+        start = grouped["entry.start"][0]["node_uid"]
+        end = grouped["entry.end"][0]["node_uid"]
 
         edges = edges_of(client, plan_id)
-        expected_kinds = {
-            "parallel": len(lanes),
-            "flow": len(lanes) + 2,
-            "join": len(lanes),
-            "approve": 1,
-            "rework": 2 * len(lanes),
-            "reject": 1,
-        }
-        assert result["edges"] == sum(expected_kinds.values())
+        assert [
+            (edge["from_node"], edge["to_node"], edge["kind"], edge["label"], edge["condition"])
+            for edge in edges
+        ] == [
+            (start, dev, "parallel", "并行", ""),
+            (dev, qa, "flow", "交付", ""),
+            (qa, guard, "flow", "校验", ""),
+            (guard, gate, "flow", "裁决", ""),
+            (gate, end, "approve", "通过", "gate == approved"),
+            (gate, qa, "reject", "驳回", "gate == rejected"),
+            (qa, dev, "rework", "返工", "verdict == block"),
+        ]
+        # 旧的 join 汇合边与第二套（判定 → 每条车道）回退边都不再生成
+        assert result["kinds"]["join"] == 0
+        assert result["kinds"]["rework"] == 1
 
-        parallel = [edge for edge in edges if edge["kind"] == "parallel"]
-        assert len(parallel) >= 2
-        assert {edge["to_node"] for edge in parallel} == lane_uids
-        assert all(edge["label"] == "FAN-OUT" for edge in parallel)
-
-        joins = [edge for edge in edges if edge["kind"] == "join"]
-        assert {edge["from_node"] for edge in joins} == qa_uids
-        assert len(joins) == len(lanes)
-
-        # 返工有两条来源：车道 QA 打回自己那条车道，交叉判定打回所有车道
-        rework = [edge for edge in edges if edge["kind"] == "rework"]
-        assert {edge["to_node"] for edge in rework} == lane_uids
-        assert len(rework) == 2 * len(lanes)
-        assert {edge["condition"] for edge in rework} == {"verdict == block"}
-
-        approve = [edge for edge in edges if edge["kind"] == "approve"]
-        assert [edge["condition"] for edge in approve] == ["gate == approved"]
-        reject = [edge for edge in edges if edge["kind"] == "reject"]
-        assert len(reject) == 1
-        assert reject[0]["condition"] == "gate == rejected"
-
-        # 列 = 拓扑深度：Start 0、车道 1、QA 2、Merge 3、判定 4、人审 5、End 6
+        # 列 = 阶段：开始 0、开发 1、校验 2、复核 3、验收门 4、结束 5
         layout = positions(client, plan_id)
-        assert layout[approve[0]["from_node"]][0] == 1100.0
-        assert layout[approve[0]["to_node"]][0] == 1320.0
+        assert [layout[uid][0] for uid in (start, dev, qa, guard, gate, end)] == [
+            0.0,
+            220.0,
+            440.0,
+            660.0,
+            880.0,
+            1100.0,
+        ]
+        assert all(layout[uid][1] == 0.0 for uid in (start, dev, qa, guard, gate, end))
 
         counts: dict[str, int] = {}
         for edge in edges:
             counts[edge["kind"]] = counts.get(edge["kind"], 0) + 1
         assert {kind: value for kind, value in result["kinds"].items() if value} == counts
         assert result["edges"] == len(edges)
+
+
+def test_compile_group_by_section_splits_dev_nodes() -> None:
+    with TestClient(app) as client:
+        plan_id = make_plan(client, "按章节拆分")
+        seed_tasks(plan_id)
+
+        compiled = client.post(f"/api/plans/{plan_id}/compile", json={"group_by": "section"})
+        assert compiled.status_code == 200, compiled.text
+        result = compiled.json()
+        assert result["group_by"] == "section"
+
+        devs = [item["name"] for item in by_type(client, plan_id)["exec.dev"]]
+        assert len(devs) == 3
+        assert all(name.startswith("开发 · ") for name in devs)
+        # 3 个开发节点 → 3 * 3 + 4 = 13 条边
+        assert result["edges"] == 13
+        assert result["kinds"]["parallel"] == 3
+        assert result["kinds"]["flow"] == 5
+        assert result["kinds"]["rework"] == 3
+        assert result["kinds"]["join"] == 0
+
+        # 口径记在计划上：下次不带参数编译仍按章节
+        again = client.post(f"/api/plans/{plan_id}/compile", json={"force": True})
+        assert again.status_code == 200, again.text
+        assert again.json()["group_by"] == "section"
+        assert again.json()["nodes"] == result["nodes"]
+
+
+def test_compile_rejects_unknown_group_by() -> None:
+    with TestClient(app) as client:
+        plan_id = make_plan(client, "非法口径")
+        rejected = client.post(f"/api/plans/{plan_id}/compile", json={"group_by": "module"})
+        assert rejected.status_code == 400, rejected.text
+        assert rejected.json()["detail"]["code"] == "invalid_group_by"
 
 
 def test_compile_is_idempotent_and_keeps_layout_stable() -> None:
@@ -148,10 +200,12 @@ def test_compile_is_idempotent_and_keeps_layout_stable() -> None:
         assert before, "编译后节点必须带坐标"
         assert all(x is not None and y is not None for x, y in before.values())
         assert before["N1"] == (0.0, 0.0)
-        assert [before[uid] for uid in ("N2", "N3", "N4")] == [
+        assert [before[uid] for uid in ("N2", "N3", "N4", "N5", "N6")] == [
             (220.0, 0.0),
-            (220.0, 96.0),
-            (220.0, 192.0),
+            (440.0, 0.0),
+            (660.0, 0.0),
+            (880.0, 0.0),
+            (1100.0, 0.0),
         ]
 
         second = client.post(f"/api/plans/{plan_id}/compile", json={"force": True})
@@ -167,6 +221,25 @@ def test_compile_is_idempotent_and_keeps_layout_stable() -> None:
             )
 
 
+def test_compile_retires_hand_added_duplicate_stage_nodes() -> None:
+    """手工加过第二个 QA 门或旧 Merge：force 编译时退休没挂任务的，任务不丢。"""
+    with TestClient(app) as client:
+        plan_id = make_plan(client, "退休旧节点")
+        seed_tasks(plan_id)
+        assert client.post(f"/api/plans/{plan_id}/compile", json={}).status_code == 200
+
+        extra = client.post(
+            f"/api/plans/{plan_id}/nodes",
+            json={"name": "Merge", "type_key": "control.merger"},
+        )
+        assert extra.status_code == 201, extra.text
+        extra_uid = extra.json()["node_uid"]
+
+        recompiled = client.post(f"/api/plans/{plan_id}/compile", json={"force": True})
+        assert recompiled.status_code == 200, recompiled.text
+        assert extra_uid not in {item["node_uid"] for item in nodes_of(client, plan_id)}
+
+
 def test_compile_never_overwrites_dragged_position() -> None:
     with TestClient(app) as client:
         plan_id = make_plan(client, "拖动过的坐标")
@@ -175,7 +248,7 @@ def test_compile_never_overwrites_dragged_position() -> None:
 
         lane = client.post(
             f"/api/plans/{plan_id}/nodes",
-            json={"name": "实现车道", "type_key": "exec.dev", "role_key": "dev", "x": 777.0, "y": 555.0},
+            json={"name": "自建开发节点", "type_key": "exec.dev", "role_key": "dev", "x": 777.0, "y": 555.0},
         )
         assert lane.status_code == 201, lane.text
         lane_uid = lane.json()["node_uid"]
@@ -193,9 +266,8 @@ def test_manual_edge_crud_and_guards() -> None:
         edges = edges_of(client, plan_id)
         start = next(edge["from_node"] for edge in edges if edge["kind"] == "parallel")
         lane = next(edge["to_node"] for edge in edges if edge["kind"] == "parallel")
-        merge = next(edge["to_node"] for edge in edges if edge["kind"] == "join")
+        guard = next(edge["from_node"] for edge in edges if edge["kind"] == "reject")
         gate = next(edge["from_node"] for edge in edges if edge["kind"] == "approve")
-        judge = next(edge["from_node"] for edge in edges if edge["kind"] == "reject")
 
         unknown_kind = client.post(
             f"/api/plans/{plan_id}/edges",
@@ -257,12 +329,12 @@ def test_manual_edge_crud_and_guards() -> None:
 
         added = client.post(
             f"/api/plans/{plan_id}/edges",
-            json={"from_node": lane, "to_node": judge, "kind": "flow", "label": "FAST"},
+            json={"from_node": lane, "to_node": guard, "kind": "flow", "label": "FAST"},
         )
         assert added.status_code == 201, added.text
         assert added.json() == {
             "from_node": lane,
-            "to_node": judge,
+            "to_node": guard,
             "kind": "flow",
             "label": "FAST",
             "condition": "",
@@ -272,16 +344,15 @@ def test_manual_edge_crud_and_guards() -> None:
 
         removed = client.delete(
             f"/api/plans/{plan_id}/edges",
-            params={"from": lane, "to": judge, "kind": "flow"},
+            params={"from": lane, "to": guard, "kind": "flow"},
         )
         assert removed.status_code == 200, removed.text
         assert removed.json() == {"removed": 1}
         assert len(edges_of(client, plan_id)) == len(edges)
-        assert merge in {item["node_uid"] for item in nodes_of(client, plan_id)}
 
 
-def test_compile_on_plan_without_tasks_builds_skeleton() -> None:
-    """还没生成任务的草稿也要有一张能看的图：只有骨架，没有扇出。"""
+def test_compile_on_plan_without_tasks_builds_type_skeleton() -> None:
+    """还没生成任务的草稿也要有一张能看的图：每种类型一个节点，链路照样通。"""
     with TestClient(app) as client:
         plan_id = make_plan(client, "空计划骨架")
         assert edges_of(client, plan_id) == []
@@ -289,14 +360,17 @@ def test_compile_on_plan_without_tasks_builds_skeleton() -> None:
         compiled = client.post(f"/api/plans/{plan_id}/compile", json={"force": True})
         assert compiled.status_code == 200, compiled.text
         body = compiled.json()
-        assert body["nodes"] == 5
-        assert body["edges"] == 4
-        assert body["kinds"]["parallel"] == 0
+        assert body["nodes"] == 6
+        assert body["edges"] == 7
+        assert body["kinds"]["parallel"] == 1
         assert body["kinds"]["approve"] == 1
         assert body["kinds"]["reject"] == 1
+        assert [item["name"] for item in by_type(client, plan_id)["exec.dev"]] == ["开发"]
+        # 编译出来的边是托管的：删掉后下一次编译会补回来
         assert client.delete(
             f"/api/plans/{plan_id}/edges", params={"from": "N1", "to": "N2"}
-        ).json() == {"removed": 0}
+        ).json() == {"removed": 1}
+        assert client.post(f"/api/plans/{plan_id}/compile", json={}).json()["edges"] == 7
 
 
 def test_committed_plan_cannot_compile_or_edit_edges() -> None:

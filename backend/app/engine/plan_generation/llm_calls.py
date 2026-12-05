@@ -8,6 +8,7 @@ from app.db.base import session_scope
 from app.db.models import Plan
 from app.engine.plan_bus import plan_bus
 from app.llm.pool import pool
+from app.llm.stop import LENGTH_STOPS, is_length_stop
 from app.llm.types import GenParams, Message, ProviderError
 
 from .errors import _AbortedError
@@ -39,15 +40,10 @@ class _CallResult:
         return _is_length_stop(self.finish_reason)
 
 
-# 三家协议对「输出被拦腰截断」的说法不一样：OpenAI 说 length、Anthropic 说 max_tokens、
-# Gemini 说 MAX_TOKENS，还有的网关写 token_limit / max_output_tokens。
-# 只认 "length" 会让非 OpenAI 供应商的截断完全不可见，续写一次都不会触发。
-_LENGTH_STOPS = {"length", "max_tokens", "max_output_tokens", "token_limit",
-                 "model_length", "max_content"}
-
-
-def _is_length_stop(reason: str) -> bool:
-    return str(reason or "").strip().lower().replace("-", "_") in _LENGTH_STOPS
+# 旧名保留：包门面（plan_generation/__init__）与既有测试仍按这两个名字再导出，
+# 判定本身已经挪到 app.llm.stop —— 会议发言要复用同一份，不能再各留一份集合。
+_LENGTH_STOPS = LENGTH_STOPS
+_is_length_stop = is_length_stop
 
 
 def _estimate_input_tokens(messages: list[Message]) -> int:

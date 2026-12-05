@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+
 from app.db.base import session_scope
 from app.db.models import (
     MEETING_ABANDONED,
@@ -125,6 +127,32 @@ def _enter(ctx: NodeContext, protocol: str) -> tuple[int, str]:
     return new()
 
 
+async def _note_failure(mtg: MeetingSession, message: str) -> None:
+    """节点失败时把原因落进会议现场：一条可见的错误发言 + state_json["last_error"]。
+
+    不落的话，失败只体现在引擎的节点状态上，会议页里既看不到原因也看不到是谁失败，
+    人只能去翻日志、节点还会被自动重试到转人工。发言沿用 calls 里既有的 error 约定
+    （kind="error" 的发言 + meeting_error 事件），同一原因的连续重试由它去重。
+    """
+    from app.meeting.calls import _record_error_turn
+
+    text = (message or "").strip() or "会议节点失败"
+    with contextlib.suppress(Exception):     # 记录失败不该盖住原本的失败原因
+        await _record_error_turn(mtg, "系统", kind="error", model=None,
+                                 error=RuntimeError(text))
+    store.update_meeting(mtg.meeting_id, state_json={
+        **store.get_state(mtg.meeting_id),
+        "last_error": {"message": text[:2000], "round": mtg.round_no()}})
+
+
+def _clear_failure(meeting_id: int) -> None:
+    """会议这次走通了：把上一次失败的原因从可见状态里清掉，其余状态原样保留。"""
+    state = store.get_state(meeting_id)
+    if "last_error" in state:
+        store.update_meeting(meeting_id, state_json={
+            key: value for key, value in state.items() if key != "last_error"})
+
+
 async def run_meeting(ctx: NodeContext) -> dict:
     """MEETING 节点的执行入口。不改节点的最终状态，交给编排器。"""
     protocol = get_protocol((ctx.config or {}).get("protocol"))
@@ -146,11 +174,21 @@ async def run_meeting(ctx: NodeContext) -> dict:
         result = await protocol.run(mtg)
     except CallOutputError as exc:
         # 结构化输出不合格：按普通节点失败处理，编排器会带反馈重试；重入时从当前步骤续开
-        raise NodeFailureError(f"模型输出不符合要求：{exc}") from exc
+        message = f"模型输出不符合要求：{exc}"
+        await _note_failure(mtg, message)
+        raise NodeFailureError(message) from exc
+    except NodeFailureError as exc:
+        # 协议的失败原因同样要落到会议现场，否则页面上只剩一个失败的节点
+        await _note_failure(mtg, str(exc))
+        raise
     if result.action == "reroute" and not result.reroute:
+        await _note_failure(mtg, "协议要求回流但没有给出回流指令")
         raise NodeFailureError("协议要求回流但没有给出回流指令", fatal=True)
     if result.action not in ("suspend", "reroute", "done"):
-        raise NodeFailureError(f"协议返回了未知动作：{result.action}", fatal=True)
+        message = f"协议返回了未知动作：{result.action}"
+        await _note_failure(mtg, message)
+        raise NodeFailureError(message, fatal=True)
+    _clear_failure(meeting_id)
     if result.action == "suspend":
         return {"suspended": True, "meeting_id": meeting_id, "checkpoint": result.checkpoint,
                 "summary": result.summary}
