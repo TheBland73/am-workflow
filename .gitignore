@@ -61,3 +61,8 @@ structure-audit.json
 _bak/
 .mypy_cache/
 .import_linter_cache/
+
+# 本地验收截图与散落依赖目录（不入库）
+_diag/
+/node_modules/
+pomodoro/
