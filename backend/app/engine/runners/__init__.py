@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from app.engine.agent_loop import run_agent as run_agent
+from app.engine.agent_engine import run_agent as run_agent  # P1-5：AGENT_ENGINE 选路
 from app.llm.pool import pool as pool
 
 from .base import (

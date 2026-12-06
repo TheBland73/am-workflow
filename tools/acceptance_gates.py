@@ -65,6 +65,14 @@ def gates() -> list[dict]:
          "cmd": [PY, "tools/authority_check.py", "--strict"]},
         {"name": "structure_audit", "level": "fast", "cwd": ROOT, "timeout": 300,
          "cmd": [PY, "tools/structure_audit.py", "--strict"]},
+        # 加法守卫：新增一处 open(...,"w") / write_bytes / shutil.copy2 即失败（ADR-0008）。
+        {"name": "write_point_guard", "level": "fast", "cwd": ROOT, "timeout": 180,
+         "cmd": [PY, "tools/write_point_guard.py", "--strict"]},
+        # 状态契约静态校验（P0-3 S4，ADR-0009 §5）：覆盖率只许升，现为 65/72。
+        # 模板里还没有条件边，`E-ROUTE-NOT-EXPORTED` 的 23 条 error 是红线 3 的
+        # 待办，不拦门；天花板（`--strict`）等 S5 补齐声明、P1-3 把分支挂到图上再开。
+        {"name": "state_contract", "level": "fast", "cwd": ROOT, "timeout": 180,
+         "cmd": [PY, "tools/state_contract_check.py", "--min-coverage", "65"]},
         {"name": "drift_audit", "level": "fast", "cwd": ROOT, "timeout": 300,
          "cmd": [PY, "tools/drift_audit.py"]},
         {"name": "import_direction", "level": "fast", "cwd": ROOT, "timeout": 300,

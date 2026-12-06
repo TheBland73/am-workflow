@@ -66,3 +66,19 @@ def _no_orchestrator_recovery(monkeypatch) -> None:
         return None
 
     monkeypatch.setattr(orchestrator, "recover", no_recover)
+
+
+@pytest.fixture(autouse=True)
+def _offline_harness_provider(monkeypatch) -> None:
+    """门 A 必须离线可跑：外部 agent 的执行者缺省是 Pi，测试里换成确定性替身。
+
+    P1-5 第 4b 起 ``AGENT_ENGINE`` 缺省是 ``external``，agent 节点会真的去起子进程。
+    测试环境没有登录过的 Pi，也不能依赖本机装了什么，所以统一钉 ``mock``；
+    想验证 Pi 自己的行为，用 ``packages/py/harness`` 下的 provider 用例或显式覆盖这个环境变量。
+    """
+    monkeypatch.setenv("HARNESS_PROVIDER", "mock")
+    # 外部 provider 的原始日志默认落在临时目录；测试里再收窄到本进程的临时根，
+    # 否则会用 cwd 兜底、在 backend/ 下攒出一堆 am-harness/*.ndjson。
+    logs = _TMP / "harness-logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("AM_HARNESS_LOG_DIR", str(logs))

@@ -138,7 +138,7 @@ def test_run_attempt_dispatches_reroute(monkeypatch) -> None:
     async def fake_handle(run_id_: str, node: dict, instruction: dict) -> None:
         captured.update(instruction)
 
-    monkeypatch.setattr("app.engine.orchestrator.execute_node", fake_execute)
+    monkeypatch.setattr("app.engine.runners.execute_node", fake_execute)
     monkeypatch.setattr(orchestrator, "_handle_reroute", fake_handle)
     asyncio.run(orchestrator._run_attempt(run_id, _self_node(orchestrator, run_id)))
     assert captured["targets"] == ["target"]

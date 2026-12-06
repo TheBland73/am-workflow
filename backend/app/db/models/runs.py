@@ -135,6 +135,8 @@ class Artifact(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by_node: Mapped[str | None] = mapped_column(String(80), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active")
+    #: 正文的完整 sha256（P0-2 / ADR-0008）；老行为 NULL，读取处按「未校验」处理。
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.base import session_scope
@@ -13,6 +12,7 @@ from app.db.models import (
     PlanEdge,
 )
 from app.engine import plan_compile
+from app.graph import document as graph_doc
 
 from .common import (
     _error,
@@ -142,15 +142,15 @@ def create_plan_edge(plan_id: str, payload: PlanEdgeCreate) -> dict:
                 400, exc.code, str(exc), "Check the node ids and the edge kind."
             ) from exc
 
-        existing = (
-            s.query(PlanEdge)
-            .filter(
-                PlanEdge.plan_id == plan_id,
-                PlanEdge.from_node == payload.from_node,
-                PlanEdge.to_node == payload.to_node,
-                PlanEdge.kind == kind,
-            )
-            .first()
+        existing = next(
+            (
+                edge
+                for edge in graph_doc.load_document(s, plan)["edges"]
+                if edge["from"] == payload.from_node
+                and edge["to"] == payload.to_node
+                and edge["kind"] == kind
+            ),
+            None,
         )
         if existing is not None:
             raise _error(
@@ -159,24 +159,36 @@ def create_plan_edge(plan_id: str, payload: PlanEdgeCreate) -> dict:
                 "This edge already exists",
                 "Patch the existing edge instead of adding a duplicate.",
             )
-        order_index = (
-            s.query(func.max(PlanEdge.order_index))
-            .filter(PlanEdge.plan_id == plan_id)
-            .scalar()
-        )
-        edge = PlanEdge(
-            plan_id=plan_id,
-            from_node=payload.from_node,
-            to_node=payload.to_node,
-            kind=kind,
-            label=(payload.label or "").strip(),
-            condition=(payload.condition or "").strip(),
-            order_index=(order_index or 0) + 1,
-        )
-        s.add(edge)
-        s.flush()
+
+        def change(document: dict) -> None:
+            order_index = max(
+                (int(edge["order_index"]) for edge in document["edges"]), default=0
+            )
+            document["edges"].append(
+                {
+                    "from": payload.from_node,
+                    "to": payload.to_node,
+                    "kind": kind,
+                    "label": (payload.label or "").strip(),
+                    "condition": (payload.condition or "").strip(),
+                    "managed": False,
+                    "order_index": order_index + 1,
+                }
+            )
+
+        graph_doc.mutate_document(s, plan, change)
         plan.status = "editing"
-        return _edge_dict(edge)
+        row = (
+            s.query(PlanEdge)
+            .filter(
+                PlanEdge.plan_id == plan_id,
+                PlanEdge.from_node == payload.from_node,
+                PlanEdge.to_node == payload.to_node,
+                PlanEdge.kind == kind,
+            )
+            .one()
+        )
+        return _edge_dict(row)
 
 
 @router.delete("/plans/{plan_id}/edges")
@@ -192,14 +204,21 @@ def delete_plan_edge(
         if plan is None:
             raise _error(404, "plan_not_found", "Plan not found")
         _ensure_graph_editable(s, plan)
-        query = s.query(PlanEdge).filter(
-            PlanEdge.plan_id == plan_id,
-            PlanEdge.from_node == from_,
-            PlanEdge.to_node == to,
-        )
-        if kind:
-            query = query.filter(PlanEdge.kind == kind)
-        removed = query.delete(synchronize_session=False)
+
+        def change(document: dict) -> None:
+            document["edges"] = [
+                edge
+                for edge in document["edges"]
+                if not (
+                    edge["from"] == from_
+                    and edge["to"] == to
+                    and (not kind or edge["kind"] == kind)
+                )
+            ]
+
+        before = len(graph_doc.load_document(s, plan)["edges"])
+        graph_doc.mutate_document(s, plan, change)
+        removed = before - len(graph_doc.load_document(s, plan)["edges"])
         s.flush()
         plan.status = "editing"
         return {"removed": removed}

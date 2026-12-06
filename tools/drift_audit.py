@@ -61,17 +61,28 @@ INDICATORS: list[dict] = [
         "note": "P0-1 后应无引用",
     },
     {
+        "key": "agent_loop_lines",
+        "kind": "reduce",
+        "title": "自研 agent 栈行数（agent_loop + toolkit + llm/providers）",
+        "measure": ("dirs", [
+            "backend/app/engine/agent_loop.py",
+            "backend/app/toolkit",
+            "backend/app/llm/providers",
+        ]),
+        "note": "P1-5 换外部 harness 后只降不升；不许搬进 packages/py/harness 当「归位」",
+    },
+    {
         "key": "declared_writes",
         "kind": "raise",
         "title": "节点状态契约：writes 声明数",
-        "measure": ("grep", r"^\s*writes\s*[:=]", ["backend/app/engine", "packages/py"]),
-        "note": "P0-3 要把它从 0 建起来",
+        "measure": ("grep", r"^\s*[\"']?writes[\"']?\s*[:=]\s*[\[({]", ["backend/app/engine/node_types"]),
+        "note": "P0-3 要把它从 0 建起来（只数 node_types 下的字面量声明；graph_spec 的导出不算）",
     },
     {
         "key": "declared_reads",
         "kind": "raise",
         "title": "节点状态契约：reads 声明数",
-        "measure": ("grep", r"^\s*reads\s*[:=]", ["backend/app/engine", "packages/py"]),
+        "measure": ("grep", r"^\s*[\"']?reads[\"']?\s*[:=]\s*[\[({]", ["backend/app/engine/node_types"]),
         "note": "同上",
     },
     {

@@ -11,6 +11,7 @@ from app.artifacts.store import write_artifact
 from app.db.base import session_scope
 from app.db.models import Gate, Node, NodeAttempt, PlanTask, Run, Task, Workflow, new_run_id
 from app.engine import orchestrator as orch_mod
+from app.engine import runners as runners_mod
 from app.engine.orchestrator import Orchestrator
 from app.main import app
 
@@ -137,7 +138,7 @@ def test_review_block_resets_targets_then_passes(monkeypatch) -> None:
                     "targets": []}
         return {"summary": "ok"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     review = _node(run_id, "review")
@@ -174,7 +175,7 @@ def test_review_rounds_exhausted_escalates(monkeypatch) -> None:
                     "blocking": 2, "targets": ["T1"]}
         return {"summary": "ok"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     review = _node(run_id, "review")

@@ -26,6 +26,7 @@ from app.engine.planner import (
     find_cycle,
     normalize_node_key,
 )
+from app.graph import document as graph_doc
 
 from .common import (
     _error,
@@ -97,7 +98,9 @@ def patch_plan_node(plan_id: str, node_uid: str, payload: PlanNodePatch) -> dict
         node = plan_nodes.get_node(s, plan_id, node_uid)
         if node is None:
             raise _error(404, "node_not_found", "节点不存在")
-        node = plan_nodes.update_node(s, node, payload.model_dump(exclude_unset=True))
+        node = plan_nodes.update_node(
+            s, plan, node_uid, payload.model_dump(exclude_unset=True)
+        )
         s.flush()
         plan.status = "editing"
         tasks = plan_nodes.node_tasks(s, plan_id, node_uid)
@@ -267,7 +270,24 @@ def save_plan_layout(plan_id: str, payload: PlanLayout) -> dict:
         _ensure_plan_structure_editable(s, plan)
         if plan.status == "archived":
             raise _error(400, "plan_locked", "已归档的计划不能调整画布")
-        plan.layout_json = cleaned
+        # 节点坐标是图的一部分（写在真相里，并记进 dragged：重排时用户的位置永远保留）；
+        # 任务坐标不在图里，继续留在 plans.layout_json。
+        node_uids = {node["uid"] for node in graph_doc.load_document(s, plan)["nodes"]}
+        node_points = {uid: pos for uid, pos in cleaned.items() if uid in node_uids}
+        if node_points:
+
+            def change(document: dict) -> None:
+                for uid, pos in node_points.items():
+                    document["layout"][uid] = [float(pos["x"]), float(pos["y"])]
+                dragged = {
+                    str(uid) for uid in (document["options"].get("dragged") or [])
+                }
+                document["options"]["dragged"] = sorted(dragged | set(node_points))
+
+            graph_doc.mutate_document(s, plan, change)
+        plan.layout_json = {
+            uid: pos for uid, pos in cleaned.items() if uid not in node_uids
+        }
         plan.updated_at = utcnow()
     return {"plan_id": plan_id, "positions": cleaned}
 

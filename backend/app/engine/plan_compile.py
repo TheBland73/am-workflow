@@ -19,8 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Plan, PlanEdge, PlanNode, PlanTask
 from app.engine import changelog
-from app.engine import plan_nodes as node_layer
-from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, to_graph_spec
+from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, structure_hash, to_graph_spec
 from app.engine.plan_graph import (
     COLUMN_WIDTH,
     DEV_TYPE,
@@ -48,6 +47,7 @@ from app.engine.plan_graph import (
     find_cycle,
     plan_graph,
 )
+from app.graph import document as graph_doc
 
 __all__ = [
     "COLUMN_WIDTH",
@@ -78,6 +78,26 @@ __all__ = [
 log = logging.getLogger("am-workflow.plan_compile")
 
 
+def _check_state_contract(session: Session, plan_id: str, document: dict) -> None:
+    """编译前的静态契约校验（P0-3 S4，ADR-0009 §5）。
+
+    `strict` 下有问题就不许跑；`warn` 下只记一条（同一份计划的日志不会刷屏）。
+    只报 error 级：`E-WRITE-NOBODY-READS` 是 warning，它常常只是「这条写没人读」。
+    """
+    from app import state_guard
+    from app.engine import state_contract
+
+    issues = state_contract.check(document, state_guard.declarations_map())
+    errors = [item for item in issues if item.level == "error"]
+    if not errors:
+        return
+    head = "；".join(str(item) for item in errors[:5])
+    more = f"（另有 {len(errors) - 5} 条）" if len(errors) > 5 else ""
+    # 编译发生在「边画边改」的路径上：这里只记不拦，真正的闸门在 run 启动前
+    # （`api/runs` 建运行那一刻，见 `enforce_for_run`）。拦在这里等于每改一笔就报 400。
+    log.warning("计划 %s 的状态契约有 %d 条 error：%s%s", plan_id, len(errors), head, more)
+
+
 class GraphEdgeError(ValueError):
     """手加边的守卫错误：code 直接对应接口返回的业务错误码。"""
 
@@ -103,126 +123,128 @@ def compile_plan(
     类型名（用户改过的边与坐标不受影响，手加边永远保留）。
     """
     plan_id = plan.id
-    mode = _group_by(plan, group_by)
+    document = graph_doc.load_document(session, plan)
+    mode = _group_by(plan, document, group_by)
     nodes, tasks, edges = _rows(session, plan_id)
     planned = _planned(nodes, tasks, edges, layout=layout, group_by=mode)
 
     # 1) 建节点。纯计算层按 next_node_uid 的规则预测了编号，这里核对一遍：
     #    正常情况下就是同一个号，万一库里有并发插入，用 uid_map 兜住。
-    uid_map = {spec.uid: spec.uid for spec in planned.new_nodes}
+    uid_map: dict[str, str] = {}
     for spec in planned.new_nodes:
-        node = node_layer.create_node(
-            session,
-            plan_id,
-            name=spec.name,
-            type_key=spec.type_key,
-            role_key=spec.role_key,
+        uid = spec.uid
+        if any(node["uid"] == uid for node in document["nodes"]):
+            uid = _free_uid(document)
+        uid_map[spec.uid] = uid
+        document["nodes"].append(
+            {
+                "uid": uid,
+                "name": spec.name,
+                "type_key": spec.type_key,
+                "role_key": spec.role_key or "",
+                "description": "",
+                "order_index": len(document["nodes"]),
+            }
         )
-        uid_map[spec.uid] = node.node_uid
-        nodes.append(node)
 
     def real(uid: str) -> str:
         return uid_map.get(uid, uid)
 
     # 2) 回填任务归属：下次编译按 node_uid 复用，不会越编越多
+    #    （任务不是图，仍按行写；它通过 node_uid 挂在图上）
     for position, target in planned.assignments.items():
         tasks[position].node_uid = real(target)
 
     # 3) 退休不再属于这张图的旧骨架节点（只删空节点，带任务的留给用户决定）
     if planned.retire:
         wanted = {real(uid) for uid in planned.retire}
-        busy = {
-            node_uid
-            for (node_uid,) in session.query(PlanTask.node_uid)
-            .filter(PlanTask.plan_id == plan_id, PlanTask.node_uid.isnot(None))
-            .all()
-        }
-        for uid in sorted(wanted - busy):
-            row = session.query(PlanNode).filter(
-                PlanNode.plan_id == plan_id, PlanNode.node_uid == uid
-            ).one_or_none()
-            if row is None:
-                continue
-            session.query(PlanEdge).filter(
-                PlanEdge.plan_id == plan_id,
-                ((PlanEdge.from_node == uid) | (PlanEdge.to_node == uid)),
-            ).delete(synchronize_session=False)
-            session.delete(row)
+        busy = {task.node_uid for task in tasks if task.node_uid}
+        retired = wanted - busy
+        if retired:
+            document["nodes"] = [
+                node for node in document["nodes"] if node["uid"] not in retired
+            ]
+            document["edges"] = [
+                edge
+                for edge in document["edges"]
+                if edge["from"] not in retired and edge["to"] not in retired
+            ]
+            document["layout"] = {
+                uid: point
+                for uid, point in document["layout"].items()
+                if uid not in retired
+            }
 
     # 4) 旧标题改回类型名：只改结构重排后的骨架与开发节点
     if force and planned.renames:
         wanted_names = {real(uid): name for uid, name in planned.renames.items()}
-        for row in session.query(PlanNode).filter(PlanNode.plan_id == plan_id).all():
-            name = wanted_names.get(row.node_uid)
-            if name and row.name != name:
-                row.name = name
+        for node in document["nodes"]:
+            name = wanted_names.get(node["uid"])
+            if name and node["name"] != name:
+                node["name"] = name
 
     # 5) upsert 编排边；手加的边原样留着，托管的边按新计划裁剪
-    by_key = {(edge.from_node, edge.to_node, edge.kind): edge for edge in edges}
+    by_key = {(edge["from"], edge["to"], edge["kind"]): edge for edge in document["edges"]}
     wanted_keys: set[tuple[str, str, str]] = set()
     for position, (from_node, to_node, kind, label, condition) in enumerate(planned.managed):
         key = (real(from_node), real(to_node), kind)
         wanted_keys.add(key)
         edge = by_key.get(key)
         if edge is None:
-            edge = PlanEdge(
-                plan_id=plan_id,
-                from_node=key[0],
-                to_node=key[1],
-                kind=kind,
-                label=label,
-                condition=condition,
-                managed=True,
-                order_index=position,
-            )
-            session.add(edge)
+            edge = {
+                "from": key[0],
+                "to": key[1],
+                "kind": kind,
+                "label": label,
+                "condition": condition,
+                "managed": True,
+                "order_index": position,
+            }
+            document["edges"].append(edge)
             by_key[key] = edge
             continue
-        if force or not edge.label:
-            edge.label = label
-        if force or not edge.condition:
-            edge.condition = condition
-        edge.managed = True
-        edge.order_index = position
+        if force or not edge["label"]:
+            edge["label"] = label
+        if force or not edge["condition"]:
+            edge["condition"] = condition
+        edge["managed"] = True
+        edge["order_index"] = position
 
     if force:
-        for edge in list(by_key.values()):
-            key = (edge.from_node, edge.to_node, edge.kind)
-            if key in wanted_keys:
-                continue
-            if edge.managed is False:
-                continue
-            session.delete(edge)
-
-    session.flush()
+        document["edges"] = [
+            edge
+            for edge in document["edges"]
+            if (edge["from"], edge["to"], edge["kind"]) in wanted_keys
+            or edge["managed"] is False
+        ]
 
     # 6) 结构换版就把机器排的旧坐标作废：图上节点都换了身份，留着旧列号只会把
-    #    卡片钉在错误的行上（任务卡坐标与版本戳保留，用户在稳定图上拖的位置也照旧）。
-    shape = to_graph_spec(planned)["definition_hash"]
-    options = dict(plan.graph_json or {})
+    #    卡片钉在错误的行上（用户拖过的位置记在 options["dragged"] 里，照旧保留）。
+    shape = structure_hash(document)
+    options = document["options"]
     stale = options.get("shape") != shape or "shape" not in options
-    if force and stale and (plan.layout_json or {}):
-        plan.layout_json = {
-            key: value for key, value in (plan.layout_json or {}).items()
-            if not key.startswith("node:")
+    dragged = {str(uid) for uid in (options.get("dragged") or [])}
+    if force and stale:
+        document["layout"] = {
+            uid: point
+            for uid, point in document["layout"].items()
+            if uid in dragged
         }
     options["shape"] = shape
-    plan.graph_json = options
 
     # 7) 坐标：只填空值；force 重排时连机器排的旧列也一起改，用户拖过的位置始终不动
     if layout:
-        dragged = set((plan.layout_json or {}).keys())
-        by_uid = {node.node_uid: node for node in nodes}
         for node_uid, (x, y) in planned.positions.items():
-            row = by_uid.get(real(node_uid))
-            if row is None:
+            uid = real(node_uid)
+            if uid in dragged:
                 continue
-            if dragged & {f"node:{row.node_uid}", row.node_uid}:
-                continue
-            if row.x is None or force:
-                row.x = x
-            if row.y is None or force:
-                row.y = y
+            if force or uid not in document["layout"]:
+                document["layout"][uid] = [float(x), float(y)]
+
+    graph_doc.save_document(session, plan, document)
+    # P0-3 S4：编译是「这张图要跑」的唯一入口，静态校验放在这里——
+    # 保存只做形状校验（用户边画边改，不该每一步都被契约拦住），真正要跑之前再对一遍声明。
+    _check_state_contract(session, plan_id, document)
 
     rows = _plan_edges(session, plan_id)
     kinds = dict.fromkeys(EDGE_KINDS, 0)
@@ -235,7 +257,7 @@ def compile_plan(
         session.query(PlanNode).filter(PlanNode.plan_id == plan_id).count(),
         sum(kinds.values()),
         mode,
-        to_graph_spec(planned)["definition_hash"],
+        shape,
     )
     node_total = session.query(PlanNode).filter(PlanNode.plan_id == plan_id).count()
     changelog.record(
@@ -258,16 +280,27 @@ def compile_plan(
     }
 
 
-def _group_by(plan: Plan, group_by: str | None) -> str:
-    """定分组口径：显式参数 > 计划里记的 > 默认按类型。"""
-    options = dict(plan.graph_json or {})
+def _group_by(plan: Plan, document: dict, group_by: str | None) -> str:
+    """定分组口径：显式参数 > 真相里记的 > 默认按类型；选定后写回 ``document["options"]``。"""
+    options = document["options"]
     mode = group_by or str(options.get("group_by") or "type")
     if mode not in GROUP_BY:
         raise GraphEdgeError(f"unsupported group_by: {mode}", "invalid_group_by")
-    if options.get("group_by") != mode:
-        options["group_by"] = mode
-        plan.graph_json = options
+    options["group_by"] = mode
     return mode
+
+
+def _free_uid(document: dict) -> str:
+    """并发插入时抢到的编号被别人占了：退到下一个空号。"""
+    used: set[int] = set()
+    for node in document["nodes"]:
+        text = str(node.get("uid") or "")
+        if text.startswith("N") and text[1:].isdigit():
+            used.add(int(text[1:]))
+    index = 1
+    while index in used:
+        index += 1
+    return f"N{index}"
 
 
 def graph_spec(
@@ -276,14 +309,17 @@ def graph_spec(
     *,
     template_key: str = DEFAULT_TEMPLATE_KEY,
 ) -> dict:
-    """只读地导出图声明（与 ``am_contracts.GraphSpec`` 同构），不写库。
+    """只读地导出图声明（与 ``am_contracts.GraphSpec`` 同构）。
 
     运行期要的只是「图 + 参数」，不必回库读 PlanNode/PlanEdge；这份声明就是那个
     交接面。它是 ``compile_plan`` 的纯导出，同一份计划两次调用结果相同。
+
+    S4 起导出只认真相：``load_document`` 之后直接交给 ``to_graph_spec(document)``，
+    不再先算一份 ``PlannedGraph`` 再拆——同一张图两套中间表示，就是「手工同构」。
     """
-    nodes, tasks, edges = _rows(session, plan.id)
-    planned = _planned(nodes, tasks, edges, layout=True, group_by=_group_by(plan, None))
-    return to_graph_spec(planned, template_key=template_key)
+    document = graph_doc.load_document(session, plan)
+    _group_by(plan, document, None)  # 校验分组口径合法（非法值抛 PlanGraphError）
+    return to_graph_spec(document, template_key=template_key)
 
 
 def _rows(

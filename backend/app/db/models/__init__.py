@@ -8,6 +8,7 @@ from __future__ import annotations
 from app.db.base import Base
 from app.db.models._helpers import new_run_id, utcnow
 from app.db.models.changelog import ChangeLog
+from app.db.models.files import FileWrite
 from app.db.models.manifests import (
     Manifest,
 )
@@ -36,6 +37,7 @@ from app.db.models.plan_tasks import (
 from app.db.models.plans import (
     Plan,
     PlanEdge,
+    PlanGraph,
     PlanNode,
 )
 from app.db.models.providers import (
@@ -80,6 +82,7 @@ __all__ = [
     "ConversationMessage",
     "DecisionPoint",
     "Event",
+    "FileWrite",
     "Gate",
     "Manifest",
     "Meeting",
@@ -94,6 +97,7 @@ __all__ = [
     "NodeType",
     "Plan",
     "PlanEdge",
+    "PlanGraph",
     "PlanNode",
     "PlanSnapshot",
     "PlanTask",

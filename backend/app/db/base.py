@@ -119,6 +119,8 @@ def _ensure_columns() -> None:
     tables = set(inspector.get_table_names())
     additions: dict[str, dict[str, str]] = {
         "agent_templates": {"builtin_hash": "VARCHAR(64)", "meta_json": "JSON"},
+        # sha256：产物正文的完整指纹（P0-2 / ADR-0008），老行为 NULL 由读取处兜底
+        "artifacts": {"sha256": "VARCHAR(64)"},
         # checkpoint_json：节点开始/结束时的工区摘要与 changed 标记（P0-5，老行 NULL）
         "node_attempts": {
             "heartbeat_at": "DATETIME",
@@ -131,7 +133,20 @@ def _ensure_columns() -> None:
         # 编译托管的边：NULL = 老数据，按「托管」处理（重编译会刷新）
         "plan_edges": {"managed": "BOOLEAN DEFAULT 1"},
         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
-        "plan_nodes": {"role_key": "VARCHAR(32)", "description": "TEXT"},
+        "plan_nodes": {
+            "role_key": "VARCHAR(32)",
+            "description": "TEXT",
+            # P0-3 实例级状态声明（投影自 plan_graphs.document，空 = 跟随类型级）。
+            "reads_json": "JSON",
+            "writes_json": "JSON",
+            "routes_json": "JSON",
+        },
+        # P0-3 类型级状态声明（ADR-0009 §3）。
+        "node_types": {
+            "reads_json": "JSON",
+            "writes_json": "JSON",
+            "routes_json": "JSON",
+        },
         "plan_snapshots": {
             "coverage_json": "JSON",
             "definition_hash": "VARCHAR(64)",

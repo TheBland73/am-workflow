@@ -137,6 +137,9 @@ def test_untouched_builtin_follows_catalog() -> None:
                 "outputs": row.outputs_json or [],
                 "config": row.config_schema_json or [],
                 "ui": row.ui_json or {},
+                "reads": row.reads_json or [],
+                "writes": row.writes_json or [],
+                "routes": row.routes_json or [],
             }
         )
 

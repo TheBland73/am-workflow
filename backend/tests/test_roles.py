@@ -519,12 +519,15 @@ def test_plan_node_role_can_be_overridden_and_cleared():
     with scope() as s:
         node = plan_nodes.get_node(s, plan_id, node_uid)
         assert plan_nodes.role_of(node) == "verify"  # 跟随 gate.verify
-        plan_nodes.update_node(s, node, {"role_key": "senior-qa"})
+        # 每次写完都重新取行：写走的是「真相 → 投影」对齐，行对象是一次性快照。
+        node = plan_nodes.update_node(s, plan_id, node_uid, {"role_key": "senior-qa"})
         assert plan_nodes.role_of(node) == "senior_qa"  # 别名归一
-        plan_nodes.update_node(s, node, {"role_key": "不存在的角色"})
+        node = plan_nodes.update_node(
+            s, plan_id, node_uid, {"role_key": "不存在的角色"}
+        )
         assert plan_nodes.role_of(node) == "verify"  # 未知 → 回落，不写脏值
-        plan_nodes.update_node(s, node, {"role_key": "senior_qa"})
-        plan_nodes.update_node(s, node, {"role_key": ""})
+        node = plan_nodes.update_node(s, plan_id, node_uid, {"role_key": "senior_qa"})
+        node = plan_nodes.update_node(s, plan_id, node_uid, {"role_key": ""})
         assert plan_nodes.role_of(node) == "verify"  # 清空 → 回到类型默认
         row = s.query(PlanNode).filter(PlanNode.plan_id == plan_id).one()
         assert row.role_key is None

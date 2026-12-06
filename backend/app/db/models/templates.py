@@ -80,6 +80,10 @@ class NodeType(Base):
     outputs_json: Mapped[list] = mapped_column(JSON, default=list)
     config_schema_json: Mapped[list] = mapped_column(JSON, default=list)
     ui_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 类型级状态声明（P0-3 / ADR-0009 §3）：reads/writes/routes 都是状态 key 列表。
+    reads_json: Mapped[list] = mapped_column(JSON, default=list)
+    writes_json: Mapped[list] = mapped_column(JSON, default=list)
+    routes_json: Mapped[list] = mapped_column(JSON, default=list)
     source: Mapped[str] = mapped_column(String(16), default="user")
     builtin_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     builtin_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

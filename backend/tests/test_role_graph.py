@@ -11,7 +11,7 @@ import asyncio
 
 from app.db.base import session_scope
 from app.db.models import Gate, Node, Run, Task, Workflow, new_run_id
-from app.engine import orchestrator as orch_mod
+from app.engine import runners as runners_mod
 from app.engine.events import load_events
 from app.engine.orchestrator import Orchestrator
 
@@ -82,7 +82,7 @@ def test_human_role_opens_gate_even_without_human_gate_type(monkeypatch) -> None
     async def boom(ctx):  # pragma: no cover - 被调用即失败
         raise AssertionError(f"人工角色不该进执行器：{ctx.node_key}")
 
-    monkeypatch.setattr(orch_mod, "execute_node", boom)
+    monkeypatch.setattr(runners_mod, "execute_node", boom)
     asyncio.run(Orchestrator()._loop(run_id))
 
     assert _status(run_id)["sign_off"] == "waiting_human"
@@ -103,7 +103,7 @@ def test_human_proxy_role_is_also_gated(monkeypatch) -> None:
     async def boom(ctx):  # pragma: no cover
         raise AssertionError("human_proxy 不该自动跑")
 
-    monkeypatch.setattr(orch_mod, "execute_node", boom)
+    monkeypatch.setattr(runners_mod, "execute_node", boom)
     asyncio.run(Orchestrator()._loop(run_id))
     assert _status(run_id)["proxy"] == "waiting_human"
 
@@ -132,7 +132,7 @@ def test_block_verdict_resets_target_node_and_downstream(monkeypatch) -> None:
             calls["dev_T2"] += 1
         return {"summary": "ok"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     senior = _node(run_id, "senior")
@@ -162,7 +162,7 @@ def test_block_without_targets_escalates_instead_of_rerunning_everything(monkeyp
             return {"verdict": "block", "summary": "说不清哪里不对", "targets": []}
         return {"summary": "ok"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     assert _node(run_id, "critic").status == "waiting_human"
@@ -196,7 +196,7 @@ def test_restore_to_invalidates_downstream_and_keeps_restore_node_done(monkeypat
             calls["dev_T2"] += 1
         return {"summary": "ok"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     rollback = _node(run_id, "rollback")
@@ -228,7 +228,7 @@ def test_restore_limit_escalates(monkeypatch) -> None:
             return {"verdict": "pass", "summary": "还想再回滚一次", "restore_to": "dev_T1"}
         return {"summary": "ok"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     assert _node(run_id, "rollback").status == "waiting_human"
@@ -247,7 +247,7 @@ def test_restore_target_missing_only_warns(monkeypatch) -> None:
     async def fake_execute(ctx):
         return {"verdict": "pass", "summary": "回滚到不存在的节点", "restore_to": "nope"}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     assert _status(run_id)["rollback"] == "done"

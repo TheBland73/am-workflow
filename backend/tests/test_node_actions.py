@@ -24,6 +24,7 @@ from app.db.models import (
     new_run_id,
 )
 from app.engine import orchestrator as orch_mod
+from app.engine import runners as runners_mod
 from app.engine.events import emit, load_events
 from app.engine.gates import _downstream, downstream_of
 from app.engine.node_actions import downstream_nodes
@@ -471,7 +472,7 @@ def test_skip_marks_skipped_and_unblocks_downstream(api, monkeypatch) -> None:
         calls["n"] += 1
         return {"ok": True}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))   # skipped 视同依赖完成 → b 可执行
     assert calls["n"] == 1
     assert _node(ids["b"]).status == "done"

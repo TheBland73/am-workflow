@@ -120,6 +120,8 @@ am-workflow/
 | 文件 | 作用 | 头发丝级的细节 |
 |---|---|---|
 | `structure_audit.py` | 目录/文件体量审计，阈值读 `pyproject.toml`；跳过 `_bak` | 超限默认 WARN，`--strict` 才失败 |
+| `write_point_guard.py` | **加法写点守卫**（P0-2 / ADR-0008）：`backend/app` 里出现 `write_text`/`write_bytes`/`open(...,"w")`/`os.open(O_WRONLY)`/`shutil.copy2` 即失败 | 例外只有 `specs/write-points-allowlist.txt`（存储层探针）；接在门 A 快速集与 CI `structure` job |
+| `drift_audit.py` | 18 项漂移度量 ↔ `specs/drift-baseline.json`，涨了就 exit 1 | `--write` 重写基线（只在指标真变好时）；`--markdown` 出汇报表 |
 | `import_direction_guard.py` | 模块级导入方向守卫 | `TYPE_CHECKING` 与类体内导入记 WARN |
 | `css_prefix_guard.py` | `frontend/src/**/*.css` 类前缀白名单（`mc-`/`gp-`…） | 跳过 `.is-*` 与 `.ant-*` |
 | `test_count_guard.py` | `pytest --collect-only` 计数 ↔ `specs/test-baseline.txt` 双向比对 | 堵「删测试换绿」；当前漂移 983 vs 1053，归 Q-01 |
@@ -212,10 +214,11 @@ am-workflow/
 |---|---|---|
 | `planner.py` | 结构校验 / 波次 / 并行组 / 关键路径 / 指标（模型只提任务，DAG 由代码定） | `/plans/:id` 任务详情与流程监控列 |
 | `plan_graph.py` | 纯计算层：按节点 + 任务算节点/边/泳道坐标，无 session、无模型、无随机 | **执行图的自动布局**（刷新后节点不乱跳） |
-| `plan_compile.py` | 编译适配层：读 ORM → 调 `plan_graph` → 写回库 | 点「重新布局」 |
-| `graph_spec.py` | 导出与契约包同构的 `GraphSpec`（节点/边/阶段/指纹） | 看不见，换内核与双跑对账的输入 |
+| `plan_compile.py` | 编译适配层：读真相 `document` → 调 `plan_graph` → `mutate_document` 一次写回（S3 起不再直接建行） | 点「重新布局」 |
+| `../graph/document.py` | **图的唯一真相 + 唯一写入口**：`plan_graphs.document` 的校验/指纹/`load_document`/`save_document`/`mutate_document`，两张行表由 `to_rows()` 对齐物化（P0-4 / ADR-0007） | 看不见，画布与执行都从它读 |
+| `graph_spec.py` | 把真相 `document` 导成与契约包同构的 `GraphSpec`（`to_graph_spec`/`structure_hash`/`validate_spec`）；导出形状只定义一次，同构靠构造器校验 | 看不见，换内核与双跑对账的输入 |
 | `plan_commit.py` | 提交成运行：计划固化 Run/Task/Node 并启动编排器，失败抛 `PlanCommitError` | `/plans/:id` 的「创建运行」 |
-| `plan_nodes.py` | 计划的三层形态「计划 → 节点 → 任务」 | 画布上「节点卡 → 任务小格」 |
+| `plan_nodes.py` | 计划的三层形态「计划 → 节点 → 任务」；写节点一律经 `graph_document.mutate_document`（S3） | 画布上「节点卡 → 任务小格」 |
 | `graph.py` | 拓扑排序、wave、环检测 | 流程监控按波次分列、成环阻断 |
 
 **文档即事实源（ADR-0003 的落地）**
@@ -255,6 +258,7 @@ am-workflow/
 | `tags.py` | 提示末尾的「调用类型」标记（供 Mock 供应商路由） | 无页面 |
 | `run_spec.py` | 导出 RunSpec（图 + 参数 + 预算） | 无页面，`tools/run_spec_dump.py` 用 |
 | `harness_adapter.py` / `harness_bridge.py` | `NodeContext` ↔ 契约 `NodeInvocation`/`NodeResult` 映射，按 run 选内核 | 无页面；决定这条 run 跑 legacy 还是 langgraph |
+| `agent_engine.py` | agent 执行引擎的选路（P1-5 第 4 步）：`AGENT_ENGINE=external`（缺省）把节点 prompt 打包成 `TaskSpec` 交给 `HARNESS_PROVIDER`（缺省 `pi`），把 `HarnessResult` 投影成 `content/steps/stopped_by`；`AGENT_ENGINE=local` 走本仓工具循环，仅作回滚 | 无页面；`runners.run_agent` 绑的就是它，`AGENT_ENGINE` 决定 agent 节点在哪跑 |
 
 **交付、验收与运行快照（v1 补强新增）**
 
@@ -314,6 +318,8 @@ am-workflow/
 ### 2.7 `backend/app/artifacts/`（十三类工件版本链）
 
 `store.py` 维护十三类工件（`idea / discussion / proposal / review / requirement / design / task / test / changelog / delivery_manifest / acceptance_map / apk_manifest / cost_summary`），正文 = YAML front-matter + `runs/<run_id>/artifacts/<kind>.vN.md`；`write_artifact` 递增版本并把旧版置非 active，`write_json_artifact` 写机器可读的四类（manifest / 验收映射 / APK 清单 / 成本摘要），配 `latest_artifact` / `read_artifact` / `parse_front_matter` / `strip_outer_fence`。**`task` 是例外**，走 DocStore（ADR-0003）。
+
+`writer.py` 是**全仓唯一的字节写者**（P0-2 / ADR-0008）：算完整 sha256、同目录临时文件 + `fsync` + `os.replace` 原子落盘、按 `path` 记一行 `file_writes` 台账（`writes` 累加、`sha256/size/last_at` 覆盖）、`verify()` 给出 `ok/missing/drifted/untracked`。对外只有 `put_text / put_bytes / put_json`（叫 `put_*` 是为了让 `direct_writes` 归零可数）。它**不发事件**（同步层，`artifact_written` 由上层三处 `await emit()` 发），内容未变时连 mtime 都不动。S3 起 22 处直写全部改调它，`direct_writes` 实测 `22 → 0`；台账表在 `db/models/files.py`。
 
 > **对应页面**：`/runs/:id` 的「工件」面板、`/group/:runId` 的阶段产物与时间戳、确认点卡片里展示的工件正文。
 
@@ -516,14 +522,15 @@ am-workflow/
 | 路径 | 作用 | 网页端对应 |
 |---|---|---|
 | `pyproject.toml` | `am-harness` 唯一依赖 `am-contracts`（`[tool.uv.sources] am-contracts = { workspace = true }`），落实 harness → contracts 单向依赖 | — |
-| `registry.py` | 按名字取实现：进程级 `AM_HARNESS`（缺省 `legacy`）；`AM_HARNESS_ROLLOUT="langgraph:0.2"` 做 run 级灰度，分桶用 `sha256(run_id)` 前 4 字节 / 2³²（**不用内置 `hash()`**——它带进程盐，重启就换答案，灰度不可复现）；格式写坏或缺依赖只 `warnings.warn` 回落 legacy，不让请求失败 | 无页面，运维开关 |
+| `registry.py` | 单内核注册表（D1）：进程级 `AM_KERNEL`（缺省 `langgraph`，P0-1 S3 已切）由 `kernel_name()` 解析、`get_kernel()` 构造，`get_harness(name)` 留给显式取实现与测试替身；**写错或选到未注册实现直接抛 `HarnessError`，不回落**——内核是契约不是开关，事故不许藏在 warning 里；按 run 的灰度已随双内核一起删除 | 无页面，运维开关 |
 | `legacy.py` | 适配层而非重构：惰性 `importlib` 取 `app.engine.runners`（向上找 `backend/app/main.py` 定位 backend）；`execute` 逐字透传 `execute_node`，异常经 `classify_failure` 映到 `ReasonCode`；`resume` 翻成 `orchestrator.decide_gate`（`edit_and_approve → approve`，`delegate` 指向 `POST /api/gates/{id}/delegate`）；`recover` 只报事实不做事 | 现有节点执行与门审批全链路 |
 | `langgraph.py` | 用 LangGraph 承载「一次尝试」+ 门挂起：线程号 `f"{run_id}:{node_key}:{attempt_no}"`；门节点先 `interrupt()` 再产生任何副作用；`checkpoint_path` 给值时按调用开关 `AsyncSqliteSaver`（跨 `asyncio.run` 复用会炸在已关闭循环）；`resume` 用 `Command(resume=...)` | 门「挂起—续跑」的持久化路径 |
 | `langgraph_graph.py` | `GraphSpec` → DAG 调度层：`FORWARD_KINDS={flow,parallel,join}` 才算依赖（`rework/reject/approve` 参与会成环）；`dependencies()` 对重复 uid、悬空边、自环当场抛 `HarnessError`；`waves()` 静态分层；`dispatch` 用 `Send` 扇出一个 super-step，`max_parallel` 信号量限流，`HALT_STATUSES={failed,cancelled}` 即停止派发 | 运行详情「图」面板的 wave 语义 |
 | `dual_run.py` | 对账尺：左边 `run_graph`、右边 `LangGraphHarness` 逐节点，产出 `DualRunReport(same_order, missing, extra, result_diffs, digest_*)`；digest = `sha256(status\|artifact_kind\|summary[:120]\|tokens)[:8]`，`ok` 要求顺序、集合、逐节点摘要全等 | `tools/dual_run.py` 的命令行/CI 对账 |
 | `pending_store.py` | 待决门索引落盘：`harness_pending_gates(gate_id PK, run_id, node_key, attempt_no, thread_id, payload_json, created_at)`，UPSERT 只留最新，WAL + 5000ms `busy_timeout`，连接用完即关 | **门列表在 API 重启后仍可点** |
-| `tests/`（6 + `conftest.py`） | `test_dual_run`/`test_langgraph_graph`/`test_langgraph_harness`/`test_langgraph_sqlite`/`test_pending_store`/`test_registry_rollout`；`requirements-langgraph.txt` 单独放可选依赖（`langgraph>=1.2,<2`、`langgraph-checkpoint-sqlite>=3.1,<4`），**不进 backend 依赖** | CI 的 `harness` job |
-| 接线现状 | `backend/app/engine/harness_bridge.py` 已摆好 `execute`/`resume`/`harness_name_for_run`/`forget` 并按 run 缓存实例，但未传 `node_impl`/`checkpoint_path`（`docs/refactor/backlog/W5-01-bridge-wiring.md`），**线上实际仍跑 legacy** | 你现在看到的行为都是 legacy 的行为 |
+| `tests/`（7 + `conftest.py`） | `test_dual_run`/`test_langgraph_graph`/`test_langgraph_harness`/`test_langgraph_sqlite`/`test_pending_store`/`test_registry_kernel`/`test_task_provider`；`requirements-langgraph.txt` 留一份给「只跑 harness 测试」的场景，同一组依赖**已并入 backend/requirements.txt**（S3 起是运行时依赖，缺包即启动期 `HarnessError`） | CI 的 `harness` job |
+| `providers/`（P1-5） | 外部 agent 适配器：`base.py` 目录快照 + NDJSON 归一化 + 杀进程树（Windows 用 `taskkill /T /F`）；`pi.py` 起 `pi -p --mode json` 子进程；`mock.py` 供门 A 的确定性替身；`__init__.py` 注册表 `HARNESS_PROVIDER=pi|mock`（缺省 `pi`，选不到即 `HarnessError`）。**适配器只起进程、解析事件、管超时取消**，不做提示词编排与工具实现 | P1-5 第 4 步把 agent 节点接到这里 |
+| 接线现状 | **已接线**（P0-1 S3）：`backend/app/engine/kernel_entry.py` 是唯一装配点，注入 `node_impl`＝`runners.execute_node`，缺省内核 `langgraph`；`harness_bridge` 的 `execute`/`resume`/`harness_name`/`forget` 签名不变、按 run 缓存实例；`checkpoint_path` 仍未传（归 P1-1） | 你现在看到的行为由新内核驱动 |
 
 ---
 
@@ -558,7 +565,7 @@ am-workflow/
 
 | 子目录/文件 | 作用 | 网页端对应 |
 |---|---|---|
-| `docs/adr/` | `0001-以本地代码为唯一基线`（分支树收敛单主干）、`0002-执行内核边界`（`am_contracts`/`am_harness` 边界与换芯前置条件）、`0003-文档即事实源`（计划与产物以文档为准、DB 退为索引；六条硬约束 + 迁移三步，**未实施**） | ADR-0003 已部分落地在 `engine/doc_*`，所以任务面板能直接改 `task.md` |
+| `docs/adr/` | `0001-以本地代码为唯一基线`（分支树收敛单主干）、`0002-执行内核边界`（`am_contracts`/`am_harness` 边界与换芯前置条件）、`0003-文档即事实源`（计划与产物以文档为准、DB 退为索引；六条硬约束 + 迁移三步，**未实施**）、`0005-唯一执行内核`（D1 落地：langgraph 侧唯一、装配点 `kernel_entry`、门归后端、取消语义由后端定义）、`0006-harness-换人`（执行内核留下、agent 执行交给外部 CLI，`TaskSpec`/`HarnessResult` 最小契约）、`0007-图的唯一真相`（`plan_graphs.document` 为源、两张行表为投影、`graph_spec` 只导出）、`0008-产物唯一写入口`（三层职责、`writer.py`、`file_writes` 台账、`Artifact.sha256`） | ADR-0003 已部分落地在 `engine/doc_*`，所以任务面板能直接改 `task.md` |
 | `docs/architecture/` | `01-系统总览`（四交付面：计划/运行/组会/模板与角色；后端分层；前端结构；两条请求路径）、`02-运行模型`（run 状态机、调度循环与并发闸门、节点执行契约、门裁决 human/program/model、产物版本、恢复语义）、`03-会议式流程`（discussion/review/confirm 三协议分工、回合结构、组会与前端对应面、一轮时序）、`04-节点与角色体系`（节点类型 catalog、六类别十二原语、注册表与分派、`type` 与 `type_key` 双写、55 份角色契约） | **写页面功能说明时应先读这四篇**——它们就是「网页端实际启动后的功能」的文字版 |
 | `docs/guides/` | `01-本地开发与运维`（两条启动路径、运维脚本表、数据目录、环境变量、故障排查）、`02-测试与质量门`（测试分层与覆盖率地板、门清单、结构审计与不稳定点）、`03-工程约定`（事务与写库、状态值、命名、**打桩点即契约**、提交与 PR）、`04-single-task-workflow`（一个对话只做一件事的六动作） | 你按 `am start` 起网站、按 `npm run test` 验改动 |
 | `docs/refactor/` | `README`（五条不变量、目标形态、模块契约、P0–P6、结束判据）、`01-目录映射`（现有文件→目标位置逐项映射 + 搬迁顺序 9 步：`config/storage/records/db → packages/py/core`；`models/ → llm/`；`tools/ → toolkit/`；planner+plan_compile → domains/plans；artifacts+versioning → domains/artifacts；roles+handlers+catalogs → domains/roles；**meeting/\* → domains/meetings（解锁点）**；engine/\* → harness+domains/workflow；api/\* → apps/api+domains/\*/service.py）、`02-执行方案`（W1–W6 六批排期、每刀判据、度量看板、待拍板四件事）、`w4d-step3-task-copy-assessment.md` | 无页面；解释「为什么现在 `meeting/` 是最难搬的一块」 |
@@ -573,7 +580,7 @@ am-workflow/
 | 文件 | 作用 | 网页端对应 |
 |---|---|---|
 | `am.db`（1.4MB） | SQLite 主库（`settings.db_url` 默认 `sqlite:///data/am.db`）：runs/nodes/gates/artifacts 索引/meetings/plans/agent_templates/providers/app_settings（含 `storage_root`）。**文档是事实源，它只是索引** | **全部列表页与运行详情的数据来源**；`tools/{gate_report,run_report,doc_drift}.py` 只读打开它 |
-| `harness_checkpoints.sqlite`（40KB） | `LangGraphHarness(checkpoint_path=…)` 的默认落点，同库存 checkpointer 的 `checkpoints`/`writes` 与 `harness_pending_gates`。**backend 当前未接线**，此文件来自本地跑 harness/dual_run | 无页面；一旦 W5-01 接线，重启续跑就靠它 |
+| `harness_checkpoints.sqlite`（40KB） | `LangGraphHarness(checkpoint_path=…)` 的默认落点，同库存 checkpointer 的 `checkpoints`/`writes` 与 `harness_pending_gates`。**装配时未传 `checkpoint_path`**（`kernel_entry._build_kernel`），此文件来自本地跑 harness/dual_run | 无页面；P1-1 接上 `checkpoint_path` 后重启续跑就靠它 |
 | `secret.key`（44B） | Fernet 密钥，`backend/app/llm/crypto.py` 用它加解密模型 API Key（`AM_SECRET_KEY` 可覆盖，缺文件自动生成）。**丢了就得重填所有供应商 key** | `/providers` 密钥框的脱敏显示与保存 |
 
 ### 8.2 `runs/`（每次运行一个目录）

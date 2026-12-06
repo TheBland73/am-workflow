@@ -28,7 +28,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.db.models import Node, PlanEdge, Run
-from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, content_hash
+from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, content_hash, validate_spec
 
 __all__ = [
     "DEFAULT_EDGE_KIND",
@@ -92,7 +92,7 @@ def build_run_spec(
     }
     return {
         "run_id": run_id,
-        "graph": graph,
+        "graph": validate_spec(graph),
         "params": dict(run.config_json or {}),
         "budget_tokens": run.budget_tokens or None,
     }

@@ -37,6 +37,10 @@ jobs:
           python-version: "3.11"
       - name: 结构审计
         run: python tools/structure_audit.py --strict
+      # 加法守卫（P0-2 / ADR-0008）：drift_audit 的 direct_writes 是减法指标，
+      # 这个守卫防「换个写法绕过去」——write_bytes / Path.open("wb") / shutil.copy2。
+      - name: 写点守卫
+        run: python tools/write_point_guard.py --strict
 
   # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
   # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
@@ -74,11 +78,11 @@ jobs:
         run: lint-imports
       - name: 契约自检
         run: |
-          python -c "from am_harness import get_harness; print(get_harness('legacy').name)"
+          python -c "from am_harness import kernel_name; print(kernel_name())"
 
-  # LangGraphHarness 的行为用例：只有这个 job 装 langgraph（可选依赖，见
-  # packages/py/harness/requirements-langgraph.txt）。backend 运行时不需要它，
-  # contracts job 也不装它，免得第三方图框架拖慢主链路。
+  # LangGraphHarness 的行为用例：P0-1 S3 起 langgraph 已是 backend 运行时依赖
+  # （见 backend/requirements.txt），本 job 额外装它是为了跑 LangGraphHarness 的真
+  # 行为用例；contracts job 仍不装它（注册表用例全用替身），免得拖慢主链路。
   harness:
     runs-on: ubuntu-latest
     steps:

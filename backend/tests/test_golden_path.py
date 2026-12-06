@@ -29,8 +29,8 @@ from fastapi.testclient import TestClient
 
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, PlanTask, Run, Task, Workflow, new_run_id
-from app.engine import orchestrator as orch_mod
 from app.engine import plan_generation as plan_gen
+from app.engine import runners as runners_mod
 from app.engine.events import load_events
 from app.engine.orchestrator import Orchestrator
 from app.engine.planner import extract_sections
@@ -255,7 +255,7 @@ def test_golden_plan_generate_commit_and_start(monkeypatch) -> None:
     """
     adapter = _FakePlanAdapter(_plan_payload())
     monkeypatch.setattr(plan_gen, "pool", _FakePlanPool(adapter))
-    monkeypatch.setattr(orch_mod, "execute_node", _ok_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", _ok_execute)
 
     with TestClient(app) as client:
         plan_id = _create_plan(client)
@@ -331,7 +331,7 @@ def test_golden_human_gate_suspends_and_resumes(monkeypatch) -> None:
     换内核后最危险的回归是「门变成了纯 UI 状态」：库里挂着 waiting_human，
     但决策写回去没人唤醒调度器，Run 永远停在原地。
     """
-    monkeypatch.setattr(orch_mod, "execute_node", _ok_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", _ok_execute)
 
     with TestClient(app) as client:
         plan_id = _seed_plan(client)
@@ -423,7 +423,7 @@ def test_golden_review_rework_contract(monkeypatch) -> None:
                     "blocking": 1, "targets": ["T1"]}
         return {"summary": "通过", "verdict": "pass", "issues": 0, "blocking": 0, "targets": []}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
     seen = _spy_feedback(monkeypatch)
     asyncio.run(Orchestrator()._loop(run_id))
 
@@ -471,7 +471,7 @@ def test_golden_manifest_ledger_records_node_outputs(monkeypatch) -> None:
 
     run_id = _bare_run()
     _replace_nodes(run_id, [{"key": "dev_T1", "wave": 1, "config": {"task_uid": "T1"}}])
-    monkeypatch.setattr(orch_mod, "execute_node", _ok_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", _ok_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     with session_scope() as session:

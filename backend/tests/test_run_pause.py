@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow, new_run_id
 from app.engine import orchestrator as orch_mod
+from app.engine import runners as runners_mod
 from app.engine.orchestrator import Orchestrator, orchestrator
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
@@ -113,7 +114,7 @@ def test_paused_run_stops_before_starting_a_batch(monkeypatch) -> None:
         calls.append(ctx.node_key)
         return {"ok": True}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
 
     async def scenario() -> None:
         async def un_pause_later() -> None:
@@ -147,7 +148,7 @@ def test_pause_takes_effect_at_node_boundary(monkeypatch) -> None:
         await asyncio.sleep(0.05)
         return {"ok": True}
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
 
     async def scenario() -> None:
         async def finish_later() -> None:
