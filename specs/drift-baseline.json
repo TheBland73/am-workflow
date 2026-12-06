@@ -1,6 +1,6 @@
 {
   "measured_by": "python tools/drift_audit.py --write",
-  "baseline_commit": "eb55af7",
+  "baseline_commit": "5994f10",
   "note": "只由本命令生成，禁止手改。README 见 docs/refactor/03-漂移纠偏作业书.md §1.7",
   "indicators": {
     "orchestrator_lines": 2266,
