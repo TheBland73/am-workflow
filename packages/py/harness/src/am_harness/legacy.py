@@ -1,5 +1,10 @@
 """LegacyHarness：把现有 ``app.engine`` 包装成 Harness 契约。
 
+**状态：已冻结（P0-1 S3）**。缺省内核已是 ``langgraph``，本实现只有显式
+``AM_KERNEL=legacy`` 才能选中，且每进程会打一条 warning。它将在 P1-3 与
+``backend/app/engine/runners/``、``orchestrator/`` 一起删除——不要在这里加功能，
+也不要为了让它「也支持」某个新能力去改它：那条路会让冻结层变成第二个真相。
+
 它不是重构，是**适配层**——目的只有一个：证明 ``Harness`` 这个接口
 能装下现在的实现（字段一一对应、语义没有丢失）。
 
@@ -7,11 +12,6 @@
 - 不复制业务逻辑
 - 不改变行为（异常分类、summary 文案都原样透传）
 - 不引入新依赖
-
-它的存在让后续三个方向可以并行：
-1. domains 层按契约写用例，不必等新内核
-2. LangGraphHarness 可以照着同一个契约实现，二者可 A/B 对比
-3. 删除旧内核时，删的是这一个文件 + app/engine，而不是全仓
 """
 
 from __future__ import annotations

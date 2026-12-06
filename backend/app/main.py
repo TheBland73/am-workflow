@@ -37,6 +37,7 @@ from app.api import (
 from app.api import storage as storage_api
 from app.config import settings
 from app.db.base import init_db
+from app.engine.kernel_entry import install as install_kernel
 from app.engine.node_types import seed_builtin_types
 from app.engine.orchestrator import orchestrator
 from app.engine.templates import seed_defaults
@@ -55,6 +56,8 @@ async def lifespan(app: FastAPI):
         "节点类型：新增 %d / 升级 %d / 保留 %d",
         planted["created"], planted["updated"], planted["kept"],
     )
+    # 启动就把唯一内核装好：缺依赖在启动期炸，而不是第一个节点跑起来才发现。
+    log.info("执行内核：%s", install_kernel())
     await orchestrator.recover()
     log.info("AM-Workflow 已就绪：data=%s runs=%s", settings.data_dir, settings.runs_dir)
     yield

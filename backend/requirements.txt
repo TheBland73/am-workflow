@@ -4,3 +4,7 @@ sqlalchemy>=2.0
 httpx>=0.27
 cryptography>=43
 pyyaml>=6
+# 执行内核（P0-1 S3 起缺省 langgraph）：am_harness.langgraph 在 import 时就要它，
+# 缺包按「选不到内核」抛 HarnessError，不回落。
+langgraph>=1.2,<2
+langgraph-checkpoint-sqlite>=3.1,<4

@@ -154,9 +154,9 @@ class SchedulingMixin:
         )
         timeout = self._timeout_for(node)
         heartbeat = asyncio.create_task(self._heartbeat(attempt_id))
-        # 灰度接线：legacy 仍走包级 execute_node（16 处测试打桩点就在它身上），
-        # 其它内核交给桥。两条路都产出同一种 result dict，下面的分流一行不改。
-        if harness_adapter.harness_name(run_id) == harness_adapter.LEGACY:
+        # 内核接线：legacy 仍走包级 execute_node（16 处测试打桩点就在它身上），其它内核交给桥；
+        # 两条路产出同一种 result dict，下面的分流一行不改。名字由 AM_KERNEL 单开关决定。
+        if harness_adapter.harness_name() == harness_adapter.LEGACY:
             runner = execute_node(ctx)
         else:
             runner = harness_adapter.run_via_bridge(ctx)

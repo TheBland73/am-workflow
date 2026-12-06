@@ -6,7 +6,7 @@
 
 桥接层能选中内核、能跑节点、能 resume，但**没把内核需要的两个参数传下去**：
 
-- `backend/app/engine/harness_bridge.py:70` 调的是 `_load().harness_for_run(run_id)`，一个参数都不带；
+- `backend/app/engine/harness_bridge.py:67` 调的是 `_load().get_kernel()`（P0-1 起内核按开关选、不按 run 灰度），一个参数都不带；
 - `LangGraphHarness` 的 `node_impl` 与 `checkpoint_path` 因此永远是默认（`node_impl` 缺省抛 `HarnessError`、`checkpoint_path` 缺省走进程内 `MemorySaver`）。
 
 后果：真把 `AM_HARNESS=langgraph` 打开，第一个节点就报 "缺 node_impl"；即使注入了，检查点也在内存里，进程一重启就没了。

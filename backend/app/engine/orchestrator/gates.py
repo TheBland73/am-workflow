@@ -271,7 +271,7 @@ class GateMixin:
             ),
             actor=decided_by,
         )
-        # 灰度为非 legacy 内核时，把门的决定回放给它（legacy 一次都不碰桥；桥出错只记 warning）。
+        # 门的决定回放给内核。P0-1 起门归后端（GATE_IN_KERNEL=False）恒返回 False，留给 P1-2 当开关位。
         await harness_adapter.decide_gate(
             result["run_id"], gate_id=gate_id, action=action, feedback=feedback,
             target_node=target_node, edited_body=artifact_body,

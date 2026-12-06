@@ -25,7 +25,7 @@
 
 ```
 am_harness/
-├─ registry.py        按名字取实现（AM_HARNESS=legacy|langgraph）
+├─ registry.py        单内核开关（AM_KERNEL=legacy|langgraph，缺省 langgraph）
 ├─ legacy.py          包装 app.engine.runners.execute_node（行为逐字等价）
 ├─ langgraph.py       LangGraph 实现（逐节点 + 门挂起；可选依赖，缺包即抛错）
 └─ langgraph_graph.py 图执行层（GraphSpec → DAG；super-step 并发 + 失败即止）
@@ -41,13 +41,14 @@ am_harness/
 因为它是唯一能同时满足三件事的做法：
 
 - **domains 可以先写**：有契约就能写用例与测试替身，不必等新内核
-- **新内核可以 A/B**：两个实现同契约，可对同一条 run 双跑比对事件序列
+- **新内核已经接上**：缺省就是 `langgraph`，`legacy` 只剩显式回退开关；双跑只留在包内
+  测试里当对账尺（P0-1 之后产品路径只有一个内核，按 run 的灰度已删）
 - **删除旧内核变成删一个文件**：`legacy.py` 删掉，`app/engine` 整体退役
 
 ## 验证方式
 
 ```bash
-python -c "from am_harness import get_harness; h=get_harness('legacy'); print(h.name)"
+python -c "from am_harness import kernel_name; print(kernel_name())"
 ```
 
 装了 `langgraph` 后 `get_harness('langgraph')` 能构造出实例，但没注入 `node_impl` 时

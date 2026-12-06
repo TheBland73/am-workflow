@@ -1,4 +1,4 @@
-"""执行接线：AM_HARNESS 选到非 legacy 内核时，调度与门裁决改走 harness_bridge。
+"""执行接线：AM_KERNEL 选到非 legacy 内核时，调度与门裁决改走 harness_bridge。
 
 不装真 langgraph：所有用例只打桩 ``harness_bridge`` 的入口，检查两件事——翻译得对不对
 （NodeContext → NodeInvocation → 后端 result）和 legacy 路径是否一次都不碰桥。
@@ -72,7 +72,7 @@ def _attempts(node_id: int) -> list[NodeAttempt]:
 
 
 def _patch_name(monkeypatch, name: str) -> None:
-    monkeypatch.setattr(harness_bridge, "harness_name_for_run", lambda _rid: name)
+    monkeypatch.setattr(harness_bridge, "harness_name", lambda: name)
 
 
 # ---------------- ① 执行分派 ----------------
@@ -183,6 +183,8 @@ def test_gate_decision_replayed_to_bridge(monkeypatch) -> None:
     async def fake_resume(run_id, decision):
         seen.append((run_id, decision))
 
+    # 门归后端（GATE_IN_KERNEL=False）是 P0-1 的现状；这里显式翻真，钉住 P1-2 要用的那条线。
+    monkeypatch.setattr(harness_adapter, "GATE_IN_KERNEL", True)
     run_id, gate = _gate_run(monkeypatch, fake_resume)
     result = asyncio.run(orch_mod.orchestrator.decide_gate(
         gate_id=gate["id"], action="approve", feedback="可以",
@@ -202,6 +204,7 @@ def test_gate_replay_failure_only_warns(monkeypatch, caplog) -> None:
     async def broken_resume(_run_id, _decision):
         raise RuntimeError("内核实例丢了")
 
+    monkeypatch.setattr(harness_adapter, "GATE_IN_KERNEL", True)
     run_id, gate = _gate_run(monkeypatch, broken_resume)
     with caplog.at_level(logging.WARNING, logger="am-workflow.harness"):
         result = asyncio.run(orch_mod.orchestrator.decide_gate(
@@ -233,7 +236,7 @@ def test_terminal_run_forgets_harness_once(monkeypatch) -> None:
 
 # ---------------- ⑦ 选路抛错回落 legacy ----------------
 def test_harness_name_error_falls_back_to_legacy(monkeypatch) -> None:
-    def boom(_run_id):
+    def boom():
         raise RuntimeError("注册表读不到")
 
     touched: list = []
@@ -244,14 +247,14 @@ def test_harness_name_error_falls_back_to_legacy(monkeypatch) -> None:
     async def fake_execute_node(_ctx):
         return {"summary": "legacy 兜底"}
 
-    monkeypatch.setattr(harness_bridge, "harness_name_for_run", boom)
+    monkeypatch.setattr(harness_bridge, "harness_name", boom)
     monkeypatch.setattr(harness_bridge, "execute", fake_execute)
     monkeypatch.setattr(orch_mod, "execute_node", fake_execute_node)
     run_id = _make_run([{"key": "requirement"}])
 
     asyncio.run(Orchestrator()._loop(run_id))
 
-    assert harness_adapter.harness_name(run_id) == "legacy"
+    assert harness_adapter.harness_name() == "legacy"
     assert touched == []
     assert _node(run_id, "requirement").status == "done"
 
@@ -283,3 +286,86 @@ def test_adapter_round_trip_mapping() -> None:
     assert harness_adapter.from_result(
         contract.NodeResult(status=contract.NodeStatus.WAITING_HUMAN, summary="等人")
     )["suspended"] is True
+
+
+# ---------------- ⑨ 双写：同一份结果，两路搬出来的 dict 必须逐字段相等 ----------------
+def _ctx(**overrides) -> NodeContext:
+    base = dict(
+        run_id="run-x", node_id=7, node_key="requirement", type="AGENT", name="需求分析",
+        phase="requirement", config={}, assignee={"role": "pm"}, attempt_id=11, attempt_no=1,
+    )
+    base.update(overrides)
+    return NodeContext(**base)
+
+
+_CTX_CASES = [
+    {"node_key": "requirement", "type_key": "agent.pm"},
+    {"node_key": "review", "type_key": "review", "name": "评审", "attempt_no": 3},
+    {"node_key": "gate", "type": "HUMAN", "feedback": "上一轮不合格", "attempt_no": 2},
+    {"node_key": "restore", "extra": {"restore_count": 1}},
+    {"node_key": "meeting", "type": "MEETING", "config": {"protocol": "review"}},
+    {"node_key": "docs", "assignee": {"role": "tech_writer"}},
+    {"node_key": "verify", "idea": "做个小工具", "attempt_no": 4},
+    {"node_key": "plain", "phase": "delivery", "type_key": ""},
+]
+
+# 后端 execute_node 真实会返回的五种形状（见 runners/review.py、meeting/runner.py、failures_role.py）
+_RESULT_CASES = {
+    "done": {"summary": "写完了", "artifact": "proposal", "artifact_version": 3, "tokens": 42},
+    "review_block": {"summary": "评审阻塞：2 个问题 / 1 个阻塞", "verdict": "block",
+                     "issues": 2, "blocking": 1, "targets": ["design"], "round": 2,
+                     "artifact": {"kind": "review", "version": 7}},
+    "suspend": {"suspended": True, "meeting_id": "mtg-1",
+                "checkpoint": {"step": "verdict", "round": 2}, "summary": ""},
+    "reroute": {"reroute": {"to": "design", "reason": "换方案"}, "meeting_id": "mtg-2",
+                "summary": "改道"},
+    "restore": {"restore_to": "proposal", "attempt": 2, "restore_count": 1,
+                "artifact": {"kind": "review", "version": 9}, "summary": "回滚到提案"},
+}
+
+
+@pytest.mark.parametrize("ctx_kwargs", _CTX_CASES, ids=lambda kw: kw["node_key"])
+@pytest.mark.parametrize("result_dict", list(_RESULT_CASES.values()), ids=list(_RESULT_CASES))
+def test_two_paths_build_identical_dicts(ctx_kwargs, result_dict) -> None:
+    """request 侧同一份 ctx、同一份后端返回值：经内核搬一圈回来必须逐字段相等。"""
+    invocation = harness_adapter.to_invocation(_ctx(**ctx_kwargs))
+    round_tripped = harness_adapter.from_result(
+        harness_adapter.to_node_result(result_dict))
+    assert round_tripped == result_dict, (
+        f"{invocation.node_key} 的搬运有损：{sorted(set(result_dict) ^ set(round_tripped))}")
+
+
+def test_invocation_round_trip_keeps_every_field() -> None:
+    ctx = _ctx(node_key="review", type_key="review", attempt_no=3, feedback="改一版",
+               idea="做个小工具", config={"temperature": 0.2}, assignee={"role": "qa"},
+               extra={"restore_count": 1})
+    back = harness_adapter.to_context(harness_adapter.to_invocation(ctx))
+    for name in ("run_id", "node_id", "node_key", "type", "name", "phase",
+                 "attempt_id", "attempt_no", "feedback", "idea", "type_key"):
+        assert getattr(back, name) == getattr(ctx, name), name
+    assert (back.config, back.assignee) == (ctx.config, ctx.assignee)
+    # extra 只多一个内核判分支用的兜底键，别的一字不改
+    assert back.extra == {**ctx.extra, "node_type": ctx.type}
+
+
+def test_payload_wins_over_contract_projection() -> None:
+    folded = harness_adapter.from_result(contract.NodeResult(
+        status=contract.NodeStatus.DONE, summary="被 payload 盖掉",
+        payload={"summary": "原样", "verdict": "pass"}))
+    assert folded == {"summary": "原样", "verdict": "pass"}
+
+
+def test_failed_result_carries_payload_on_the_exception() -> None:
+    with pytest.raises(harness_adapter.HarnessNodeFailureError) as caught:
+        harness_adapter.from_result(contract.NodeResult(
+            status=contract.NodeStatus.FAILED, error="炸了",
+            reason_code=contract.ReasonCode.TOOL_ERROR, payload={"retry_after": 5}))
+    assert caught.value.reason_code == "tool_error"
+    assert caught.value.payload == {"retry_after": 5}
+    assert caught.value.fatal is False
+
+
+def test_node_result_payload_defaults_to_empty_mapping() -> None:
+    result = contract.NodeResult(status=contract.NodeStatus.DONE)
+    assert dict(result.payload) == {}
+    assert harness_adapter.from_result(result) == {"summary": ""}
