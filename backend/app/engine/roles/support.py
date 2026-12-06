@@ -26,6 +26,7 @@ from app.artifacts.store import (
     read_artifact,
     run_dir,
     workspace_dir,
+    writer,
 )
 from app.db.base import session_scope
 from app.db.models import Node, PlanNode, PlanTask, Run, Task
@@ -292,9 +293,8 @@ def plan_node(plan_id: str, node_uid: str) -> dict | None:
 def save_evidence(run_id: str, name: str, payload: Any) -> str:
     """写一份证据文件，返回相对运行目录的路径。"""
     target = evidence_dir(run_id) / f"{_slug(name)}.json"
-    target.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
-    )
+    writer.put_text(target, json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+                    run_id=run_id, kind="evidence", writer="support")
     return target.relative_to(run_dir(run_id)).as_posix()
 
 
@@ -370,9 +370,8 @@ def save_checkpoint(run_id: str, label: str, snapshot: dict[str, Any],
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     suffix = f"-{_slug(node_key)}" if node_key else ""
     name = f"{stamp}-{_slug(label)}{suffix}.json"
-    (folder / name).write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
-    )
+    writer.put_text(folder / name, json.dumps(snapshot, ensure_ascii=False, indent=2, default=str),
+                    run_id=run_id, kind="checkpoint", writer="support")
     index_path = folder / "index.json"
     index: list[dict] = []
     if index_path.exists():
@@ -389,7 +388,7 @@ def save_checkpoint(run_id: str, label: str, snapshot: dict[str, Any],
             "fingerprint": snapshot.get("fingerprint"),
         }
     )
-    index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+    writer.put_json(index_path, index, run_id=run_id, kind="checkpoint_index", writer="support")
     return f"evidence/checkpoints/{name}"
 
 

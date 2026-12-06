@@ -5,9 +5,7 @@
 """
 from __future__ import annotations
 
-import json
-import os
-
+from app.artifacts import writer
 from app.artifacts.store import artifacts_dir, write_artifact
 from app.meeting import render
 from app.meeting.rules import DEFERRED
@@ -70,8 +68,7 @@ def write_minutes(run_id: str, *, kind: str, created_by: str, inputs: list[str],
     record = write_artifact(run_id, kind, body, created_by=created_by, inputs=inputs,
                             status="reviewed", extra_meta=meta)
     ledger = [{field: point.get(field) for field in LEDGER_FIELDS} for point in points]
-    path = artifacts_dir(run_id) / f"{kind}.ledger.json"
-    tmp = path.with_suffix(path.suffix + ".tmp")       # 中断不会留下半个 JSON
-    tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    # 原子落盘交给唯一写者（temp + fsync + replace），中断不会留下半个 JSON
+    writer.put_json(artifacts_dir(run_id) / f"{kind}.ledger.json", ledger, run_id=run_id,
+                    kind=f"{kind}_ledger", writer="meeting.minutes")
     return record

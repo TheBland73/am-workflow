@@ -7,12 +7,12 @@
 """
 from __future__ import annotations
 
-import os
 import re
 import threading
 from pathlib import Path
 
 from app import storage
+from app.artifacts import writer
 from app.config import settings
 from app.llm.budget import estimate_tokens, truncate_to_tokens
 
@@ -115,10 +115,8 @@ def save_material(run_id: str, name: str, content: str) -> dict:
         if target is None:
             seq = max((seq for seq, _, _ in entries), default=0) + 1
             target = _dir(run_id) / f"{seq:03d}-{name}.md"
-        # 先写临时文件再原子替换：写到一半失败不会毁掉同名旧材料
-        temporary = target.with_suffix(target.suffix + ".tmp")
-        temporary.write_text(content, encoding="utf-8")
-        os.replace(temporary, target)
+        # 原子替换交给唯一写者：写到一半失败不会毁掉同名旧材料（它自己 temp + fsync + replace）
+        writer.put_text(target, content, run_id=run_id, kind="material", writer="materials")
         return {"name": name, "chars": len(content)}
 
 

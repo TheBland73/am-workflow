@@ -7,11 +7,11 @@
 from __future__ import annotations
 
 import json
-import shutil
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 
+from app.artifacts import writer
 from app.db.base import session_scope
 from app.db.models import Message, Node, NodeAttempt
 from app.engine import changelog
@@ -109,7 +109,7 @@ def _freeze_name(node_key: str, attempt_no: int) -> str:
     return f"{_freeze_stem(node_key)}-attempt{int(attempt_no)}"
 
 
-def _freeze_workspace(source: Path, target: Path) -> dict:
+def _freeze_workspace(source: Path, target: Path, *, run_id: str = "") -> dict:
     """把失败现场的工作区抄一份到 ``target``：清单全抄，正文有上限。
 
     口径（体积大时只复制清单 + 关键文件）：
@@ -118,14 +118,13 @@ def _freeze_workspace(source: Path, target: Path) -> dict:
     - 累计正文 ≤ ``_FREEZE_TOTAL``，到顶后只记清单（``MANIFEST.jsonl`` 里标 ``copied:false``）。
     清单落在 ``target/MANIFEST.jsonl``（每行一个文件），缺什么一眼能看出来。
     """
-    target.mkdir(parents=True, exist_ok=True)
     manifest = target / "MANIFEST.jsonl"
     copied = 0
     total = 0
     files = 0
     rows: list[str] = []
     if not source.exists():
-        manifest.write_text("", encoding="utf-8")
+        writer.put_text(manifest, "", run_id=run_id, kind="freeze", writer="freeze")
         return {"path": str(target), "files": 0, "copied": 0, "bytes": 0, "manifest": str(manifest)}
     for path in sorted(source.rglob("*")):
         if not path.is_file():
@@ -143,16 +142,15 @@ def _freeze_workspace(source: Path, target: Path) -> dict:
         keep = size <= _FREEZE_FILE_LIMIT and total + size <= _FREEZE_TOTAL
         if keep:
             dest = target / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
             try:
-                shutil.copy2(path, dest)
+                writer.put_bytes(dest, path.read_bytes(), kind="freeze", writer="freeze")
                 copied += 1
                 total += size
-            except OSError:
+            except (OSError, writer.WriteError):
                 keep = False
         rows.append(json.dumps({"path": str(rel).replace("\\", "/"), "bytes": size,
                                 "copied": keep}, ensure_ascii=False))
-    manifest.write_text("\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
+    writer.put_text(manifest, "\n".join(rows) + ("\n" if rows else ""), run_id=run_id, kind="freeze", writer="freeze")
     return {"path": str(target), "files": files, "copied": copied, "bytes": total,
             "manifest": str(manifest)}
 
@@ -168,20 +166,19 @@ def _freeze_scene(run_id: str, node_key: str, attempt_no: int, *, message: str,
     """
     frozen_dir = Path(run_dir(run_id)) / "frozen"
     target = frozen_dir / _freeze_name(node_key, attempt_no)
-    info = _freeze_workspace(Path(workspace_dir(run_id)), target)
+    info = _freeze_workspace(Path(workspace_dir(run_id)), target, run_id=run_id)
     errors: list[str] = []
     output_file = frozen_dir / f"{_freeze_stem(node_key)}-last-output.txt"
     try:
-        frozen_dir.mkdir(parents=True, exist_ok=True)
-        output_file.write_text(message or "", encoding="utf-8")
-    except OSError as exc:
+        writer.put_text(output_file, message or "", run_id=run_id, kind="freeze_output", writer="failures_flow")
+    except (OSError, writer.WriteError) as exc:
         errors.append(f"last-output: {exc}")
     try:
-        (target / "FREEZE.json").write_text(json.dumps({
+        writer.put_json(target / "FREEZE.json", {
             "node_key": node_key, "attempt": int(attempt_no), "error_code": code,
             "streak": int(count), "frozen_at": _now().isoformat(), "message": message,
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError as exc:
+        }, run_id=run_id, kind="freeze_manifest", writer="failures_flow")
+    except (OSError, writer.WriteError) as exc:
         errors.append(f"FREEZE.json: {exc}")
     return {**info, "output": str(output_file), "errors": errors}
 

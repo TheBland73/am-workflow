@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import storage
+from app.artifacts import writer
 from app.artifacts.store import adopt_artifact, read_artifact, write_artifact
 from app.db.base import session_scope
 from app.db.models import Artifact, Run, Workflow
@@ -95,3 +96,24 @@ def test_repeated_task_writes_keep_single_physical_file(ready):
         ]
     # 索引行照常递增（可审计），但磁盘上始终只有一份正文
     assert versions == [1, 2, 3], versions
+
+
+def test_adopted_task_artifact_carries_sha256(ready):
+    """`adopt_artifact` 只补索引行，但指纹必须一起补上（P0-2 判据 3/5）。
+
+    S5 真实 Run 里发现的那一行 `kind=task, sha256=NULL`：正文确实是 DocStore 写的、
+    也进了 `file_writes` 台账，唯独 Artifact 索引行没有指纹——校验完整性时这条就漏检。
+    """
+    run_id = f"r-p02-task-sha-{uuid.uuid4().hex[:8]}"
+    artifacts = ready(run_id)
+
+    with session_scope() as session:
+        row = (
+            session.query(Artifact)
+            .filter(Artifact.run_id == run_id, Artifact.kind == "task")
+            .order_by(Artifact.version.desc())
+            .first()
+        )
+        assert row is not None
+        assert row.sha256 == writer.sha256_of(artifacts / "task.md")
+        assert row.sha256 and len(row.sha256) == 64

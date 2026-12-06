@@ -18,6 +18,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.artifacts import writer
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import ChangeLog
@@ -167,7 +168,7 @@ def write_markdown(session: Session, run_id: str, *, title: str = "变更日志"
     """把该 run 的变更渲染到 `runs/<run>/artifacts/changelog.md`。"""
     rows = entries(session, run_id=run_id, limit=1000)
     path = Path(settings.runs_dir) / run_id / "artifacts" / "changelog.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_markdown(reversed(rows), title=title), encoding="utf-8")
+    writer.put_text(path, render_markdown(reversed(rows), title=title), run_id=run_id,
+                    kind="changelog", writer="changelog", session=session)
     return path
 

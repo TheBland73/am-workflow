@@ -17,6 +17,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.artifacts import writer
 from app.artifacts.store import artifacts_dir, workspace_dir, write_json_artifact
 from app.engine.events import emit
 from app.engine.runners.base import NodeContext, NodeFailureError
@@ -240,9 +241,8 @@ def build_manifest(run_id: str, workspace: Path, entry: str, *,
     }
     record = write_json_artifact(run_id, "delivery_manifest", data, created_by=created_by)
     # 与 acceptance_map 的约定保持一致：工件落库之外，再给磁盘一份纯 JSON 方便外部工具读
-    (artifacts_dir(run_id) / "delivery_manifest.json").write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    writer.put_json(artifacts_dir(run_id) / "delivery_manifest.json", data, run_id=run_id,
+                    kind="delivery_manifest", writer="release")
     return {"manifest": data, "artifact": record}
 
 
@@ -403,7 +403,8 @@ async def run_package(ctx: NodeContext) -> dict:
         archive.unlink()
     files = _create_zip(workspace, archive)
     digest = _sha256_file(archive)
-    (dist / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+    writer.put_text(dist / "SHA256SUMS", f"{digest}  {archive.name}\n",
+                    run_id=run_id, kind="release", writer="release")
     await emit(run_id, "node_log", ctx.node_id,
                {"level": "info",
                 "message": f"发布包 {_rel(archive, workspace)}（{files} 个文件，sha256 {digest}）"})
@@ -411,11 +412,11 @@ async def run_package(ctx: NodeContext) -> dict:
     tag = f"v{version}"
     commit = _ensure_tag(workspace, tag, run_id)
     zip_rel = _rel(archive, workspace)
-    (dist / "RELEASE.md").write_text(
+    writer.put_text(
+        dist / "RELEASE.md",
         _release_md(name=name, version=version, entry=entry, zip_rel=zip_rel, digest=digest,
                     tag=tag, run_id=run_id, commit=commit, files=files),
-        encoding="utf-8",
-    )
+        run_id=run_id, kind="release", writer="release")
     release = {
         "zip": zip_rel,
         "sha256": digest,

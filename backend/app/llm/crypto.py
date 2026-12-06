@@ -6,6 +6,7 @@ import hashlib
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.artifacts import writer
 from app.config import settings
 
 
@@ -27,7 +28,8 @@ def _load_or_create_key() -> bytes:
         return path.read_bytes().strip()
     settings.ensure_dirs()
     key = Fernet.generate_key()
-    path.write_bytes(key)
+    # 密钥也走唯一写者（P0-2）：有台账、不进版本链；台账写失败只记日志，密钥照样落盘
+    writer.put_bytes(path, key, kind="secret", writer="llm.crypto")
     return key
 
 

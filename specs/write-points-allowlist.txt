@@ -1,0 +1,9 @@
+# 写点守卫的例外表（P0-2 / ADR-0008）
+#
+# 每行格式：`仓库相对路径 理由`。只有「写字节是它本职工作」的模块才配进来，
+# 业务代码一律改调 app.artifacts.writer 的 put_text / put_bytes / put_json。
+# 加一行等于给自己开一个洞：`tools/write_point_guard.py` 会在 PASS 区把每条
+# 例外连同命中数打印出来，评审时看得见。
+
+backend/app/storage.py 存储根的探针与目录搬运：os.open 只探测「能不能写盘」（不产生内容、不连库），shutil.move 搬的是整个运行目录，不是产物
+backend/app/artifacts/writer.py 唯一的字节写者本身：原子写靠裸 fd（os.write + fsync + os.replace），它要是不能用 os.write，全仓就没有别的可写入口了

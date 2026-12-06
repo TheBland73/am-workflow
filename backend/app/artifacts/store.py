@@ -4,15 +4,24 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from app import storage
+from app.artifacts import writer
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Artifact
+
+#: 写台账里记的来源名（``file_writes.written_by``）。
+WRITER = "ArtifactService"
+
+#: 读侧观测钩子（P0-3 S3）：节点执行期由 ``app.engine.state_guard`` 接上 ``state_keys.note_read``。
+read_hook: Callable[[str], None] | None = None
 
 ARTIFACT_KINDS = [
     "idea",
@@ -119,6 +128,19 @@ def artifact_version(run_id: str, kind: str, version: int) -> dict | None:
         return _record(row) if row else None
 
 
+def _write_both(versioned: Path, canonical: Path, text: str, *, run_id: str, kind: str,
+                session: Session | None = None) -> str:
+    """版本文件与 canonical 文件同写，返回内容 sha256（P0-2：只走 writer）。
+
+    `session` 必须传：调用方此刻正持着写事务，台账那一行只能落在同一个会话里，
+    否则第二个连接会在 SQLite 的 `busy_timeout` 上干等。
+    """
+    blob = writer.put_text(versioned, text, run_id=run_id, kind=kind, writer=WRITER,
+                           session=session)
+    writer.put_text(canonical, text, run_id=run_id, kind=kind, writer=WRITER, session=session)
+    return blob.sha256
+
+
 def read_record(record: dict | None) -> str | None:
     """读一条工件记录指向的正文；没有记录或文件不存在返回 None。"""
     if not record:
@@ -132,6 +154,11 @@ def read_record(record: dict | None) -> str | None:
 
 
 def read_artifact(run_id: str, kind: str) -> str | None:
+    # 读侧观测（P0-3 S3）：节点执行期由 engine 注册钩子记录「读了哪个 kind」；
+    # 非执行期钩子为空，行为与从前逐字相同。注册反了方向会引入 artifacts→engine 的环，
+    # 所以这里只留一个可赋值变量，由 `app.engine.state_guard` 在导入时接上。
+    if read_hook is not None:
+        read_hook(kind)
     return read_record(latest_artifact(run_id, kind))
 
 
@@ -178,15 +205,15 @@ def write_artifact(run_id: str, kind: str, body: str, *, created_by: str | None 
         text = render_front_matter(meta, body)
         directory = artifacts_dir(run_id)
         versioned = directory / f"{kind}.v{version}.md"
-        versioned.write_text(text, encoding="utf-8")
-        (directory / f"{kind}.md").write_text(text, encoding="utf-8")
+        canonical = directory / f"{kind}.md"
+        sha = _write_both(versioned, canonical, text, run_id=run_id, kind=kind, session=s)
         rel_path = str(versioned.relative_to(settings.base_dir))
         row = Artifact(run_id=run_id, kind=kind, path=rel_path, version=version,
-                       created_by_node=created_by, status="active")
+                       created_by_node=created_by, status="active", sha256=sha)
         s.add(row)
         s.flush()
         return {"kind": kind, "version": version, "path": rel_path,
-                "created_by_node": created_by, "status": status}
+                "created_by_node": created_by, "status": status, "sha256": sha}
 
 
 def write_json_artifact(run_id: str, kind: str, data: dict, *,
@@ -239,11 +266,12 @@ def adopt_artifact(run_id: str, kind: str, *, created_by: str | None = None,
         )
         for row in rows:
             row.status = "superseded"
+        sha = writer.sha256_of(canonical)
         s.add(Artifact(run_id=run_id, kind=kind, path=rel_path, version=version,
-                       created_by_node=created_by, status="active"))
+                       created_by_node=created_by, status="active", sha256=sha))
         s.flush()
     return {"kind": kind, "version": version, "path": rel_path,
-            "created_by_node": created_by, "status": status}
+            "created_by_node": created_by, "status": status, "sha256": sha}
 
 
 def _write_task_via_docstore(run_id: str, body: str, *,
@@ -275,11 +303,23 @@ def set_status(run_id: str, kind: str, status: str) -> dict | None:
     meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
     meta["status"] = status
     text = render_front_matter(meta, body)
-    path.write_text(text, encoding="utf-8")
+    sha = writer.put_text(path, text, run_id=run_id, kind=kind, writer=WRITER).sha256
     canonical = artifacts_dir(run_id) / f"{kind}.md"
     if canonical.exists() and canonical != path:
-        canonical.write_text(text, encoding="utf-8")
+        writer.put_text(canonical, text, run_id=run_id, kind=kind, writer=WRITER)
+    with session_scope() as s:
+        row = (
+            s.query(Artifact)
+            .filter(Artifact.run_id == run_id, Artifact.kind == kind,
+                    Artifact.status == "active")
+            .order_by(Artifact.version.desc())
+            .first()
+        )
+        if row is not None:
+            # 正文换了（front-matter 里的 status），指纹跟着走；版本号不动。
+            row.sha256 = sha
     record["status"] = status
+    record["sha256"] = sha
     return record
 
 
@@ -295,6 +335,9 @@ def _set_status_in_db(run_id: str, kind: str, status: str) -> dict | None:
         if row is None:
             return None
         row.status = status
+        if not row.sha256:  # 老行（P0-2 之前 adopt 的）拿磁盘补一次指纹
+            target = Path(row.path)
+            row.sha256 = writer.sha256_of(target if target.is_absolute() else settings.base_dir / target)
         s.flush()
         return _record(row)
 

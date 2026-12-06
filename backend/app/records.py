@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
 from app import storage
+from app.artifacts import writer
 from app.db.base import session_scope
 from app.db.models import (
     Artifact,
@@ -47,10 +47,8 @@ def _stamp(value: datetime | None) -> str:
 
 
 def _atomic_write(path: Path, text: str) -> int:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    """原子落盘（P0-2：交给唯一写者，`newline="\n"` 的语义由 put_text 保证）。"""
+    writer.put_text(path, text, kind="record", writer="records")
     return len(text.encode("utf-8"))
 
 

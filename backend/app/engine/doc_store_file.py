@@ -16,14 +16,12 @@
 """
 from __future__ import annotations
 
-import contextlib
-import os
-import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from app import storage
+from app.artifacts import writer
 from app.engine.doc_store import DocOp, apply_all, content_hash
 
 #: task.md 在运行目录下的子目录名。与 :func:`app.storage.artifacts_dir` 同一个目录，
@@ -52,22 +50,11 @@ class DocPatchResult:
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """临时文件 + ``os.replace``，并 ``fsync``，保证换行原样（``newline=""``）。"""
+    """已废弃：保留函数名给旧调用方，实际落盘交给 :mod:`app.artifacts.writer`。"""
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    except OSError as exc:
-        raise DocStoreError(f"建不了目录或临时文件：{path.parent}（{exc.strerror or exc}）") from exc
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp_name, path)
-    except OSError as exc:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
-        raise DocStoreError(f"写不了 {path}：{exc.strerror or exc}") from exc
+        writer.put_text(path, text, kind="task", writer=FileDocStore.WRITER)
+    except writer.WriteError as exc:
+        raise DocStoreError(f"写不了 {path}：{exc}") from exc
 
 
 class FileDocStore:
@@ -75,6 +62,9 @@ class FileDocStore:
 
     ``directory`` 默认 ``artifacts``；别的值只给测试用，正式代码里 task.md 只待在一个地方。
     """
+
+    #: 写台账里记的来源名（``file_writes.written_by``）。
+    WRITER = "FileDocStore"
 
     def __init__(self, filename: str = TASK_FILENAME, directory: str = DOC_DIRECTORY) -> None:
         if not filename or "/" in filename or "\\" in filename:
@@ -111,9 +101,17 @@ class FileDocStore:
             raise DocStoreError(f"读不了 {path}：{exc.strerror or exc}") from exc
 
     def write(self, run_id: str, text: str) -> str:
-        """整份覆盖写，返回新内容的 hash（sha256 前 16 位）。"""
+        """整份覆盖写，返回新内容的 hash（sha256 前 16 位）。
+
+        真正落盘走 :mod:`app.artifacts.writer`（P0-2 / ADR-0008）：它负责原子写、完整 sha256
+        与 ``file_writes`` 台账；这里只把它的 ``WriteError`` 翻成本模块的 ``DocStoreError``，
+        免得调用方要认识第二个异常族。
+        """
         path = self.path(run_id)
-        _atomic_write(path, text)
+        try:
+            writer.put_text(path, text, kind="task", writer=self.WRITER)
+        except writer.WriteError as exc:
+            raise DocStoreError(f"写不了 {path}：{exc}") from exc
         return content_hash(text)
 
     def patch(

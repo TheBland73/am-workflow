@@ -14,12 +14,11 @@
 """
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.artifacts import store
+from app.artifacts import store, writer
 from app.db.base import session_scope
 from app.db.models import Event
 from app.engine.runners.base import NodeContext, NodeFailureError
@@ -358,10 +357,8 @@ async def run_map(ctx: NodeContext) -> dict:
         run_id, "acceptance_map", mapping,
         created_by=ctx.node_key or "verify", status="draft",
     )
-    payload = json.dumps(mapping, ensure_ascii=False, indent=2)
-    (store.artifacts_dir(run_id) / "acceptance_map.json").write_text(
-        payload + "\n", encoding="utf-8"
-    )
+    writer.put_json(store.artifacts_dir(run_id) / "acceptance_map.json", mapping, run_id=run_id,
+                    kind="acceptance_map", writer="acceptance")
 
     missing = [item["ac_id"] for item in mapping["items"] if item["status"] == "missing"]
     total = len(mapping["items"])
