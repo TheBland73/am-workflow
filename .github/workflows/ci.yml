@@ -10,8 +10,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 结构门禁：把「不混乱」变成数字。P0~P1 期间只报告不拦截，
-  # 结构审计已进硬门（W2b）：超阈值即红。
+  # 漂移门禁：17 项指标与 specs/drift-baseline.json 比较，只许变好不许变差。
+  # 纯标准库，不需要装任何依赖，所以放在最前面、最快给出结论。
+  # 变好之后用 `python tools/drift_audit.py --write` 重写基线（会更新 baseline_commit）。
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 漂移指标
+        run: python tools/drift_audit.py
+      - name: 权级一致性
+        run: python tools/authority_check.py --strict
+
+  # 结构门禁：把「不混乱」变成数字。W2b 起已进硬门：超阈值即红；
   # 暂时降不下来的文件走 `specs/structure-exceptions.txt` 的显式例外（报 WARN、带复核日期，
   # 过期即失败），所以门可以一直开着，而不是"因为过不去就把门关掉"。
   structure:

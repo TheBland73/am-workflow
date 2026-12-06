@@ -2,6 +2,8 @@
 
 状态：现行 ｜ 校准基线：`33352e3`
 
+> **待废弃。** 会议降级（adr/0004 D6）后本文整体失效，不要据此新增会议功能。
+
 > 范围：`frontend/src/pages/group/pipeline.tsx` 的 `StepBar` + `.gp-steps / .gp-step*`
 > 技术前提：Vite + React18 + antd5，CSS 变量前缀 `--mc-`，令牌来源 `frontend/src/ui/mac/tokens.css`
 > 本文只给规格，不给实现代码。
