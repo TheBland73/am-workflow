@@ -22,6 +22,7 @@ from app.engine.node_types.catalog import (
     type_fields,
     type_fingerprint,
 )
+from app.engine.state_keys import is_state_key
 
 TYPE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$")
 RESERVED_PREFIXES = ("sys.", "internal.")
@@ -39,6 +40,39 @@ class NodeTypeError(ValueError):
 
 def _as_list(value: Any) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _as_keys(value: Any, *, field: str, state: bool = True) -> list[str]:
+    """把 `reads`/`writes`/`routes` 归一化成 `list[str]`（去空、去重、保序）。
+
+    P0-3：`reads`/`writes` 必须写成状态 key 的形状（`artifact:<kind>` / `result:<key>`），
+    写错形状在这里就报错，而不是等到运行时对不上。`routes` 是**出边条件名**
+    （`pass` / `block` / `true` / `false` / `done` …），不是状态 key，只校验形状。
+    """
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise NodeTypeError("state_decl_invalid", f"{field} 必须是数组", "例如 reads: ['artifact:review']")
+    out: list[str] = []
+    for raw in value:
+        item = raw.get("key") if isinstance(raw, dict) else raw
+        key = str(item or "").strip()
+        if not key or key in out:
+            continue
+        if state and not is_state_key(key):
+            raise NodeTypeError(
+                "state_key_invalid",
+                f"{field} 里的 {key!r} 不是状态 key",
+                "只有两条通道：artifact:<kind> 与 result:<key>（状态 key 的登记处见 engine/state_keys.py）。",
+            )
+        if not state and is_state_key(key):
+            raise NodeTypeError(
+                "state_key_invalid",
+                f"{field} 里的 {key!r} 是状态 key，不是出边条件名",
+                "routes 写出边条件取值：pass / block / true / false / done / exhausted 之类。",
+            )
+        out.append(key)
+    return out
 
 
 def validate(definition: dict[str, Any], *, builtin: bool) -> dict[str, Any]:
@@ -80,6 +114,10 @@ def validate(definition: dict[str, Any], *, builtin: bool) -> dict[str, Any]:
         "outputs": outputs,
         "config": config,
         "ui": ui,
+        # P0-3 状态契约：声明随类型走，运行期由 dispatch() 强制（见 ADR-0009 §3）。
+        "reads": _as_keys(definition.get("reads"), field="reads"),
+        "writes": _as_keys(definition.get("writes"), field="writes"),
+        "routes": _as_keys(definition.get("routes"), field="routes", state=False),
     }
 
 
@@ -109,6 +147,9 @@ def _apply(row: NodeType, fields: dict[str, Any]) -> None:
     row.outputs_json = fields["outputs"]
     row.config_schema_json = fields["config"]
     row.ui_json = fields["ui"]
+    row.reads_json = fields["reads"]
+    row.writes_json = fields["writes"]
+    row.routes_json = fields["routes"]
 
 
 def _row_fingerprint(row: NodeType) -> str:
@@ -122,6 +163,9 @@ def _row_fingerprint(row: NodeType) -> str:
             "outputs": row.outputs_json or [],
             "config": row.config_schema_json or [],
             "ui": row.ui_json or {},
+            "reads": row.reads_json or [],
+            "writes": row.writes_json or [],
+            "routes": row.routes_json or [],
         }
     )
 
@@ -152,6 +196,15 @@ def seed_builtin_types() -> dict[str, int]:
             if row.builtin_hash == target:
                 kept += 1
                 continue
+            if row.reads_json is None or row.writes_json is None or row.routes_json is None:
+                # P0-3：这三列是后补的，NULL 说明行来自旧库（ALTER TABLE 之前），
+                # 指纹也对不上，直接按目录重投影一次；新库不会走到这里。
+                _apply(row, fields)
+                row.builtin_key = key
+                row.builtin_hash = target
+                row.source = "builtin"
+                updated += 1
+                continue
             if row.builtin_hash is None or _row_fingerprint(row) == row.builtin_hash:
                 _apply(row, fields)
                 row.builtin_key = key
@@ -178,6 +231,9 @@ def type_dict(row: NodeType) -> dict[str, Any]:
         "outputs": row.outputs_json or [],
         "config": row.config_schema_json or [],
         "ui": row.ui_json or {},
+        "reads": row.reads_json or [],
+        "writes": row.writes_json or [],
+        "routes": row.routes_json or [],
         "source": row.source,
         "enabled": bool(row.enabled),
         "version": row.version,

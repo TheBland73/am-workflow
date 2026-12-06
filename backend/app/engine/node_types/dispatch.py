@@ -150,7 +150,7 @@ async def dispatch(ctx) -> dict:
 
     handler = handlers().get(executor)
     if handler is not None:
-        return await handler(ctx, legacy, summary, key)
+        return await _run_guarded(handler, ctx, legacy, summary, key)
 
     if executor in PENDING:
         raise NodeFailureError(
@@ -201,3 +201,29 @@ async def _loop(ctx, legacy, summary, key) -> dict:
         else f"循环第 {rounds}/{budget} 轮，走 done"
     )
     return {"summary": text, "rounds": rounds, "max_rounds": budget, "exhausted": exhausted}
+
+
+# ---------------- 状态契约（P0-3 S3） ----------------
+#
+# 强制点只有这一处：所有节点最终都从 `dispatch()` 出去，绕过它就等于绕过契约。
+# 读侧靠 `state_keys` 的窗口观测（`runners/common._artifact_body()` 每取一次正文记一笔），
+# 写侧比对 handler 返回的结果键，路由侧比对 verdict / exhausted / route。
+
+
+async def _run_guarded(handler: Handler, ctx, legacy: str, summary: str | None, key: str) -> dict:
+    """跑一次 handler，并在返回前校验它有没有越界读写状态。"""
+    from app import state_guard
+    from app.engine import state_keys
+
+    state_keys.begin_reads()
+    try:
+        result = await handler(ctx, legacy, summary, key)
+    finally:
+        reads = state_keys.end_reads()
+    state_guard.check(
+        node_type=key,
+        result=result,
+        reads=reads,
+        node_key=str(getattr(ctx, "node_key", "") or ""),
+    )
+    return result

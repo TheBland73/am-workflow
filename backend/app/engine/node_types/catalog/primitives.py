@@ -4,7 +4,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.engine import state_keys
+
 from .common import field, port
+
+# 状态契约（P0-3 S3）：泛化执行类型（agent.task / agent.review 等）会顶替多种旧 type，
+# 读面实际由 `runners.base.DEFAULT_INPUTS` 决定；这里按全集声明，声明窄了会在真实流程里误报。
+_READ_ANY: list[str] = [
+    state_keys.kind(kind)
+    for kind in (
+        "idea",
+        "discussion",
+        "proposal",
+        "requirement",
+        "design",
+        "task",
+        "test",
+        "changelog",
+        "review",
+        "cost_summary",
+    )
+]
 
 EXECUTORS: dict[str, dict[str, str]] = {
     "prompt": {
@@ -66,6 +86,16 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "通用执行节点：用一条提示驱动模型，交付一个可验证的工作单元。",
         "inputs": [port("in", "上游输入"), port("context", "参考材料")],
         "outputs": [port("out", "文本输出"), port("result", "结构化结果")],
+        "reads": _READ_ANY,
+        "writes": [
+            state_keys.result("task_uid"),
+            state_keys.result("steps"),
+            state_keys.result("git_branch"),
+            state_keys.result("git_sha"),
+            state_keys.result("workspace_digest"),
+            state_keys.result("workspace_changed"),
+        ],
+        "routes": [],
         "config": [
             field("instruction", "指令", "textarea", required=True, help_="模型该做什么；不要重复平台规则。"),
             field(
@@ -88,6 +118,15 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "评审上游输出并给出结论（通过 / 返工 / 阻塞）与理由。",
         "inputs": [port("in", "待评审产物", required=True)],
         "outputs": [port("verdict", "结论", "json")],
+        "reads": _READ_ANY,
+        "writes": [
+            state_keys.result("verdict"),
+            state_keys.result("issues"),
+            state_keys.result("blocking"),
+            state_keys.result("targets"),
+            state_keys.result("round"),
+        ],
+        "routes": ["pass", "block"],
         "config": [
             field("criteria", "评审标准", "textarea", help_="留空则用角色模板自带的评审标准。"),
             field("max_rounds", "最大返工轮数", "number", default=2),
@@ -102,6 +141,33 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "多角色会议：按协议进行多轮发言与会内确认，产出会议纪要与产物。",
         "inputs": [port("in", "输入材料")],
         "outputs": [port("artifact", "会议产物", "text"), port("verdict", "结论", "json")],
+        "reads": _READ_ANY,
+        "writes": [
+            state_keys.result("meeting_id"),
+            state_keys.result("suspended"),
+            state_keys.result("already_waiting"),
+            state_keys.result("checkpoint"),
+            state_keys.result("reroute"),
+            # 三协议（discussion/review/confirm）各有自己的收尾键：一个类型顶三个协议，
+            # 声明取并集（同 `_READ_ANY` 的道理），否则真机跑哪种都要报越界。
+            # 见 backend/app/meeting/runner.py 的 `**result.extra` 与 steps.py/roster.py 的 done(...)。
+            state_keys.result("done"),
+            state_keys.result("decision_points"),
+            state_keys.result("deferred"),
+            state_keys.result("minutes"),
+            state_keys.result("rounds"),
+            state_keys.result("verdict"),
+            state_keys.result("issues"),
+            state_keys.result("blocking"),
+            state_keys.result("items"),
+            state_keys.result("precheck_ok"),
+            state_keys.result("precheck_reason"),
+            state_keys.result("accepted_by_user"),
+            state_keys.result("report"),
+        ],
+        # 三协议共用一个类型，路由词表来自各自的协议与角色结论（accept/conditional/return/
+        # pass/done/目标节点 uid…），属开放词汇：`["*"]` 表示不逐个列举。
+        "routes": ["*"],
         "config": [
             field("protocol", "会议协议", "select", required=True, options=["discussion", "review", "confirm"]),
             field("artifact", "产物类型", "text"),
@@ -119,6 +185,15 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "在工作区执行命令，按退出码与输出判定通过或不通过。",
         "inputs": [port("in", "上游产物")],
         "outputs": [port("passed", "是否通过", "bool"), port("log", "日志", "text")],
+        "reads": _READ_ANY,
+        "writes": [
+            state_keys.result("command"),
+            state_keys.result("detect"),
+            state_keys.result("output"),
+            state_keys.result("skipped"),
+            state_keys.result("artifact_check"),
+        ],
+        "routes": ["pass", "fail"],
         "config": [
             field("command", "命令", "text", required=True, help_="在工作区根目录执行。"),
             field("timeout_s", "超时（秒）", "number", default=180),
@@ -133,6 +208,9 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "挂起等待人工裁决；通过、驳回、带修改通过各走一条独立出边。",
         "inputs": [port("in", "待审批内容", required=True)],
         "outputs": [port("approved", "通过"), port("rejected", "驳回")],
+        "reads": [],
+        "writes": [state_keys.result("approved"), state_keys.result("rejected")],
+        "routes": ["approved", "rejected"],
         "config": [
             field("prompt", "审批提示", "textarea", help_="告诉审批人该看什么。"),
             field("allow_edit", "允许带修改通过", "bool", default=True),
@@ -162,6 +240,9 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "把消息推给 webhook 或聊天机器人；投递失败可以重试。",
         "inputs": [port("in", "消息", required=True)],
         "outputs": [port("ok", "是否送达", "bool")],
+        "reads": [],
+        "writes": [state_keys.result("ok"), state_keys.result("status")],
+        "routes": [],
         "config": [
             field("url", "URL", "text", required=True),
             field("method", "方法", "select", default="POST", options=["POST", "PUT"]),
@@ -177,6 +258,9 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "调用外部接口，把响应交给下游节点。",
         "inputs": [port("in", "请求参数")],
         "outputs": [port("body", "响应体", "json"), port("status", "状态码", "number")],
+        "reads": [],
+        "writes": [state_keys.result("body"), state_keys.result("status")],
+        "routes": [],
         "config": [
             field("url", "URL", "text", required=True),
             field("method", "方法", "select", default="GET", options=["GET", "POST", "PUT", "PATCH", "DELETE"]),
@@ -193,6 +277,9 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "把一个任务集展开成并行实例；全部成功才算完成，任一失败按配置的策略处理。",
         "inputs": [port("items", "任务集", "array", required=True)],
         "outputs": [port("done", "全部完成"), port("failed", "任一失败")],
+        "reads": ["artifact:design", "artifact:task"],
+        "writes": [state_keys.result("tasks"), state_keys.result("nodes")],
+        "routes": [],
         "config": [
             field("each_type", "子实例类型", "text", default="agent.task", help_="每个展开实例使用的类型。"),
             field("max_parallel", "最大并行", "number", default=0, help_="0 表示跟随全局并发闸门。"),
@@ -208,6 +295,9 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "求值一个表达式后只走一条出边；本身不做任何业务计算。",
         "inputs": [port("in", "上游结果", required=True)],
         "outputs": [port("true", "真"), port("false", "假")],
+        "reads": [],
+        "writes": [state_keys.result("route")],
+        "routes": ["true", "false"],
         "config": [
             field("expression", "表达式", "text", required=True, help_="例如 outputs.passed == true。"),
         ],
@@ -221,6 +311,13 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         "description": "重复执行内部子图，直到条件成立或触达迭代上限。",
         "inputs": [port("in", "输入")],
         "outputs": [port("done", "完成"), port("exhausted", "触达上限")],
+        "reads": [],
+        "writes": [
+            state_keys.result("rounds"),
+            state_keys.result("max_rounds"),
+            state_keys.result("exhausted"),
+        ],
+        "routes": ["done", "exhausted"],
         "config": [
             field("condition", "退出条件", "text", required=True),
             field("max_rounds", "最大轮数", "number", default=3),
