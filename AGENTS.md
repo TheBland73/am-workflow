@@ -167,6 +167,7 @@ Node 侧只需 `npm ci`（`frontend/`）与 `pip install -r` 之外别无依赖�
 | `docs/adr/0011` | 现行 | **Run 建起来就定格**：`graph.snapshot.json` 只写一次、运行期只读、改图只能 fork、`nodes` 行不再是拓扑来源（P1-1） |
 | `docs/adr/0012` | 现行 | **分支由边决定**：条件边 `verdict == …` 一处判定（`engine/routes.py`）、快照带条件、代码里不再现算分支（P1-3） |
 | `docs/adr/0013` | 现行 | **内核骨架收进 `flow`/`nodes`**：两个包不是第二内核，改名收口、指标定义仍指旧路径（读 0）；真删除见 backlog P1-3b |
+| `docs/adr/0014` | 现行 | **运行到计划的交接**：任务分解之后走计划（`POST /runs/{run_id}/plan`），计划提交建运行并写快照、补 `delivery`；模板直跑的「展开执行」不再作为入口 |
 | `docs/refactor/03-漂移纠偏作业书.md` | 现行 | **施工图**：阶段、验收门、红线、判据表 |
 | `docs/refactor/backlog/P0-1-内核二选一.md` | 现行 | **第一个要执行的条目**：D1 的落地判据、五步、回滚开关 |
 | `docs/architecture/01–05` | 现状快照 | 只用来理解"现在是怎么跑的"，**不是目标**；与 D1–D8 冲突处按 §4 改 |
