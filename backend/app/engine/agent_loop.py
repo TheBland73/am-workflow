@@ -1,16 +1,18 @@
-"""Agent 循环：流式输出 → 工具调用 → 观测 → 再推理（设计规格 §5.2）。"""
+"""Agent 循环：流式输出 → 工具调用 → 观测 → 再推理（设计规格 §5.2）。
+
+只管节点执行（dev / verify 这些要动代码的角色）。问答类的单步对话在 `app.engine.chat`，
+那条路径不给工具、不循环，也不属于要删的工具栈。
+"""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 
-from app.config import settings
 from app.conversation.compact import CompactionStats, make_summarizer, maybe_compact, summary_of
 from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
-from app.db.base import session_scope
-from app.db.models import Message as MessageRow
-from app.engine.events import emit, emit_token
+from app.engine import chat
+from app.engine.chat import AgentExceededError, AgentResult
+from app.engine.events import emit
 from app.engine.json_text import extract_json as _extract_json
 from app.engine.params import output_cap_for
 from app.engine.usage import BudgetExceededError, add_attempt_usage, consume_run_budget
@@ -27,38 +29,6 @@ _READ_ONLY_TOOLS = frozenset({"read_file", "list_files"})
 _NUDGE_MIN_STEPS = 6
 #: 连续只读的提醒上限：提醒是补救，不是每步唠叨；超过它会污染前缀并挤占上下文。
 _MAX_STREAK_NUDGES = 3
-
-
-class AgentExceededError(RuntimeError):
-    pass
-
-
-@dataclass
-class AgentResult:
-    content: str
-    usage: Usage
-    steps: int
-    stopped_by: str
-    # 供应商给出的停止原因（stop / length / max_tokens ...）。上层据此判断「被截断」：
-    # 只看 usage 顶满额度会在网关不回报用量时失明，会议发言也就不会续写。
-    stop_reason: str = ""
-
-
-def _save_message(node_id: int, attempt_id: int, role: str, content: str,
-                  tool_calls: list | None = None, tool_call_id: str | None = None) -> None:
-    with session_scope() as s:
-        s.add(
-            MessageRow(
-                node_id=node_id,
-                attempt_id=attempt_id,
-                role=role,
-                content_json={
-                    "content": content,
-                    "tool_calls": tool_calls or [],
-                    "tool_call_id": tool_call_id,
-                },
-            )
-        )
 
 
 def _brief(value, limit: int = 600) -> str:
@@ -98,31 +68,6 @@ def _maybe_nudge(messages: list[Message], *, step: int, max_steps: int,
         nudges["streak"] += 1
         readonly_streak = 0
     return readonly_streak, nudges
-
-
-async def _call_stream(model: ModelInfo, messages: list[Message], schemas: list[dict] | None,
-                       params: GenParams, *, run_id: str, node_id: int,
-                       token_extra: dict | None = None) -> tuple[Message, Usage]:
-    adapter = pool.adapter_for(model)
-    provider = model.provider
-    assert provider is not None
-    sem = await pool.slot(provider)
-    usage = Usage()
-    message: Message | None = None
-    async with sem:
-        async for event in adapter.stream(messages, schemas, params):
-            if event.kind == "text_delta":
-                if settings.stream_tokens:
-                    emit_token(run_id, node_id, event.text, token_extra)
-            elif event.kind == "usage" and event.usage:
-                usage = event.usage
-            elif event.kind == "done":
-                message = event.message
-                if event.usage and event.usage.total:
-                    usage = event.usage
-    if message is None:
-        raise AgentExceededError("模型流意外结束，未收到完整回复")
-    return message, usage
 
 
 async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelInfo,
@@ -220,7 +165,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
             await emit(run_id, "node_log", node_id,
                        {"level": "info",
                         "message": f"第 {step}/{max_steps} 步：请求模型 {model.display_name}"})
-        message, usage = await _call_stream(model, messages, schemas, params,
+        message, usage = await chat.call_stream(model, messages, schemas, params,
                                             run_id=run_id, node_id=node_id,
                                             token_extra=token_extra)
         stop_reason = message.stop_reason or ""
@@ -234,7 +179,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                        {"level": "debug",
                         "message": "tokens in/out = "
                                   f"{usage.input_tokens}/{usage.output_tokens}"})
-        _save_message(node_id, attempt_id, "assistant", message.content,
+        chat.save_message(node_id, attempt_id, "assistant", message.content,
                       [{"id": c.id, "name": c.name, "args": c.args} for c in message.tool_calls])
         messages.append(message)
 
@@ -260,7 +205,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
             tool_message = Message(role="tool", content=outcome.output,
                                    tool_call_id=call.id, name=call.name)
             messages.append(tool_message)
-            _save_message(node_id, attempt_id, "tool", outcome.output, tool_call_id=call.id)
+            chat.save_message(node_id, attempt_id, "tool", outcome.output, tool_call_id=call.id)
             if outcome.finished:
                 summary = outcome.output
                 return AgentResult(content=summary, usage=total, steps=step,
@@ -302,7 +247,7 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
         total.output_tokens += step_usage.output_tokens
         add_attempt_usage(attempt_id, step_usage, model_id=model.id)
         consume_run_budget(run_id, step_usage)
-        _save_message(node_id, attempt_id, "assistant", reply.content)
+        chat.save_message(node_id, attempt_id, "assistant", reply.content)
         messages.append(reply)
         data = _extract_json(reply.content)
         if data is None:

@@ -19,7 +19,7 @@ import pytest
 from app.artifacts.store import workspace_dir
 from app.db.base import init_db, session_scope
 from app.db.models import Message, Node, NodeAttempt, Run, Workflow
-from app.engine import agent_loop
+from app.engine import chat
 from app.engine.agent_loop import AgentExceededError, run_agent
 from app.engine.flow.failures import _behaviour_hint
 from app.llm.types import Message as LlmMessage
@@ -62,7 +62,7 @@ def _install(monkeypatch, seen: list[list[str]], *, tool: str = "list_files") ->
             Usage(input_tokens=10, output_tokens=5),
         )
 
-    monkeypatch.setattr(agent_loop, "_call_stream", fake_stream)
+    monkeypatch.setattr(chat, "call_stream", fake_stream)
 
 
 def _texts(seen: list[list[str]]) -> str:

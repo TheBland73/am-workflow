@@ -24,8 +24,8 @@ from typing import Any
 
 from am_contracts.harness import HarnessResult, TaskSpec
 from am_harness.providers import get_provider, provider_name
-from app.engine.agent_loop import AgentResult
 from app.engine.agent_loop import run_agent as _run_local
+from app.engine.chat import AgentResult, complete
 
 __all__ = [
     "AGENT_ENGINE_ENV",
@@ -190,12 +190,10 @@ async def run_chat(**kwargs: Any) -> AgentResult:
         raise AgentEngineError(
             "run_chat 是单步对话：不接受 toolbox。工具执行只属于节点执行路径（run_agent）。")
     kwargs.pop("toolbox", None)
-    steps = int(kwargs.get("max_steps") or 1)
+    steps = int(kwargs.pop("max_steps", 1) or 1)
     if steps != 1:
         raise AgentEngineError(f"run_chat 只跑一步，收到 max_steps={steps}；要循环请用 run_agent。")
-    kwargs["max_steps"] = 1
-    # toolbox 必须显式传：单步对话没有工具，但本地循环的签名要求这个关键字在位
-    return await _run_local(toolbox=None, **kwargs)
+    return await complete(**kwargs)
 
 
 def current_provider() -> str:

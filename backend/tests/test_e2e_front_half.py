@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 
 from app.db.base import init_db, session_scope
 from app.db.models import AgentTemplate, Meeting, ModelEntry, Node, NodeAttempt, ProviderConfig, Run
-from app.engine import agent_engine, agent_loop
+from app.engine import agent_engine, chat
 from app.engine.flow import Orchestrator, orchestrator
 from app.engine.templates import seed_defaults
 from app.llm.crypto import encrypt_key
@@ -191,11 +191,14 @@ class ScriptedCalls:
 
 
 def _install(monkeypatch, fake: ScriptedCalls) -> None:
-    # 这里替换的是「模型调用」（`agent_loop._call_stream`），不是执行 agent 的引擎。P1-5 第 4b 起
+    # 这里替换的是「调一次模型」（`chat.call_stream`），不是执行 agent 的引擎。P1-5 第 4b 起
     # 缺省引擎是 external（外部 CLI）：换掉模型对它无效，脚本化回复也就没人读 → 显式钉成本地引擎，
     # 这条用例才仍然测的是「编排 + 会议 + 回流」，而不是「本机有没有装 Pi」。
+    #
+    # P3-2b 的下一步是把这里换成 `HARNESS_PROVIDER=mock` + 一份「按节点给产物」的 mock 配方；
+    # 现在 worker 级别的 mock 只会回一句 stub，需求/设计节点的产物校验过不去。
     monkeypatch.setenv(agent_engine.AGENT_ENGINE_ENV, "local")
-    monkeypatch.setattr(agent_loop, "_call_stream", fake.stream)
+    monkeypatch.setattr(chat, "call_stream", fake.stream)
 
 
 # ---------------------------------------------------------------- 驱动

@@ -15,7 +15,7 @@ from app.conversation.store import (
 )
 from app.db.base import init_db, session_scope
 from app.db.models import Event, Node, NodeAttempt, Run, Workflow
-from app.engine import agent_loop, events
+from app.engine import agent_loop, chat, events
 from app.engine.agent_loop import run_agent
 from app.engine.templates import seed_defaults
 from app.engine.usage import BudgetExceeded
@@ -74,7 +74,7 @@ def _install_fake_stream(monkeypatch, seen: list[list[Message]], tool_calls: int
     async def fake_summarize(text: str) -> str:
         return "摘要"
 
-    monkeypatch.setattr(agent_loop, "_call_stream", fake_stream)
+    monkeypatch.setattr(chat, "call_stream", fake_stream)
     monkeypatch.setattr(agent_loop, "make_summarizer", lambda **kwargs: fake_summarize)
 
 
@@ -286,12 +286,12 @@ def test_token_extra_rides_on_streamed_tokens(monkeypatch) -> None:
     async def slot(provider):
         return asyncio.Semaphore(1)
 
-    monkeypatch.setattr(agent_loop, "emit_token", fake_emit_token)
-    monkeypatch.setattr(agent_loop.pool, "adapter_for", lambda model: Adapter())
-    monkeypatch.setattr(agent_loop.pool, "slot", slot)
-    monkeypatch.setattr(agent_loop.settings, "stream_tokens", True)    # 不依赖运行环境的开关
+    monkeypatch.setattr(chat, "emit_token", fake_emit_token)
+    monkeypatch.setattr(chat.pool, "adapter_for", lambda model: Adapter())
+    monkeypatch.setattr(chat.pool, "slot", slot)
+    monkeypatch.setattr(chat.settings, "stream_tokens", True)    # 不依赖运行环境的开关
 
-    asyncio.run(agent_loop._call_stream(
+    asyncio.run(chat.call_stream(
         SimpleNamespace(provider=object()), [Message(role="user", content="你好")], None,
         GenParams(model="m"), run_id="hook-g", node_id=1, token_extra={"turn_id": 7}))
     assert payloads == [{"text": "你", "extra": {"turn_id": 7}}]
@@ -374,8 +374,8 @@ def test_run_agent_requests_the_model_max_output(monkeypatch) -> None:
     async def slot(provider):
         return asyncio.Semaphore(1)
 
-    monkeypatch.setattr(agent_loop.pool, "adapter_for", lambda model: Adapter())
-    monkeypatch.setattr(agent_loop.pool, "slot", slot)
+    monkeypatch.setattr(chat.pool, "adapter_for", lambda model: Adapter())
+    monkeypatch.setattr(chat.pool, "slot", slot)
     for run_id, window, output_cap in (("hook-p", 128_000, 8192),
                                        ("hook-q", 32768, 4096)):
         node_id, attempt_id = _setup(run_id)
