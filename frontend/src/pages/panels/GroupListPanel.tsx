@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
-import type { GroupListItem } from "../api/types";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, Chip, Dot, Empty, IconButton, PageHeader, SearchBox, Seg } from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
-import { STATUS_LABEL, ideaTitle, relTime, statusTone } from "../ui/mac/run-format";
-import "../ui/mac/group-list.css";
+import { api } from "../../api/client";
+import type { GroupListItem } from "../../api/types";
+import { Btn, Chip, Dot, Empty, IconButton, PageHeader, SearchBox, Seg } from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
+import { STATUS_LABEL, ideaTitle, relTime, statusTone } from "../../ui/mac/run-format";
+import "../../ui/mac/group-list.css";
 
 /** 状态筛选：与后端 status 参数一一对应（组会列表是 run 粒度，取值就是 run 状态）。 */
 type Filter = "all" | "running" | "waiting_human" | "finished" | "failed";
@@ -66,7 +65,7 @@ function stageIndex(stage: string): number {
   return at < 0 ? 0 : at;
 }
 
-export default function GroupListPage() {
+export default function GroupListPanel() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -148,7 +147,7 @@ export default function GroupListPage() {
   }
 
   return (
-    <Shell>
+    <>
       <PageHeader
         title="组会"
         sub="一个想法交给一组组员：讨论 → 方案 → 多方评价 → 需求；收敛到能确认的程度就把需求交出来。"
@@ -275,7 +274,7 @@ export default function GroupListPage() {
           <span>{moving ? "刷新中…" : list.isError ? "重试后再自动刷新" : "每 5 秒自动刷新"}</span>
         </span>
       </div>
-    </Shell>
+    </>
   );
 }
 

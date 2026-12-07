@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../api/client";
-import type { StorageInfo } from "../api/storage";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, Chip, IconButton, PageHeader } from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
-import "../ui/mac/storage.css";
+import { api } from "../../api/client";
+import type { StorageInfo } from "../../api/storage";
+import { Btn, Chip, IconButton, PageHeader } from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
+import "../../ui/mac/storage.css";
 
 /** 把字节数写成好读的尺寸。 */
 function size(bytes: number): string {
@@ -30,7 +29,7 @@ function share(bytes: number, total: number): number {
  *
  * 一个根目录、一条 run 一个文件夹；老 run 不受影响，改完只影响之后的读写。
  */
-export function SettingsPage() {
+export function StoragePanel() {
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<"save" | "reset" | "open" | "migrate" | null>(null);
@@ -114,7 +113,7 @@ export function SettingsPage() {
   };
 
   return (
-    <Shell>
+    <>
       <PageHeader
         eyebrow="STORAGE"
         title="存储目录"
@@ -316,6 +315,6 @@ export function SettingsPage() {
           <div className="st-empty">读取中…</div>
         )}
       </div>
-    </Shell>
+    </>
   );
 }

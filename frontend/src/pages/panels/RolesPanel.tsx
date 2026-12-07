@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { AgentTemplate, ModelEntry } from "../api/types";
-import { Shell } from "../ui/mac/Shell";
+import { api } from "../../api/client";
+import type { AgentTemplate, ModelEntry } from "../../api/types";
 import {
   Btn,
   Chip,
@@ -13,9 +12,9 @@ import {
   PageHeader,
   SearchBox,
   Section,
-} from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
-import "../ui/mac/providers.css";
+} from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
+import "../../ui/mac/providers.css";
 
 type Notice = { tone: "ok" | "bad"; text: string };
 
@@ -37,13 +36,13 @@ function TemplateSkeleton() {
 
 /* ── 全文 ──────────────────────────────────────────────────────── */
 
-import { PromptSheet } from "./templates/prompt-sheet";
-import { EditSheet } from "./templates/edit-sheet";
-import { CreateSheet } from "./templates/create-sheet";
-import { scopeLabel } from "./templates/shared";
+import { PromptSheet } from "../templates/prompt-sheet";
+import { EditSheet } from "../templates/edit-sheet";
+import { CreateSheet } from "../templates/create-sheet";
+import { scopeLabel } from "../templates/shared";
 /* ── 页面 ──────────────────────────────────────────────────────── */
 
-export default function TemplatesPage() {
+export default function RolesPanel() {
   const client = useQueryClient();
   const [keyword, setKeyword] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -146,7 +145,7 @@ export default function TemplatesPage() {
   const boundCount = templates.filter((template) => template.default_model_id !== null).length;
 
   return (
-    <Shell>
+    <>
       <PageHeader
         title="角色模板"
         sub="角色（谁）与模型（用哪个模型）解耦：模板绑定默认模型，运行时可覆盖。系统提示词里只写这个角色的职责，平台规则由引擎统一注入。"
@@ -404,6 +403,6 @@ export default function TemplatesPage() {
       {promptTarget ? (
         <PromptSheet template={promptTarget} onClose={() => setPromptTarget(null)} />
       ) : null}
-    </Shell>
+    </>
   );
 }

@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
-import type { AgentTemplate, GroupCreateIn, SeatPreview } from "../api/types";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, PageHeader } from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
-import { templateGroup, templateHaystack } from "../ui/mac/meeting-roles";
-import "../ui/mac/group-wizard.css";
+import { api } from "../../api/client";
+import type { AgentTemplate, GroupCreateIn, SeatPreview } from "../../api/types";
+import { Btn, PageHeader } from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
+import { templateGroup, templateHaystack } from "../../ui/mac/meeting-roles";
+import "../../ui/mac/group-wizard.css";
 
 /**
  * 新建组会：想法 → 组员 → 参数 → 确认。
@@ -18,7 +17,7 @@ import "../ui/mac/group-wizard.css";
  * 先让人把这两件事想清楚，比把七个字段一次性摊在眼前有效。
  */
 
-import { ConfirmPanel } from "./group-create/confirm-panel";
+import { ConfirmPanel } from "../group-create/confirm-panel";
 import {
   EMPTY,
   EXAMPLES,
@@ -30,11 +29,11 @@ import {
   seatFixCandidates,
   type Draft,
   type StepKey,
-} from "./group-create/model";
-import { ParamsPanel } from "./group-create/params-panel";
-import { RosterPanel } from "./group-create/roster-panel";
+} from "../group-create/model";
+import { ParamsPanel } from "../group-create/params-panel";
+import { RosterPanel } from "../group-create/roster-panel";
 
-export default function GroupCreatePage() {
+export default function GroupCreatePanel() {
   const navigate = useNavigate();
   const [step, setStep] = useState<StepKey>("idea");
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -196,7 +195,7 @@ export default function GroupCreatePage() {
   }
 
   return (
-    <Shell>
+    <>
       <PageHeader
         eyebrow="新建组会"
         title="发起一场组会"
@@ -328,6 +327,6 @@ export default function GroupCreatePage() {
         </div>
       </div>
 
-    </Shell>
+    </>
   );
 }

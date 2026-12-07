@@ -8,42 +8,49 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { NAV_GROUPS, activeNav } from "./nav";
+import { NAV_GROUPS, activePanel, type PanelKey } from "./nav";
+import { usePanelRoute } from "./panel-route";
 
 export type Crumb = { label: string; to?: string };
 
 const SetCrumbs = createContext<(items: Crumb[] | null) => void>(() => {});
 const ExtraCrumbs = createContext<Crumb[] | null>(null);
 
-/** 分组不是真实页面，点击落到该组的主页面（工作台的首项是组会，但主入口是编排）。 */
+/** 分组不是真实页面，点击落到该组的主面板上（工作台的主入口是画布本身）。 */
 const GROUP_HOME: Record<string, string> = {
-  工作台: "/plans",
-  配置: "/providers",
+  工作台: "/",
+  配置: "/?panel=providers",
 };
 
-/** 路径 → 基础段：优先复用侧栏的「分组 / 页面」，深链页面单独给一条。
+/** 面板在画布上的地址：crumbs 只用字符串地址，点一下就是打开面板。 */
+function panelHref(panel: PanelKey): string {
+  return `/?panel=${panel}`;
+}
+
+/** 路径 + 当前面板 → 基础段：优先复用侧栏的「分组 / 面板」，深链页面单独给一条。
  *
  * 每一级都带 to，才能「点回上一层」。
  */
-function baseCrumbs(pathname: string): Crumb[] {
-  const name = activeNav(pathname);
+function baseCrumbs(pathname: string, panel: PanelKey | null): Crumb[] {
+  const name = activePanel(pathname, panel);
   for (const group of NAV_GROUPS) {
     const item = group.items.find((entry) => entry.name === name);
     if (item) {
-      const home = GROUP_HOME[group.title] ?? group.items[0]?.to ?? item.to;
+      const home = GROUP_HOME[group.title] ?? "/";
       return [
         { label: group.title, to: home },
-        { label: item.label, to: item.to },
+        { label: item.label, to: panelHref(item.name) },
       ];
     }
   }
-  if (pathname === "/runs" || pathname.startsWith("/runs/")) {
+  /* 检查器（`/runs/:id`）与其面板（`?panel=runs`）走同一条面包屑。 */
+  if (pathname.startsWith("/runs")) {
     return [
-      { label: "工作台", to: "/plans" },
-      { label: "运行记录", to: "/runs" },
+      { label: "工作台", to: "/" },
+      { label: "运行记录", to: panelHref("runs") },
     ];
   }
-  return [{ label: "工作台", to: "/plans" }];
+  return [{ label: "画布", to: "/" }];
 }
 
 /** 页面用它把「当前这一层」的细节交给面包屑（计划名、运行编号、组会主题）。
@@ -77,6 +84,7 @@ export function CrumbProvider({ children }: { children: ReactNode }) {
 export function Crumbs() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { panel } = usePanelRoute();
   const extra = useContext(ExtraCrumbs);
   const [open, setOpen] = useState(false);
   /* 0=全显示，1=首级 + … + 末两级，2=首级 + … + 末级 */
@@ -86,9 +94,9 @@ export function Crumbs() {
   useEffect(() => {
     setOpen(false);
     setFold(0);
-  }, [pathname]);
+  }, [pathname, panel]);
 
-  const items = [...baseCrumbs(pathname), ...(extra ?? [])];
+  const items = [...baseCrumbs(pathname, panel), ...(extra ?? [])];
 
   /* 溢出用 scrollWidth 判：先按「全显示」渲染，放不下才逐级收起，窗口变宽后重新量。 */
   useLayoutEffect(() => {

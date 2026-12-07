@@ -8,17 +8,16 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { PlanListItem, PlanSourceType, PlanStatus } from "../api/types";
-import { Icon } from "../ui/mac/icons";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, Chip, Dot, Empty, IconButton, KV, PageHeader, SearchBox, Section, Seg } from "../ui/mac/kit";
-import { absTime, relTime, type Tone } from "../ui/mac/run-format";
-import { ConfirmSheet } from "../ui/mac/confirm";
-import "../ui/mac/plans.css";
+import { api } from "../../api/client";
+import type { PlanListItem, PlanSourceType, PlanStatus } from "../../api/types";
+import { Icon } from "../../ui/mac/icons";
+import { Btn, Chip, Dot, Empty, IconButton, KV, PageHeader, SearchBox, Section, Seg } from "../../ui/mac/kit";
+import { absTime, relTime, type Tone } from "../../ui/mac/run-format";
+import { ConfirmSheet } from "../../ui/mac/confirm";
+import "../../ui/mac/plans.css";
 
-import { CreatePlanSheet } from "./plans/create-plan-sheet";
-import { errorText } from "./plans/format";
+import { CreatePlanSheet } from "../plans/create-plan-sheet";
+import { errorText } from "../plans/format";
 
 const STATUS_LABEL: Record<PlanStatus, string> = {
   draft: "草稿",
@@ -108,7 +107,7 @@ function num(value: number | undefined): string {
   return typeof value === "number" ? String(value) : "—";
 }
 
-export default function PlansPage() {
+export default function PlansPanel() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<Filter>("all");
@@ -250,7 +249,7 @@ export default function PlansPage() {
   const busy = selected ? BUSY.includes(selected.status) : false;
 
   return (
-    <Shell>
+    <>
       <PageHeader
         title="计划"
         sub="把设计规格拆成带依赖的任务图：先在这里成型，再提交成一次运行。"
@@ -565,7 +564,7 @@ export default function PlansPage() {
           ) : null}
         </ConfirmSheet>
       ) : null}
-    </Shell>
+    </>
   );
 }
 

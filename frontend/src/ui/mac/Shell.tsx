@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Icon } from "./icons";
-import { NAV_GROUPS, activeNav } from "./nav";
+import { NAV_GROUPS, activePanel } from "./nav";
+import { usePanelRoute } from "./panel-route";
 import { clamp, readSize, SplitHandle, writeSize } from "./split";
 import "./tokens.css";
 import "./kit.css";
@@ -34,11 +35,16 @@ function readClosedGroups(): string[] {
   }
 }
 
-/** 侧栏 + 内容区。侧栏分组可折叠，折叠状态记在 localStorage。 */
+/** 侧栏 + 内容区。侧栏分组可折叠，折叠状态记在 localStorage。
+ *
+ * P3-3 前端收敛后外壳只有这一份（以前每个页面各包一层）：侧栏是**面板启动器**，
+ * 点一项就是在当前画布上打开对应面板（`?panel=`），不再是页面跳转。
+ */
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const active = activeNav(pathname);
+  const { panel, hrefOf } = usePanelRoute();
+  const active = activePanel(pathname, panel);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [closed, setClosed] = useState<string[]>(readClosedGroups);
   // 侧栏宽度可拖；拖动期间关掉 transition，否则每帧都在追动画
@@ -82,7 +88,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="mc-brand"
-            onClick={() => navigate("/plans")}
+            onClick={() => navigate("/")}
             title="AM-Workflow"
           >
             <span className="mc-brand-mark" aria-hidden="true">
@@ -149,15 +155,16 @@ export function Shell({ children }: { children: ReactNode }) {
                 {isClosed ? null : (
                   <div className="mc-nav-items">
                     {group.items.map((item) => (
-                      <NavLink
+                      <Link
                         key={item.name}
-                        to={item.to}
+                        to={hrefOf(item.name)}
                         title={`${item.label} ${item.en}`}
                         className={`mc-nav-item${active === item.name ? " is-on" : ""}`}
+                        aria-current={active === item.name ? "page" : undefined}
                       >
                         <Icon name={item.icon} size={15} />
                         <span className="mc-nav-label">{item.label}</span>
-                      </NavLink>
+                      </Link>
                     ))}
                   </div>
                 )}

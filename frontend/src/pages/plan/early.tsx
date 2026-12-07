@@ -1,11 +1,10 @@
 /** 计划页的三种整页早退态：缺 ID / 加载中 / 加载失败。 */
-import { Shell } from "../../ui/mac/Shell";
 import { Btn, Empty, IconButton, PageHeader } from "../../ui/mac/kit";
 import { Icon } from "../../ui/mac/icons";
 
 export function MissingPlanId({ onBack }: { onBack: () => void }) {
   return (
-    <Shell>
+    <>
       <PageHeader eyebrow="计划" title="缺少计划 ID" sub="地址里没有 /plans/:planId" />
       <div className="mc-plan-body">
         <div className="mc-plan-left">
@@ -20,13 +19,13 @@ export function MissingPlanId({ onBack }: { onBack: () => void }) {
         </div>
       </div>
       <div className="mc-plan-foot"><span>缺少计划 ID</span></div>
-    </Shell>
+    </>
   );
 }
 
 export function PlanLoading({ onRetry }: { onRetry: () => void }) {
   return (
-    <Shell>
+    <>
       <PageHeader
         title="加载计划…"
         facts={<span>读取任务与快照</span>}
@@ -46,7 +45,7 @@ export function PlanLoading({ onRetry }: { onRetry: () => void }) {
         </div>
       </div>
       <div className="mc-plan-foot"><span>读取中…</span></div>
-    </Shell>
+    </>
   );
 }
 
@@ -59,7 +58,7 @@ export function PlanFailed({
   onBack: () => void;
 }) {
   return (
-    <Shell>
+    <>
       <PageHeader
         title="计划加载失败"
         facts={<span>GET /plans/{planId}</span>}
@@ -80,6 +79,6 @@ export function PlanFailed({
         </div>
       </div>
       <div className="mc-plan-foot"><span>请求失败</span></div>
-    </Shell>
+    </>
   );
 }

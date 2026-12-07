@@ -1,27 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { NodeType, NodeTypeField, NodeTypeInput, NodeTypeKind, NodeTypePort } from "../api/types";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, Chip, Dot, Empty, IconButton, KV, PageHeader, Section, SearchBox } from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
+import { api } from "../../api/client";
+import type { NodeType, NodeTypeField, NodeTypeInput, NodeTypeKind, NodeTypePort } from "../../api/types";
+import { Btn, Chip, Dot, Empty, IconButton, KV, PageHeader, Section, SearchBox } from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
 import {
   filterNodeTypeRegistry,
   groupNodeTypes,
   nodeTypeGroup,
   nodeTypeLabel,
-} from "../ui/mac/node-type-groups";
-import { NodePreview } from "../ui/mac/graph/node-preview";
-import "../ui/mac/node-types.css";
+} from "../../ui/mac/node-type-groups";
+import { NodePreview } from "../../ui/mac/graph/node-preview";
+import "../../ui/mac/node-types.css";
 
-import { TypeSheet } from "./node-types/type-sheet";
-import { SOURCE_LABEL, shortKind, type Notice } from "./node-types/shared";
+import { TypeSheet } from "../node-types/type-sheet";
+import { SOURCE_LABEL, shortKind, type Notice } from "../node-types/shared";
 /* 这一页只做一件事：把「节点类型」当成可编辑的模板来管。
  * 类型 = 声明（端口 + 配置字段 + UI 分组）+ 一个执行原语；流程里的节点只是引用它。
  * 内置类型来自后端 catalog，库里只是投影：改过的行会标「已自定义」，升级不覆盖。 */
 /* ── 主页面 ────────────────────────────────────────────────────── */
 
-export function NodeTypesPage() {
+export function NodeTypesPanel() {
   const client = useQueryClient();
   const [keyword, setKeyword] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -114,7 +113,7 @@ export function NodeTypesPage() {
   const customCount = types.length - builtinCount;
 
   return (
-    <Shell>
+    <>
       <PageHeader
         title="节点类型"
         sub="编排里的节点不再是写死的任务，而是对「类型」的引用。类型声明端口、配置字段与执行原语；内置类型随代码升级，自建类型由你维护。"
@@ -369,6 +368,6 @@ export function NodeTypesPage() {
           }}
         />
       ) : null}
-    </Shell>
+    </>
   );
 }

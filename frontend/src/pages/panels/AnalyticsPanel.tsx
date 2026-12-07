@@ -3,17 +3,16 @@ import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
-import { api } from "../api/client";
+import { api } from "../../api/client";
 import type {
   AnalyticsFailedItem, AnalyticsRange, AnalyticsRunItem, AnalyticsStatusItem,
   AnalyticsTrendPoint,
-} from "../api/types";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, Chip, PageHeader, Seg } from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
-import { STATUS_LABEL, statusTone } from "../ui/mac/run-format";
-import { RatioRows, StatusDonut, TrendBars } from "../ui/mac/analytics-charts";
-import "../ui/mac/analytics.css";
+} from "../../api/types";
+import { Btn, Chip, PageHeader, Seg } from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
+import { STATUS_LABEL, statusTone } from "../../ui/mac/run-format";
+import { RatioRows, StatusDonut, TrendBars } from "../../ui/mac/analytics-charts";
+import "../../ui/mac/analytics.css";
 
 /** Seg 只接受字符串值，这里用键名做分段，再转回后端的数字天数。 */
 type RangeKey = "7" | "30" | "90";
@@ -92,7 +91,7 @@ function Failed({ message, onRetry }: { message: string; onRetry: () => void }) 
   );
 }
 
-export default function AnalyticsPage() {
+export default function AnalyticsPanel() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [rangeKey, setRangeKey] = useState<RangeKey>("7");
@@ -158,7 +157,7 @@ export default function AnalyticsPage() {
   const failedItems: AnalyticsFailedItem[] = failed.data?.items ?? [];
 
   return (
-    <Shell>
+    <>
       <PageHeader
         eyebrow="ANALYTICS"
         title="数据统计"
@@ -464,6 +463,6 @@ export default function AnalyticsPage() {
           </p>
         ) : null}
       </div>
-    </Shell>
+    </>
   );
 }

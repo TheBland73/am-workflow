@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import type { Gate, GroupDetail } from "../../api/types";
 import { Icon } from "../../ui/mac/icons";
 import { Btn, Chip, Empty, PageHeader } from "../../ui/mac/kit";
-import { Shell } from "../../ui/mac/Shell";
 import { ideaTitle } from "../../ui/mac/run-format";
 import { statusLabel, waitingBadge } from "./shared";
 
@@ -84,17 +83,15 @@ export function GroupHeader({
   );
 }
 
-/* ---------- 地址里没有组会编号：整页空态 ---------- */
+/* ---------- 地址里没有组会编号：面板内空态 ---------- */
 
-/** 地址里拿不到 runId 时的整页兜底；保持与正常页同一层 Shell 与留白。 */
+/** 面板里拿不到 runId 时的兜底；外壳已经在 App 上了，这里只留内容。 */
 export function GroupMissingPage({ holder }: { holder: ReactNode }) {
   return (
-    <Shell>
-      <div className="gp-page">
-        {holder}
-        <PageHeader eyebrow="组会" title="组会" sub="地址里没有可直接使用的组会编号" />
-        <Empty icon="alert" title="找不到这次组会" hint="回到组会列表，重开一条记录。" />
-      </div>
-    </Shell>
+    <div className="gp-page">
+      {holder}
+      <PageHeader eyebrow="组会" title="组会" sub="面板里没有可直接使用的组会编号" />
+      <Empty icon="alert" title="找不到这次组会" hint="回到组会列表，重开一条记录。" />
+    </div>
   );
 }

@@ -3,25 +3,24 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
-import type { Run } from "../api/types";
-import { Shell } from "../ui/mac/Shell";
+import { api } from "../../api/client";
+import type { Run } from "../../api/types";
 import {
   Bar, Btn, Chip, Code, Divider, Dot, Empty, IconButton, KV, PageHeader, SearchBox,
   Section, Seg,
-} from "../ui/mac/kit";
-import { Icon } from "../ui/mac/icons";
+} from "../../ui/mac/kit";
+import { Icon } from "../../ui/mac/icons";
 import {
   RunConfigForm,
   configStateFrom as configStateFromDefaults,
   configStateToRunConfig,
   emptyConfigState,
-} from "../ui/mac/run-config-form";
+} from "../../ui/mac/run-config-form";
 import {
   STATUS_LABEL, absTime, ideaTitle, phaseLabel, progress, relTime, statusTone, tokens,
-} from "../ui/mac/run-format";
-import { suitsDiscussion } from "../ui/mac/meeting-roles";
-import "../ui/mac/runs.css";
+} from "../../ui/mac/run-format";
+import { suitsDiscussion } from "../../ui/mac/meeting-roles";
+import "../../ui/mac/runs.css";
 
 type Filter = "all" | "active" | "human";
 
@@ -31,7 +30,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "human", label: "待人工" },
 ];
 
-export default function RunsPage() {
+export default function RunsPanel() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -105,7 +104,7 @@ export default function RunsPage() {
   }
 
   return (
-    <Shell>
+    <>
       <PageHeader
         title="运行"
         sub="想法进入固定 SDLC 模板：讨论 → 方案 → 需求 → 设计 → 任务 → 并行开发 → 交付"
@@ -232,7 +231,7 @@ export default function RunsPage() {
           onCreated={(run) => navigate(`/runs/${run.id}`)}
         />
       ) : null}
-    </Shell>
+    </>
   );
 }
 

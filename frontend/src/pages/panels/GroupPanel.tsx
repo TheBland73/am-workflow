@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { message } from "antd";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { usePanelRoute } from "../../ui/mac/panel-route";
 
-import { api, subscribeRun } from "../api/client";
-import type { GroupDetail, GroupTurn, MeetingIssue, StreamEvent } from "../api/types";
-import type { RunStorage } from "../api/storage";
-import { Empty } from "../ui/mac/kit";
-import { Shell } from "../ui/mac/Shell";
-import { DiscussionSection } from "./group/discussion";
-import { PageFooter } from "./group/delivery";
-import type { GateDecide } from "./group/gates";
-import { GroupHeader, GroupMissingPage } from "./group/header";
-import { ThinkingStrip } from "./group/monitor";
-import type { StageActions } from "./group/pipeline";
-import { IdeaSection, StageArea, StepBar } from "./group/pipeline";
-import type { StageKey, Thinking } from "./group/shared";
+import { api, subscribeRun } from "../../api/client";
+import type { GroupDetail, GroupTurn, MeetingIssue, StreamEvent } from "../../api/types";
+import type { RunStorage } from "../../api/storage";
+import { Empty } from "../../ui/mac/kit";
+import { DiscussionSection } from "../group/discussion";
+import { PageFooter } from "../group/delivery";
+import type { GateDecide } from "../group/gates";
+import { GroupHeader, GroupMissingPage } from "../group/header";
+import { ThinkingStrip } from "../group/monitor";
+import type { StageActions } from "../group/pipeline";
+import { IdeaSection, StageArea, StepBar } from "../group/pipeline";
+import type { StageKey, Thinking } from "../group/shared";
 import {
   buildStageRows,
   collectOpenGates,
@@ -35,9 +35,9 @@ import {
   SECTION_LABEL,
   sectionClass,
   STAGE_ARTIFACT,
-} from "./group/shared";
-import { TodoBar } from "./group/todo";
-import "../ui/mac/group.css";
+} from "../group/shared";
+import { TodoBar } from "../group/todo";
+import "../../ui/mac/group.css";
 
 /**
  * 组会详情页：一次组会 = 一次 run，页面把它摊成一条流水线。
@@ -59,16 +59,13 @@ import "../ui/mac/group.css";
 
 /* ---------- 页面 ---------- */
 
-export default function GroupPage() {
-  const location = useLocation();
+export default function GroupPanel() {
   const navigate = useNavigate();
+  const { id: panelId } = usePanelRoute();
 
-  // App.tsx 按 pathname 直接分发，不在 <Route> 里，useParams 拿不到参数。
-  // 段不占地址：一次只摊一段，但地址仍是 /group/:id，切段走本地 state。
-  const runId = useMemo(
-    () => /^\/group\/([^/]+)(?:\/[a-z]+)?\/?$/.exec(location.pathname)?.[1] ?? "",
-    [location.pathname],
-  );
+  // P3-3：组会不再是独立页面，而是画布上的一块面板，run_id 挂在 `?id=` 上。
+  // 段不占地址：一次只摊一段，切段走本地 state。
+  const runId = panelId ?? "";
 
   const [detail, setDetail] = useState<GroupDetail | null>(null);
   const [turns, setTurns] = useState<GroupTurn[]>([]);
@@ -507,7 +504,7 @@ export default function GroupPage() {
   const stageActive = stageRows.some((row) => row.key === currentStage && row.state === "active");
 
   return (
-    <Shell>
+    <>
       <div className="gp-page" ref={pageRef}>
       {holder}
       <GroupHeader
@@ -594,6 +591,6 @@ export default function GroupPage() {
         </>
       ) : null}
       </div>
-    </Shell>
+    </>
   );
 }

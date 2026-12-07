@@ -4,7 +4,7 @@
  * `engine/params.py`，前端这里只负责产出 `RunConfig` 的形状：
  * `{ automation: { level, checkpoints }, params: {组: {参数: 值}}, rosters: {...} }`。
  *
- * 新建运行（RunsPage）和运行中改配置（RunPage）共用同一个受控组件，避免两处口径走偏。
+ * 新建运行（RunsPanel）和运行中改配置（RunPage）共用同一个受控组件，避免两处口径走偏。
  */
 
 import { COMMON_PARAMS, CHECKPOINT_DECIDERS, LEVEL_NAME, LEVEL_TEXT,

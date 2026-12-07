@@ -15,7 +15,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { Shell } from "../ui/mac/Shell";
 import { RunNodeInspector } from "../ui/mac/run-node-inspector";
 import { type PlanTab } from "./plan/columns";
 import {
@@ -299,7 +298,7 @@ export default function PlanPage() {
   const inspectGateHint = inspectNode ? pendingGateHint(data.overlayQuery.data?.gates, inspectNode) : null;
 
   return (
-    <Shell>
+    <>
       {/* 头部：标题 / 状态胶囊 / 版本切换 / 主按钮组 */}
       <PlanPageHeader
         plan={plan}
@@ -449,6 +448,6 @@ export default function PlanPage() {
           ) : null
         }
       />
-    </Shell>
+    </>
   );
 }

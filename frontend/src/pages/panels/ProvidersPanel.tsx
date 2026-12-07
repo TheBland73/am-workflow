@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api/client";
-import type { ModelEntry, Provider } from "../api/types";
-import { Shell } from "../ui/mac/Shell";
-import { Btn, IconButton, PageHeader, SearchBox, Seg } from "../ui/mac/kit";
-import { clamp, readSize, writeSize, SplitHandle } from "../ui/mac/split";
-import "../ui/mac/providers.css";
+import { api } from "../../api/client";
+import type { ModelEntry, Provider } from "../../api/types";
+import { Btn, IconButton, PageHeader, SearchBox, Seg } from "../../ui/mac/kit";
+import { clamp, readSize, writeSize, SplitHandle } from "../../ui/mac/split";
+import "../../ui/mac/providers.css";
 
 import {
   FILTERS,
@@ -15,15 +14,15 @@ import {
   type Notice,
   type ProviderFormValues,
   type StatusFilter,
-} from "./providers/format";
-import { ProviderList } from "./providers/list";
-import { ProviderDetailPane, type InlineDiscoveryProps } from "./providers/editor";
-import { DefaultSheet, ModelSheet, RemoteSheet } from "./providers/model-sheet";
-import { KeySheet, ProviderSheet } from "./providers/preset-sheet";
+} from "../providers/format";
+import { ProviderList } from "../providers/list";
+import { ProviderDetailPane, type InlineDiscoveryProps } from "../providers/editor";
+import { DefaultSheet, ModelSheet, RemoteSheet } from "../providers/model-sheet";
+import { KeySheet, ProviderSheet } from "../providers/preset-sheet";
 
 /* ── 页面 ──────────────────────────────────────────────────────── */
 
-export default function ProvidersPage() {
+export default function ProvidersPanel() {
   const client = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [keyword, setKeyword] = useState("");
@@ -343,7 +342,7 @@ export default function ProvidersPage() {
   };
 
   return (
-    <Shell>
+    <>
       <PageHeader
         title="供应商与模型"
         sub="供应商只描述「怎么连」，模型只描述「调什么、有什么能力」。密钥加密落盘，只显示是否已配置。"
@@ -560,6 +559,6 @@ export default function ProvidersPage() {
           onBind={(templateId, modelId) => bindTemplate.mutate({ templateId, modelId })}
         />
       ) : null}
-    </Shell>
+    </>
   );
 }
