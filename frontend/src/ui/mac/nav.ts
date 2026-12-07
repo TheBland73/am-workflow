@@ -7,9 +7,6 @@ import type { IconName } from "./icons";
  * 关掉面板地址就回到画布，深链仍然可用（旧的 `/providers` 之类会一次性折成 `/?panel=providers`）。
  */
 export type PanelKey =
-  | "groups"
-  | "group"
-  | "group-new"
   | "plans"
   | "runs"
   | "providers"
@@ -19,9 +16,6 @@ export type PanelKey =
   | "storage";
 
 export const PANEL_KEYS: readonly PanelKey[] = [
-  "groups",
-  "group",
-  "group-new",
   "plans",
   "runs",
   "providers",
@@ -52,7 +46,6 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "工作台",
     items: [
-      { name: "groups", label: "组会", en: "GROUP MEETINGS", icon: "meetings" },
       { name: "roles", label: "角色", en: "AGENTS", icon: "agents" },
       { name: "plans", label: "编排", en: "PLANS", icon: "plans" },
       { name: "analytics", label: "统计", en: "ANALYTICS", icon: "chart" },
@@ -72,10 +65,9 @@ export const NAV: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
 
 /** 画布上开着哪块面板就高亮哪块；没开面板时按地址落到画布（编排）或检查器（运行）。
  *
- * 组会的列表、详情、新建是同一块能力的三层，侧栏只给「组会」一个高亮位。
+ * 组会不再是产品面（D6）：讨论是运行里的一个节点，读它在运行页看。
  */
 export function activePanel(pathname: string, panel: PanelKey | null): PanelKey | null {
-  if (panel === "group" || panel === "group-new") return "groups";
   if (panel) return panel;
   if (pathname === "/" || pathname.startsWith("/plans")) return "plans";
   if (pathname.startsWith("/runs")) return "runs";

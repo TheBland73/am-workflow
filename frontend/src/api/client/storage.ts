@@ -1,6 +1,6 @@
 /** 存储域：存储信息 / 设置 / 重置 / 打开目录 / 组会落盘目录 / 人工门委派 */
 
-import type { RunStorage, StorageInfo } from "../storage";
+import type { StorageInfo } from "../storage";
 import { request } from "./core";
 
 export const storageApi = {
@@ -16,9 +16,6 @@ export const storageApi = {
     request<{ opened: boolean; path: string }>("/storage/reveal", {
       method: "POST", body: JSON.stringify({ path: path ?? null }),
     }),
-  /** 单条 run 的落盘情况：目录、工件文件、组会记录文件。 */
-  groupStorage: (runId: string) => request<RunStorage>(`/group-meetings/${runId}/storage`),
-
   /* ---------- 人工确认点 ---------- */
 
   /** 把判定交给模型：delegate 后由 judge 给结论，人不必逐条点。 */

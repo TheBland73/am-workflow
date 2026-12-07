@@ -170,6 +170,22 @@ export default function RunPage() {
     onError: (error: Error) => messageApi.error(error.message),
   });
 
+  /* 运行 → 计划的交接（ADR-0014）：任务分解已经发生过一次，交给编排器之后到画布上改图和提交。 */
+  const handoff = useMutation({
+    mutationFn: () => api.planFromRun(runId),
+    onSuccess: (plan) => {
+      const errors = plan.validation?.errors ?? [];
+      if (errors.length) {
+        messageApi.warning(`计划已生成，有 ${errors.length} 处校验未通过，到画布上改`);
+      } else {
+        messageApi.success("已交给编排器");
+      }
+      client.invalidateQueries({ queryKey: ["plans"] });
+      navigate(`/plans/${plan.id}`);
+    },
+    onError: (error: Error) => messageApi.error(error.message),
+  });
+
   const snapshot: Snapshot | undefined = snapshotQuery.data;
 
   const phases = snapshot?.workflow.phases ?? [];
@@ -375,6 +391,8 @@ export default function RunPage() {
     (kind) => !activeArtifacts.some((item) => item.kind === kind),
   );
   const stoppable = run.status === "running" || run.status === "waiting_human";
+  // 任务分解已经发生过一次、还没生成过计划：这时才有「交给编排器」这个动作（ADR-0014）。
+  const canHandoff = !linkedPlan && snapshot.tasks.length > 0;
   const recentEvents = events.slice(-40).reverse();
 
   return (
@@ -409,6 +427,11 @@ export default function RunPage() {
               }}
             />
             {stoppable ? <Btn onClick={stopRun}>停止运行</Btn> : null}
+            {canHandoff ? (
+              <Btn onClick={() => handoff.mutate()} disabled={handoff.isPending}>
+                {handoff.isPending ? "正在生成计划…" : "交给编排器"}
+              </Btn>
+            ) : null}
             {linkedPlan ? (
               <Btn onClick={() => navigate(`/plans/${linkedPlan.id}`)}>打开编排</Btn>
             ) : null}

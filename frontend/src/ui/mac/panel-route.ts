@@ -32,10 +32,6 @@ export function legacyPanelPath(pathname: string): string {
   const path = pathname.replace(/\/+$/, "") || "/";
   if (path === "/plans") return "/?panel=plans";
   if (path === "/runs") return "/?panel=runs";
-  if (path === "/group") return "/?panel=groups";
-  if (path === "/group/new") return "/?panel=group-new";
-  const group = /^\/group\/([^/]+)(?:\/[a-z]+)?$/.exec(path);
-  if (group) return `/?panel=group&id=${encodeURIComponent(group[1])}`;
   if (path === "/providers") return "/?panel=providers";
   if (path === "/templates") return "/?panel=roles";
   if (path === "/node-types") return "/?panel=node-types";

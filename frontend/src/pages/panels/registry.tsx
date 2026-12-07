@@ -2,9 +2,6 @@ import type { ComponentType } from "react";
 
 import type { PanelKey } from "../../ui/mac/nav";
 import AnalyticsPanel from "./AnalyticsPanel";
-import GroupCreatePanel from "./GroupCreatePanel";
-import GroupListPanel from "./GroupListPanel";
-import GroupPanel from "./GroupPanel";
 import { NodeTypesPanel } from "./NodeTypesPanel";
 import PlansPanel from "./PlansPanel";
 import ProvidersPanel from "./ProvidersPanel";
@@ -27,9 +24,6 @@ export type PanelEntry = {
 export const PANELS: Record<PanelKey, PanelEntry> = {
   plans: { label: "编排列表", en: "PLANS", Component: PlansPanel },
   runs: { label: "运行记录", en: "RUNS", Component: RunsPanel },
-  groups: { label: "组会列表", en: "GROUP MEETINGS", Component: GroupListPanel },
-  group: { label: "组会", en: "GROUP", Component: GroupPanel },
-  "group-new": { label: "新建组会", en: "NEW GROUP", Component: GroupCreatePanel },
   roles: { label: "角色", en: "AGENTS", Component: RolesPanel },
   providers: { label: "供应商", en: "PROVIDERS", Component: ProvidersPanel },
   "node-types": { label: "节点类型", en: "NODE TYPES", Component: NodeTypesPanel },
