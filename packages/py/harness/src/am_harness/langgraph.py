@@ -37,6 +37,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -54,6 +55,13 @@ __all__ = ["LangGraphHarness"]
 NodeImpl = Callable[[NodeInvocation], Awaitable[NodeResult]]
 
 _GATE_TYPE_PREFIXES = ("human.", "gate.")
+
+#: 当前这次尝试。**必须是 ContextVar，不能是实例字段**：调度器把同一波次的节点用
+#: ``asyncio.gather`` 并发跑，而内核实例按 run 缓存（``harness_bridge._HARNESSES``），
+#: 两个并发 ``execute`` 共用一个实例。写成 ``self._current`` 时后写的那个会覆盖先写的，
+#: 先发起的那次节点会拿到别人的 invocation（实测：同一波的两个 dev 节点都执行了后一个
+#: 任务，前一个节点的行被标成 done 却一行代码都没跑）。ContextVar 按任务隔离，天然正确。
+_CURRENT: ContextVar[NodeInvocation | None] = ContextVar("am_harness_current", default=None)
 
 
 def _import(module: str, *, hint: str = "uv pip install langgraph") -> Any:
@@ -106,7 +114,6 @@ class LangGraphHarness:
     checkpointer: Any = None
     _pending_store: dict[str, _Pending] = field(default_factory=dict, repr=False)
     _graphs: dict[str, Any] = field(default_factory=dict, repr=False)
-    _current: NodeInvocation | None = field(default=None, repr=False)
     _graph_mod: Any = field(default=None, repr=False)
     _types_mod: Any = field(default=None, repr=False)
 
@@ -126,11 +133,15 @@ class LangGraphHarness:
     # ---------------------------------------------------------------- 公开面
 
     async def execute(self, call: NodeInvocation) -> NodeResult:
-        async with self._saver() as checkpointer:
-            app = self._app_for(call, checkpointer)
-            config = self._config(call)
-            out = await app.ainvoke({"gate_payload": self._gate_payload(call)}, config)
-            return self._from_state(call, app, config, out)
+        token = _CURRENT.set(call)
+        try:
+            async with self._saver() as checkpointer:
+                app = self._app_for(call, checkpointer)
+                config = self._config(call)
+                out = await app.ainvoke({"gate_payload": self._gate_payload(call)}, config)
+                return self._from_state(call, app, config, out)
+        finally:
+            _CURRENT.reset(token)
 
     async def resume(self, run_id: str, decision: GateDecision) -> None:
         gate_id = str(decision.gate_id)
@@ -141,16 +152,19 @@ class LangGraphHarness:
                 "待决门索引只在进程内（P1-4 起不再落 SQLite），"
                 "请确认挂起与续跑在同一个内核实例里、且 gate_id 一致。"
             )
-        self._current = pending.call
+        token = _CURRENT.set(pending.call)
         command = self._types_mod.Command(resume=self._decision_payload(decision))
         app = pending.app
-        if app is not None:
-            out = await app.ainvoke(command, pending.config)
-        else:
-            # SQLite 模式：上次挂起的图绑在已关闭的连接上，按同一 thread_id 重编译再续跑。
-            async with self._saver() as checkpointer:
-                app = self._build(True, checkpointer=checkpointer)
+        try:
+            if app is not None:
                 out = await app.ainvoke(command, pending.config)
+            else:
+                # SQLite 模式：上次挂起的图绑在已关闭的连接上，按同一 thread_id 重编译再续跑。
+                async with self._saver() as checkpointer:
+                    app = self._build(True, checkpointer=checkpointer)
+                    out = await app.ainvoke(command, pending.config)
+        finally:
+            _CURRENT.reset(token)
         result = self._result_of(out)
         if result is None:
             raise HarnessError(f"恢复后仍未产出结果：run_id={run_id} gate_id={gate_id}")
@@ -228,7 +242,6 @@ class LangGraphHarness:
 
     def _app_for(self, call: NodeInvocation, checkpointer: Any) -> Any:
         key = "gate" if _is_gate(call) else "plain"
-        self._current = call
         if self.checkpoint_path is not None:
             # 连接随调用关，图不能跨调用复用（checkpointer 绑在连接上）。
             return self._build(key == "gate", checkpointer=checkpointer)
@@ -260,7 +273,7 @@ class LangGraphHarness:
         return step
 
     async def _run_node(self) -> NodeResult:
-        call = self._current
+        call = _CURRENT.get()
         if call is None:  # pragma: no cover - 只会在内部误用时发生
             raise HarnessError("内部错误：执行前没有设置当前尝试")
         if self.node_impl is None:
