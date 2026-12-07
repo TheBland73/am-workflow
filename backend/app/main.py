@@ -20,7 +20,6 @@ from app.api import (
     artifacts,
     changelog,
     gates,
-    group_meetings,
     meetings,
     memories,
     model_entries,
@@ -30,6 +29,7 @@ from app.api import (
     providers,
     roles,
     runs,
+    streams,
     tasks,
     team,
     workflows,
@@ -39,7 +39,7 @@ from app.config import settings
 from app.db.base import init_db
 from app.engine.kernel_entry import install as install_kernel
 from app.engine.node_types import seed_builtin_types
-from app.engine.orchestrator import orchestrator
+from app.engine.flow import orchestrator
 from app.engine.templates import seed_defaults
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -86,8 +86,8 @@ async def cache_headers(request, call_next):
 
 API_PREFIX = "/api"
 for module in (providers, model_entries, agent_templates, runs, artifacts, gates,
-               group_meetings, tasks, nodes, memories, plans, meetings, node_types, changelog,
-               workflows, roles, team, analytics, storage_api):
+               tasks, nodes, memories, plans, meetings, node_types, changelog,
+               workflows, roles, team, analytics, storage_api, streams):
     app.include_router(module.router, prefix=API_PREFIX)
 
 

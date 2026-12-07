@@ -57,7 +57,7 @@ export const runsApi = {
     request<{ id: string; status: string }>(`/runs/${runId}/resume`, { method: "POST" }),
 
   history: (runId: string, since = 0) =>
-    request<{ items: StreamEvent[] }>(`/runs/${runId}/events/history?since=${since}`),
+    request<{ items: StreamEvent[] }>(`/streams/run/${runId}/history?since=${since}`),
 
   decideGate: (
     gateId: number,

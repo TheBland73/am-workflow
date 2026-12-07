@@ -30,9 +30,9 @@ from fastapi.testclient import TestClient
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, PlanTask, Run, Task, Workflow, new_run_id
 from app.engine import plan_generation as plan_gen
-from app.engine import runners as runners_mod
+from app.engine import nodes as runners_mod
 from app.engine.events import load_events
-from app.engine.orchestrator import Orchestrator
+from app.engine.flow import Orchestrator
 from app.engine.planner import extract_sections
 from app.engine.templates import seed_defaults
 from app.llm.types import Message, StreamEvent, Usage
@@ -149,7 +149,7 @@ def _wait_run_until(client: TestClient, run_id: str, predicate, *, timeout: floa
 
 
 def _event_types(client: TestClient, run_id: str) -> list[str]:
-    items = client.get(f"/api/runs/{run_id}/events/history").json()["items"]
+    items = client.get(f"/api/streams/run/{run_id}/history").json()["items"]
     return [item["type"] for item in items]
 
 

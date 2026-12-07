@@ -11,7 +11,7 @@ from app.db.models import (
     PlanTask,
     utcnow,
 )
-from app.engine.plan_bus import plan_bus
+from app.engine import stream
 from app.engine.plan_generation import generate_plan
 from app.engine.planner import (
     validate_plan,
@@ -80,7 +80,7 @@ async def cancel_plan(plan_id: str) -> dict:
             plan.status = "draft"
             plan.error = "已取消生成"
             plan.updated_at = utcnow()
-    await plan_bus.publish(plan_id, "plan_failed", {"plan_id": plan_id, "error": "已取消"})
+    await stream.append("plan", plan_id, "plan_failed", {"plan_id": plan_id, "error": "已取消"})
     return _load_plan(plan_id)
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from app.engine.plan_bus import plan_bus
+from app.engine import stream
 from app.engine.planner import extract_sections, task_bounds
 from app.llm.types import Message
 
@@ -70,7 +70,7 @@ async def _generate_tasks(plan_id: str, adapter, model, product: str,
                      "summary": f"输出被截断，已从断点恢复 {len(rescued)} 个任务"},
                     warnings, raw_parts,
                 )
-            await plan_bus.publish(plan_id, "plan_token", {"text": "\n[校验失败，尝试修复一次]\n"})
+            await stream.append("plan", plan_id, "plan_token", {"text": "\n[校验失败，尝试修复一次]\n"})
             repair = list(messages)
             if text.strip():
                 # 上一轮正文为空时不要塞空 assistant 消息：部分供应商会直接 400。
@@ -91,8 +91,7 @@ async def _generate_tasks(plan_id: str, adapter, model, product: str,
     chunks = _design_chunks(design_text, limit)
     log.info("plan %s 规格 %d 字超过单批上限 %d 字，分 %d 批生成",
              plan_id, len(design_text), limit, len(chunks))
-    await plan_bus.publish(
-        plan_id, "plan_token",
+    await stream.append("plan", plan_id, "plan_token",
         {"text": f"\n[规格较长，分 {len(chunks)} 批生成任务]\n"},
     )
     batches: list[list[dict]] = []

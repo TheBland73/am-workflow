@@ -14,13 +14,13 @@ from fastapi.testclient import TestClient
 
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, Run, Workflow, new_run_id
-from app.engine.orchestrator import Orchestrator, orchestrator
+from app.engine.flow import Orchestrator, orchestrator
 from app.engine.templates import instantiate_nodes, seed_defaults
 from app.main import app
 
 LEGACY = json.loads((Path(__file__).parent / "fixtures" / "sdlc_workflow.before-meetings.json")
                     .read_text(encoding="utf-8"))
-READ_PATHS = ("review", "metrics", "events/history", "config", "materials", "artifacts", "meetings")
+READ_PATHS = ("review", "metrics", "config", "materials", "artifacts", "meetings")
 
 
 def _legacy_run() -> str:
@@ -55,6 +55,8 @@ def test_run_created_before_the_meeting_flow_stays_viewable(monkeypatch) -> None
         detail = client.get(f"/api/runs/{run_id}")
         assert detail.status_code == 200
         assert run_id in json.dumps(detail.json(), ensure_ascii=False)
+        # 事件历史走统一入口（ADR-0010）：旧运行同样能读
+        assert client.get(f"/api/streams/run/{run_id}/history").status_code == 200
         for path in READ_PATHS:
             response = client.get(f"/api/runs/{run_id}/{path}")
             assert response.status_code == 200, f"{path}: {response.text[:300]}"

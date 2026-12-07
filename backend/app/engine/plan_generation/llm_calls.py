@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from app.db.base import session_scope
 from app.db.models import Plan
-from app.engine.plan_bus import plan_bus
+from app.engine import stream
 from app.llm.pool import pool
 from app.llm.stop import LENGTH_STOPS, is_length_stop
 from app.llm.types import GenParams, Message, ProviderError
@@ -115,8 +115,7 @@ async def _stream_call(plan_id: str, adapter, model, messages: list[Message],
                 raise _AbortedError(plan_id)
             if event.kind == "text_delta" and event.text:
                 result.text += event.text
-                await plan_bus.publish(
-                    plan_id, "plan_token", {"text": event.text, "token": event.text}
+                await stream.append("plan", plan_id, "plan_token", {"text": event.text, "token": event.text}
                 )
             elif event.kind == "reasoning_delta" and event.text:
                 result.reasoning += event.text
@@ -242,8 +241,7 @@ async def _complete_text(plan_id: str, adapter, model,
     rounds = 0
     while result.truncated and result.text and rounds < _CONTINUATION_ROUNDS:
         rounds += 1
-        await plan_bus.publish(
-            plan_id, "plan_token",
+        await stream.append("plan", plan_id, "plan_token",
             {"text": f"\n[输出被截断，正在续写第 {rounds} 段]\n"},
         )
         budgets = _output_budgets(model, messages)

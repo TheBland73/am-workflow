@@ -7,9 +7,9 @@ from fastapi.testclient import TestClient
 
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow, new_run_id
-from app.engine import orchestrator as orch_mod
-from app.engine import runners as runners_mod
-from app.engine.orchestrator import Orchestrator, orchestrator
+from app.engine import flow as orch_mod
+from app.engine import nodes as runners_mod
+from app.engine.flow import Orchestrator, orchestrator
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 
@@ -90,7 +90,7 @@ def test_pause_and_resume_flip_run_status(monkeypatch) -> None:
         assert _status(run_id) == "running"
         assert client.post(f"/api/runs/{run_id}/resume").status_code == 409
 
-        events = client.get(f"/api/runs/{run_id}/events/history").json()["items"]
+        events = client.get(f"/api/streams/run/{run_id}/history").json()["items"]
         types = [item["type"] for item in events]
         assert types.count("run_paused") == 1
         assert types.count("run_resumed") == 1

@@ -1,21 +1,32 @@
-"""事件总线：events 表 append-only + 进程内 SSE 扇出（设计规格 §5.3、§5.4）。
+"""run 主体的事件落盘：events 表 append-only + 统一扇出（D5 ｜ ADR-0010）。
 
-红线：node_token 只在内存直推，不落库；SSE 生成器不持有数据库 session。
+本模块只管 run 主体：seq 按 run 单调、写库、再交给 ``engine.stream`` 扇出。
+订阅入口、游标、回放、plan 主体全在 ``engine.stream``——两条主体共用一个 SSE 路由
+（``app/api/streams.py``），不再有第二条通道。
+
+token 的规矩（§5.4「token 也要落库，可回放」）：
+
+- 实时帧 ``node_token`` 仍然只走内存、不占 seq（一帧一个 seq 会把 events 表撑爆）；
+- 落库的是**摘要块** ``node_token_summary``：每攒够 ``TOKEN_SUMMARY_CHARS`` 字符落一条，
+  同一节点的下一条正式事件到达时把余量收尾，run 进终态时把整场收尾；
+- ``AM_TOKEN_EVENTS=off`` 关掉摘要（只留实时帧），``=summary``（缺省）按上面走。
 """
+
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import json
 import logging
+import os
 import threading
 from datetime import UTC, datetime
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
+from am_contracts.events import TOKEN_EVENT, TOKEN_SUMMARY_EVENT
+
 from app.db.base import session_scope
 from app.db.models import Event
+from app.engine import stream
 
 log = logging.getLogger(__name__)
 
@@ -30,10 +41,18 @@ _RECORD_EVENTS = {
 EVENT_RUN_PAUSED = "run_paused"
 EVENT_RUN_RESUMED = "run_resumed"
 
+_RUN_END_EVENTS = {"run_finished", "run_error", "run_stopped"}
+
+TOKEN_SUMMARY_CHARS = 400
+
 _locks: dict[str, threading.Lock] = {}
 # 进程内 seq 游标：避免每个事件都做一次 max(seq) 查询（事件密集型 run 的主要 DB 热点）。
 # 进程重启 / 唯一约束冲突时回落到 DB 重新取最大值，因此多进程写同一 run 也不会撞号。
 _seq_cache: dict[str, int] = {}
+
+# token 摘要缓冲：键 (run_id, node_id)，值是尚未落库的字符片段。
+_token_buf: dict[tuple[str, int | None], list[str]] = {}
+_token_guard = threading.Lock()
 
 
 def _run_lock(run_id: str) -> threading.Lock:
@@ -44,39 +63,17 @@ def _run_lock(run_id: str) -> threading.Lock:
     return lock
 
 
-class EventBus:
-    """内存扇出：每个订阅者一个队列；只保留会话期事件，历史从 events 表补。"""
-
-    def __init__(self) -> None:
-        self._subs: dict[str, set[asyncio.Queue]] = {}
-
-    def subscribe(self, run_id: str) -> asyncio.Queue:
-        queue: asyncio.Queue = asyncio.Queue(maxsize=2000)
-        self._subs.setdefault(run_id, set()).add(queue)
-        return queue
-
-    def unsubscribe(self, run_id: str, queue: asyncio.Queue) -> None:
-        subs = self._subs.get(run_id)
-        if subs:
-            subs.discard(queue)
-            if not subs:
-                self._subs.pop(run_id, None)
-
-    def publish(self, run_id: str, event: dict) -> None:
-        for queue in list(self._subs.get(run_id, ())):
-            with contextlib.suppress(asyncio.QueueFull):
-                queue.put_nowait(event)
-
-
-bus = EventBus()
-
-
 def reset_seq_cache(run_id: str | None = None) -> None:
-    """丢弃内存 seq 游标（测试/恢复场景）；下一次 emit 自动从 DB 重新取。"""
+    """丢弃内存 seq 游标与 token 缓冲（测试/恢复场景）；下一次 emit 自动从 DB 重新取。"""
     if run_id is None:
         _seq_cache.clear()
+        with _token_guard:
+            _token_buf.clear()
     else:
         _seq_cache.pop(run_id, None)
+        with _token_guard:
+            for key in [k for k in _token_buf if k[0] == run_id]:
+                _token_buf.pop(key, None)
 
 
 def _next_seq(run_id: str, *, reload: bool = False) -> int:
@@ -93,13 +90,44 @@ def _next_seq(run_id: str, *, reload: bool = False) -> int:
     return seq
 
 
-async def emit(run_id: str, type_: str, node_id: int | None = None,
-               payload: dict | None = None) -> dict:
+def token_events_mode() -> str:
+    return (os.environ.get("AM_TOKEN_EVENTS") or "summary").strip().lower()
+
+
+def flush_tokens(run_id: str, node_id: int | None, *, final: bool = True) -> dict | None:
+    """把攒着的 token 落成一条摘要（先落库再扇出）。没有余量就什么也不做。"""
+    with _token_guard:
+        if token_events_mode() == "off":
+            _token_buf.pop((run_id, node_id), None)
+            return None
+        parts = _token_buf.pop((run_id, node_id), [])
+    text = "".join(parts)
+    if not text:
+        return None
+    return emit_sync(run_id, TOKEN_SUMMARY_EVENT, node_id,
+                     {"text": text, "chars": len(text), "final": final})
+
+
+def flush_run_tokens(run_id: str) -> None:
+    """把整场 run 里还没收尾的 token 摘要全部落库（run 进终态时调用）。"""
+    with _token_guard:
+        nodes = [key[1] for key in _token_buf if key[0] == run_id]
+    for node_id in nodes:
+        flush_tokens(run_id, node_id, final=True)
+
+
+def emit_sync(run_id: str, type_: str, node_id: int | None = None,
+              payload: dict | None = None) -> dict:
     """追加事件并广播。seq 在进程内按 run 串行分配（唯一约束兜底）。
 
     临界区全是同步 DB 操作（无 await），因此用 threading.Lock 而不是 asyncio.Lock：
     既能在单事件循环内串行，也不会把锁绑定到某个 loop（测试/多 loop 环境更稳）。
     """
+    # 先把同一节点攒着的 token 收尾：不能放在持锁区内做（锁不可重入，摘要本身也要取锁）。
+    if node_id is not None and type_ != TOKEN_SUMMARY_EVENT:
+        flush_tokens(run_id, node_id, final=True)
+    if type_ in _RUN_END_EVENTS:
+        flush_run_tokens(run_id)
     with _run_lock(run_id):
         ts = datetime.now(UTC)
         for attempt in range(2):
@@ -122,10 +150,16 @@ async def emit(run_id: str, type_: str, node_id: int | None = None,
             "ts": ts.isoformat(),
             "payload": payload or {},
         }
-    bus.publish(run_id, event)
+    stream.bus.publish(stream.subject_key("run", run_id), event)
     if type_ in _RECORD_EVENTS:
         mirror_records(run_id)
     return event
+
+
+async def emit(run_id: str, type_: str, node_id: int | None = None,
+               payload: dict | None = None) -> dict:
+    """``emit_sync`` 的 async 门面：函数体全是同步 DB 操作，保留 async 只为不惊动调用方。"""
+    return emit_sync(run_id, type_, node_id, payload)
 
 
 def mirror_records(run_id: str) -> None:
@@ -164,21 +198,29 @@ def load_events(run_id: str, since: int = 0, limit: int = 5000) -> list[dict]:
 
 def emit_token(run_id: str, node_id: int | None, text: str,
                extra: dict | None = None) -> None:
-    """流式 token：内存直推，不写库、不分配 seq（§5.3 红线）。extra 是随载荷带上的附加字段。"""
-    bus.publish(
-        run_id,
+    """流式 token：内存直推（不占 seq），同时攒进摘要缓冲，够一块就落库。"""
+    if not text:
+        return
+    stream.bus.publish(
+        stream.subject_key("run", run_id),
         {
             "seq": None,
-            "type": "node_token",
+            "type": TOKEN_EVENT,
             "node_id": node_id,
             "ts": datetime.now(UTC).isoformat(),
             "payload": {"text": text, **(extra or {})},
         },
     )
+    if token_events_mode() == "off":
+        return
+    with _token_guard:
+        parts = _token_buf.setdefault((run_id, node_id), [])
+        parts.append(text)
+        total = sum(len(p) for p in parts)
+    if total >= TOKEN_SUMMARY_CHARS:
+        flush_tokens(run_id, node_id, final=False)
 
 
 def sse_format(event: dict) -> str:
-    data = json.dumps(event, ensure_ascii=False, default=str)
-    if event.get("seq") is None:
-        return f"event: {event['type']}\ndata: {data}\n\n"
-    return f"id: {event['seq']}\nevent: {event['type']}\ndata: {data}\n\n"
+    """保留旧入口（个别脚本仍 import 它），实现只有一处。"""
+    return stream.sse_format(event)

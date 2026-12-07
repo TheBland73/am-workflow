@@ -89,7 +89,7 @@ async def _noop_publish(*args, **kwargs):
 @pytest.fixture(autouse=True)
 def _fake_env(monkeypatch):
     monkeypatch.setattr(plan_generation_mod, "_plan_alive", lambda plan_id: True)
-    monkeypatch.setattr(plan_generation_mod.plan_bus, "publish", _noop_publish)
+    monkeypatch.setattr(plan_generation_mod.stream, "append", _noop_publish)
 
 
 def _messages(chars: int = 100) -> list[Message]:
