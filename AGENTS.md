@@ -42,7 +42,7 @@
 后端 Python 3.13 / FastAPI / SQLAlchemy / SQLite，前端 React + TypeScript + Vite。
 当前正在做一次**结构性纠偏**（不是重构功能，而是把架构本体改回设计基线）。
 
-代码规模（实测，勿手抄）：`backend/app` 289 个 py 文件 / 38801 行，`packages/py` 2111 行，前端 181 个 ts/tsx，`docs/` 38 份 md。
+代码规模只信命令（`tools/structure_audit.py` 与 `tools/docs_check.py` 的输出），不在这里写数字——手抄的数字迟早与代码脱节。
 
 ---
 
@@ -117,7 +117,7 @@ Node 侧只需 `npm ci`（`frontend/`）与 `pip install -r` 之外别无依赖�
 | 依赖方向 | `.venv\Scripts\python.exe tools/import_direction_guard.py --strict` | 仓库根 | `2 PASS` |
 | 分层契约 | `.venv\Scripts\lint-imports.exe` | 仓库根 | `Contracts: 3 kept` |
 | 用例计数 | `.venv\Scripts\python.exe tools/test_count_guard.py` | 仓库根 | `通过：与基线一致。`（数字见 `specs/test-baseline.txt`，别抄进文档）|
-| OpenAPI 快照 | `.venv\Scripts\python.exe tools/openapi_snapshot.py --check` | 仓库根 | `112 个 path 完全匹配` |
+| OpenAPI 快照 | `.venv\Scripts\python.exe tools/openapi_snapshot.py --check` | 仓库根 | `一致：N 条 path`（数字读 `specs/openapi.json`，别抄） |
 | CSS 前缀 | `.venv\Scripts\python.exe tools/css_prefix_guard.py --strict` | 仓库根 | `前缀在名单内` |
 | 后端测试 | `..\.venv\Scripts\python.exe -m pytest -q` | `backend/` | 全绿，禁用例数为 0 |
 | 前端类型 | `npm run typecheck` | `frontend/` | 无错 |
@@ -125,7 +125,7 @@ Node 侧只需 `npm ci`（`frontend/`）与 `pip install -r` 之外别无依赖�
 | 前端构建 | `npm run build` | `frontend/` | 成功且 CSS 产物尺寸不变 |
 
 改动收尾时**至少**跑：`docs_check --strict`、`structure_audit --strict`、`test_count_guard`、对应语言的测试。
-移动/改名任何源文件后，`docs_check` 必然大红——这是设计如此，同 PR 修完 643 处引用（分布见 §8）才算完成。
+移动/改名任何源文件后，`docs_check` 必然大红——这是设计如此，同 PR 把失败明细逐条修到 0 才算完成。
 
 ---
 
@@ -179,9 +179,9 @@ Node 侧只需 `npm ci`（`frontend/`）与 `pip install -r` 之外别无依赖�
 | `specs/structure-exceptions.txt` | 空表 | 只许往下调；新增条目须写理由与复核日期 |
 | `specs/test-baseline.txt` | 现行 | 用例计数基线，由 `test_count_guard` 校验（数字别抄进文档，读文件）；改它等于改验收口径，必须写进 PR 说明 |
 | `specs/drift-baseline.json` | 现行 | 18 项漂移指标基线；只由 `tools/drift_audit.py --write` 生成 |
-| `specs/openapi.json` | 现行 | 112 path 快照，改路由必须重新生成 |
+| `specs/openapi.json` | 现行 | 运行时契约快照（path 条数以文件为准），改路由必须重新生成 |
 
-`docs/` 里 `路径:行号` 引用总数 643 处，分布：`architecture/02` 147、`architecture/01` 85、`architecture/04` 61、`architecture/03` 59、`guides/03` 58、其余 24 份合计 233。移动代码前按这个分布预估文档返工量。
+`docs/` 里的 `路径:行号` 引用条数以 `tools/docs_check.py` 的输出为准（它会打印「可解析引用 N 条」），移动代码前先看这个数与失败明细预估返工量，不要手抄数字。
 
 ---
 

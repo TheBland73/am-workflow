@@ -260,6 +260,14 @@ def load_baseline() -> dict[str, int]:
     return data.get("indicators", {})
 
 
+def load_baseline_commit() -> str:
+    """基线**锚点**（写基线那次的 HEAD）。别用当前 HEAD 冒充它：两者含义不同。"""
+    if not BASELINE.exists():
+        return "unknown"
+    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+    return str(data.get("baseline_commit") or "unknown")
+
+
 def verdict(kind: str, now: int, base: int | None) -> str:
     if base is None:
         return "NEW"
@@ -326,7 +334,8 @@ def main() -> int:
         for key, value, b, kind in failed:
             print(f"  - {key}: {b} -> {value} ({kind})")
         return 1
-    print(f"\n结论：{len(rows)} 项全部不劣于基线" + (f"（基线 {head_commit()}）" if base else "（无基线，先跑 --write）"))
+    print(f"\n结论：{len(rows)} 项全部不劣于基线"
+          + (f"（基线锚点 {load_baseline_commit()} ｜ 当前 HEAD {head_commit()}）" if base else "（无基线，先跑 --write）"))
     return 0
 
 
