@@ -4,8 +4,8 @@
 否则"文档只由 patch 生成"就出现了第二个解释器。
 
 - **路径**：一律走 :mod:`app.storage`（``run_dir`` 判存在），落在 ``artifacts/``——与
-  ``read_artifact(run_id, "task")``、:mod:`app.engine.runners.taskgraph`、:mod:`app.engine.doc_drift`
-  读的是同一个文件。旧的 ``records/task.md`` 位置已废弃（那里没有消费者，漂移检测也看不到）。
+  ``read_artifact(run_id, "task")``、:mod:`app.engine.nodes.taskgraph`、:mod:`app.engine.doc_read`
+  读的是同一个文件。旧的 ``records/task.md`` 位置已废弃（那里没有消费者）。
 - **原子写**：临时文件 + ``os.replace``。读的人要么看到旧内容，要么看到新内容，不会读到半截。
 - **乐观锁**：写入前比对"调用方持有的 hash"与"磁盘当前 hash"，不一致就抛
   :class:`DocConflictError`，让人重读再改，而不是把别人的改动覆盖掉（ADR 0003 硬约束 6）。
