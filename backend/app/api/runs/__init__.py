@@ -69,6 +69,7 @@ def add_run_material(run_id: str, payload: MaterialIn) -> dict:
 from . import control as control
 from . import crud as crud
 from . import events as events
+from . import fork as fork
 from . import materials as materials
 from . import metrics as metrics
 from . import review as review
@@ -86,6 +87,7 @@ __all__ = [
     "create_run",
     "crud",
     "events",
+    "fork",
     "materials",
     "metrics",
     "review",

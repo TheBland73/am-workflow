@@ -34,22 +34,26 @@ from .common import (
     router,
 )
 
-_STRUCTURE_LOCK_RUN_STATUS = "running"
+#: 这些状态的运行还在「用」这张计划：计划编辑不再影响它们（拓扑已定格），
+#: 但继续改图会让人误以为旧运行跟着变，所以一律要求 fork。
+_STRUCTURE_LOCK_RUN_STATUSES = ("running", "paused", "waiting_human")
 
 
 def _ensure_plan_structure_editable(s: Session, plan: Plan) -> None:
-    running = (
+    active = (
         s.query(Run)
-        .filter(Run.plan_id == plan.id, Run.status == _STRUCTURE_LOCK_RUN_STATUS)
+        .filter(Run.plan_id == plan.id, Run.status.in_(_STRUCTURE_LOCK_RUN_STATUSES))
+        .order_by(Run.created_at.desc())
         .first()
     )
-    if running is not None:
+    if active is not None:
         raise _error(
             409,
-            "plan_running",
-            "运行中不能修改编排，请先暂停",
-            "到运行页暂停这次运行，改完图再继续；暂停只在节点边界生效。",
-            run_id=running.id,
+            "fork_required",
+            "这条计划有未结束的运行，改图必须 fork",
+            "运行建起时拓扑已定格到 graph.snapshot.json，改计划不会改变在跑的那一条；"
+            "要换图请到运行页 fork 一条新运行。",
+            run_id=active.id,
         )
 
 
