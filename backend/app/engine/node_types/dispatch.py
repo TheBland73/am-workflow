@@ -1,11 +1,14 @@
 """节点分发：把节点的 type / type_key 解析成「执行原语」，再交给对应实现。
 
-工业流编排里，节点类型是声明、执行原语是能力。这里只做两件事：
+工业流编排里，节点类型是声明、执行原语是能力。这里只做三件事：
 
 1. 解析：``type_key`` 优先（来自节点配置或流程定义），否则按旧 ``type`` 走兼容表；
-2. 路由：按原语（prompt / command / fanout / condition / noop …）分派到唯一实现。
+   解析顺序见 :func:`app.engine.node_types.registry.resolve`（预设 → 六原语 → 自建类型）；
+2. 路由：按原语（prompt / command / fanout / condition / noop …）分派到唯一实现；
+3. 同一原语下的业务差异走**预设参数**（``presets.handler_for(key)`` 查表），
+   这里不再出现「类型键 == "agent.review"」这类业务分支（红线 3：分支上图和参数）。
 
-迁移期兼容：模板里的 18 个节点仍写 ``PASS`` / ``AGENT`` / ``VERIFY`` 这类旧 type，
+迁移期兼容：模板里的节点仍写 ``PASS`` / ``AGENT`` / ``VERIFY`` 这类旧 type，
 ``LEGACY`` 表把它们映射到类型键与原语，行为与改造前逐字等价（含固定的 summary 文案）。
 等流程定义可编辑后，新节点直接写 ``type_key``，旧分支自然退场。
 """
@@ -15,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from app.engine.node_types.catalog.common import LOOP_DEFAULT_MAX_ROUNDS, LOOP_MAX_ROUNDS_CAP, PENDING_EXECUTORS
+from app.engine.node_types.presets import handler_for
 from app.engine.node_types.registry import NodeTypeError, resolve_executor
 
 Handler = Callable[..., Awaitable[dict]]
@@ -42,15 +46,24 @@ _handlers: dict[str, Handler] | None = None
 
 def _build() -> dict[str, Handler]:
     """惰性构造，避免 runners 与 node_types 之间循环导入。"""
-    from app.engine import runners as runners_mod
+    from app.engine import nodes as runners_mod
+
+    # 同一原语（prompt）下的三种实现：按**预设参数**里的 handler 名查表，
+    # 不比较类型键。agent.task 的 handler 是 doc_or_dev——带 task_uid 参数就走
+    # dev（参数决定，不是类型决定），否则走文档类 agent；agent.review 走 review。
+    _prompt_impls = {
+        "doc": "_run_doc_agent",
+        "dev": "_run_dev",
+        "review": "_run_review",
+    }
 
     async def prompt(ctx, legacy, summary, key):
-        # 类型决定实现：评审走评审回路，任务级执行走 dev，其余是文档类 Agent。
-        if key == "agent.review":
-            return await runners_mod._run_review(ctx)
-        if (ctx.config or {}).get("task_uid"):
-            return await runners_mod._run_dev(ctx)
-        return await runners_mod._run_doc_agent(ctx)
+        name = handler_for(key) or "doc"
+        if name == "doc_or_dev":
+            name = "dev" if (ctx.config or {}).get("task_uid") else "doc"
+        # 属性在调用时取（不在建表时绑定），测试与运行期替换实现都还能生效。
+        impl = getattr(runners_mod, _prompt_impls.get(name, "_run_doc_agent"))
+        return await impl(ctx)
 
     async def command(ctx, legacy, summary, key):
         return await runners_mod._run_verify(ctx)
@@ -110,6 +123,8 @@ def type_key_for(ctx) -> str:
 def resolve(type_key: str, legacy: str) -> tuple[str, str]:
     """返回 (实际使用的类型键, 执行原语)。
 
+    解析顺序由 :func:`registry.resolve` 定：**预设 → 六原语名 → 自建类型**；预设缺库行
+    也能解析（声明在代码里，库是投影），所以旧库不用先种子化。
     显式给了 type_key 但类型不存在/已停用时直接失败：治理层的问题必须暴露，
     不能悄悄退回旧分支。没给 type_key 时才用兼容表兜底。
     """
@@ -119,14 +134,14 @@ def resolve(type_key: str, legacy: str) -> tuple[str, str]:
 
     key = type_key or fallback_key
     if not key:
-        from app.engine.runners import NodeFailureError
+        from app.engine.nodes import NodeFailureError
 
         raise NodeFailureError(f"不支持的节点类型：{legacy or '（空）'}", fatal=True)
 
     try:
         return key, resolve_executor(key)
     except NodeTypeError as exc:
-        from app.engine.runners import NodeFailureError
+        from app.engine.nodes import NodeFailureError
 
         if type_key:
             hint = f" - {exc.hint}" if exc.hint else ""
@@ -140,7 +155,7 @@ def resolve(type_key: str, legacy: str) -> tuple[str, str]:
 
 async def dispatch(ctx) -> dict:
     """执行一个节点。签名与 `runners.execute_node` 一致。"""
-    from app.engine.runners import NodeFailureError
+    from app.engine.nodes import NodeFailureError
 
     legacy = str(getattr(ctx, "type", "") or "").upper()
     key, executor = resolve(type_key_for(ctx), legacy)

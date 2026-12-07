@@ -222,7 +222,7 @@ async def test_loop_runs_a_bounded_round_instead_of_pending_error() -> None:
     """`loop` 原语能真的跑完一轮：不再抛"执行器尚未实现"，并且轮数有界。"""
     from app.engine.node_types.catalog.common import LOOP_DEFAULT_MAX_ROUNDS, LOOP_MAX_ROUNDS_CAP
     from app.engine.node_types.dispatch import dispatch, round_budget
-    from app.engine.runners import NodeContext
+    from app.engine.nodes import NodeContext
 
     assert "loop" not in PENDING_EXECUTORS
     assert resolve_executor("loop.until") == "loop"

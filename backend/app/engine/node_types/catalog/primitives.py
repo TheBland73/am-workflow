@@ -1,4 +1,7 @@
-"""执行原语到节点类型的映射，以及内置原语类型字面量。"""
+"""执行原语到节点类型的映射，以及内置原语类型的预设表。
+
+``PRESET_TYPES`` 的键就是类型键，值只有「原语 + 参数」——不再每行重复写 `type_key`
+字段名（落库形状由 ``catalog/__init__._row()`` 一处补上）。"""
 
 from __future__ import annotations
 
@@ -77,9 +80,8 @@ EXECUTORS: dict[str, dict[str, str]] = {
     },
 }
 
-BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
-    {
-        "type_key": "agent.task",
+PRESET_TYPES: dict[str, dict[str, Any]] = {
+    "agent.task": {
         "name": "Agent Task",
         "kind": "exec",
         "executor_key": "prompt",
@@ -110,8 +112,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "执行", "icon": "play", "color": "blue"},
     },
-    {
-        "type_key": "agent.review",
+    "agent.review": {
         "name": "Agent Review",
         "kind": "exec",
         "executor_key": "prompt",
@@ -133,8 +134,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "执行", "icon": "eye", "color": "violet"},
     },
-    {
-        "type_key": "meeting.protocol",
+    "meeting.protocol": {
         "name": "Meeting Protocol",
         "kind": "exec",
         "executor_key": "meeting",
@@ -177,8 +177,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "执行", "icon": "users", "color": "amber"},
     },
-    {
-        "type_key": "verify.command",
+    "verify.command": {
         "name": "Command Verification",
         "kind": "exec",
         "executor_key": "command",
@@ -200,8 +199,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "验收", "icon": "check", "color": "green"},
     },
-    {
-        "type_key": "gate.human",
+    "gate.human": {
         "name": "Human Approval",
         "kind": "wait",
         "executor_key": "manual",
@@ -218,8 +216,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "人工", "icon": "user", "color": "amber"},
     },
-    {
-        "type_key": "wait.timer",
+    "wait.timer": {
         "name": "Timed Wait",
         "kind": "wait",
         "executor_key": "timer",
@@ -232,8 +229,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "人工", "icon": "clock", "color": "amber"},
     },
-    {
-        "type_key": "notify.webhook",
+    "notify.webhook": {
         "name": "Webhook Notification",
         "kind": "exec",
         "executor_key": "http",
@@ -250,8 +246,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "集成", "icon": "link", "color": "cyan"},
     },
-    {
-        "type_key": "http.request",
+    "http.request": {
         "name": "HTTP Request",
         "kind": "exec",
         "executor_key": "http",
@@ -269,8 +264,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "集成", "icon": "globe", "color": "cyan"},
     },
-    {
-        "type_key": "fanout.tasks",
+    "fanout.tasks": {
         "name": "Task Fan-out",
         "kind": "fanout",
         "executor_key": "fanout",
@@ -287,8 +281,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "branch", "color": "blue"},
     },
-    {
-        "type_key": "branch.condition",
+    "branch.condition": {
         "name": "Conditional Branch",
         "kind": "control",
         "executor_key": "condition",
@@ -303,8 +296,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "split", "color": "gray"},
     },
-    {
-        "type_key": "loop.until",
+    "loop.until": {
         "name": "Loop Until",
         "kind": "control",
         "executor_key": "loop",
@@ -324,8 +316,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "refresh", "color": "gray"},
     },
-    {
-        "type_key": "subflow.run",
+    "subflow.run": {
         "name": "Subflow",
         "kind": "subflow",
         "executor_key": "subflow",
@@ -338,8 +329,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "layers", "color": "violet"},
     },
-    {
-        "type_key": "group.stage",
+    "group.stage": {
         "name": "Stage Container",
         "kind": "group",
         "executor_key": "noop",
@@ -353,8 +343,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
     },
     # 以下四个是「引擎语义类型」：模板里原本写成 PASS / DECISION / TASKGRAPH /
     # RESTORE 这类硬编码 type，现在有了正式的类型键，旧 type 只在兼容表里存在。
-    {
-        "type_key": "core.pass",
+    "core.pass": {
         "name": "Pass-through",
         "kind": "control",
         "executor_key": "noop",
@@ -366,8 +355,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "circle", "color": "gray"},
     },
-    {
-        "type_key": "core.decision",
+    "core.decision": {
         "name": "Decision Branch",
         "kind": "control",
         "executor_key": "condition",
@@ -379,8 +367,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "branch", "color": "violet"},
     },
-    {
-        "type_key": "core.taskgraph",
+    "core.taskgraph": {
         "name": "Task Graph",
         "kind": "fanout",
         "executor_key": "fanout",
@@ -392,8 +379,7 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "layers", "color": "violet"},
     },
-    {
-        "type_key": "core.checkpoint",
+    "core.checkpoint": {
         "name": "Snapshot Checkpoint",
         "kind": "control",
         "executor_key": "noop",
@@ -405,4 +391,4 @@ BUILTIN_TYPES: tuple[dict[str, Any], ...] = (
         ],
         "ui": {"group": "编排", "icon": "clock", "color": "gray"},
     },
-)
+}

@@ -41,7 +41,7 @@ from app.engine.node_types.dispatch import dispatch
 from app.engine.node_types.registry import validate
 from app.engine.roles import catalog as role_catalog
 from app.engine.roles import runtime as role_runtime
-from app.engine.runners import NodeContext
+from app.engine.nodes import NodeContext
 
 # 旧类型（改造前就有、靠执行原语直接执行的那一批）
 LEGACY_TYPE_KEYS = (
