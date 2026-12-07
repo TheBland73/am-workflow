@@ -85,7 +85,12 @@ async def cancel_plan(plan_id: str) -> dict:
 
 
 @router.post("/plans/{plan_id}/validate")
-def validate_plan_endpoint(plan_id: str) -> dict:
+def validate_plan_endpoint(plan_id: str, *, min_tasks: int | None = None) -> dict:
+    """校验并产出快照。
+
+    `min_tasks` 只给「任务分解来自上游运行」的来源用（见 `engine/planner.validate_plan`），
+    HTTP 路由不暴露它——接口层的校验口径仍然只有一套。
+    """
     with session_scope() as s:
         plan = s.get(Plan, plan_id)
         if plan is None:
@@ -114,7 +119,9 @@ def validate_plan_endpoint(plan_id: str) -> dict:
             }
             for row in rows
         ]
-        result = validate_plan(raw_tasks, plan.design_text or "")
+        result = validate_plan(
+            raw_tasks, plan.design_text or "", min_tasks=min_tasks
+        )
         last = (
             s.query(PlanSnapshot)
             .filter(PlanSnapshot.plan_id == plan_id)

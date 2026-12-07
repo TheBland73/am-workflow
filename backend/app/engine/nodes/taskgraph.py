@@ -8,6 +8,7 @@ from app.artifacts.store import (
 )
 from app.db.base import session_scope
 from app.db.models import Node, Task
+from app.engine import snapshot as snapshot_engine
 from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.events import emit
 from app.engine.graph import GraphError, compute_waves
@@ -86,6 +87,18 @@ async def _taskgraph_parse(ctx: NodeContext) -> dict:
 
 
 async def _taskgraph_expand(ctx: NodeContext) -> dict:
+    # 运行期拓扑由快照定格（ADR-0011）：模板直跑的快照里没有 dev_* 节点，这里再插行也
+    # 不会被调度。与其让它「插了行却没人跑、验证在空 workspace 上连挂三次」，不如一次
+    # 性说清下一步——执行发生在计划提交出来的运行里（ADR-0014）。
+    frozen = snapshot_engine.load(ctx.run_id)
+    if frozen is not None and not any(
+        str(node.get("node_key") or "").startswith("dev_") for node in frozen.get("nodes") or []
+    ):
+        raise NodeFailureError(
+            "这次运行没有执行段：模板直跑到任务分解为止。"
+            "请到运行页点「交给编排器」，在计划提交出来的运行里执行。",
+            fatal=True,
+        )
     with session_scope() as s:
         # 这条查询留着只为两件事：给 ``task_rows`` 当回落行（文档八列没有的列，如
         # ``assignee_json["phase"]``，只能从库行来；本函数只取前五列），以及给 legacy run

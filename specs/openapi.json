@@ -1,5 +1,5 @@
 {
-  "path_count": 101,
+  "path_count": 102,
   "paths": {
     "/api/agent-templates": [
       "get",
@@ -239,6 +239,9 @@
       "get"
     ],
     "/api/runs/{run_id}/pause": [
+      "post"
+    ],
+    "/api/runs/{run_id}/plan": [
       "post"
     ],
     "/api/runs/{run_id}/resume": [

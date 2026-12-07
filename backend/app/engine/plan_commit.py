@@ -31,6 +31,7 @@ from app.db.models import (
     utcnow,
 )
 from app.engine import changelog
+from app.engine import snapshot as snapshot_engine
 from app.engine import team as team_engine
 from app.engine.doc_render import render_task_doc
 from app.engine.doc_store_file import FileDocStore
@@ -438,12 +439,44 @@ def commit_plan(
                             wave=base_wave + 3,
                         )
                     )
+                # 交付节点：计划运行也要以「交付物」收尾（与模板 sdlc_v1 的 delivery 同义）。
+                # 没有它，运行在验收门就结束，workspace 里只有代码，链路上少了最后一份
+                # 可读的交付说明（changelog 会把工件链、验证证据与成本摘要汇到一起）。
+                if dev_keys:
+                    nodes_created += 1
+                    delivery_type = "agent.task"
+                    s.add(
+                        Node(
+                            run_id=run_id,
+                            node_key="delivery",
+                            type=kinds.kind_for(delivery_type),
+                            name="集成交付",
+                            phase="delivery",
+                            status="pending",
+                            deps_json=["gate_accept"] if accept_gate_created else list(accept_deps),
+                            # 文档类 agent 节点必须带 assignee.role（dispatch 拿它当产出人），
+                            # 与模板 sdlc_v1 的 delivery 节点保持一致。
+                            assignee_json={"role": "delivery"},
+                            config_json=kinds.with_key({
+                                "artifact": "changelog",
+                                "inputs": ["proposal", "requirement", "design", "task"],
+                                "instruction": "汇总工件链与验证证据，产出 changelog。",
+                            }, delivery_type),
+                            max_attempts=2,
+                            order_index=len(rows) + 3,
+                            wave=base_wave + 4,
+                        )
+                    )
                 # 运行启动即固化团队配置：模型与资源写进节点快照，
                 # 之后改计划配置不会回溯影响这次运行（Run 只读，见团队配置面板）。
                 s.flush()
                 plan_team = team_engine.team_for_plan(s, plan_id)
                 if plan_team is not None:
                     team_engine.apply(s, plan_team, plan_id=plan_id, run_id=run_id)
+                # ADR-0011：新运行一律定格。计划提交建出来的运行同样只写一次快照，
+                # 否则调度会一直走「没有快照就回落读 nodes 行」的兼容路径——那条路
+                # 让运行期拓扑仍可被行表改写，等于把唯一真相又交回给行。
+                snapshot_engine.freeze(s, run_id, template_key=workflow.template_key)
                 plan.status = "committed"
                 plan.run_id = run_id
                 plan.updated_at = utcnow()
