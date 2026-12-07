@@ -29,6 +29,9 @@ from app.engine.flow import Orchestrator, orchestrator
 from app.engine.templates import seed_defaults
 from app.llm.crypto import encrypt_key
 from app.llm.types import Message, Usage
+from am_contracts.harness import HarnessResult
+from am_harness import providers
+
 from app.main import app
 from scripts import mock_provider
 
@@ -190,14 +193,36 @@ class ScriptedCalls:
             "raised_by": ["架构师"], "disputed": False}]}, ensure_ascii=False)
 
 
+class ScriptedProvider:
+    """外部 provider 的脚本化替身：契约另一端，不装 Pi 也能跑。
+
+    `am_harness` 的 mock provider 只回一句 stub（它验的是"契约形状"，不是"产物内容"）；
+    这条端到端要的是后者，所以按 `HARNESS_PROVIDER=mock` 这个名字注册一个替身，
+    路由逻辑复用 `scripts/mock_provider._pick` —— 与本地引擎那条路读的是同一张表。
+    """
+
+    name = "mock"
+
+    async def run(self, spec, on_event=None):
+        messages = [{"role": "system", "content": str(spec.prompt)},
+                    {"role": "user", "content": str(spec.prompt)}]
+        content, _call = mock_provider._pick(messages, None)
+        if on_event is not None:
+            on_event({"type": "message", "text": f"scripted: {str(content)[:60]}"})
+        return HarnessResult(ok=True, summary=str(content),
+                             usage={"input_tokens": 0, "output_tokens": 0})
+
+
 def _install(monkeypatch, fake: ScriptedCalls) -> None:
     # 这里替换的是「调一次模型」（`chat.call_stream`），不是执行 agent 的引擎。P1-5 第 4b 起
     # 缺省引擎是 external（外部 CLI）：换掉模型对它无效，脚本化回复也就没人读 → 显式钉成本地引擎，
     # 这条用例才仍然测的是「编排 + 会议 + 回流」，而不是「本机有没有装 Pi」。
     #
-    # P3-2b 的下一步是把这里换成 `HARNESS_PROVIDER=mock` + 一份「按节点给产物」的 mock 配方；
-    # 现在 worker 级别的 mock 只会回一句 stub，需求/设计节点的产物校验过不去。
-    monkeypatch.setenv(agent_engine.AGENT_ENGINE_ENV, "local")
+    # P3-2b：节点执行也走外部 provider（`ENGINES` 只剩 external 的方向）。替身按
+    # `HARNESS_PROVIDER=mock` 注册，读的是与本地引擎同一张 `mock_provider` 路由表。
+    monkeypatch.setenv(agent_engine.AGENT_ENGINE_ENV, "external")
+    monkeypatch.setenv(providers.PROVIDER_ENV, "mock")
+    monkeypatch.setitem(providers._FACTORIES, "mock", ScriptedProvider)
     monkeypatch.setattr(chat, "call_stream", fake.stream)
 
 

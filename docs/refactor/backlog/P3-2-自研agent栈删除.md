@@ -81,3 +81,19 @@ docstack 在 §6 提的两个决策点，按下面执行；这两条同时是 P3
   等于外部引擎开关对"问答"无效。现在是明确的：干活走引擎，问答走客户端。
 - 验证：`pytest -k "meeting or judge or review or docs_agent or gate"` → 339 passed。
 
+## 已落地（P3-2b 第二刀，2026-12-07）
+
+第一刀把问答搬走了，这一刀把**节点执行**从本地循环上摘下来：前半段端到端不再借
+`AGENT_ENGINE=local` 跑 dev/需求/设计，而是走 `HARNESS_PROVIDER=mock` 那条外部适配器路径。
+
+- `backend/app/engine/chat.py` 承接 `call_stream`（流式一次调用）与 `complete`（单步：拼消息 +
+  上下文预算 + 用量记账 + 落消息）；`agent_loop.py` 323 → 268 行，只剩节点执行。
+- `backend/tests/test_e2e_front_half.py`：`_install` 改成 `AGENT_ENGINE=external` +
+  `HARNESS_PROVIDER=mock`，并注册 `ScriptedProvider`（`am_harness.providers.register` 的替身）。
+  替身把 `TaskSpec.prompt` 当系统提示喂给同一张 `scripts/mock_provider._pick` 路由表，
+  所以「本地引擎」与「外部 provider」两条路读到的是同一份脚本——差异只剩执行者是谁。
+- 意义：`ENGINES` 收敛到 `external` 的阻塞项从"端到端依赖本地循环"变成"节点级用例依赖本地循环"
+  （`test_agent_engine.py`、`test_context_hook.py` 等）,范围从端到端缩到单模块。
+- 验证：`pytest tests/test_e2e_front_half.py tests/test_harness_kernel_entry.py` → 10 passed；
+  `pytest -k "agent_engine or context_hook or budget or meeting"` → 67 passed。
+
