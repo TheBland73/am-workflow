@@ -9,8 +9,7 @@ Harness = 「把一张已经编译好的图跑完」的能力。
 
 实现进度
 --------
-- ``LegacyHarness``   ：包装 ``app.engine.runners.execute_node``，行为与现在逐字等价
-- ``LangGraphHarness``：P5 阶段接入，见 ``docs/adr/0002-harness-boundary.md``
+- ``LangGraphHarness``：唯一实现，装配点 ``backend/app/engine/kernel_entry.py``；旧内核包装（``LegacyHarness``）已在 P1-4 删除
 """
 
 from __future__ import annotations
@@ -74,7 +73,7 @@ class HarnessError(RuntimeError):
 class NodeInvocation:
     """一次节点执行的全部输入。
 
-    字段与 ``app.engine.runners.NodeContext`` 一一对应，
+    字段与 ``app.engine.nodes.NodeContext`` 一一对应，
     适配层只做字段搬运，不做语义转换——这样它才可能逐字等价。
     """
 

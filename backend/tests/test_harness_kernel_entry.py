@@ -1,7 +1,7 @@
-"""P0-1 S3：唯一装配点、缺省内核、"门归后端"三件事的用例。
+"""P0-1 S3 + P1-4：唯一装配点、唯一内核、"门归后端"三件事的用例。
 
 钉住四条，防止下一次「顺手」把它们改回去：
-1. 不设 ``AM_KERNEL`` 时内核是 ``langgraph``（S3 翻的默认）；
+1. 内核只有一个 ``langgraph``，旧的 ``AM_KERNEL`` 环境变量设成什么都不影响选择；
 2. 装配只有一处且幂等（重复调用不重复注册）；
 3. 装出来的内核真的带着后端的 ``node_impl``，且后端分叉数据经 ``payload`` 回来；
 4. 门的判定不经过内核（``GATE_IN_KERNEL=False``，一次都不碰桥）。
@@ -15,28 +15,32 @@ import pytest
 
 from am_contracts import NodeInvocation, NodeResult
 from am_harness import LangGraphHarness, registry
-from app.engine import harness_adapter, kernel_entry, runners
+from app.engine import harness_adapter, kernel_entry, nodes as runners
 
 
-def test_default_kernel_is_langgraph(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(registry.KERNEL_ENV, raising=False)
+def test_kernel_is_langgraph() -> None:
     assert registry.kernel_name() == "langgraph"
+    assert kernel_entry.install() == "langgraph"
 
 
-def test_install_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.KERNEL_ENV, "langgraph")
+def test_install_is_idempotent() -> None:
     assert kernel_entry.install() == "langgraph"
     registered = registry._FACTORIES["langgraph"]
     assert kernel_entry.install() == "langgraph"
     assert registry._FACTORIES["langgraph"] is registered, "第二次 install 不该重复注册"
 
 
-def test_installed_kernel_carries_backend_node_impl(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.KERNEL_ENV, "langgraph")
+def test_installed_kernel_carries_backend_node_impl() -> None:
     kernel_entry.install()
     kernel = registry.get_kernel()
     assert isinstance(kernel, LangGraphHarness)
     assert kernel.node_impl is not None, "没注入 node_impl 的内核是空壳，切默认就等于全挂"
+
+
+def test_old_env_var_no_longer_selects_a_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AM_KERNEL", "legacy")
+    assert kernel_entry.install() == "langgraph"
+    assert registry.get_kernel().name == "langgraph"
 
 
 def test_node_impl_round_trips_through_runners(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,9 +87,3 @@ def test_decide_gate_never_touches_the_bridge(monkeypatch: pytest.MonkeyPatch) -
         harness_adapter.decide_gate("r1", gate_id=7, action="approve"))
     assert decided is False
     assert calls == [], "门归后端期间不该把裁决回放给内核"
-
-
-def test_legacy_is_reachable_only_explicitly(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(registry.KERNEL_ENV, "legacy")
-    assert kernel_entry.install() == "legacy"
-    assert registry.get_kernel().name == "legacy"

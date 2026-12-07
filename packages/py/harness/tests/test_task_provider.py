@@ -2,7 +2,7 @@
 
 钉三件事：
 1. ``TaskSpec``/``HarnessResult`` 窄到不含图、不含状态 key；
-2. ``HARNESS_PROVIDER`` 选不到就报错，不回落（与 ``AM_KERNEL`` 同一立场）；
+2. ``HARNESS_PROVIDER`` 选不到就报错，不回落（与唯一内核同一立场：没有第二个可选实现）；
 3. 适配器的三条硬约束——``--`` 之后才是提示词、超时杀进程组并回报 ``timeout``、
    取消杀进程组后**原样上抛** ``CancelledError``。
 """

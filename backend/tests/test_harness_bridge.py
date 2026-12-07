@@ -104,41 +104,31 @@ def test_harness_name_comes_from_selected_harness(stub: _StubModule) -> None:
 
 
 def test_harness_name_takes_no_run_scope() -> None:
-    """名字由 ``AM_KERNEL`` 决定，与 run 无关：签名里不能再出现 run_id。"""
+    """名字是进程级常量，与 run 无关：签名里不能再出现 run_id。"""
     assert list(inspect.signature(harness_bridge.harness_name).parameters) == []
 
 
 def test_kernel_error_propagates_out_of_the_bridge(stub: _StubModule,
                                                    monkeypatch: pytest.MonkeyPatch) -> None:
     def boom() -> object:
-        raise ValueError("AM_KERNEL=ghost 不是已注册的执行内核")
+        raise ValueError("内核没装")
 
     monkeypatch.setattr(stub, "get_kernel", boom)
 
-    with pytest.raises(ValueError, match="ghost"):
+    with pytest.raises(ValueError, match="内核没装"):
         harness_bridge.harness_name()
 
 
-def test_adapter_reports_legacy_when_the_kernel_itself_is_broken(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """适配层的兜底只为日志不炸：它不改变「哪条路在跑」，execute 仍会抛。"""
+def test_adapter_does_not_invent_a_fallback_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """P1-4：没有 ``legacy`` 可回落。读名字失败就抛，不假装成另一个内核。"""
 
     def boom() -> str:
         raise RuntimeError("am_harness 不可用")
 
     monkeypatch.setattr(harness_bridge, "harness_name", boom)
 
-    assert harness_adapter.harness_name() == harness_adapter.LEGACY
-
-
-def test_missing_package_falls_back_to_legacy_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom() -> object:
-        raise RuntimeError("am_harness 不可用")
-
-    monkeypatch.setattr(harness_bridge, "_load", boom)
-
-    assert harness_adapter.harness_name() == "legacy"
+    with pytest.raises(RuntimeError, match="am_harness 不可用"):
+        harness_adapter.harness_name()
 
 
 def test_missing_package_raises_with_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -152,10 +142,10 @@ def test_missing_package_raises_with_install_hint(monkeypatch: pytest.MonkeyPatc
         asyncio.run(harness_bridge.execute(_StubCall()))
 
 
-def test_default_kernel_is_langgraph_after_s3(monkeypatch: pytest.MonkeyPatch) -> None:
-    """真注册表：S3 起 ``AM_KERNEL`` 未设就是 langgraph（legacy 只剩显式回退）。"""
+def test_real_registry_has_one_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """真注册表：内核写死 langgraph，旧变量设成什么都不改变结果。"""
     am_harness = pytest.importorskip("am_harness")
-    monkeypatch.delenv("AM_KERNEL", raising=False)
+    monkeypatch.setenv("AM_KERNEL", "legacy")
 
     assert am_harness.kernel_name() == "langgraph"
     assert harness_bridge.harness_name() == "langgraph"

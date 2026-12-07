@@ -1,25 +1,21 @@
-"""Harness 实现注册表：一个进程只有一个执行内核。
+"""Harness 实现注册表：一个进程只有一个执行内核，且没有开关。
 
-D1（见 ``AGENTS.md`` §2）：执行内核只有一个。所以这里只回答两件事——「注册了哪些
-实现」和「现在用哪一个」，不再有按 run 的灰度：那是两套内核并存时期的产物，随 D1 一起
-删除（决策记录见 ``docs/adr/0005``）。
+D1（见 ``AGENTS.md`` §2）：执行内核只有一个。P1-4 把最后一个兼容开关
+``AM_KERNEL`` 删掉之后，这里只剩两件事——「注册了哪些实现」和「取哪一个」。
+没有环境变量、没有缺省回退、没有按 run 的灰度：那都是两套内核并存时期的产物。
 
-``AM_KERNEL`` 决定进程内内核，缺省 ``langgraph``（P0-1 的 S3 已切；``legacy`` 只剩
-显式回退，随 ``backend/app/engine/runners/`` 一起在 P1-3 删除）。写错不回落：内核是契约
-不是开关，选不到就抛 ``HarnessError``，让启动期与用例当场红，而不是让一半 run 走另一套
-调度、把事故藏进一条 warning。
+写错不回落：内核是契约不是开关，取不到就抛 ``HarnessError``，让启动期与用例当场红，
+而不是让一半 run 走另一套调度、把事故藏进一条 warning。
 """
 
 from __future__ import annotations
 
-import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 from am_contracts import Harness, HarnessError
 
 __all__ = [
-    "DEFAULT_KERNEL",
-    "KERNEL_ENV",
+    "KERNEL",
     "available",
     "get_harness",
     "get_kernel",
@@ -27,11 +23,8 @@ __all__ = [
     "register",
 ]
 
-#: 决定进程内内核的环境变量。
-KERNEL_ENV = "AM_KERNEL"
-
-#: 缺省内核。P0-1 S3 起是 ``"langgraph"``；``legacy`` 只是显式回退开关。
-DEFAULT_KERNEL = "langgraph"
+#: 唯一的执行内核名。P1-4 起写死：想换内核得改代码 + 新增 ADR，不能靠环境变量。
+KERNEL = "langgraph"
 
 _FACTORIES: dict[str, Callable[[], Harness]] = {}
 
@@ -46,20 +39,13 @@ def available() -> list[str]:
     return sorted(_FACTORIES)
 
 
-def kernel_name(config: Mapping[str, str] | None = None) -> str:
-    """当前内核名；``config`` 给了就优先读它，便于测试不碰 ``os.environ``。"""
-    env = os.environ if config is None else config
-    name = (env.get(KERNEL_ENV) or "").strip() or DEFAULT_KERNEL
-    if name not in _FACTORIES:
-        raise HarnessError(
-            f"{KERNEL_ENV}={name!r} 不是已注册的执行内核；可用：{available()}。"
-            " 内核是契约不是开关：选不到就报错，不回落。"
-        )
-    return name
+def kernel_name() -> str:
+    """当前内核名。没有环境变量可读，也没有第二候选。"""
+    return KERNEL
 
 
 def get_harness(name: str | None = None) -> Harness:
-    """按名字取内核实例；不给名字就按 :func:`kernel_name` 解析。"""
+    """按名字取内核实例；不给名字就是唯一内核 :data:`KERNEL`。"""
     key = name or kernel_name()
     if key not in _FACTORIES:
         raise HarnessError(
@@ -69,6 +55,6 @@ def get_harness(name: str | None = None) -> Harness:
     return _FACTORIES[key]()
 
 
-def get_kernel(config: Mapping[str, str] | None = None) -> Harness:
-    """产品路径唯一入口：先解析 ``AM_KERNEL``，再构造实例。"""
-    return get_harness(kernel_name(config))
+def get_kernel() -> Harness:
+    """产品路径唯一入口：构造唯一内核实例。"""
+    return get_harness(kernel_name())

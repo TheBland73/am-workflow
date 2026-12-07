@@ -5,6 +5,6 @@
 #   # 或 pip install -r packages/py/harness/requirements-langgraph.txt
 langgraph>=1.2,<2
 # 检查点落 SQLite（可选能力）：只有 LangGraphHarness(checkpoint_path=...) 才用。
-# 缺它时按需构造 AsyncSqliteSaver 会抛 HarnessError——P0-1 起不再回落 legacy
+# 缺它时按需构造 AsyncSqliteSaver 会抛 HarnessError——P1-4 起没有旧内核可回落
 # （选不到内核就报错），所以它必须和 langgraph 一起装。
 langgraph-checkpoint-sqlite>=3.1,<4

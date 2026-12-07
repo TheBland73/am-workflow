@@ -21,7 +21,6 @@ from am_contracts import (
     NodeStatus,
 )
 from am_harness import LangGraphHarness
-from am_harness.pending_store import PendingStore
 
 pytest.importorskip("langgraph", reason="可选依赖 langgraph 未安装")
 pytest.importorskip("langgraph.checkpoint.sqlite.aio", reason="未装 langgraph-checkpoint-sqlite")
@@ -118,82 +117,43 @@ def test_gate_suspends_then_resume_with_sqlite(tmp_path: Path) -> None:
     assert calls == ["gate_accept"]
     report = asyncio.run(harness.recover("r1"))
     assert report.gates_pending == 0
-    assert any("SQLite" in note for note in report.notes)
+    assert any("进程内" in note for note in report.notes)
 
 
-def test_recover_notes_differ_between_memory_and_sqlite(tmp_path: Path) -> None:
+def test_recover_notes_point_to_single_store() -> None:
+    """两种 saver 的说明都指向同一件事：只剩进程内一份，跨进程要重新设计。"""
     async def impl(call: NodeInvocation) -> NodeResult:  # pragma: no cover - 不执行节点
         return _done()
 
     memory = LangGraphHarness(node_impl=impl)
-    sqlite_harness = LangGraphHarness(
-        node_impl=impl, checkpoint_path=str(tmp_path / "checkpoints.sqlite")
-    )
 
-    memory_notes = asyncio.run(memory.recover()).notes
-    sqlite_notes = asyncio.run(sqlite_harness.recover()).notes
+    notes = asyncio.run(memory.recover()).notes
 
-    assert any("MemorySaver" in note for note in memory_notes)
-    assert any("SQLite" in note for note in sqlite_notes)
+    assert any("进程内" in note for note in notes)
+    assert any("单一存储" in note for note in notes)
 
 
-def test_fresh_instance_resumes_from_persisted_gate(tmp_path: Path) -> None:
-    """进程 A 挂起写盘；进程 B（新 harness + 新 store）按 payload 里的 gate_id 续跑。"""
+def test_fresh_instance_cannot_resume_from_disk(tmp_path: Path) -> None:
+    """P1-4 起待决门索引只在进程内：换实例按 gate_id 续跑要报错，而不是假装接上。
+
+    意图变了：删掉 ``pending_store`` 之后，「跨进程续跑」不再是这个类的承诺——
+    检查点仍落盘，但「哪个门在等谁」不再有第二份 SQLite 副本可查。
+    """
     db = tmp_path / "checkpoints.sqlite"
-    calls: list[str] = []
 
-    async def impl_a(call: NodeInvocation) -> NodeResult:  # pragma: no cover - 门不执行
+    async def impl(call: NodeInvocation) -> NodeResult:  # pragma: no cover - 门不执行
         raise AssertionError("挂起时不该执行节点")
 
-    async def impl_b(call: NodeInvocation) -> NodeResult:
-        calls.append(call.node_key)
-        return _done("跨实例放行")
-
-    first = LangGraphHarness(node_impl=impl_a, checkpoint_path=str(db))
-    suspended = asyncio.run(
-        first.execute(_call(node_key="gate_accept", type_key="human.gate", extra={"gate_id": 21}))
-    )
-    assert suspended.status is NodeStatus.WAITING_HUMAN
-    assert calls == []
-
-    second_store = PendingStore(str(db))
-    row = second_store.load(21)
-    assert row is not None
-    assert row.thread_id == "r1:gate_accept:1"
-    assert '"gate_id": 21' in row.payload_json
-
-    second = LangGraphHarness(
-        node_impl=impl_b, checkpoint_path=str(db), pending_store=second_store
-    )
-    assert asyncio.run(second.recover("r1")).gates_pending == 1
-
-    asyncio.run(second.resume("r1", GateDecision(gate_id=21, action="approve")))
-
-    assert calls == ["gate_accept"]
-    assert asyncio.run(second.recover("r1")).gates_pending == 0
-    assert second_store.load(21) is None
-
-
-def test_fresh_instance_resumes_by_unique_gate_fallback(tmp_path: Path) -> None:
-    """没带 gate_id 时落的是稳定键；后端仍传 DB 整型 id，该 run 只有一个门就兜底命中。"""
-    db = tmp_path / "checkpoints.sqlite"
-    calls: list[str] = []
-
-    async def impl(call: NodeInvocation) -> NodeResult:
-        calls.append(call.node_key)
-        return _done("按唯一待决门放行")
-
     first = LangGraphHarness(node_impl=impl, checkpoint_path=str(db))
-    asyncio.run(first.execute(_call(node_key="gate_accept", type_key="human.gate")))
+    suspended = asyncio.run(first.execute(_call(node_key="gate_accept", type_key="human.gate")))
+    assert suspended.status is NodeStatus.WAITING_HUMAN
 
     second = LangGraphHarness(node_impl=impl, checkpoint_path=str(db))
-    asyncio.run(second.resume("r1", GateDecision(gate_id=11, action="approve")))
-
-    assert calls == ["gate_accept"]
-    assert asyncio.run(second.recover("r1")).gates_pending == 0
+    with pytest.raises(HarnessError, match="只在进程内"):
+        asyncio.run(second.resume("r1", GateDecision(gate_id=11, action="approve")))
 
 
-def test_resume_unknown_gate_with_pending_store_raises(tmp_path: Path) -> None:
+def test_resume_unknown_gate_raises(tmp_path: Path) -> None:
     async def impl(call: NodeInvocation) -> NodeResult:  # pragma: no cover - 不执行节点
         return _done()
 

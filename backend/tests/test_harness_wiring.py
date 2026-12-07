@@ -1,7 +1,7 @@
-"""执行接线：AM_KERNEL 选到非 legacy 内核时，调度与门裁决改走 harness_bridge。
+"""执行接线：调度与门裁决走 harness_bridge（唯一内核 langgraph）。
 
 不装真 langgraph：所有用例只打桩 ``harness_bridge`` 的入口，检查两件事——翻译得对不对
-（NodeContext → NodeInvocation → 后端 result）和 legacy 路径是否一次都不碰桥。
+（NodeContext → NodeInvocation → 后端 result）和门裁决是否一次都不碰桥（门归后端）。
 契约包按仓库内路径兜底引入，不依赖 ``pip install -e packages/py/*`` 是否做过。
 """
 
@@ -18,10 +18,10 @@ import pytest
 from app.db.base import init_db, session_scope
 from app.db.models import Node, NodeAttempt, Run, Workflow, new_run_id
 from app.engine import harness_adapter, harness_bridge
-from app.engine import orchestrator as orch_mod
+from app.engine import flow as orch_mod
 from app.engine.gates import request_gate
-from app.engine.orchestrator import Orchestrator
-from app.engine.runners import NodeContext
+from app.engine.flow import Orchestrator
+from app.engine.nodes import NodeContext
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 
 
@@ -72,6 +72,7 @@ def _attempts(node_id: int) -> list[NodeAttempt]:
 
 
 def _patch_name(monkeypatch, name: str) -> None:
+    """只为兼容老用例保留：调度已不读内核名，钉住「名字不影响选路」。"""
     monkeypatch.setattr(harness_bridge, "harness_name", lambda: name)
 
 
@@ -91,7 +92,7 @@ def test_dispatch_sends_contract_invocation(monkeypatch) -> None:
 
     asyncio.run(Orchestrator()._loop(run_id))
 
-    assert len(calls) == 1, "非 legacy 内核必须走桥，且只跑一次"
+    assert len(calls) == 1, "唯一内核必须走桥，且只跑一次"
     call = calls[0]
     assert call.run_id == run_id
     assert (call.node_key, call.type, call.type_key) == ("requirement", "AGENT", "gate.review")
@@ -126,7 +127,7 @@ def test_failed_result_folds_to_backend_failure(monkeypatch) -> None:
                                 reason_code="model_error"))
     assert caught.value.reason_code == "model_error"
     assert caught.value.fatal is False
-    # 与 legacy 一致：不可重试的失败转人工（门开着），而不是把节点直接判死
+    # 与旧内核一致：不可重试的失败转人工（门开着），而不是把节点直接判死
     assert node.status == "waiting_human"
     with session_scope() as s:
         assert s.get(Run, run_id).status == "waiting_human"
@@ -139,29 +140,24 @@ def test_cancelled_result_is_fatal() -> None:
     assert caught.value.fatal is True
 
 
-# ---------------- ③ legacy 一次都不碰桥 ----------------
-def test_legacy_name_never_touches_bridge(monkeypatch) -> None:
-    ran: list[str] = []
+# ---------------- ③ 没有第二条内核可选：名字读不到也不改变选路 ----------------
+def test_kernel_name_is_not_a_routing_switch(monkeypatch) -> None:
+    touched: list = []
 
-    async def forbidden_execute(_call):
-        raise AssertionError("legacy 路径不该走桥")
+    async def fake_execute(call):
+        touched.append(call)
+        return contract.NodeResult(status=contract.NodeStatus.DONE, summary="跑完了")
 
-    async def forbidden_resume(_run_id, _decision):
-        raise AssertionError("legacy 路径不该回放门")
+    def boom():
+        raise RuntimeError("注册表读不到")
 
-    async def fake_execute_node(ctx):
-        ran.append(ctx.node_key)
-        return {"summary": "legacy 跑完"}
-
-    _patch_name(monkeypatch, "legacy")
-    monkeypatch.setattr(harness_bridge, "execute", forbidden_execute)
-    monkeypatch.setattr(harness_bridge, "resume", forbidden_resume)
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute_node)
+    monkeypatch.setattr(harness_bridge, "harness_name", boom)
+    monkeypatch.setattr(harness_bridge, "execute", fake_execute)
     run_id = _make_run([{"key": "requirement"}])
 
     asyncio.run(Orchestrator()._loop(run_id))
 
-    assert ran == ["requirement"], "legacy 分支仍然是包级 execute_node（16 处打桩点）"
+    assert len(touched) == 1, "调度只有一条执行路：桥"
     assert _node(run_id, "requirement").status == "done"
 
 
@@ -219,44 +215,18 @@ def test_gate_replay_failure_only_warns(monkeypatch, caplog) -> None:
 # ---------------- ⑥ 终态清理 ----------------
 def test_terminal_run_forgets_harness_once(monkeypatch) -> None:
     forgotten: list[str] = []
-    _patch_name(monkeypatch, "legacy")
     monkeypatch.setattr(harness_bridge, "forget", forgotten.append)
 
-    async def fake_execute_node(_ctx):
-        return {"summary": "ok"}
+    async def fake_execute(_call):
+        return contract.NodeResult(status=contract.NodeStatus.DONE, summary="ok")
 
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute_node)
+    monkeypatch.setattr(harness_bridge, "execute", fake_execute)
     run_id = _make_run([{"key": "requirement"}])
 
     asyncio.run(Orchestrator()._loop(run_id))
     assert forgotten == [run_id]
     asyncio.run(Orchestrator()._finish(run_id))  # 已经终态：不重复清理
     assert forgotten == [run_id]
-
-
-# ---------------- ⑦ 选路抛错回落 legacy ----------------
-def test_harness_name_error_falls_back_to_legacy(monkeypatch) -> None:
-    def boom():
-        raise RuntimeError("注册表读不到")
-
-    touched: list = []
-
-    async def fake_execute(call):
-        touched.append(call)
-
-    async def fake_execute_node(_ctx):
-        return {"summary": "legacy 兜底"}
-
-    monkeypatch.setattr(harness_bridge, "harness_name", boom)
-    monkeypatch.setattr(harness_bridge, "execute", fake_execute)
-    monkeypatch.setattr(orch_mod, "execute_node", fake_execute_node)
-    run_id = _make_run([{"key": "requirement"}])
-
-    asyncio.run(Orchestrator()._loop(run_id))
-
-    assert harness_adapter.harness_name() == "legacy"
-    assert touched == []
-    assert _node(run_id, "requirement").status == "done"
 
 
 # ---------------- ⑧ 字段映射往返 ----------------

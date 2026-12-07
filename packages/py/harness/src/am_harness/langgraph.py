@@ -3,7 +3,7 @@
 设计约束（来自 docs/adr/0002-harness-boundary.md）
 --------------------------------------------------
 1. **逐节点执行，不接管调度**：``execute`` 只负责跑一次尝试；依赖就绪、并发闸、退避
-   仍在 ``backend/app/engine/orchestrator/`` 里。整图接管是 W5 第 5 步的事，需要
+   仍在 ``backend/app/engine/flow/`` 里。整图接管是 W5 第 5 步的事，需要
    ``RunSpec`` 编排器，届时这个类只换内部实现、契约不变。
 2. **interrupt 之前不许有副作用**：LangGraph 恢复时会把节点从函数开头重跑一遍，
    所以门节点里先 ``interrupt()`` 拿裁决，再做任何写操作。
@@ -17,10 +17,11 @@
    每次 ``execute`` / ``resume`` 都在**当前循环内**开连接（``from_conn_string``）、
    跑完即关；图不缓存、按调用重编译。代价是每节点一次 sqlite 连接，收益是它能被
    任何调用方安全使用（包括在同步编排器里逐次 ``asyncio.run``）。
-6. **待决门索引落盘**：``checkpoints`` 表存执行进度，``harness_pending_gates``
-   （``pending_store``，给 ``checkpoint_path`` 时默认同库）存「哪个 run 的哪个尝试
-   在等裁决」。``_pending_store`` 降级为进程内缓存（编译好的图 + 最近一次挂起），
-   ``resume`` 在缓存未命中时按 ``gate_id`` 回查落盘表，因此换进程也能续跑。
+6. **待决门索引只在进程内**：``checkpoints`` 表存执行进度，``_pending_store`` 存
+   「哪个 run 的哪个尝试在等裁决」。P1-4 删掉了 ``pending_store``（``harness_pending_gates``
+   表）：它和 checkpoint 双写同一件事，且没有任何产品路径读它（ADR-0005 的待裁决项）。
+   因此 ``resume`` 只在同一进程内按缓存续跑；跨进程续跑要重新设计成单一存储，
+   不是把双写加回来。
 7. **gate_id 口径**：挂起 payload 里带 ``gate_id`` 就原样用；没有就用
    ``f"{run_id}:{node_key}:{attempt_no}"`` 作为稳定键，并写回 payload，后端可据此
    对上。续跑优先按 ``GateDecision.gate_id`` 查；该 run 只有一个待决门时允许按 run
@@ -34,7 +35,6 @@
 from __future__ import annotations
 
 import importlib
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -48,7 +48,6 @@ from am_contracts import (
     NodeStatus,
     RecoveryReport,
 )
-from am_harness.pending_store import PendingRow, PendingStore
 
 __all__ = ["LangGraphHarness"]
 
@@ -97,8 +96,7 @@ class LangGraphHarness:
     ``checkpoint_path`` 给了就把执行进度落到该 SQLite 文件（``AsyncSqliteSaver``），
     不给则保持进程内 ``MemorySaver``。``checkpointer=`` 显式传入时优先用它，
     此时 ``checkpoint_path`` 只用来决定「图是否缓存」（给了就不缓存，免得连接生命周期
-    与图实例绑死）。``pending_store`` 不给时，``checkpoint_path`` 有值就自动建一个
-    指向同一文件的待决门表；两者都没有则只能用进程内缓存续跑。
+    与图实例绑死）。待决门索引只在进程内（P1-4 起没有 ``pending_store`` 的第二份落盘）。
     """
 
     name = "langgraph"
@@ -106,7 +104,6 @@ class LangGraphHarness:
     node_impl: NodeImpl | None = None
     checkpoint_path: str | None = None
     checkpointer: Any = None
-    pending_store: PendingStore | None = None
     _pending_store: dict[str, _Pending] = field(default_factory=dict, repr=False)
     _graphs: dict[str, Any] = field(default_factory=dict, repr=False)
     _current: NodeInvocation | None = field(default=None, repr=False)
@@ -121,13 +118,10 @@ class LangGraphHarness:
                 memory_mod = _import("langgraph.checkpoint.memory")
                 self.checkpointer = memory_mod.MemorySaver()
             else:
-                # 构造期就验证可选依赖，缺包按缺 langgraph 同样处理（registry 灰度据此回落）。
                 _import(
                     "langgraph.checkpoint.sqlite.aio",
                     hint="uv pip install langgraph-checkpoint-sqlite",
                 )
-        if self.pending_store is None and self.checkpoint_path is not None:
-            self.pending_store = PendingStore(self.checkpoint_path)
 
     # ---------------------------------------------------------------- 公开面
 
@@ -142,12 +136,10 @@ class LangGraphHarness:
         gate_id = str(decision.gate_id)
         pending = self._pending_for(run_id, gate_id)
         if pending is None:
-            pending = self._load_pending(run_id, gate_id)
-        if pending is None:
             raise HarnessError(
                 f"没有等待裁决的门挂起记录：run_id={run_id} gate_id={gate_id}；"
-                "待决门索引在 pending_store（默认与 checkpoint 同库的 "
-                "harness_pending_gates 表），请确认挂起时已落盘且 gate_id 一致。"
+                "待决门索引只在进程内（P1-4 起不再落 SQLite），"
+                "请确认挂起与续跑在同一个内核实例里、且 gate_id 一致。"
             )
         self._current = pending.call
         command = self._types_mod.Command(resume=self._decision_payload(decision))
@@ -165,26 +157,17 @@ class LangGraphHarness:
         self._forget_pending(pending.gate_id)
 
     async def recover(self, run_id: str | None = None) -> RecoveryReport:
-        if self.pending_store is not None:
-            rows = self.pending_store.pending(run_id)
-            runs = {row.run_id for row in rows}
-            gates_pending = len(rows)
-            persistence = (
-                f"待决门已落 SQLite（{self.pending_store.path}），resume 可按 gate_id "
-                "跨进程续跑；recover 只统计，不代为续跑。"
-            )
-        else:
-            pending = [
-                item
-                for item in self._pending_store.values()
-                if run_id is None or item.call.run_id == run_id
-            ]
-            runs = {item.call.run_id for item in pending}
-            gates_pending = len(pending)
-            persistence = (
-                "MemorySaver 只在进程内，重启即丢；持久化请给 checkpoint_path"
-                "（AsyncSqliteSaver）与待决门表。"
-            )
+        pending = [
+            item
+            for item in self._pending_store.values()
+            if run_id is None or item.call.run_id == run_id
+        ]
+        runs = {item.call.run_id for item in pending}
+        gates_pending = len(pending)
+        persistence = (
+            "MemorySaver 与待决门索引都只在进程内，重启即丢；"
+            "跨进程续跑要先把「待决门」设计成单一存储（P1-4 删掉了双写的 pending_store）。"
+        )
         return RecoveryReport(
             runs_scanned=len(runs),
             gates_pending=gates_pending,
@@ -282,8 +265,8 @@ class LangGraphHarness:
             raise HarnessError("内部错误：执行前没有设置当前尝试")
         if self.node_impl is None:
             raise HarnessError(
-                "LangGraphHarness 还没接节点实现：构造时传 node_impl=（例如包一层 "
-                "am_harness.legacy.LegacyHarness().execute）。"
+                "LangGraphHarness 还没接节点实现：构造时传 node_impl=（后端装配点是 "
+                "唯一入口是 backend/app/engine/kernel_entry（P1-4 起没有旧内核可包）。"
             )
         result = await self.node_impl(call)
         if not isinstance(result, NodeResult):  # pragma: no cover - 防误用
@@ -332,18 +315,7 @@ class LangGraphHarness:
         payload: Mapping[str, Any],
         gate_id: str,
     ) -> None:
-        """挂起：先落盘再写缓存；落盘失败直接抛出，不静默丢索引。"""
-        if self.pending_store is not None:
-            self.pending_store.save(
-                PendingRow.from_payload(
-                    gate_id=gate_id,
-                    run_id=call.run_id,
-                    node_key=call.node_key,
-                    attempt_no=call.attempt_no,
-                    thread_id=self._thread_id(call),
-                    payload=payload,
-                )
-            )
+        """挂起：记下续跑所需的最小上下文（进程内；P1-4 起不再写第二份落盘表）。"""
         self._pending_store[gate_id] = _Pending(
             call=call,
             # SQLite 模式的图绑在本次调用的连接上，连接已关；resume 时重编译。
@@ -355,8 +327,6 @@ class LangGraphHarness:
 
     def _forget_pending(self, gate_id: str) -> None:
         self._pending_store.pop(gate_id, None)
-        if self.pending_store is not None:
-            self.pending_store.forget_gate(gate_id)
 
     @staticmethod
     def _result_of(out: Mapping[str, Any]) -> NodeResult | None:
@@ -372,48 +342,6 @@ class LangGraphHarness:
             if item.call.run_id == run_id:
                 return item
         return None
-
-    def _load_pending(self, run_id: str, gate_id: str) -> _Pending | None:
-        """落盘表回查：按 gate_id；``GateDecision.gate_id`` 对不上且该 run 只有一个门时兜底。"""
-        store = self.pending_store
-        if store is None:
-            return None
-        row = store.load(gate_id)
-        if row is not None and row.run_id != run_id:
-            raise HarnessError(
-                f"门 {gate_id} 属于 run {row.run_id}，与传入的 {run_id} 不符"
-            )
-        if row is None:
-            rows = store.pending(run_id)
-            if len(rows) > 1:
-                raise HarnessError(
-                    f"run {run_id} 有 {len(rows)} 个待决门，gate_id={gate_id} 未命中；"
-                    "请按挂起 payload 里的 gate_id 续跑"
-                )
-            row = rows[0] if rows else None
-        return None if row is None else self._pending_from_row(row)
-
-    @staticmethod
-    def _pending_from_row(row: PendingRow) -> _Pending:
-        """从落盘行还原续跑所需的最小上下文（线程号与节点身份都在行里）。"""
-        try:
-            decoded = json.loads(row.payload_json)
-        except (TypeError, ValueError):  # pragma: no cover - 本类写出的 payload 一定可解
-            decoded = {}
-        payload = decoded if isinstance(decoded, dict) else {}
-        call = NodeInvocation(
-            run_id=row.run_id,
-            node_id=0,
-            node_key=row.node_key,
-            type=str(payload.get("type") or ""),
-            type_key=str(payload.get("type_key") or ""),
-            name=str(payload.get("name") or ""),
-            attempt_no=row.attempt_no,
-        )
-        config = {"configurable": {"thread_id": row.thread_id}}
-        return _Pending(
-            call=call, app=None, config=config, payload=payload, gate_id=row.gate_id
-        )
 
     @staticmethod
     def _decision_payload(decision: GateDecision) -> dict[str, Any]:

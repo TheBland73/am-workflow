@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 
-from app.engine import agent_engine, runners
+from app.engine import agent_engine, nodes as runners
 from app.toolkit.registry import Toolbox
 
 

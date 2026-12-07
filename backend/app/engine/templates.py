@@ -8,6 +8,7 @@ from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Node, Workflow
 from app.engine.graph import compute_waves
+from app.engine.node_types import kinds
 from app.engine.roles.seed import ROLES
 
 WORKFLOW_FILES = {
@@ -323,15 +324,19 @@ def instantiate_nodes(run_id: str, definition: dict) -> int:
     waves = compute_waves(deps_map)
     with session_scope() as s:
         for index, item in enumerate(nodes_def):
-            # 节点对「类型」的引用落在 config 里：执行侧优先读 config.type_key，
-            # 旧模板没写就回落到 LEGACY 兼容表 —— 迁移期两种写法都能跑。
+            # 类型只有一处来源：定义写类型键，kind 由 kinds 投影（P1-4）。
+            # 旧定义只写了旧 type 时才按兼容表反推键，补回 config 供执行侧解析。
+            key = str(item.get("type_key") or "").strip()
+            kind = kinds.kind_for(key, fallback=str(item.get("type") or ""))
             config = dict(item.get("config") or {})
-            if item.get("type_key"):
-                config.setdefault("type_key", item["type_key"])
+            if not key:
+                key = kinds.key_for(kind)
+            if key:
+                config.setdefault("type_key", key)
             s.add(Node(
                 run_id=run_id,
                 node_key=item["key"],
-                type=item["type"],
+                type=kind,
                 name=item.get("name", item["key"]),
                 phase=item.get("phase", ""),
                 status="pending",
