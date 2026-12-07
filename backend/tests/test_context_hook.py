@@ -298,8 +298,10 @@ def test_token_extra_rides_on_streamed_tokens(monkeypatch) -> None:
 
 
 def test_emit_token_merges_extra_into_payload(monkeypatch) -> None:
+    from app.engine import stream
+
     published: list[dict] = []
-    monkeypatch.setattr(events.bus, "publish", lambda run_id, event: published.append(event))
+    monkeypatch.setattr(stream.bus, "publish", lambda key, event: published.append(event))
     events.emit_token("hook-g", 3, "你", {"turn_id": 7})
     events.emit_token("hook-g", 3, "好")
     assert [event["payload"] for event in published] == [{"text": "你", "turn_id": 7}, {"text": "好"}]

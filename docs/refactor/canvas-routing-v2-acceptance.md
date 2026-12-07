@@ -30,7 +30,7 @@
 | `cd frontend; npx tsc --noEmit` | **exit 0**，无输出（0 error） |
 | `npx vitest run` | **14 文件 / 141 测试全绿**（5.19s） |
 | `python tools/css_prefix_guard.py` | 通过（`pc` 70、`rp` 37、`st` 35 均在白名单） |
-| `python tools/structure_audit.py` | 6 FAIL，全为仓库既有账：`backend/app/engine/node_actions.py`（606 行）、`backend/app/meeting/calls.py`（712 行）、`backend/app/engine/orchestrator/failures.py`（805 行）、`GroupCreatePage.tsx`（642）、`group-wizard/03-search.css`（605）、`group/pipeline.tsx`（682）→ 本次新增 **0** 条。（行号为当次 `structure_audit` 的输出；这些文件此后都已拆分：`0f26674` 拆 `node_actions.py`→366、`calls.py`→384、`failures.py`→292，`a85ac66` 拆 `03-search.css` 为 `03-search-base.css`(216) + `03-search-roster.css`(390) 并把 `GroupCreatePage.tsx`(333)、`group/pipeline.tsx`(153) 迁到 `frontend/src/pages/` 下） |
+| `python tools/structure_audit.py` | 6 FAIL，全为仓库既有账：`backend/app/engine/node_actions.py`（606 行）、`backend/app/meeting/calls.py`（712 行）、`backend/app/engine/flow/failures.py`（805 行）、`GroupCreatePage.tsx`（642）、`group-wizard/03-search.css`（605）、`group/pipeline.tsx`（682）→ 本次新增 **0** 条。（行号为当次 `structure_audit` 的输出；这些文件此后都已拆分：`0f26674` 拆 `node_actions.py`→366、`calls.py`→384、`failures.py`→292，`a85ac66` 拆 `03-search.css` 为 `03-search-base.css`(216) + `03-search-roster.css`(390) 并把 `GroupCreatePage.tsx`(333)、`group/pipeline.tsx`(153) 迁到 `frontend/src/pages/` 下） |
 | `npx vite build` | 未重跑（按 lead 前提事实；注意须把 `$env:TEMP` 指到仓库内目录，否则 esbuild 在 `C:\Users\...\Temp` 上 `Access is denied`） |
 
 ### 0.3 自建取证驱动
@@ -232,7 +232,7 @@ perEdge[2] = {"key":"parallel N1->N4","hits":["N12","N2"],"attr":"node:N12,node:
 
 - `/plans/c32e2dea5649` 的版本入口 `.mc-snap-btn` 文本 `v0`，点开后版本历史显示「**还没有快照**」→ 无法进入 `viewing != null` 的只读态
 - `/runs/a2cc21135052` 的「图谱」tab 可达（`api/runs` 最近 50 条 `plan_id` 全空、`nodes_total:1`），但：tab=`[节点1,图谱,事件0,评审,工件0,组会,参数,概览]`、`canvas=true`、`nodes=9`（全部 `getBoundingClientRect()` = `[0,0,0,0]`）、**`handles=0`**、`ports=36`、`edges=0`、`note=null`、`readonlyWords=[]`（页面无「只读 / 锁定」字样）→ 没有可拖的端口，拖拽实验无意义
-- 截图 `_diag/acc-22-readonly-run.png`；`/runs/:id` 在有 `plan_id` 时会被 `frontend/src/pages/RunRedirect.tsx:28` 重定向到 `/plans/:id?run=`，进一步压缩可达性
+- 截图 `_diag/acc-22-readonly-run.png`；`/runs/:id` 在有 `plan_id` 时会被 `frontend/src/pages/RunPage.tsx:371` 重定向到 `/plans/:id?run=`，进一步压缩可达性
 - 静态结论（列为缺陷）：`frontend/src/ui/mac/graph/canvas/use-interactions.ts:214-244 beginLink` 在 `readonly` 时直接 `return`，**不调 `onLinkResult`**，用户点端口毫无反馈；`frontend/src/ui/mac/graph/canvas/node-card.tsx:176,286-316` 在 readonly 下干脆不渲染 `.pc-handle`/`.pc-node-frame` → 恰好掩盖了静默问题
 
 #### D12 四边端口（14×4=56）+ 上边端口起线 —— **[PASS]**

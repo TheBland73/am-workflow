@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from app.artifacts.store import write_artifact
 from app.db.base import session_scope
 from app.db.models import Gate, Node, NodeAttempt, PlanTask, Run, Task, Workflow, new_run_id
-from app.engine import orchestrator as orch_mod
-from app.engine import runners as runners_mod
-from app.engine.orchestrator import Orchestrator
+from app.engine import flow as orch_mod
+from app.engine import nodes as runners_mod
+from app.engine.flow import Orchestrator
 from app.main import app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -267,7 +267,7 @@ def test_run_review_normalizes_json_and_writes_artifact(monkeypatch) -> None:
     import json
     from types import SimpleNamespace
 
-    from app.engine import runners
+    from app.engine import nodes as runners
 
     run_id = _new_run()
     with session_scope() as s:

@@ -12,12 +12,12 @@
 | `backend/app/api/tasks.py:230-311` 六处 | 端点内的存在性判断与写回 | 读侧已走 `task_rows`，这些是写路径，保留 |
 | `backend/app/api/runs/crud.py:81` | run 详情里的任务摘要 | 要 |
 | `backend/app/api/group_meetings/plan.py:26` | 组会计划落任务 | 要 |
-| `backend/app/engine/analytics.py:104` | 任务状态分布聚合 | 要（但可延后，见"不做"） |
-| `backend/app/engine/runners/common.py:57`、`:77` | `_task_row` / 状态写回入口 | 部分（写回已加，读要改） |
-| `backend/app/engine/runners/review.py:53` | 评审取任务 | 要 |
+| `backend/app/extras/analytics.py:104` | 任务状态分布聚合 | 要（但可延后，见"不做"） |
+| `backend/app/engine/nodes/common.py:57`、`:77` | `_task_row` / 状态写回入口 | 部分（写回已加，读要改） |
+| `backend/app/engine/nodes/review.py:53` | 评审取任务 | 要 |
 | `backend/app/engine/roles/support.py:188`、`:194`、`:205`、`:420`、`:480` | 角色看板 / 快照 / 下游失效 | 要 |
 | `backend/app/engine/node_actions.py:106` | 任务动作 | 要 |
-| `backend/app/engine/orchestrator/failures.py:21`、`:39`、`:55` | 返工与回退 | 已用 `_doc_statuses`，但取行仍从库，可整段换 `task_rows` |
+| `backend/app/engine/flow/failures.py:21`、`:39`、`:55` | 返工与回退 | 已用 `_doc_statuses`，但取行仍从库，可整段换 `task_rows` |
 
 ## 为什么非做不可
 
@@ -26,7 +26,7 @@
 ## 怎么做
 
 1. 由低风险到高风险逐个改：`runners/review.py` → `roles/support.py` → `node_actions.py` → `failures.py` → `api/runs/crud.py` → `api/group_meetings/plan.py` → `api/tasks.py` 的 `_rewave`。
-2. 统一模式：`rows = s.query(Task)...; merged = task_rows(run_id, rows)`，之后只用 `merged` 的 dict 字段。写路径（改库）留在原处，但写完要 `_write_status_back`（`backend/app/engine/runners/common.py` 已有）。
+2. 统一模式：`rows = s.query(Task)...; merged = task_rows(run_id, rows)`，之后只用 `merged` 的 dict 字段。写路径（改库）留在原处，但写完要 `_write_status_back`（`backend/app/engine/nodes/common.py` 已有）。
 3. 每改一处就跑它自己的测试文件，别等全量。
 
 ## 验收
@@ -61,14 +61,14 @@
 - `docs/guides/04-single-task-workflow.md`（开场块、命令表、收尾清单）
 - 本题相关文件：
 
-  - 按表格分组读，不要一次全改：`backend/app/engine/roles/support.py` 一组、`backend/app/engine/runners/{review,common,node_actions}.py` 一组、`backend/app/api/{tasks,crud,group_meetings}.py` 一组
-  - `backend/app/engine/orchestrator/failures.py`
+  - 按表格分组读，不要一次全改：`backend/app/engine/roles/support.py` 一组、`backend/app/engine/nodes/{review,common,node_actions}.py` 一组、`backend/app/api/{tasks,crud,group_meetings}.py` 一组
+  - `backend/app/engine/flow/failures.py`
 
 只读这些。要读别处先说明理由（一行即可），读完立刻回到主题。
 
 ### 本题红线
 
-- 不改 `backend/app/engine/analytics.py` 的 SQL 聚合（那是另一条链）
+- 不改 `backend/app/extras/analytics.py` 的 SQL 聚合（那是另一条链）
 - 不动 `api/tasks.py` 里六处写路径的存在性判断
 - 一轮只改一组文件；改完就跑该组的测试，别攒到最后
 

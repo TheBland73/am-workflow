@@ -60,7 +60,6 @@ python ..\tools\test_count_guard.py --update
 .\.venv\Scripts\python.exe tools\openapi_snapshot.py --check     # 期望 112 个 path 一致
 .\.venv\Scripts\python.exe tools\import_direction_guard.py --strict  # 期望 0 失败 / 2 通过
 .\.venv\Scripts\python.exe tools\css_prefix_guard.py --strict    # 只在动前端样式时跑
-.\.venv\Scripts\python.exe tools\doc_drift.py --limit 20         # 只报告，不阻断
 ```
 
 ### 前端（在 `frontend\` 下跑）

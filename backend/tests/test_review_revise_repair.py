@@ -13,7 +13,7 @@ import pytest
 from app.artifacts.store import parse_front_matter, read_artifact, write_artifact
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
-from app.engine.runners import NodeContext, NodeFailureError
+from app.engine.nodes import NodeContext, NodeFailureError
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.meeting import store
 from app.meeting.proposal import PROPOSAL_SECTIONS

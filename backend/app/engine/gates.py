@@ -375,7 +375,7 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 # 人工放行等于重新给一次完整预算：不记基线的话，历史上的 attempt 仍然占着
                 # max_attempts 的名额，再失败一次就立刻又转人工——人点「通过」等于没点。
                 # 延迟 import：failures 顶层 import 了本模块，放在模块级会绕回来。
-                from app.engine.orchestrator.failures import _attempts_used
+                from app.engine.flow.failures import _attempts_used
 
                 config["retry_baseline"] = _attempts_used(gate_node.id)
                 # 人的「通过」就是"再跑一次"的指令，和节点重试/重置路径写同一枚时间戳

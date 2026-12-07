@@ -27,7 +27,7 @@ from app.db.models import Run, Task, Workflow
 from app.engine.doc_read import read_task_doc, task_rows
 from app.engine.doc_store import AddTask, DocPatchError, SetStatus, parse_tasks
 from app.engine.doc_store_file import DocStoreError, FileDocStore
-from app.engine.runners import common
+from app.engine.nodes import common
 from app.main import app
 
 DOC = (

@@ -40,7 +40,7 @@ from app.engine.doc_store import (
 from app.engine.doc_store_file import DocConflictError, DocPatchResult, DocStoreError, FileDocStore
 from app.engine.events import emit
 from app.engine.graph import GraphError, compute_waves
-from app.engine.orchestrator import orchestrator
+from app.engine.flow import orchestrator
 
 router = APIRouter(tags=["tasks"])
 doc_logger = logging.getLogger("am-workflow.docstore")

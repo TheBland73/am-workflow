@@ -24,8 +24,8 @@ from app.db.base import session_scope
 from app.db.models import Node, Run, Task, Workflow
 from app.engine.doc_read import task_rows
 from app.engine.doc_store_file import FileDocStore
-from app.engine.runners import taskgraph as taskgraph_runner
-from app.engine.runners.base import NodeContext
+from app.engine.nodes import taskgraph as taskgraph_runner
+from app.engine.nodes.base import NodeContext
 from app.main import app
 
 DOC_THREE = (
@@ -175,7 +175,8 @@ def test_expand_without_any_task_row_reads_the_document(ready):
     assert result["summary"] == "已展开 3 个并行开发节点"
     nodes = _nodes(run_id)
     assert nodes["dev_T1"]["name"] == "开发 T1 搭出编排骨架"
-    assert nodes["dev_T1"]["config"] == {"task_uid": "T1", "task_title": "搭出编排骨架",
+    assert nodes["dev_T1"]["config"] == {"type_key": "agent.task", "task_uid": "T1",
+                                         "task_title": "搭出编排骨架",
                                          "design_section": "3.1"}
     assert nodes["dev_T2"]["deps"] == ["expand_exec", "dev_T1"]
     assert nodes["dev_T2"]["config"]["task_title"] == "接上任务面板"

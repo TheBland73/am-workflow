@@ -7,7 +7,7 @@
 两件事只做了一半：
 
 - **并发**：`packages/py/harness/src/am_harness/langgraph_graph.py` 的 `run_graph(spec, node_impl, max_parallel=4)` 已经能按依赖扇出（`Send` + reducer），但它只被 `tools/dual_run.py` 的双跑对账用到，**后端调度没走它**；
-- **恢复**：`packages/py/harness/src/am_harness/langgraph.py` 的 `resume` 只恢复"门节点所在的 thread"，多节点图的整体重放仍归 `backend/app/engine/orchestrator/` 的 `_loop`。
+- **恢复**：`packages/py/harness/src/am_harness/langgraph.py` 的 `resume` 只恢复"门节点所在的 thread"，多节点图的整体重放仍归 `backend/app/engine/flow/` 的 `_loop`。
 
 后果：`AM_HARNESS=langgraph` 打开后，图执行仍是后端逐节点驱动，LangGraph 只承担"单节点 + 门"的角色。LangGraph 的 super-step、检查点回放能力没有真正用上。
 
@@ -48,7 +48,7 @@
   - `packages/py/harness/src/am_harness/langgraph_graph.py`
   - `packages/py/harness/src/am_harness/langgraph.py`
   - `backend/app/engine/harness_bridge.py`
-  - `backend/app/engine/orchestrator/scheduling.py`
+  - `backend/app/engine/flow/scheduling.py`
 
 只读这些。要读别处先说明理由（一行即可），读完立刻回到主题。
 

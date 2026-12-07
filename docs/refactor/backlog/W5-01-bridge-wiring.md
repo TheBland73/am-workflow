@@ -30,7 +30,7 @@
 ## 不做
 
 - 不在这一步做整图接管（见 `W5-03`）。
-- 不改 orchestrator 的调度结构——它现在只在 `backend/app/engine/orchestrator/scheduling.py` 有一处分支，够了。
+- 不改 orchestrator 的调度结构——它现在只在 `backend/app/engine/flow/scheduling.py` 有一处分支，够了。
 
 ## 风险
 

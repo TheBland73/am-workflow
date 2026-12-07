@@ -7,7 +7,7 @@
 门挂起时有两份落盘，且是**两个独立连接**写的：
 
 - 检查点：`packages/py/harness/src/am_harness/langgraph.py` 里的 `AsyncSqliteSaver.from_conn_string(...)`，每个方法调用各开一次；
-- 待决索引：`packages/py/harness/src/am_harness/pending_store.py:142` 的 `_connect()`，同样用完即关。
+- 待决索引：当时的 `packages/py/harness/src/am_harness/pending_store.py` 第 142 行的 `_connect()`（该文件已在 P1-4 删除），同样用完即关。
 
 顺序是先写检查点（`interrupt` 时由 saver 落盘）、再 `PendingStore.save`。极端崩溃窗口（写完检查点、还没写待决表）会留下"检查点里有挂起的 thread、索引里没有这条门"的状态。
 

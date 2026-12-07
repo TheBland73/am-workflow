@@ -10,7 +10,7 @@ from __future__ import annotations
 from app.db.base import init_db, session_scope
 from app.db.models import Node, NodeAttempt, Run, Workflow, new_run_id
 from app.engine.gates import decide_gate, get_gate, request_gate
-from app.engine.orchestrator.failures import _attempts_used
+from app.engine.flow.failures import _attempts_used
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 
 

@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from app.db.base import init_db, session_scope
 from app.db.models import AgentTemplate, Meeting, ModelEntry, Node, NodeAttempt, ProviderConfig, Run
 from app.engine import agent_engine, agent_loop
-from app.engine.orchestrator import Orchestrator, orchestrator
+from app.engine.flow import Orchestrator, orchestrator
 from app.engine.templates import seed_defaults
 from app.llm.crypto import encrypt_key
 from app.llm.types import Message, Usage
@@ -298,7 +298,7 @@ def _create_run(client: TestClient, config: dict) -> str:
 
 
 def _events(client: TestClient, run_id: str) -> list[dict]:
-    response = client.get(f"/api/runs/{run_id}/events/history")
+    response = client.get(f"/api/streams/run/{run_id}/history")
     assert response.status_code == 200, response.text
     return response.json()["items"]
 

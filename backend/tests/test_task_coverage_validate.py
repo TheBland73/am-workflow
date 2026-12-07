@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 from app.db.base import init_db, session_scope
 from app.db.models import Event, Node, Run, Workflow
-from app.engine import runners
-from app.engine.runners import DEFAULT_INPUTS, NodeContext, docs_agent
+from app.engine import nodes as runners
+from app.engine.nodes import DEFAULT_INPUTS, NodeContext, docs_agent
 from app.engine.validate import validate_artifact
 
 # 设计里 5 个非可选模块（api 标了「可选壳」）+ 一张数据模型表：

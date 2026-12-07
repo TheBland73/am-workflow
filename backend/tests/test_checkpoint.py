@@ -14,7 +14,7 @@ from app.db.base import init_db, session_scope
 from app.db.models import Node, NodeAttempt, Run, Workflow, new_run_id, utcnow
 from app.engine import checkpoint
 from app.engine.events import load_events
-from app.engine.runners.base import NodeContext, NodeFailureError
+from app.engine.nodes.base import NodeContext, NodeFailureError
 from app.engine.templates import seed_defaults
 from app.storage import workspace_dir
 
@@ -199,7 +199,7 @@ def test_can_reuse_false_without_successful_attempt() -> None:
 
 def test_recover_reuses_unchanged_node(monkeypatch) -> None:
     """重启恢复命中复用：节点标回 done、发 node_reused、不重跑节点。"""
-    from app.engine.orchestrator import Orchestrator, orchestrator
+    from app.engine.flow import Orchestrator, orchestrator
 
     started: list[str] = []
 
@@ -227,7 +227,7 @@ def test_recover_reuses_unchanged_node(monkeypatch) -> None:
 
 def test_recover_does_not_reuse_changed_node(monkeypatch) -> None:
     """工作区变了：恢复只重置状态，不把节点标成 done。"""
-    from app.engine.orchestrator import Orchestrator, orchestrator
+    from app.engine.flow import Orchestrator, orchestrator
 
     def fake_start(run_id: str) -> None:
         return None

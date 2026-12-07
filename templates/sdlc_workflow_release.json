@@ -255,7 +255,6 @@
   "nodes": [
     {
       "key": "idea",
-      "type": "PASS",
       "name": "想法录入",
       "phase": "idea",
       "deps": [],
@@ -264,7 +263,6 @@
     },
     {
       "key": "discuss",
-      "type": "MEETING",
       "name": "讨论会议",
       "phase": "discussion",
       "deps": [
@@ -282,7 +280,6 @@
     },
     {
       "key": "gate_proposal",
-      "type": "HUMAN_GATE",
       "name": "方案确认",
       "phase": "proposal",
       "deps": [
@@ -309,7 +306,6 @@
     },
     {
       "key": "review",
-      "type": "MEETING",
       "name": "评审会议",
       "phase": "review",
       "deps": [
@@ -330,7 +326,6 @@
     },
     {
       "key": "gate_review",
-      "type": "HUMAN_GATE",
       "name": "评审裁决",
       "phase": "review",
       "deps": [
@@ -347,7 +342,6 @@
     },
     {
       "key": "requirement",
-      "type": "AGENT",
       "name": "需求分析师",
       "phase": "requirement",
       "deps": [
@@ -368,7 +362,6 @@
     },
     {
       "key": "confirm",
-      "type": "MEETING",
       "name": "需求确认会议",
       "phase": "requirement",
       "deps": [
@@ -388,7 +381,6 @@
     },
     {
       "key": "gate_requirement",
-      "type": "HUMAN_GATE",
       "name": "需求确认",
       "phase": "requirement",
       "deps": [
@@ -405,7 +397,6 @@
     },
     {
       "key": "design",
-      "type": "AGENT",
       "name": "系统设计师",
       "phase": "design",
       "deps": [
@@ -426,7 +417,6 @@
     },
     {
       "key": "gate_design",
-      "type": "HUMAN_GATE",
       "name": "设计审查",
       "phase": "design",
       "deps": [
@@ -441,7 +431,6 @@
     },
     {
       "key": "tasks",
-      "type": "AGENT",
       "name": "任务分解器",
       "phase": "tasks",
       "deps": [
@@ -461,7 +450,6 @@
     },
     {
       "key": "taskgraph",
-      "type": "TASKGRAPH",
       "name": "任务图构建",
       "phase": "tasks",
       "deps": [
@@ -474,7 +462,6 @@
     },
     {
       "key": "gate_tasks",
-      "type": "HUMAN_GATE",
       "name": "任务图确认",
       "phase": "tasks",
       "deps": [
@@ -489,7 +476,6 @@
     },
     {
       "key": "expand_exec",
-      "type": "TASKGRAPH",
       "name": "展开执行图",
       "phase": "execution",
       "deps": [
@@ -502,7 +488,6 @@
     },
     {
       "key": "verify",
-      "type": "VERIFY",
       "name": "测试验证",
       "phase": "execution",
       "deps": [
@@ -517,7 +502,6 @@
     },
     {
       "key": "gate_accept",
-      "type": "HUMAN_GATE",
       "name": "验收确认",
       "phase": "delivery",
       "deps": [
@@ -534,7 +518,6 @@
     },
     {
       "key": "delivery",
-      "type": "AGENT",
       "name": "集成交付",
       "phase": "delivery",
       "deps": [
@@ -557,7 +540,6 @@
     },
     {
       "key": "package",
-      "type": "VERIFY",
       "name": "发布打包",
       "phase": "release",
       "deps": [
@@ -574,7 +556,6 @@
     },
     {
       "key": "acceptance_map",
-      "type": "VERIFY",
       "name": "验收映射",
       "phase": "release",
       "deps": [
@@ -587,7 +568,6 @@
     },
     {
       "key": "build_android",
-      "type": "VERIFY",
       "name": "安卓构建",
       "phase": "release",
       "deps": [

@@ -15,9 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app import records, storage
-from app.db.base import session_scope
-from app.db.models import Run
+from app import storage
 
 router = APIRouter(tags=["storage"])
 
@@ -90,31 +88,3 @@ def reveal(body: RevealIn) -> dict:
     target = path if path.is_dir() else path.parent
     return {"opened": _opened(target), "path": str(target)}
 
-
-@router.get("/group-meetings/{run_id}/storage")
-def group_storage(run_id: str) -> dict:
-    with session_scope() as s:
-        if s.get(Run, run_id) is None:
-            raise HTTPException(404, "组会不存在")
-    dirs = storage.ensure_run_dirs(run_id)
-    root = storage.storage_root()
-    artifacts = []
-    art_dir = Path(dirs["artifacts"])
-    for item in sorted(art_dir.glob("*")):
-        if item.is_file():
-            stat = item.stat()
-            artifacts.append({
-                "name": item.name,
-                "bytes": stat.st_size,
-                "updated_at": stat.st_mtime,
-                "path": str(item),
-            })
-    return {
-        "run_id": run_id,
-        "root": str(root),
-        "dir": str(storage.run_dir(run_id)),
-        "dirs": dirs,
-        "records": records.list_files(run_id),
-        "artifacts": artifacts,
-        "bytes": storage.dir_size(storage.run_dir(run_id)),
-    }

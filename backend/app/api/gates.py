@@ -11,7 +11,7 @@ from app.db.base import session_scope
 from app.db.models import Gate, Node
 from app.engine.events import emit
 from app.engine.gates import GateConflict, GateError, get_gate
-from app.engine.orchestrator import orchestrator
+from app.engine.flow import orchestrator
 from app.engine.run_status import set_run_status
 
 router = APIRouter(tags=["gates"])

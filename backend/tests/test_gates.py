@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, Run, Workflow, new_run_id
 from app.engine.gates import GateConflict, decide_gate, get_gate, request_gate
-from app.engine.orchestrator import orchestrator
+from app.engine.flow import orchestrator
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 

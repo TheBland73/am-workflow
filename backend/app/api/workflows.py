@@ -97,14 +97,15 @@ def validate_definition(definition: Any) -> list[dict]:
         seen.add(key)
         keys.append(key)
 
-        node_type = node.get("type")
-        if not isinstance(node_type, str) or not node_type.strip():
-            errors.append(_err("node_type_missing", "节点缺少 type", key))
+        node_type = str(node.get("type") or "").strip()
+        type_key = str(node.get("type_key") or "").strip()
+        # P1-4：定义只允许写类型键；旧定义只写旧 type 的仍然收（兼容读），两者都没有才报错。
+        if not type_key and not node_type:
+            errors.append(_err("node_type_missing", "节点缺少 type_key", key))
 
-        type_key = node.get("type_key")
-        if isinstance(type_key, str) and type_key.strip():
+        if type_key:
             try:
-                resolve_executor(type_key.strip())
+                resolve_executor(type_key)
             except NodeTypeError as error:
                 errors.append(_err("node_type_invalid", error.message, key))
 

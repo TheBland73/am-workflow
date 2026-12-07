@@ -60,7 +60,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 @pytest.fixture(autouse=True)
 def _no_orchestrator_recovery(monkeypatch) -> None:
     """测试共用一个临时库：前面用例留下的运行，不该被后面用例启动应用时的恢复流程拉起来。"""
-    from app.engine.orchestrator import orchestrator
+    from app.engine.flow import orchestrator
 
     async def no_recover() -> None:
         return None

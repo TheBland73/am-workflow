@@ -15,9 +15,9 @@
 **【任务】** `expand_exec` 前 `git init -b main` + 首提交；每 dev 节点完成 commit；run 记录与 manifest 写分支 `orchestrator/<run_id>` + sha；`POST /runs/{id}/export` 或 `backend/scripts/export_run.py` 产 `runs/<id>/export.bundle`；不污染用户全局 git 身份。
 
 **【改动】**
-- 新增 `backend/app/engine/workspace_git.py`：`_git`(:34) 统一注入 `-c user.name=am-workflow -c user.email=am@local`；`ensure_repo`(:95)（`git init -b main` + 首提交 `chore: 初始化工作区`）、`commit_node`(:112)、`branch_for_run`(:126)、`ensure_run_branch`(:137)（`orchestrator/<run_id>`）、`export_bundle`(:159)、`record_run_git`(:172)。
+- 新增 `backend/app/extras/workspace_git.py`：`_git`(:34) 统一注入 `-c user.name=am-workflow -c user.email=am@local`；`ensure_repo`(:95)（`git init -b main` + 首提交 `chore: 初始化工作区`）、`commit_node`(:112)、`branch_for_run`(:126)、`ensure_run_branch`(:137)（`orchestrator/<run_id>`）、`export_bundle`(:159)、`record_run_git`(:172)。
 - 新增 `backend/scripts/export_run.py`：`export_run.py <run_id> [--out PATH]`，默认写到 `runs/<run_id>/export.bundle`。
-- `backend/app/engine/runners/dev.py:55-57` 进入节点前建仓/切分支/记录；`:107` 结束 `commit_node`，返回体带 `git_branch` / `git_sha`。
+- `backend/app/engine/nodes/dev.py:56-58` 进入节点前建仓/切分支/记录；`:108` 结束 `commit_node`，返回体带 `git_branch` / `git_sha`。
 
 **【为什么】** 产物落在临时目录、没有版本历史，用户拿到的是一个「不知道怎么回滚、也没法对着某次运行复现」的文件夹。`git bundle` 是单文件、可 `git clone` 的自包含导出，比打包整个 `.git` 更适合交付。
 
@@ -57,7 +57,7 @@ orchestrator/81cb0ff91dff
 **【任务】** 新增 `package` 节点（verify 之后、delivery 之前），产 `dist/<name>-v<version>.zip`（排除 `.git`/`__pycache__`/`node_modules`/`runs/`）、`dist/SHA256SUMS`、`git tag v<version>`（消息含 run_id）、`dist/RELEASE.md`；写入 `delivery_manifest.release={zip,sha256,tag,size}`；缺依赖必须 failed 不得 warn 跳过。
 
 **【改动】**
-- 新增 `backend/app/engine/release.py`：`_release_target`(:252) / `_create_zip`(:262) / `_ensure_tag`(:306) / `_release_md`(:330) / `run_package`(:360) / `build_manifest`(:201)。
+- 新增 `backend/app/extras/release.py`：`_release_target`(:252) / `_create_zip`(:262) / `_ensure_tag`(:306) / `_release_md`(:330) / `run_package`(:360) / `build_manifest`(:201)。
 - 命名规则修正（本轮）：新增 `_GENERIC_DIR_NAMES = {"workspace","app-workspace","repo","project"}` 与 `_project_name(workspace)`（先读 `pyproject.toml` 的 `[project].name`，再读 `package.json` 的 `name`），`_release_target` 优先级改为：显式 `config.release.name` → 项目元数据 → 非通用目录名 → `app`。
 - 新增模板 `templates/sdlc_workflow_release.json`（key `sdlc_v1_release`，20 节点，新 phase `release`）：`verify` → `package`（`{"mode":"release_package","release":{"version":"0.1.0"}}`）→ `acceptance_map` / `build_android`；`delivery` deps=[package]；`gate_accept` deps=[package, acceptance_map, build_android, delivery]。
 - `backend/app/engine/templates.py:15` 登记 `sdlc_v1_release`（原 `sdlc_v1` 与 `group_meeting` 未动，仍 17 节点）。
@@ -87,7 +87,7 @@ package 节点 summary: 发布包 dist/app-v0.1.0.zip（sha256 前 12 位 86b1cb
 ```
 改名前同一套流程产出的是 `workspace-v0.1.0.zip`（run `8b9059220b14`），即改名前后对照。
 
-**【回归】** 全量 `1309 passed`；`tests/test_dispatch.py:193`（17 节点）与 `tests/test_group_meetings_api.py:100`（node_count==17）仍绿——新模板是独立 key，没有改旧模板。
+**【回归】** 全量 `1309 passed`；`tests/test_dispatch.py:193`（17 节点）仍绿——新模板是独立 key，没有改旧模板。（当时另有一条组会断言 `node_count==17` 的同源用例，那个文件已随 P2-2 会议降级删除。）
 
 **【越界检查】** 未改 `templates/sdlc_workflow.json`；`release.py` 属规格允许新增文件。
 
@@ -98,8 +98,8 @@ package 节点 summary: 发布包 dist/app-v0.1.0.zip（sha256 前 12 位 86b1cb
 **【任务】** 解析 requirement 工件的验收标准（Given/When/Then 或编号），每条 AC 必须映射到测试节点 id 或测试函数名，映射表落 `artifacts/acceptance_map.json`；缺失即 failed 并列出缺哪几条。
 
 **【改动】**
-- 新增 `backend/app/engine/acceptance.py`：`parse_ac`(:94) 解析 `R<n>.GWT-<k>` 与编号列表；`collect_test_names`(:239) 扫工作区 `test_*.py` 里的 `def test_*`；`build_map`(:302) 产出映射表并汇总缺失项。
-- 节点 `acceptance_map`（`{"mode":"acceptance_map"}`）经 `backend/app/engine/runners/verify.py:36 _MODE_TARGETS` 路由到 `acceptance.run_map`。
+- 新增 `backend/app/extras/acceptance.py`：`parse_ac`(:94) 解析 `R<n>.GWT-<k>` 与编号列表；`collect_test_names`(:239) 扫工作区 `test_*.py` 里的 `def test_*`；`build_map`(:302) 产出映射表并汇总缺失项。
+- 节点 `acceptance_map`（`{"mode":"acceptance_map"}`）经 `backend/app/engine/nodes/verify.py:36 _MODE_TARGETS` 路由到 `acceptance.run_map`。
 
 **【为什么】** 需求里的「应该支持 X」和代码里的 `test_*` 之间没有任何机械联系，验收标准最终只能靠人肉对齐。把缺失项做成失败而不是警告，才能逼出「需求写了就必须有测试」。
 
@@ -131,7 +131,7 @@ R4.GWT-1、R4.GWT-2、R5.GWT-1、R5.GWT-2、R6.GWT-1、R6.GWT-2
 **【改动】**
 - 新增 `backend/app/engine/cost.py`：`per_node_usage` / `cost_summary` / `UNATTRIBUTED="未归属"` / `COST_SUMMARY_KIND`。
 - `backend/app/api/runs/crud.py:21,172`：`snapshot["usage"]["per_node"] = per_node_usage(run_id)`（只读派生，不落库）。
-- `backend/app/engine/runners/common.py:13,58-74` `_input_artifacts` 注入 `cost_summary` 工件并按 label 去重；`docs_agent.py` 保持两参数调用（既有打桩 `lambda run_id, inputs: []` 不被打破）。
+- `backend/app/engine/nodes/common.py:13,58-74` `_input_artifacts` 注入 `cost_summary` 工件并按 label 去重；`docs_agent.py` 保持两参数调用（既有打桩 `lambda run_id, inputs: []` 不被打破）。
 
 **【为什么】** 不知道钱花在哪个节点，就没法优化提示词和重试策略。只读派生保证与真实 usage 不可能漂移；「未归属」桶保留不可归因的差额，不允许为了凑平而抹掉。
 

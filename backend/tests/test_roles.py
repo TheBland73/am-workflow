@@ -30,7 +30,7 @@ from app.engine.roles.spec import (
     RoleSpec,
     TaskSlot,
 )
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.nodes import NodeContext, NodeFailure
 
 ROLE_KEYS = [spec.role_key for spec in role_catalog.ROLE_SPECS]
 

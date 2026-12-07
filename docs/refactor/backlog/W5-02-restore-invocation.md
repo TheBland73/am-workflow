@@ -6,8 +6,8 @@
 
 跨进程 `resume` 从待决表还原出来的调用是"半个"：
 
-- `packages/py/harness/src/am_harness/langgraph.py:404-406` 重建 `NodeInvocation` 时写死 `node_id=0`；
-- `packages/py/harness/src/am_harness/pending_store.py:38` 的列只有 `gate_id, run_id, node_key, attempt_no, thread_id, payload_json, created_at`，`config` / `assignee` / `extra` 只以 `payload_json` 的形态间接存在，且重建时没有回填。
+- `packages/py/harness/src/am_harness/langgraph.py` 重建 `NodeInvocation` 时写死 `node_id=0`（当时的第 404-406 行）；
+- 当时的 `packages/py/harness/src/am_harness/pending_store.py`（P1-4 已删除）第 38 行的列只有 `gate_id, run_id, node_key, attempt_no, thread_id, payload_json, created_at`，`config` / `assignee` / `extra` 只以 `payload_json` 的形态间接存在，且重建时没有回填。
 
 后果：真实 `node_impl` 若依赖 `node_id`（回写 `NodeAttempt.node_id`）或 `config`（`artifact`/`gate`/`phase` 等键），跨进程续跑会拿到空值，行为与进程内续跑不一致。
 

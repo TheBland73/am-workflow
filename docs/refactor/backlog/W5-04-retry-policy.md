@@ -6,9 +6,9 @@
 
 退避逻辑完全在后端自研循环里，LangGraph 侧没有对应能力：
 
-- `backend/app/engine/orchestrator/scheduling.py:229` `_retry_delay(attempt_no)` 按 `AM_RETRY_BASE_S` / `AM_RETRY_MAX_S`（`backend/app/config.py:38-39`）指数退避；
+- `backend/app/engine/flow/scheduling.py:229` `_retry_delay(attempt_no)` 按 `AM_RETRY_BASE_S` / `AM_RETRY_MAX_S`（`backend/app/config.py:38-39`）指数退避；
 - 同一文件的 `_retry_ready:238` / `_next_retry_wait:245` 负责"到点没到点"与"这一轮该等多久"；
-- `packages/py/harness/` 里除了 `legacy.py:136` 提到一次 retry，没有任何 `RetryPolicy` 的接线。
+- `packages/py/harness/` 里除了 `legacy.py`（P1-4 已删除）第 136 行提到一次 retry，没有任何 `RetryPolicy` 的接线。
 
 后果：整图接管（`W5-03`）之后，重试要么继续由后端在节点外做（等于把一部分调度留在旧循环里），要么在 LangGraph 里重写一遍，两套退避会打架。
 
@@ -20,7 +20,7 @@
 
 1. 在 `LangGraphHarness` 里给节点套 `RetryPolicy(max_attempts=..., backoff_factor=..., retry_on=...)`，参数从后端配置读（读法参考 `packages/py/harness/src/am_harness/registry.py` 里读 `AM_HARNESS_ROLLOUT` 的写法）。
 2. 只在整图模式（`W5-03` 的开关打开时）使用；逐节点模式下继续走 `scheduling.py` 的退避，两条路互斥。
-3. `retry_on` 用失败分类（`model_error`/`tool_error` 可重试，`spec_ambiguity`/`budget_exceeded` 不可）——分类现在由 `backend/app/engine/runners/base.py` 的 `classify_failure` 产出。
+3. `retry_on` 用失败分类（`model_error`/`tool_error` 可重试，`spec_ambiguity`/`budget_exceeded` 不可）——分类现在由 `backend/app/engine/nodes/base.py` 的 `classify_failure` 产出。
 
 ## 验收
 
@@ -47,7 +47,7 @@
 
   - `packages/py/harness/src/am_harness/langgraph.py`
   - `packages/py/harness/src/am_harness/registry.py`
-  - `backend/app/engine/runners/base.py`（失败分类）
+  - `backend/app/engine/nodes/base.py`（失败分类）
 
 只读这些。要读别处先说明理由（一行即可），读完立刻回到主题。
 

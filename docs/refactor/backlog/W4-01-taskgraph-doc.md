@@ -6,8 +6,8 @@
 
 任务图的展开仍从 `Task` 行出发，而文档（`artifacts/task.md`）已经是执行态的唯一来源：
 
-- `backend/app/engine/runners/taskgraph.py:89` 用 `s.query(Task).filter(Task.run_id == ctx.run_id).order_by(Task.wave, Task.id).all()` 拿任务行做展开；
-- `backend/app/engine/runners/taskgraph.py:45` 同样按库行过滤。
+- `backend/app/engine/nodes/taskgraph.py:89` 用 `s.query(Task).filter(Task.run_id == ctx.run_id).order_by(Task.wave, Task.id).all()` 拿任务行做展开；
+- `backend/app/engine/nodes/taskgraph.py:45` 同样按库行过滤。
 
 结果是：文档把某条任务标成 `done`、库里还是 `pending` 时，展开／跳过判断按库里走，和门、返工决策（已文档优先）对不上。
 
@@ -44,7 +44,7 @@
 - `docs/guides/04-single-task-workflow.md`（开场块、命令表、收尾清单）
 - 本题相关文件：
 
-  - `backend/app/engine/runners/taskgraph.py`
+  - `backend/app/engine/nodes/taskgraph.py`
   - `backend/app/engine/doc_read.py`
   - `backend/tests/test_taskgraph_doc.py`（新建）
 

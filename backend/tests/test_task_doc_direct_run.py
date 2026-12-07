@@ -33,10 +33,10 @@ from app.artifacts.store import read_artifact, write_artifact
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Artifact, Node, Run, Task, Workflow
-from app.engine import runners
+from app.engine import nodes as runners
 from app.engine.doc_store import content_hash, parse_tasks
 from app.engine.doc_store_file import FileDocStore
-from app.engine.runners.base import NodeContext
+from app.engine.nodes.base import NodeContext
 from app.main import app
 
 
@@ -250,6 +250,8 @@ def test_template_tasks_node_still_declares_task_artifact():
     nodes = {node["key"]: node for node in template["nodes"]}
     assert nodes["tasks"]["config"]["artifact"] == "task"
     graph = nodes["taskgraph"]
-    assert graph["type"] == "TASKGRAPH"
+    # P1-4 起模板只写 `type_key`（`type` 是派生列，`kinds.kind_for` 才认识它）。
+    assert graph["type_key"] == "core.taskgraph"
+    assert "type" not in graph
     assert graph["config"]["mode"] == "parse"
     assert graph["deps"] == ["tasks"]

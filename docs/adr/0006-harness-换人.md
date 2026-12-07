@@ -47,7 +47,7 @@ backend 通过 `backend/app/engine/kernel_entry.py` 把 `node_impl` 缝进内核
 - 适配器：`packages/py/harness/src/am_harness/providers/`（`base.py` 公共零件、`pi.py`、`mock.py`、`__init__.py` 注册表）。
 - 注册表互不干扰：`am_harness.register/get_kernel` 管**执行内核**，`am_harness.providers.get_provider` 管**执行者**。
 - 反转（第 4 步）：`backend/app/engine/agent_engine.py` 是 agent 执行的唯一选路点，`AGENT_ENGINE` 缺省
-  `external`、`local` 只剩显式回滚；`app.engine.runners` 的 `run_agent` 绑的就是它，调用方零分支。
+  `external`、`local` 只剩显式回滚；`app.engine.nodes` 的 `run_agent` 绑的就是它，调用方零分支。
 - 门 A 离线：`backend/tests/conftest.py` 的 autouse 夹具把 `HARNESS_PROVIDER` 钉成 `mock`，
   并把 `AM_HARNESS_LOG_DIR` 收进临时目录。
 - 真机证据：`resolve_exe()` 在本机解析到 `cmd /c D:\PiAgent\data\bin\pi.CMD`，`--version` 返回 `1.8.0`；

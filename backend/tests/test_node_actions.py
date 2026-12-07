@@ -23,17 +23,17 @@ from app.db.models import (
     Workflow,
     new_run_id,
 )
-from app.engine import orchestrator as orch_mod
-from app.engine import runners as runners_mod
+from app.engine import flow as orch_mod
+from app.engine import nodes as runners_mod
 from app.engine.events import emit, load_events
 from app.engine.gates import _downstream, downstream_of
 from app.engine.node_actions import downstream_nodes
-from app.engine.orchestrator import Orchestrator
+from app.engine.flow import Orchestrator
 from app.engine.templates import seed_defaults
 from app.main import app
 
 if TYPE_CHECKING:
-    from app.engine.runners import NodeContext
+    from app.engine.nodes import NodeContext
 
 
 # ---------------- 造数与读取 helper ----------------
@@ -688,7 +688,7 @@ def _add_meeting(run_id: str, status: str = "waiting_human") -> int:
 
 
 def _meeting_ctx(run_id: str, node_id: int) -> NodeContext:
-    from app.engine.runners import NodeContext
+    from app.engine.nodes import NodeContext
 
     node = _node(node_id)
     return NodeContext(

@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["packages/py/*", "apps/*"]
+members = ["packages/py/*"]
 exclude = ["backend", "frontend"]
 
 # ---------------------------------------------------------------------------
@@ -8,7 +8,7 @@ exclude = ["backend", "frontend"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-src = ["packages/py", "apps", "backend"]
+src = ["packages/py", "backend"]
 
 [tool.ruff.lint]
 # 下面这组 select 是 packages/py（契约包）的口径。backend/ 下的文件由 backend/ruff.toml
@@ -29,7 +29,7 @@ max-branches = 12
 max-returns = 8
 
 [tool.ruff.lint.isort]
-known-first-party = ["am_contracts", "am_harness", "am_core", "am_runtime"]
+known-first-party = ["am_contracts", "am_harness"]
 
 # ---------------------------------------------------------------------------
 # 类型检查：先只对契约与新包开 strict，存量逐步纳入

@@ -20,8 +20,8 @@ from app.artifacts.store import workspace_dir
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow, new_run_id
 from app.engine.plan_commit import _infer_entry_point
-from app.engine.runners import NodeContext, NodeFailureError, _run_verify
-from app.engine.runners.dev import _is_dynamic_skip
+from app.engine.nodes import NodeContext, NodeFailureError, _run_verify
+from app.engine.nodes.dev import _is_dynamic_skip
 from app.engine.templates import seed_defaults
 
 #: 退出码 0 的「单元测试」（Toolbox 会把 python 前缀换成当前解释器）。

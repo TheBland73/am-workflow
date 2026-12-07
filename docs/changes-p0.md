@@ -16,9 +16,9 @@
 **【任务】** 验证命令跑完但零测试（`NO TESTS RAN` / `Ran 0 tests`）必须判失败；只有命令缺失类标记可 `skipped` 并累加 `skipped_verify`。
 
 **【改动】**
-- `backend/app/engine/runners/verify.py:91` `_run_verify`：动态模式下 `rc==0` 但 `_is_dynamic_skip()` 为空时 `raise NodeFailureError(f"验证命令失败：{command}\n{tail}")`（`:107-109`）。
-- `backend/app/engine/runners/dev.py:123` `_COMMAND_MISSING_MARKERS = ("不是内部或外部命令", "is not recognized", "command not found")` —— 唯一的 skip 白名单，命中才 `skipped`。
-- `backend/app/engine/runners/verify.py:146` 顶层 verify 节点 `skipped` 固定 `False`：验证节点本身不允许整体跳过。
+- `backend/app/engine/nodes/verify.py:91` `_run_verify`：动态模式下 `rc==0` 但 `_is_dynamic_skip()` 为空时 `raise NodeFailureError(f"验证命令失败：{command}\n{tail}")`（`:107-109`）。
+- `backend/app/engine/nodes/dev.py:124` `_COMMAND_MISSING_MARKERS = ("不是内部或外部命令", "is not recognized", "command not found")` —— 唯一的 skip 白名单，命中才 `skipped`。
+- `backend/app/engine/nodes/verify.py:146` 顶层 verify 节点 `skipped` 固定 `False`：验证节点本身不允许整体跳过。
 
 **【为什么】** 旧实现把「零测试」当成「校验通过」，交付流水线可以在没有一条测试的情况下发版——这是整条链路最大的假绿。白名单收窄到三类命令缺失文案，避免把真实失败当环境问题放过去。
 
@@ -42,9 +42,9 @@ cd backend
 
 **【改动】**
 - 新增 `backend/app/engine/verify_adapters.py`：`VerifyAdapter`(:44) + 注册表 `register_adapter`(:150) / `detect_adapter`(:173) / `command_for`(:187)；内置适配器 node(:55-93)、go(:94-101)、java(:102-114)、python(:115-125)、fallback(:126-140)；`snapshot`(:199) 供 summary 使用；`artifact_check`(:212) 校验 manifest 声明的产物真实存在且非空。
-- `backend/app/engine/runners/verify.py:61` `_resolve_command(config, workspace)`：显式 `config.command` 优先，否则**一次性**探测并返回 `(command, adapter_name, evidence)`，把探测依据写进 summary；`:80` `_pass_summary` 拼装「验证通过：<cmd>（来源：<adapter> by <evidence>）」。
-- `backend/app/engine/runners/verify.py:159` `_check_delivery` → `artifact_check`：无 `delivery_manifest` 工件时返回 `{"skipped": True, "skip_reason": "未声明 delivery_manifest，artifact_check 跳过"}` 并在 summary 追加；清单为空 → `NodeFailureError(fatal=True)`；声明未落地 → `NodeFailureError(f"产物声明未落地：{'；'.join(missing)}", fatal=True)`；相对路径由 `_resolve_declarations`(:186-207) 解析到工作区（dir 的 entry 相对目录本身）。
-- `backend/app/engine/runners/verify.py:36` `_MODE_TARGETS = {"release_package": ("app.engine.release","run_package"), "build_android": ("app.engine.android","run_build"), "acceptance_map": ("app.engine.acceptance","run_map")}`，`_run_mode`(:43) 按 `config.mode` 动态导入实现——这是 P1-2 / P1-3 / P2-2 三个节点的唯一接口契约，实现缺失或入口缺失报「节点模式 X 的实现不可用：…」。
+- `backend/app/engine/nodes/verify.py:61` `_resolve_command(config, workspace)`：显式 `config.command` 优先，否则**一次性**探测并返回 `(command, adapter_name, evidence)`，把探测依据写进 summary；`:80` `_pass_summary` 拼装「验证通过：<cmd>（来源：<adapter> by <evidence>）」。
+- `backend/app/engine/nodes/verify.py:159` `_check_delivery` → `artifact_check`：无 `delivery_manifest` 工件时返回 `{"skipped": True, "skip_reason": "未声明 delivery_manifest，artifact_check 跳过"}` 并在 summary 追加；清单为空 → `NodeFailureError(fatal=True)`；声明未落地 → `NodeFailureError(f"产物声明未落地：{'；'.join(missing)}", fatal=True)`；相对路径由 `_resolve_declarations`(:186-207) 解析到工作区（dir 的 entry 相对目录本身）。
+- `backend/app/engine/nodes/verify.py:36` `_MODE_TARGETS = {"release_package": ("app.extras.release","run_package"), "build_android": ("app.extras.android","run_build"), "acceptance_map": ("app.extras.acceptance","run_map")}`，`_run_mode`(:43) 按 `config.mode` 动态导入实现——这是 P1-2 / P1-3 / P2-2 三个节点的唯一接口契约，实现缺失或入口缺失报「节点模式 X 的实现不可用：…」。
 
 **【为什么】** 硬编码 `python -m unittest` 在 Node/Go/Java 仓库里必然零测试通过或直接失败；探测一次并写进 summary，才能事后追查「这条命令是谁定的」。模式路由集中在 verify 里，新增节点只扩 mode 不改调度器。
 
@@ -73,9 +73,9 @@ cd backend
 
 **【改动】**
 - `backend/app/engine/roles/seed.py:293` delivery 角色 prompt 重写：硬性三件套 + changelog 六节（`## 1 交付摘要` … `## 5 成本摘要` + `## 6 下一步建议`），并明确「不得用『后续补充』『TODO』占位」。
-- `backend/app/engine/runners/docs_agent.py:94` 保持两参数 `_input_artifacts(ctx.run_id, inputs)` 调用（成本摘要由内部注入，见 P1-4）。
+- `backend/app/engine/nodes/docs_agent.py:94` 保持两参数 `_input_artifacts(ctx.run_id, inputs)` 调用（成本摘要由内部注入，见 P1-4）。
 - `backend/app/artifacts/store.py:28-31` `ARTIFACT_KINDS` 追加 `delivery_manifest` / `acceptance_map` / `apk_manifest` / `cost_summary`；`:192` 新增 `write_json_artifact(run_id, kind, data, *, created_by=None, status="draft")`。
-- 新增 `backend/app/engine/release.py`：`README_REL`(:25) / `detect_entry`(:106) / `_entry_path`(:121) / `ensure_delivery_trio`(:130)（缺失文案 `交付三件套缺失：…；…`）/ `build_manifest`(:201)。
+- 新增 `backend/app/extras/release.py`：`README_REL`(:25) / `detect_entry`(:106) / `_entry_path`(:121) / `ensure_delivery_trio`(:130)（缺失文案 `交付三件套缺失：…；…`）/ `build_manifest`(:201)。
 
 **【为什么】** 之前 delivery 只交一份 changelog markdown，用户拿到手无法运行。三件套是「程序能跑」的最小充分集：说明书、入口、安装说明。三件套校验放在 `package` 节点（而不是只写在 prompt 里），prompt 说了不算、文件在才算。
 
@@ -111,7 +111,7 @@ docs/install.md（缺失或内容为空）；可执行入口（…）
 - `backend/app/engine/agent_loop.py:14,138,163,168,277,293`：`output_cap, cap_error = output_cap_for(model)`；`ContextBudget(model.context_window, output_cap)`；`max_tokens=max(output_cap, budget.max_output)`；`_run_json_protocol(..., output_cap)` —— 删除写死的 `min(4096, …)`。
 - `backend/app/meeting/protocols/review/constants.py:71` `REVISE_FILL_ROUNDS = 2` + `REVISE_SECTION_INSTRUCTION` / `REVISE_ROUND_INSTRUCTION`。
 - `backend/app/meeting/protocols/review/__init__.py:168` `_fill_segments`（按 `PROPOSAL_SECTIONS` 逐节补齐）、`:181` `_missing_suffix`（文案 `方案修订后仍缺章节：`）、`:187` `_record_revise_usage`（finally 写回 `tokens_out`/`finish_reason`）、`:454` 分轮补齐循环。
-- DB：`backend/app/db/models/runs.py:88` `NodeAttempt.finish_reason` VARCHAR(40)；`backend/app/db/base.py:127-128` `ALTER TABLE node_attempts ADD COLUMN finish_reason`。
+- DB：`backend/app/db/models/runs.py:88` `NodeAttempt.finish_reason` VARCHAR(40)；`backend/app/db/base.py` 里当时的 `ALTER TABLE node_attempts ADD COLUMN finish_reason`（该补列逻辑已在 P1-4 删除）。
 
 **【为什么】** 32768 的上下文窗口被 4096 的输出上限卡死，长方案必被截断且修订永远补齐不了；修订整篇重写会把已经通过的章节改坏（首版实现整篇重写，打红既有 6 例，改成「只补缺节、逐节拼接」后既有断言全绿）。`finish_reason` 落库是为了事后区分「模型截断」与「模型不想写」。
 
@@ -135,10 +135,10 @@ cd backend
 
 **【改动】**
 - 新增 `backend/app/engine/checkpoint.py`：`digest_workspace`(:54)（按相对路径+内容哈希，忽略 `.git`/`__pycache__`）、`begin`(:98)、`finish`(:116)、`successful_attempt`(:150)、`reusable_checkpoint`(:163)、`can_reuse`(:180)。
-- 新增 `backend/app/engine/workspace_git.py`：`_git`(:34)（统一 `-c user.name=am-workflow -c user.email=am@local`，不污染用户全局身份）、`ensure_repo`(:95)、`commit_node`(:112)、`branch_for_run`(:126)、`ensure_run_branch`(:137)、`export_bundle`(:159)、`record_run_git`(:172)。
-- `backend/app/engine/runners/dev.py:8,55-57,59,106-107`：进入前 `ensure_repo → ensure_run_branch → record_run_git → checkpoint.begin`；结束 `checkpoint.finish → commit_node`，返回体新增 `git_branch` / `git_sha` / `workspace_digest` / `workspace_changed`。
-- `backend/app/engine/orchestrator/recovery.py:43,80,120`：`_reuse_unchanged_nodes`，比对用 `end_digest`（复用后内容即原样），命中发 `node_reused` 事件。
-- DB：`backend/app/db/models/runs.py:85` `checkpoint_json`；`backend/app/db/base.py:122-126` ALTER。
+- 新增 `backend/app/extras/workspace_git.py`：`_git`(:34)（统一 `-c user.name=am-workflow -c user.email=am@local`，不污染用户全局身份）、`ensure_repo`(:95)、`commit_node`(:112)、`branch_for_run`(:126)、`ensure_run_branch`(:137)、`export_bundle`(:159)、`record_run_git`(:172)。
+- `backend/app/engine/nodes/dev.py:8-9,56-58,60,107-108`：进入前 `ensure_repo → ensure_run_branch → record_run_git → checkpoint.begin`；结束 `checkpoint.finish → commit_node`，返回体新增 `git_branch` / `git_sha` / `workspace_digest` / `workspace_changed`。
+- `backend/app/engine/flow/recovery.py:43,80,120`：`_reuse_unchanged_nodes`，比对用 `end_digest`（复用后内容即原样），命中发 `node_reused` 事件。
+- DB：`backend/app/db/models/runs.py:85` `checkpoint_json`；`backend/app/db/base.py` 里当时的 ALTER（该补列逻辑已在 P1-4 删除）。
 
 **【为什么】** 没有 checkpoint 就没有「哪些节点白跑了」的依据，重启后一律重跑，钱和时间都烧在重复劳动上。commit 粒度对齐节点，是为了让 `git log` 直接等于执行历史。
 

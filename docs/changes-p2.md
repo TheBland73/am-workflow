@@ -16,7 +16,7 @@
 
 **【改动】**
 - `backend/app/engine/verify_adapters.py`：`VerifyAdapter`(:44) 描述符（name / evidence / command / marker）；`register_adapter`(:150) 允许后续插适配器；`detect_adapter`(:173) 一次性探测返回 **一个** 适配器（不存在「试一遍失败再试下一个」）；`command_for`(:187)；`snapshot`(:199) 输出可用探测依据；`artifact_check`(:212) 校验声明产物。
-- `backend/app/engine/runners/verify.py:159 _check_delivery`：manifest 声明的相对路径经 `_resolve_declarations`(:186-207) 落到工作区绝对路径，再交 `artifact_check`；缺失/空文件/空目录一律 `NodeFailureError(fatal=True)`。
+- `backend/app/engine/nodes/verify.py:159 _check_delivery`：manifest 声明的相对路径经 `_resolve_declarations`(:186-207) 落到工作区绝对路径，再交 `artifact_check`；缺失/空文件/空目录一律 `NodeFailureError(fatal=True)`。
 
 **【为什么】** 硬编码单一命令 + 没有产物复核，等于「命令退出码 0 就算交付成功」。注册表让新增技术栈只加一个适配器、不改调度；artifact_check 把「声称产出了」变成「磁盘上真的有」。
 
@@ -41,8 +41,8 @@ cd backend
 **【任务】** `build_android` 节点（默认 `enabled_when:{"platform":"android"}`）：`npx cap sync android && ./gradlew assembleDebug`，产物 `app/build/outputs/apk/debug/app-debug.apk`，`aapt dump badging` / `apkanalyzer manifest print` 校验并输出 `artifacts/apk_manifest.json`；无 SDK 必须 `skipped` 且写明缺哪个组件。
 
 **【改动】**
-- 新增 `backend/app/engine/android.py`：`APK_REL`(:35) 固定产物路径；`platform_gate`(:44) 处理 `enabled_when`；`detect_toolchain`(:82) 探测 `ANDROID_SDK_ROOT` / `android/` / gradle；`run_build` 末尾生成 `apk_manifest.json`。
-- 节点定义在 `templates/sdlc_workflow_release.json`：`build_android`（`{"mode":"build_android","platform":"android"}`），经 `backend/app/engine/runners/verify.py:36 _MODE_TARGETS` 路由到 `android.run_build`。
+- 新增 `backend/app/extras/android.py`：`APK_REL`(:35) 固定产物路径；`platform_gate`(:44) 处理 `enabled_when`；`detect_toolchain`(:82) 探测 `ANDROID_SDK_ROOT` / `android/` / gradle；`run_build` 末尾生成 `apk_manifest.json`。
+- 节点定义在 `templates/sdlc_workflow_release.json`：`build_android`（`{"mode":"build_android","platform":"android"}`），经 `backend/app/engine/nodes/verify.py:36 _MODE_TARGETS` 路由到 `android.run_build`。
 
 **【为什么】** Android 交付物不是「跑完命令」就算数，必须有能被 `aapt` 解析的 APK。环境缺 SDK 时判 skipped 并点名（而不是 failed 卡住整条流水线，也不是 warn 后当成功）——这符合规格「无 SDK 必须 skipped 且写明缺哪个组件」。
 
@@ -70,8 +70,8 @@ build_android 跳过：缺少 ANDROID_SDK_ROOT、android/
 **【任务】** verify 失败插 `fix_<task_uid>` 节点（deps=[verify]，assignee=dev），prompt 前缀固定「【失败证据】<命令>输出（截断 4000 字）…【要求】只修复最小改动…复跑贴结果」；修好回流 verify；连续 2 次失败 → 升级门，升级门必须终止（failed）。
 
 **【改动】**
-- 新增 `backend/app/engine/orchestrator/repair.py`：`EVIDENCE_HEAD="【失败证据】"`/`OUTPUT_LIMIT=4000`/`FIX_PREFIX="fix_"`/`REPAIR_ESCALATE_AFTER=2`；`fix_prompt`(:82) 拼装失败证据与最小改动要求（超长截断并标注）；`open_repair`(:156) 建 fix 节点并接依赖；`is_verify_node`(:101)/`collect_evidence`(:111)/`affected_task_uids`(:134)/`error_code`(:69)/`repair_extra`(:258)。
-- `backend/app/engine/orchestrator/failures.py`：verify 失败不原地重试；先 `open_repair` 建 fix 节点再回流；升级门 payload 带 `fix_history` + `evidence`。（行号对应当次取证时的文件；该文件已由 `0f26674` 按职责拆分，现行位置是 `failures_flow.py:290` 的 retry 判定与 `:318-327` 的 verify 返工分支、`:355-372` 的升级门载荷）
+- 新增 `backend/app/engine/flow/repair.py`：`EVIDENCE_HEAD="【失败证据】"`/`OUTPUT_LIMIT=4000`/`FIX_PREFIX="fix_"`/`REPAIR_ESCALATE_AFTER=2`；`fix_prompt`(:82) 拼装失败证据与最小改动要求（超长截断并标注）；`open_repair`(:156) 建 fix 节点并接依赖；`is_verify_node`(:101)/`collect_evidence`(:111)/`affected_task_uids`(:134)/`error_code`(:69)/`repair_extra`(:258)。
+- `backend/app/engine/flow/failures.py`：verify 失败不原地重试；先 `open_repair` 建 fix 节点再回流；升级门 payload 带 `fix_history` + `evidence`。（行号对应当次取证时的文件；该文件已由 `0f26674` 按职责拆分，现行位置是 `failures_flow.py:290` 的 retry 判定与 `:318-327` 的 verify 返工分支、`:355-372` 的升级门载荷）
 - 依赖方向：`verify.deps += fix_<task_uid>`（写成 `fix → verify` 会造成调度死锁）。
 
 **【为什么】** 失败后原地重试同一个 dev 节点，等于让模型在缺少错误现场的情况下重猜。把失败输出塞进新节点的 prompt，返工才有依据；「返工 2 次不行就交人」避免无限自动重试烧钱。
@@ -97,7 +97,7 @@ cd backend
 **【任务】** 同一 `error_code` 连续 3 次升级 → 直接 failed 并冻结现场（保存 workspace + 最后输出），禁止再 `request_gate`。
 
 **【改动】**
-- `backend/app/engine/orchestrator/failures.py`：`_ESCALATION_LIMIT = 3`；`_bump_escalation_streak` 把 streak 持久化到 `Node.config_json["escalation_streak"]`（重启不归零）；`_circuit_open` 达阈值 → `_freeze_scene` + `_set_run("failed")` + `scene_frozen` 事件，且门调用点前置检查拒绝再开门；冻结落 `runs/<run_id>/frozen/<node_key>-attempt<n>/`（`MANIFEST.jsonl` / `FREEZE.json` / `<node_key>-last-output.txt`）。以上行号对应当次取证时的 805 行版本（`0f26674` 已把它拆到 `failures_flow.py`：`_ESCALATION_LIMIT:30`、`_freeze_scene:160`、`_bump_escalation_streak:189`、`_circuit_open:234`），四处门调用点现在是 `failures_flow.py:333`、`failures.py:99`、`failures.py:196`、`failures_role.py:37`。
+- `backend/app/engine/flow/failures.py`：`_ESCALATION_LIMIT = 3`；`_bump_escalation_streak` 把 streak 持久化到 `Node.config_json["escalation_streak"]`（重启不归零）；`_circuit_open` 达阈值 → `_freeze_scene` + `_set_run("failed")` + `scene_frozen` 事件，且门调用点前置检查拒绝再开门；冻结落 `runs/<run_id>/frozen/<node_key>-attempt<n>/`（`MANIFEST.jsonl` / `FREEZE.json` / `<node_key>-last-output.txt`）。以上行号对应当次取证时的 805 行版本（`0f26674` 已把它拆到 `failures_flow.py`：`_ESCALATION_LIMIT:30`、`_freeze_scene:160`、`_bump_escalation_streak:189`、`_circuit_open:234`），四处门调用点现在是 `failures_flow.py:333`、`failures.py:99`、`failures.py:196`、`failures_role.py:37`。
 
 **【为什么】** 模型报同一个错时，恢复环会「失败 → 升级 → 人批 → 再失败 → 再升级」，永远不收敛。熔断 + 冻结现场让用户拿到可复盘的证据，而不是一个永远转圈的运行。
 

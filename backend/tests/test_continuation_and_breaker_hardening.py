@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from app.db.base import session_scope
 from app.db.models import Gate
 from app.engine.continuation import merge_restart, restarts_document, stitch
-from app.engine.orchestrator import Orchestrator
+from app.engine.flow import Orchestrator
 from app.meeting.protocols.review.repair import _missing_titles, _split_sections
 from tests.test_escalation_retry_reset import (
     MESSAGE,

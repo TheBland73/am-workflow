@@ -17,8 +17,8 @@ from datetime import UTC, datetime, timedelta
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run, Workflow, new_run_id
 from app.engine.gates import decide_gate, open_gate_for_run, request_gate
-from app.engine.orchestrator import Orchestrator
-from app.engine.orchestrator.failures import _attempts_used
+from app.engine.flow import Orchestrator
+from app.engine.flow.failures import _attempts_used
 from app.engine.templates import seed_defaults
 
 MESSAGE = "超过最大步数 16，Agent 未声明完成"

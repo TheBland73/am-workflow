@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, utcnow
 from app.engine import cost
-from app.engine.orchestrator import orchestrator
-from app.engine.runners.common import _input_artifacts
+from app.engine.flow import orchestrator
+from app.engine.nodes.common import _input_artifacts
 from app.engine.templates import seed_defaults
 from app.main import app
 from app.meeting import store

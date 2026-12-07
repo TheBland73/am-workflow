@@ -21,7 +21,7 @@ from app.db.base import init_db, session_scope
 from app.db.models import Message, Node, NodeAttempt, Run, Workflow
 from app.engine import agent_loop
 from app.engine.agent_loop import AgentExceededError, run_agent
-from app.engine.orchestrator.failures import _behaviour_hint
+from app.engine.flow.failures import _behaviour_hint
 from app.llm.types import Message as LlmMessage
 from app.llm.types import ToolCall, Usage
 from app.toolkit.registry import Toolbox

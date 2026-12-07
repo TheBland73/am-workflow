@@ -171,8 +171,8 @@ am-workflow/
 
 | 子包 | 文件与职责 | 网页端对应 |
 |---|---|---|
-| `api/plans/`（9） | router 只在 `common.py` 建一次，按 `crud → views → generation → structure → snapshots → commit → graph` 顺序注册。`crud`=列表/新建/归档/删除；`views`=`/phases`、`/activity`、`/events`(SSE)；`generation`=`/generate`、`/cancel`、`/validate`；`structure`=节点/任务/布局/依赖边增删改；`snapshots`=任务版本、计划快照、`/restore/{version}`；`commit`=`/commit`；`graph`=手工边与 `/compile` | `/plans` 列表页 + `/plans/:id` 整个编排工作台（画布、任务面板、版本回滚、提交成运行） |
-| `api/runs/`（9） | `crud`=`GET /runs`、`/runs/{id}`（含 `create_run` shim 与 `add_run_material` 打桩点，`usage` 里带 `per_node` 成本分项）；`config`=模板详情与运行配置；`control`=stop/pause/resume；`events`=SSE 与历史回放；`metrics`=耗时成本；`review`=评审与驳回重跑；`materials`=材料 | `/runs` 列表与 `/runs/:id` 旧运行页的八个视图 |
+| `api/plans/`（9） | router 只在 `common.py` 建一次，按 `crud → views → generation → structure → snapshots → commit → graph` 顺序注册。`crud`=列表/新建/归档/删除；`views`=`/phases`、`/activity`（事件流已迁到 `api/streams.py`，见 `api/streams.py`）；`generation`=`/generate`、`/cancel`、`/validate`；`structure`=节点/任务/布局/依赖边增删改；`snapshots`=任务版本、计划快照、`/restore/{version}`；`commit`=`/commit`；`graph`=手工边与 `/compile` | `/plans` 列表页 + `/plans/:id` 整个编排工作台（画布、任务面板、版本回滚、提交成运行） |
+| `api/runs/`（9） | `crud`=`GET /runs`、`/runs/{id}`（含 `create_run` shim 与 `add_run_material` 打桩点，`usage` 里带 `per_node` 成本分项）；`config`=模板详情与运行配置；`control`=stop/pause/resume；`events`=单条事件详情（SSE 与历史回放已迁到 `api/streams.py`）；`metrics`=耗时成本；`review`=评审与驳回重跑；`materials`=材料 | `/runs` 列表与 `/runs/:id` 旧运行页的八个视图 |
 | `api/group_meetings/`（8） | `views`=`GET /group-meetings`、`/{run_id}`（把流水线/收敛/工件/门聚合成一包）、`/turns` 增量；`create`=`POST /group-meetings`（四步向导落库）；`delete`；`stage`=节点状态→阶段推导；`points`=立场计数与收敛度；`plan`=`/{run_id}/plan` 生成与重编译；`models`=请求体 | `/group`、`/group/new`、`/group/:runId[/:stage]` 三页的全部数据 |
 | `api/analytics/`（4） | `overview`（概览/趋势/状态分布）、`runs`（最近/失败）、`usage`（按模型按天 token 与费用） | `/analytics` 的柱、环、比率行 |
 
@@ -239,8 +239,8 @@ am-workflow/
 | `gates.py` | 人工门 approve / reject / edit：驳回必带 `feedback`+`target_node`，目标 attempt+1、下游全重置；`request_gate` 可带 `kind/meeting_id/payload`（同一 open 门原地升级，失败转人工门带 `escalation` 与标题/原因/目标节点）；重复决定抛 `GateConflict`（API 409 带门的最新快照）；approve 会把人写的反馈写成重试输入，不再冲掉原始失败原因 | 门卡片的三个按钮 |
 | `judge.py` | 确认点的模型判定：先写要点再给结论；判不了 / 输出不合格 / 连续驳回达上限 → 转人工门 | 检查点卡上的「交给模型判」 |
 | `node_actions.py` | 节点级人工动作：状态矩阵校验、状态迁移、下游重置、详情投影 | 节点抽屉里的重试/跳过 |
-| `events.py` | `events` 表 append-only + 进程内 SSE 扇出；`node_token` 只走内存不落库 | 活动时间线、节点流式输出 |
-| `plan_bus.py` | 计划生成事件总线；`plan_token` 只在内存推 | `/plans/:id` 生成时的进度条 |
+| `events.py` | `events` 表 append-only + 进程内扇出；`node_token` 只走内存不落库，落的是摘要块 `node_token_summary` | 活动时间线、节点流式输出 |
+| `stream.py` | 统一事件流（D5）：一个信封 `{seq,type,node_id,ts,payload}`、一个键 `subject:subject_id`、一个订阅入口；run 落 `events` 表、plan 落 `streams/plan-<id>.jsonl`（走 `artifacts.writer`）；`follow()` 负责游标补发与终态收尾。**没有第二条通道** | `/plans/:id` 生成进度、`/runs/:id` 活动时间线（同一套 SSE） |
 
 **运行期与度量**
 
@@ -276,10 +276,10 @@ am-workflow/
 
 | 子包 | 作用 | 网页端对应 |
 |---|---|---|
-| `engine/orchestrator/` | 按职责拆成 mixin：`base`（生命周期）、`scheduling`（波次调度）、`gates`（门挂起与恢复）、`failures`（失败回流升级：预算只数真实尝试，转人工门带 `escalation` 载荷；同一错误码连续 3 次升级即熔断、冻结现场且不再开门）、`persistence`（落库）、`recovery`（断点恢复：`waiting_human` 无门则补门、门已裁决则续跑、工作区未变的节点直接复用）、`repair`（verify 失败插 `fix_<task_uid>` 返工节点，喂失败证据、只要求最小改动）、`runtime`（测试打桩转发） | 断点恢复演练：跑到人工门 → 杀 API → 重启 → 刷新，门还在；重复点「通过」只生效一次 |
+| `engine/flow/` | 按职责拆成 mixin：`base`（生命周期）、`scheduling`（波次调度）、`gates`（门挂起与恢复）、`failures`（失败回流升级：预算只数真实尝试，转人工门带 `escalation` 载荷；同一错误码连续 3 次升级即熔断、冻结现场且不再开门）、`persistence`（落库）、`recovery`（断点恢复：`waiting_human` 无门则补门、门已裁决则续跑、工作区未变的节点直接复用）、`repair`（verify 失败插 `fix_<task_uid>` 返工节点，喂失败证据、只要求最小改动）、`runtime`（测试打桩转发） | 断点恢复演练：跑到人工门 → 杀 API → 重启 → 刷新，门还在；重复点「通过」只生效一次 |
 | `engine/node_types/` | 类型注册表（内置 + 用户自建、`type_key` 唯一、`builtin_hash` 区分升级不覆盖）+ `dispatch` 把 type 解析成执行原语 | `/node-types` 目录与执行图的节点选择器 |
 | `engine/node_types/catalog/` | 内置类型字面量：`KINDS`、端口/字段声明、原语（`prompt/command/http/manual/timer/fanout/subflow/condition/loop/noop/role/meeting` 与角色驱动类型）、指纹工具 | `/node-types` 每条内置项及其预览 |
-| `engine/runners/` | 节点运行器：dev 工具链、docs_agent、review 出问题清单、verify 跑命令取指纹（命令按工作区探测、零测试判失败、`mode` 可转 release/acceptance/android）、taskgraph 展开子任务；`base` 提供 `NodeContext` 与失败分类 | 各类节点在运行详情里不同的产出与状态 |
+| `engine/nodes/` | 节点运行器：dev 工具链、docs_agent、review 出问题清单、verify 跑命令取指纹（命令按工作区探测、零测试判失败、`mode` 可转 release/acceptance/android）、taskgraph 展开子任务；`base` 提供 `NodeContext` 与失败分类 | 各类节点在运行详情里不同的产出与状态 |
 | `engine/roles/` | 角色即「位置」：`RoleSpec`/`TaskSlot`/`RoleContext`/`RoleResult`，verdict 六态；`mounts` 把任务挂进角色槽，`runtime` 调处理器并落证据 | `/plans/:id` 角色面板、任务与角色的挂载关系 |
 | `engine/roles/catalog/` | 八个 family 的 `RoleSpec` 与查找表（`entrance/plan/exec/judge/govern/state/control/human`）+ 可复用任务槽 | 角色页的分类与「家族」标签 |
 | `engine/roles/handlers/` | `REGISTRY`：角色键 → 处理器，唯一注册表，按族拆模块——`control/`（只管去向：start/end/pass/route/decision_mode/fanout/join/merger/loop/supervisor/subflow）、`gates/`（只判定不改工件：gate/verify/guardrail/audit/verifier/pre_qa_selfcheck/spec_integrity_guard/traceability_check）、`generic/`（intake/planner/需求/设计/拆任务/任务图/dev/specialist/tool_call/集成/部署/预算/SLO/评测/追踪/通知/计时/人工代理）、`reviews/`（critic/jqa_audit/junior_qa/senior_qa/sqa_reviewer/arbiter/debate/review_meeting）、`state/`（checkpoint/restore/compensate/archive/spec_integrator/state_patch/memory_write） | 每个节点「按角色干活」的具体行为 |
@@ -416,7 +416,7 @@ am-workflow/
 | `client/meetings.ts` | 会议列表/明细/回合/纪要/干预/议题 | 会议面板 |
 | `client/team.ts` | 团队配置/分配/家族默认/候选/异构度 | 团队面板 |
 | `client/providers.ts` / `analytics.ts` / `node-types.ts` / `storage.ts` | 供应商、统计、类型、存储 | `/providers`、`/analytics`、`/node-types`、`/settings` |
-| `client/streams.ts` | `EventSource` 做 `subscribeRun` / `subscribePlan`（带 `since` 与可追加事件名） | 断线重连后不漏事件（`Last-Event-ID` 补发） |
+| `client/streams.ts` | 一个 `subscribeStream(subject, id, …)`（带 `since` 与可追加事件名），`subscribeRun` / `subscribePlan` 只是两个薄包装 | 断线重连后不漏事件（`Last-Event-ID` 补发） |
 | `client/index.ts` | 用 spread 合并成单个 `api` 对象（「后者覆盖前者，顺序即优先级」） | 页面只 `import { api }` |
 | `types/` | 与后端 schema 对齐的纯类型，按域 10 个文件（run/plan/role/meeting/node-type/team/analytics/provider/template/group），`index.ts` 统一 `export *` | 字段名与后端一致，改名即编译报错 |
 | `storage.ts` | `StorageInfo` / `StorageFile` / `RecordFile` / `RunStorage` | `/settings` 的根目录、四类子目录占用、磁盘余量 |
@@ -512,7 +512,7 @@ am-workflow/
 | `pyproject.toml` | hatchling 打包，`dependencies = []`、`requires-python >=3.11`：纯数据或协议、零依赖 | 无页面；它是「契约不引入运行时」的物理保证 |
 | `am_contracts/__init__.py` | 唯一公共面，导出 21 个符号（`Document`/`DocOp`/`Event`/`Decision`/`Harness`/`GraphSpec`/`Manifest`…），外部只从包根 import | 前后端共享类型的来源 |
 | `am_contracts/documents.py` | 把 ADR-0001「文档是唯一事实源，DB 只是索引」类型化：`Document(kind, version, body, meta, segments, status)` 带版本做乐观锁；`Segment(key, deps, inputs_hash, body_hash)` 让 design 的章节、task 的行可按段重算（上游 hash 未变就继承旧文本）；`DocOp` 协议的 `validate`/`apply`/`inverse` 保证可逆 | 工件面板的编辑、审批卡改写并存版本、Ctrl+Z 的撤销栈 |
-| `am_contracts/events.py` | 事件与决策分家：`EventType` 11 个值与现有 SSE 事件名**逐字一致**（`run_created`/`run_status`/`node_status`/`node_token`/`node_retry_scheduled`/`gate_pending`/`gate_resolved`/`artifact_written`/`meeting_turn`/`decision`/`run_finished`）；`Event.seq` 单调递增供 `Last-Event-ID` 补发；`Decision(actor, action, reason_code)` 专记「为什么重跑」 | 运行页「事件」流、门卡片、断线重连 |
+| `am_contracts/events.py` | 统一事件流的契约（D5）：`Subject`（run / plan）、`EventType` 33 个值与线上 type **逐字一致**、`TERMINAL_EVENTS` 定两个主体的终态、`namespace_of()` 由前缀推命名空间、`StreamEvent` 是信封本体、`TOKEN_EVENT`/`TOKEN_SUMMARY_EVENT` 一处定义；`Decision(actor, action, reason_code)` 专记「为什么重跑」 | 运行页「事件」流、计划生成进度、门卡片、断线重连 |
 | `am_contracts/harness.py` | 执行内核唯一接口：`Harness` Protocol 三方法 `execute`/`resume`/`recover` + 三条硬约束（幂等、不持业务判断、resume 只处理门放行不做重算）；`NodeInvocation` 字段与旧 `NodeContext` 一一对应；`NodeResult` 只回 `artifact_kind`/`version` 不回正文；`GateDecision` 驳回必须带 `target_node` 才能算级联 | 节点状态、通过/驳回按钮、`/metrics` |
 | `am_contracts/versions.py` | `content_hash`/`file_hash` 取 sha256 前 16 位；`Snapshot(uri, rev)` 规定评审只接受可重新物化的引用；`Manifest` 把工件版本、代码快照、attempt 缝成一条链，`input_fingerprint()` 供失效传播判断「是否真的需要重跑」 | 工件版本历史与回退 |
 | 测试 | 无 `tests/`，靠 mypy strict、importlinter 与消费方用例兜底 | — |
@@ -523,7 +523,7 @@ am-workflow/
 |---|---|---|
 | `pyproject.toml` | `am-harness` 唯一依赖 `am-contracts`（`[tool.uv.sources] am-contracts = { workspace = true }`），落实 harness → contracts 单向依赖 | — |
 | `registry.py` | 单内核注册表（D1）：进程级 `AM_KERNEL`（缺省 `langgraph`，P0-1 S3 已切）由 `kernel_name()` 解析、`get_kernel()` 构造，`get_harness(name)` 留给显式取实现与测试替身；**写错或选到未注册实现直接抛 `HarnessError`，不回落**——内核是契约不是开关，事故不许藏在 warning 里；按 run 的灰度已随双内核一起删除 | 无页面，运维开关 |
-| `legacy.py` | 适配层而非重构：惰性 `importlib` 取 `app.engine.runners`（向上找 `backend/app/main.py` 定位 backend）；`execute` 逐字透传 `execute_node`，异常经 `classify_failure` 映到 `ReasonCode`；`resume` 翻成 `orchestrator.decide_gate`（`edit_and_approve → approve`，`delegate` 指向 `POST /api/gates/{id}/delegate`）；`recover` 只报事实不做事 | 现有节点执行与门审批全链路 |
+| `legacy.py` | 适配层而非重构：惰性 `importlib` 取 `app.engine.nodes`（向上找 `backend/app/main.py` 定位 backend）；`execute` 逐字透传 `execute_node`，异常经 `classify_failure` 映到 `ReasonCode`；`resume` 翻成 `orchestrator.decide_gate`（`edit_and_approve → approve`，`delegate` 指向 `POST /api/gates/{id}/delegate`）；`recover` 只报事实不做事 | 现有节点执行与门审批全链路 |
 | `langgraph.py` | 用 LangGraph 承载「一次尝试」+ 门挂起：线程号 `f"{run_id}:{node_key}:{attempt_no}"`；门节点先 `interrupt()` 再产生任何副作用；`checkpoint_path` 给值时按调用开关 `AsyncSqliteSaver`（跨 `asyncio.run` 复用会炸在已关闭循环）；`resume` 用 `Command(resume=...)` | 门「挂起—续跑」的持久化路径 |
 | `langgraph_graph.py` | `GraphSpec` → DAG 调度层：`FORWARD_KINDS={flow,parallel,join}` 才算依赖（`rework/reject/approve` 参与会成环）；`dependencies()` 对重复 uid、悬空边、自环当场抛 `HarnessError`；`waves()` 静态分层；`dispatch` 用 `Send` 扇出一个 super-step，`max_parallel` 信号量限流，`HALT_STATUSES={failed,cancelled}` 即停止派发 | 运行详情「图」面板的 wave 语义 |
 | `dual_run.py` | 对账尺：左边 `run_graph`、右边 `LangGraphHarness` 逐节点，产出 `DualRunReport(same_order, missing, extra, result_diffs, digest_*)`；digest = `sha256(status\|artifact_kind\|summary[:120]\|tokens)[:8]`，`ok` 要求顺序、集合、逐节点摘要全等 | `tools/dual_run.py` 的命令行/CI 对账 |
@@ -552,7 +552,7 @@ am-workflow/
 |---|---|---|
 | `sdlc_workflow.json`（`key: sdlc_v1`，13786B） | 固定 SDLC 模板。三层结构：`phases` 9 段（idea→discussion→proposal→review→requirement→design→tasks→execution→delivery）；`automation_levels` L1/L2/L3 按 clarify/roster/consensus/proposal/review/requirement 声明人/程序/模型谁来做；`params` 五组（discussion 9 项含 `rounds_max=20`、`closure_rule`、`proxy_enabled`；review 6 项；confirm 4 项；`gates.max_auto_rejects=2`；`context.compact_at=0.8`/`compact_to=0.5`）；`rubrics` 4 条评审口径。`nodes` **17 个**，边不单列、写在节点 `deps` 里：`idea(PASS) → discuss → gate_proposal(带 routes: skip_review) → review → gate_review → requirement → confirm → gate_requirement → design → gate_design → tasks → taskgraph(parse) → gate_tasks → expand_exec(expand) → verify(unittest) → gate_accept → delivery(changelog)` | `/runs` 的「新建运行」选模板；运行详情「配置」页签展示参数 |
 | `group_meeting.json`（`key: group_meeting`，16470B） | 组会模板。同 9 段，但 `nodes` **16 个**：删掉 `gate_accept`（verify 直连 delivery），`design_gate`/`tasks_gate` 在 L1–L3 全为 auto，`rubrics` 多两条，节点 config 多带 `role/instruction/timeout_s/max_attempts`，task 节点指令把任务行注释格式写死为契约 | **`/group/new` 建会向导的骨架**；`/group/:runId` 流水线的五段就来自这里 |
-| `sdlc_workflow_release.json`（`key: sdlc_v1_release`，20 节点） | 交付版 SDLC：沿用 `sdlc_v1` 骨架，verify 之后接成 `verify → package(发布包) → {acceptance_map, build_android} → delivery → gate_accept`，新增 phase `release`；`package` 的 config 写 `{"mode":"release_package","release":{"version":"0.1.0"}}`，三条 `mode` 经 `engine/runners/verify.py` 的 `_MODE_TARGETS` 路由到 `release.py` / `acceptance.py` / `android.py` | 新建运行的模板下拉；`gate_accept` 前多两道机器闸 |
+| `sdlc_workflow_release.json`（`key: sdlc_v1_release`，20 节点） | 交付版 SDLC：沿用 `sdlc_v1` 骨架，verify 之后接成 `verify → package(发布包) → {acceptance_map, build_android} → delivery → gate_accept`，新增 phase `release`；`package` 的 config 写 `{"mode":"release_package","release":{"version":"0.1.0"}}`，三条 `mode` 经 `engine/nodes/verify.py` 的 `_MODE_TARGETS` 路由到 `release.py` / `acceptance.py` / `android.py` | 新建运行的模板下拉；`gate_accept` 前多两道机器闸 |
 | 装载方式 | `backend/app/engine/templates.py:32` 的 `load_definition()` 读 `settings.templates_dir`，`WORKFLOW_FILES = {"sdlc_v1": "sdlc_workflow.json", "sdlc_v1_release": "sdlc_workflow_release.json", "group_meeting": "group_meeting.json"}`；启动时 seed 落库并按指纹判断是否被用户改过 | `GET /api/templates/{template_key}`（`backend/app/api/runs/config.py:36`）→ `frontend/src/api/client/providers.ts:48` 的 `templateDefinition` → `frontend/src/ui/mac/param-field.tsx` 参数表单 + `frontend/src/pages/GroupCreatePage.tsx` 向导 |
 
 > ⚠️ **易混点**：侧栏 `/templates`（`frontend/src/App.tsx:38`）是「**角色**」页，读 `/api/agent-templates`（DB 表），**不是**这三个 JSON。这三个 JSON 是「流程模板」。
@@ -641,13 +641,13 @@ am-workflow/
 | `/group/new` 建会向导 | `pages/GroupCreatePage.tsx`、`pages/group-create/`、`ui/mac/param-field.tsx`、`ui/mac/group-wizard/*.css` | `api/group_meetings/create.py`、`templates/group_meeting.json`、`engine/run_create.py`、`engine/roster.py`、`api/team.py`、`llm/pool.py` | `runs/<id>/` 初建 |
 | `/group/:runId[/:stage]` | `pages/GroupPage.tsx`、`pages/group/`、`ui/mac/{chat-stream,group-monitor,group-stage-bar,meeting-labels,meeting-roles,checkpoint-card}.tsx`、`ui/mac/group/*.css` | `api/group_meetings/{views,stage,points,plan}.py`、`meeting/**`、`conversation/**`、`artifacts/store.py`、`api/gates.py`、`records.py` | `records/*`、`artifacts/*` |
 | `/plans` 计划列表 | `pages/PlansPage.tsx`、`pages/plans/CreatePlanSheet`、`ui/mac/plans.css` | `api/plans/crud.py`、`db/models/plans.py` | — |
-| `/plans/:id` 编排工作台 | `pages/PlanPage.tsx`、`pages/plan/**`、`ui/mac/graph/**`、`ui/mac/{role-panel,run-node-inspector,node-type-picker}.tsx`、`ui/mac/team/plan-team-panel.tsx`、`ui/mac/plan/*.css` | `api/plans/{structure,graph,snapshots,generation,commit}.py`、`engine/{planner,plan_graph,plan_compile,plan_commit,plan_bus,doc_*}.py`、`engine/plan_generation/**`、`engine/team/**`、`api/tasks.py` | `artifacts/task.md` |
+| `/plans/:id` 编排工作台 | `pages/PlanPage.tsx`、`pages/plan/**`、`ui/mac/graph/**`、`ui/mac/{role-panel,run-node-inspector,node-type-picker}.tsx`、`ui/mac/team/plan-team-panel.tsx`、`ui/mac/plan/*.css` | `api/plans/{structure,graph,snapshots,generation,commit}.py`、`engine/{planner,plan_graph,plan_compile,plan_commit,stream}.py`、`engine/plan_generation/**`、`engine/team/**`、`api/tasks.py` | `artifacts/task.md` |
 | `/runs` 运行列表 | `pages/RunsPage.tsx`、`ui/mac/run-config-form.tsx`、`ui/mac/runs.css` | `api/runs/{crud,config}.py`、`engine/templates.py` | — |
 | `/runs/:id` 运行详情 | `pages/RunPage.tsx`、`pages/run/`、`ui/mac/{meeting-pane,checkpoint-card,run-node-inspector,run-format}.ts(x)`、`ui/mac/graph/`、`store/runStore.ts` | `api/runs/{crud,events,control,metrics,review,materials}.py`、`api/nodes.py`、`engine/{orchestrator,events,gates,judge,node_actions,usage}.py` | `runs/<id>/**` 全部 |
 | `/providers` 供应商 | `pages/ProvidersPage.tsx`、`pages/providers/**`、`ui/mac/providers/*.css` | `api/{providers,model_entries}.py`、`llm/pool.py`、`llm/crypto.py`、`llm/health.py`、`llm/providers/**` | `data/secret.key` |
 | `/templates` 角色 | `pages/TemplatesPage.tsx`、`pages/templates/**` | `api/agent_templates.py`、`db/models/templates.py`、`engine/roles/catalog/**` | — |
 | `/node-types` 节点类型 | `pages/NodeTypesPage.tsx`、`pages/node-types/**`、`ui/mac/node-type-picker.tsx` | `api/node_types.py`、`engine/node_types/**`、`engine/node_types/catalog/**` | DB `node_types` 表 |
-| `/analytics` 统计 | `pages/AnalyticsPage.tsx`、`ui/mac/analytics-charts.tsx`、`ui/mac/analytics.css` | `api/analytics/**`、`engine/analytics.py`、`engine/usage.py` | — |
+| `/analytics` 统计 | `pages/AnalyticsPage.tsx`、`ui/mac/analytics-charts.tsx`、`ui/mac/analytics.css` | `api/analytics/**`、`extras/analytics.py`、`engine/usage.py` | — |
 | `/settings` 存储目录 | `pages/SettingsPage.tsx`、`api/storage.ts`、`ui/mac/storage.css` | `api/storage.py`、`storage.py`、`records.py` | `app_settings.storage_root` |
 | 全站外壳 | `ui/mac/{Shell.tsx,nav.ts,kit.tsx,tokens.css,kit/*,crumbs.tsx,confirm.tsx,split.tsx,icons.tsx}`、`App.tsx`、`main.tsx`、`ErrorBoundary.tsx` | `main.py`（SPA 回退）、`api/client/core.ts` | — |
 
@@ -656,7 +656,7 @@ am-workflow/
 ## 11. 三条点击链路（把目录串起来看）
 
 **① 你在 `/group/new` 点「完成」**
-`GroupCreatePage`（`pages/group-create/model.ts` 的 `STEPS`）→ `api.createGroupMeeting`（`api/client/groups.ts`）→ `POST /api/group-meetings`（`api/group_meetings/create.py`）→ `engine/run_create.py`（校验 + 建 run/task/node + 落盘）→ `templates/group_meeting.json` 的 16 个节点被固化 → `orchestrator.start()`（`engine/orchestrator/scheduling.py`）→ 首个节点 `execute_node`（`engine/runners/dispatch.py`）→ 会议节点进 `meeting/runner.py`。
+`GroupCreatePage`（`pages/group-create/model.ts` 的 `STEPS`）→ `api.createGroupMeeting`（`api/client/groups.ts`）→ `POST /api/group-meetings`（`api/group_meetings/create.py`）→ `engine/run_create.py`（校验 + 建 run/task/node + 落盘）→ `templates/group_meeting.json` 的 16 个节点被固化 → `orchestrator.start()`（`engine/flow/scheduling.py`）→ 首个节点 `execute_node`（`engine/nodes/dispatch.py`）→ 会议节点进 `meeting/runner.py`。
 
 **② 你在 `/group/:runId` 看一条发言出来**
 `GroupPage` 先 `GET /group-meetings/{id}`（一次拿全流水线）→ 之后 `GET .../turns?since_seq=` 增量 → 后端 `meeting/calls.py: speak()`（拼上下文 ← `conversation/builder.py` → 调模型 ← `llm/pool.py` + `adapters` → 结构化校验与 JSON 修复）→ 落 `meeting/store.py` + `records.py` 写 `records/meeting-N.md/.jsonl` + `events.py` 推 `meeting_turn` → 前端 `chat-stream.tsx` 渲染、`group-monitor.tsx` 更新收敛/轮次/消耗。若这一步是确认点，`checkpoints.py` 把确认点挂到门上 → `checkpoint-card.tsx` 出现作答卡。提交时 `POST /api/gates/{id}/{approve|reject}` 决定门；门若已被处理（重复点击/并发/崩溃前已裁决），后端回 **409 + 门的最新快照**，前端据此重取而不是停在旧页面上。

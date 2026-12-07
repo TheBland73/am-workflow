@@ -50,11 +50,11 @@
 
 | # | 决策 | 现状（漂移） | 目标 | 权威 |
 |---|---|---|---|---|
-| D1 | **执行内核只有一个**：保留 `packages/py/harness` 的 langgraph 侧，`backend/app/engine/orchestrator/`、`engine/runners/`、`am_harness` 的 `legacy` 与 `dual_run` 全部删除 | 缺省已是 `langgraph`（P0-1 S3 落地，装配点 `backend/app/engine/kernel_entry.py`）；`legacy` 已冻结，只剩显式 `AM_KERNEL=legacy`；`orchestrator/` 作业务回流层、`runners/` 作节点实现，随 P1-3 收口 | 单内核，`execute/resume/recover` 三方法不变 | 作业书 §5.0 ｜ `docs/adr/0005-唯一执行内核.md` |
-| D2 | **节点必须有状态契约**：`reads/writes/routes` 声明 + 运行期强制，图在编译期做静态校验 | 已落地（P0-3 S1–S5）：`engine/state_keys.py` 一处登记 18 个 key，`reads/writes/routes` 随图走（`PlanNode`/`NodeType` 各有三列 + 文档节点内联），`dispatch()` 单点强制（`AM_STATE_CONTRACT=strict|warn|off`，缺省 strict），`engine/state_contract.py` 八个错误码做静态校验、门 A 卡「声明覆盖率只许升」。**已知缺口**：模板里的 `gate_*` 节点仍是无条件边，分支由 `scheduling.py` 按 `result["verdict"]` 现算 → 交给 P1-3 让 `routes` 真正驱动执行 | 状态 key 单一来源，越界写即报错 | 作业书 §5.2 ｜ `docs/adr/0009-节点状态契约.md` |
+| D1 | **执行内核只有一个**：保留 `packages/py/harness` 的 langgraph 侧；`am_harness` 的 `legacy`/`dual_run`/`pending_store` 已删；原来的 `engine/orchestrator/`、`engine/runners/` 不是第二内核，已收进 `engine/flow/`（下一步做什么）与 `engine/nodes/`（这一步怎么干），见 adr/0013；两包的**真正删除**登记在 `docs/refactor/backlog/P1-3b-内核骨架真正删除.md` | 单一内核已落地（P1-4：`AM_KERNEL` 开关、`legacy.py`、`dual_run.py`、`pending_store.py` 与对应测试全部删除，装配点只有 `backend/app/engine/kernel_entry.py`，`registry.py` 不再读环境变量）；P1-3 把分支判定搬进 `engine/routes.py` 并把两个包改名，`orchestrator_lines`/`runners_lines` 读数归零 | 单内核，`execute/resume/recover` 三方法不变 | 作业书 §5.0 ｜ `docs/adr/0005-唯一执行内核.md` |
+| D2 | **节点必须有状态契约**：`reads/writes/routes` 声明 + 运行期强制，图在编译期做静态校验 | 已落地（P0-3 S1–S5）：`engine/state_keys.py` 一处登记 18 个 key，`reads/writes/routes` 随图走（`PlanNode`/`NodeType` 各有三列 + 文档节点内联），`dispatch()` 单点强制（`AM_STATE_CONTRACT=strict|warn|off`，缺省 strict），`engine/state_contract.py` 八个错误码做静态校验、门 A 卡「声明覆盖率只许升」。**分支也上边了（P1-3）**：`engine/routes.py` 一处判定（`matches/plan_skips/apply`），调度与门裁决都只调它；快照照抄 `plan_edges` 的 `condition`，运行期不再按 `verdict` 现算 | 状态 key 单一来源，越界写即报错 | 作业书 §5.2 ｜ `docs/adr/0009-节点状态契约.md` |
 | D3 | **图只有一个真相**：一份规范化图 + 一个编译产物，产物不可手改；`PlanNode`/`PlanEdge` 表与 `graph_spec` 都降为投影 | 真相是 `plan_graphs.document`（P0-4 落地，唯一写入口 `backend/app/graph/document.py`）；两张行表由 `to_rows()` 对齐物化、不再是写入口；`graph_spec` 只做导出（`GraphSpec(**spec)` 运行期校验同构）；模板降级为建计划时的初始生成器 | 单一真相 + 指纹 | 作业书 §5.3 ｜ `docs/adr/0007-图的唯一真相.md` |
 | D4 | **产物只有一个写入口**，其余模块不得 `open(path,"w")` / `write_text` | 唯一写入口是 `backend/app/artifacts/writer.py` 的 `put_text/put_bytes/put_json`（P0-2 S1–S3 落地，22 处直写已全部收编、指标归零）；每次写都进 `file_writes` 台账并带 sha256；`tools/write_point_guard.py` 守「换个写法绕过去」 | 单写入口 + 版本链只增不改 | 作业书 §5.1 ｜ `docs/adr/0008-产物唯一写入口.md` |
-| D5 | **事件只有一个协议**：先落盘再推送，token 也要落库，可回放；`plan_bus` 第二通道取消 | events 表 + 内存扇出 + 第二 SSE 通道 | 单通道 + 回放 | 作业书 §5.4 |
+| D5 | **事件只有一个协议**：先落盘再推送，token 也要落库，可回放；`plan_bus` 第二通道取消 | 已落地（P1-2）：`engine/stream.py` 一个信封、一个入口 `GET /streams/{subject}/{id}`；run 落 `events` 表、plan 落 `streams/plan-*.jsonl`；`node_token` 只走内存、落 `node_token_summary` 摘要块（`AM_TOKEN_EVENTS=summary|off`）；`plan_bus.py` 已删除 | 单通道 + 回放 | 作业书 §5.4 ｜ `docs/adr/0010-单一事件流.md` |
 | D6 | **会议不是独立产品面**，降级为一个节点类型（discussion），不设 `domains/meetings` 域 | `backend/app/meeting` 6176 行、三协议、组会页 | 节点类型 + 角色 | 作业书 §5.5 |
 | D7 | **文档是派生物**（`docs/architecture/01` 的"真相在库里"是**现状快照，不是目标**）；`adr/0003` 的方向成立，但实施顺序由作业书驱动 | DB / 运行时行 / 任务文档三份真相 | 文档为源、DB 为索引（分三步，见 adr/0003） | adr/0003 + 作业书 §5.5 |
 | D8 | **不为新能力新增节点类型**，六原语之外的新需求先进 `docs/refactor/03` §7 判据表 | 18 个 `type_key` + 用户自建类型 | 收敛到六原语 + 角色 | 作业书红线条 8 |
@@ -123,7 +123,6 @@ Node 侧只需 `npm ci`（`frontend/`）与 `pip install -r` 之外别无依赖�
 | 前端类型 | `npm run typecheck` | `frontend/` | 无错 |
 | 前端测试 | `npm test` | `frontend/` | 全绿 |
 | 前端构建 | `npm run build` | `frontend/` | 成功且 CSS 产物尺寸不变 |
-| 文档漂移报告 | `.venv\Scripts\python.exe tools/doc_drift.py --limit 20` | 仓库根 | 仅报告，不拦 |
 
 改动收尾时**至少**跑：`docs_check --strict`、`structure_audit --strict`、`test_count_guard`、对应语言的测试。
 移动/改名任何源文件后，`docs_check` 必然大红——这是设计如此，同 PR 修完 643 处引用（分布见 §8）才算完成。
@@ -164,6 +163,10 @@ Node 侧只需 `npm ci`（`frontend/`）与 `pip install -r` 之外别无依赖�
 | `docs/adr/0007` | 现行 | **图唯一真相**：`plan_graphs.document` 为源、两张行表为投影、`graph_spec` 只导出（P0-4） |
 | `docs/adr/0008` | 现行 | **产物唯一写入口**：`writer.put_*` + `file_writes` 台账 + sha256 + 加法守卫（P0-2） |
 | `docs/adr/0009` | 现行 | **节点状态契约**：`state_keys` 一处登记、声明随图走、`dispatch()` 单点强制、八个错误码（P0-3） |
+| `docs/adr/0010` | 现行 | **单一事件流**：一个信封 + 一个入口 `/streams/{subject}/{id}`、先落盘再推、token 落摘要块、`plan_bus` 已删（P1-2） |
+| `docs/adr/0011` | 现行 | **Run 建起来就定格**：`graph.snapshot.json` 只写一次、运行期只读、改图只能 fork、`nodes` 行不再是拓扑来源（P1-1） |
+| `docs/adr/0012` | 现行 | **分支由边决定**：条件边 `verdict == …` 一处判定（`engine/routes.py`）、快照带条件、代码里不再现算分支（P1-3） |
+| `docs/adr/0013` | 现行 | **内核骨架收进 `flow`/`nodes`**：两个包不是第二内核，改名收口、指标定义仍指旧路径（读 0）；真删除见 backlog P1-3b |
 | `docs/refactor/03-漂移纠偏作业书.md` | 现行 | **施工图**：阶段、验收门、红线、判据表 |
 | `docs/refactor/backlog/P0-1-内核二选一.md` | 现行 | **第一个要执行的条目**：D1 的落地判据、五步、回滚开关 |
 | `docs/architecture/01–05` | 现状快照 | 只用来理解"现在是怎么跑的"，**不是目标**；与 D1–D8 冲突处按 §4 改 |

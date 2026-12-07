@@ -1,4 +1,4 @@
-# W4 第 3 步：`plan_commit` 里 PlanTask→Task 的那次复制，现在能不能删
+﻿# W4 第 3 步：`plan_commit` 里 PlanTask→Task 的那次复制，现在能不能删
 
 状态：草稿 ｜ 校准基线：`38a4d6c`
 
@@ -43,16 +43,16 @@
 
 ## 三、删掉复制后读不到数据的具体调用方
 
-> 行号基线是取证时的 `38a4d6c`。其中 `engine/orchestrator/failures.py` 与 `engine/node_actions.py` 已由 `0f26674` 按职责拆分，本节涉及这两份文件的 4 处已重锚到拆分后的位置（`failures_tasks.py`、`failures_review.py`、`node_actions.py`），结论不变。
+> 行号基线是取证时的 `38a4d6c`。其中 `engine/flow/failures.py` 与 `engine/node_actions.py` 已由 `0f26674` 按职责拆分，本节涉及这两份文件的 4 处已重锚到拆分后的位置（`failures_tasks.py`、`failures_review.py`、`node_actions.py`），结论不变。
 
 ### A. 写回点（删掉复制后写入变 no-op，执行态永远停在文档的 `[ ]`）
 
 | 站点 | 做什么 | 症状 |
 | --- | --- | --- |
-| `backend/app/engine/runners/common.py:61-69` | `_mark_task` 把任务置 done/failed | dev 跑完了任务还是"未完成" |
+| `backend/app/engine/nodes/common.py:61-69` | `_mark_task` 把任务置 done/failed | dev 跑完了任务还是"未完成" |
 | `backend/app/engine/node_actions.py:106-127` | `_sync_task_status` 把节点状态同步进任务 | 跳过/重跑后任务状态不再跟着变 |
-| `backend/app/engine/orchestrator/failures.py:218-226` | 评审驳回，目标任务回 `pending`（`:223` 的 `_revert_tasks`） | 返工后任务仍显示 done |
-| `backend/app/engine/orchestrator/failures_review.py:38-48` | 人工回退，目标任务回 `pending`（`rework_review`） | 同上，人工干预失效 |
+| `backend/app/engine/flow/failures.py:218-226` | 评审驳回，目标任务回 `pending`（`:223` 的 `_revert_tasks`） | 返工后任务仍显示 done |
+| `backend/app/engine/flow/failures_review.py:38-48` | 人工回退，目标任务回 `pending`（`rework_review`） | 同上，人工干预失效 |
 | `backend/app/engine/roles/support.py:390-398` | 应用快照的 `tasks` 段 | 快照恢复不再恢复任务 |
 | `backend/app/engine/roles/support.py:447-450` | `Task.node_key in victims and status=="done"` 批量回 pending | 作废下游时一条都改不到 |
 | `backend/app/api/tasks.py:41-62` | `POST /runs/{id}/tasks` 建任务 | 建完就丢；`:46-47` 的查重永远不命中 |
@@ -63,14 +63,14 @@
 
 | 站点 | 读什么 | 症状 |
 | --- | --- | --- |
-| `backend/app/engine/runners/taskgraph.py:80-91` | `expand` 的执行图来源就是 Task 行 | 直接 `NodeFailureError("没有可展开的任务")`，**整条执行链断在这里** |
-| `backend/app/engine/runners/taskgraph.py:43-53` | `parse` 的差异比对（删/改判定） | 每次解析都当全新任务重建 |
-| `backend/app/engine/runners/review.py:50-64` | 评审 prompt 的任务清单与验收项 | 评审收到"（没有任务）"，等于盲评 |
-| `backend/app/engine/runners/common.py:44-58` | `_task_row` 读自己任务的验收项与角色 | dev 节点拿不到验收标准 |
-| `backend/app/engine/orchestrator/failures_tasks.py:62-84` | `_nodes_for_targets` 用 `Task.node_key` 把任务 uid 映射到节点 | 只能退回 `dev_<uid>` 猜，配了自定义 `node_key` 就找不到 |
+| `backend/app/engine/nodes/taskgraph.py:80-91` | `expand` 的执行图来源就是 Task 行 | 直接 `NodeFailureError("没有可展开的任务")`，**整条执行链断在这里** |
+| `backend/app/engine/nodes/taskgraph.py:43-53` | `parse` 的差异比对（删/改判定） | 每次解析都当全新任务重建 |
+| `backend/app/engine/nodes/review.py:50-64` | 评审 prompt 的任务清单与验收项 | 评审收到"（没有任务）"，等于盲评 |
+| `backend/app/engine/nodes/common.py:44-58` | `_task_row` 读自己任务的验收项与角色 | dev 节点拿不到验收标准 |
+| `backend/app/engine/flow/failures_tasks.py:62-84` | `_nodes_for_targets` 用 `Task.node_key` 把任务 uid 映射到节点 | 只能退回 `dev_<uid>` 猜，配了自定义 `node_key` 就找不到 |
 | `backend/app/engine/roles/support.py:185-188` | `task_rows`（角色层看板） | 角色看不到自己挂了哪些任务 |
 | `backend/app/engine/roles/mounts.py:41` | 用 `support.task_rows` 过滤 `node_key` | 误报 `mount_forbidden` 之类的挂载问题 |
-| `backend/app/engine/analytics.py:100-116` | SQL 聚合 `count(*)` 按 status | 统计页 total/done 归零；改成读文件就是 N 个 run 读 N 次盘 |
+| `backend/app/extras/analytics.py:100-116` | SQL 聚合 `count(*)` 按 status | 统计页 total/done 归零；改成读文件就是 N 个 run 读 N 次盘 |
 | `backend/app/api/group_meetings/plan.py:24-38` | 组会页的任务表（含 `acceptance`/`node_key`） | 组会页任务区空白 |
 | `backend/app/api/tasks.py:34-38` | `GET /runs/{id}/tasks` | 任务页空列表 |
 | `backend/app/api/tasks.py:24-31` | `_rewave` 用 `Task.deps_json` 重算 wave | 依赖校验失去依据 |
@@ -88,7 +88,7 @@
 ## 四、最短可删路径（每一步都能单独跑全量）
 
 1. 把 A 类九个写回点改成"写 `Node`/`NodeAttempt`，任务状态读时合成"，`Task` 只当投影；
-2. `expand` 的图来源（`backend/app/engine/runners/taskgraph.py:80-91`）改成
+2. `expand` 的图来源（`backend/app/engine/nodes/taskgraph.py:80-91`）改成
    `doc_read.task_rows`，顺带把 `node_key` 落到 `Node.config_json` 或文档的
    `node-key:` 元信息里；
 3. B 类读点逐个换成 `doc_read.task_rows`，`analytics.task_counts` 改成按 run 聚合；
