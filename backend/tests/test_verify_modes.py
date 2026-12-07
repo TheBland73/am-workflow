@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from app.engine.runners import base as base_mod
-from app.engine.runners.verify import (
+from app.engine.nodes import base as base_mod
+from app.engine.nodes.verify import (
     _MODE_TARGETS,
     _run_mode,
     _run_verify,
@@ -54,9 +54,9 @@ def _fake_module(monkeypatch: pytest.MonkeyPatch, name: str, **attrs: Any) -> ty
 async def test_mode_targets_are_the_agreed_contract():
     """路由表是跨模块契约：改了名字等于改了别人的入口。"""
     assert _MODE_TARGETS == {
-        "release_package": ("app.engine.release", "run_package"),
-        "build_android": ("app.engine.android", "run_build"),
-        "acceptance_map": ("app.engine.acceptance", "run_map"),
+        "release_package": ("app.extras.release", "run_package"),
+        "build_android": ("app.extras.android", "run_build"),
+        "acceptance_map": ("app.extras.acceptance", "run_map"),
     }
 
 
@@ -90,7 +90,7 @@ async def test_unknown_mode_is_fatal(monkeypatch: pytest.MonkeyPatch):
 
 async def test_missing_module_reports_readable_error(monkeypatch: pytest.MonkeyPatch):
     """实现模块还没落地时，报错要说明「哪个 mode 的实现不可用」。"""
-    monkeypatch.setitem(sys.modules, "app.engine.release", None)
+    monkeypatch.setitem(sys.modules, "app.extras.release", None)
 
     with pytest.raises(base_mod.NodeFailureError) as exc:
         await _run_mode(_ctx(), "release_package")
@@ -102,7 +102,7 @@ async def test_missing_module_reports_readable_error(monkeypatch: pytest.MonkeyP
 
 async def test_missing_entry_function_reports_readable_error(monkeypatch: pytest.MonkeyPatch):
     """模块在、入口函数名不对，同样算实现不可用（不能静默返回 None）。"""
-    _fake_module(monkeypatch, "app.engine.android")
+    _fake_module(monkeypatch, "app.extras.android")
 
     with pytest.raises(base_mod.NodeFailureError) as exc:
         await _run_mode(_ctx(), "build_android")
@@ -118,7 +118,7 @@ async def test_runner_error_propagates_unwrapped(monkeypatch: pytest.MonkeyPatch
     async def runner(ctx: base_mod.NodeContext) -> dict:
         raise base_mod.NodeFailureError("构建失败：gradlew 退出码 1", fatal=True)
 
-    _fake_module(monkeypatch, "app.engine.android", run_build=runner)
+    _fake_module(monkeypatch, "app.extras.android", run_build=runner)
 
     with pytest.raises(base_mod.NodeFailureError) as exc:
         await _run_verify(_ctx(mode="build_android"))

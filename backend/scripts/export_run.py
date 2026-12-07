@@ -4,7 +4,7 @@
     ..\\.venv\\Scripts\\python.exe scripts\\export_run.py <run_id>
     ..\\.venv\\Scripts\\python.exe scripts\\export_run.py <run_id> --out D:\\tmp\\run.bundle
 
-不起服务：直接调 ``app.engine.workspace_git.export_bundle``。数据目录与库路径沿用后端
+不起服务：直接调 ``app.extras.workspace_git.export_bundle``。数据目录与库路径沿用后端
 同一套配置（``AM_DATA_DIR`` / ``AM_RUNS_DIR`` / ``AM_DATABASE_URL``），因此必须在与后端
 一致的环境里执行。
 """
@@ -18,8 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.db.base import init_db
-from app.engine.runners.base import NodeFailureError
-from app.engine.workspace_git import export_bundle
+from app.engine.nodes.base import NodeFailureError
+from app.extras.workspace_git import export_bundle
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

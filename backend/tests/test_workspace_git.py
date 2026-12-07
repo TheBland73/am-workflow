@@ -10,9 +10,9 @@ import pytest
 
 from app.db.base import init_db, session_scope
 from app.db.models import Run, Workflow, new_run_id
-from app.engine.runners.base import NodeFailureError
+from app.engine.nodes.base import NodeFailureError
 from app.engine.templates import seed_defaults
-from app.engine.workspace_git import (
+from app.extras.workspace_git import (
     branch_for_run,
     commit_node,
     ensure_repo,

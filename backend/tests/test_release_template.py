@@ -6,7 +6,7 @@ import pytest
 
 from app.db.base import init_db
 from app.engine.graph import compute_waves
-from app.engine.node_types import dispatch
+from app.engine.node_types import dispatch, kinds
 from app.engine.node_types.registry import seed_builtin_types
 from app.engine.templates import WORKFLOW_FILES, load_definition
 
@@ -48,13 +48,19 @@ def test_release_template_adds_exactly_three_nodes() -> None:
 
 
 def test_new_nodes_reuse_registered_type_key() -> None:
-    """三个新节点都复用现成的 verify.command，本批不新增节点类型。"""
+    """三个新节点都复用现成的 verify.command，本批不新增节点类型。
+
+    意图变了（P1-4）：定义不再手写旧 kind —— kind 由类型键投影，双写已退出。
+    所以这里断言「定义里没有 kind、投影得到 VERIFY」，而不是断言两个字段相等。
+    """
     nodes = _nodes(load_definition("sdlc_v1_release"))
     for key in NEW_NODES:
         node = nodes[key]
-        assert node["type"] == "VERIFY"
+        assert "type" not in node
         assert node["type_key"] == "verify.command"
-        assert dispatch.resolve(node["type_key"], node["type"]) == ("verify.command", "command")
+        projected = kinds.kind_for(node["type_key"])
+        assert projected == "VERIFY"
+        assert dispatch.resolve(node["type_key"], projected) == ("verify.command", "command")
     assert nodes["package"]["config"] == {
         "mode": "release_package", "release": {"name": "", "version": "0.1.0"},
     }

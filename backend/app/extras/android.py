@@ -10,8 +10,8 @@
 3. **产物要自证**：``app-debug.apk`` 必须存在且非空；manifest 校验优先 ``aapt``、其次
    ``apkanalyzer``，两个工具都缺时把 ``verified=False`` 显式写进工件与 summary，不留静默降级。
 
-循环导入注意：``app.engine.runners.__init__`` 会 import ``verify``，而 ``verify``（改造后）会
-import 本模块。所以这里**不能**在模块顶层 import ``app.engine.runners``：``NodeContext`` 只做
+循环导入注意：``app.engine.nodes.__init__`` 会 import ``verify``，而 ``verify``（改造后）会
+import 本模块。所以这里**不能**在模块顶层 import ``app.engine.nodes``：``NodeContext`` 只做
 类型注解（``TYPE_CHECKING``），``NodeFailureError`` 在真正要抛错时再延迟导入。
 """
 
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 from app.artifacts.store import workspace_dir, write_json_artifact
 
 if TYPE_CHECKING:
-    from app.engine.runners.base import NodeContext
+    from app.engine.nodes.base import NodeContext
 
 #: APK 相对 ``<workspace>/android`` 的位置（Gradle 默认 debug 输出路径）。
 APK_REL = Path("app/build/outputs/apk/debug/app-debug.apk")
@@ -178,7 +178,7 @@ def _skip(reason: str) -> dict:
 
 def _fatal(message: str) -> Exception:
     """延迟导入 ``NodeFailureError``：模块顶层 import 会和 ``runners`` 成环。"""
-    from app.engine.runners.base import NodeFailureError
+    from app.engine.nodes.base import NodeFailureError
 
     return NodeFailureError(message, fatal=True)
 

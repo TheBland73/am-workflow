@@ -20,7 +20,7 @@ from pathlib import Path
 from app.artifacts import writer
 from app.artifacts.store import artifacts_dir, workspace_dir, write_json_artifact
 from app.engine.events import emit
-from app.engine.runners.base import NodeContext, NodeFailureError
+from app.engine.nodes.base import NodeContext, NodeFailureError
 
 #: 三件套的固定相对路径。
 README_REL = "README.md"

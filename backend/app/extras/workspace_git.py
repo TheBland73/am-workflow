@@ -22,7 +22,7 @@ from pathlib import Path
 from app.artifacts.store import run_dir, workspace_dir
 from app.db.base import session_scope
 from app.db.models import Run
-from app.engine.runners.base import NodeFailureError
+from app.engine.nodes.base import NodeFailureError
 
 #: 提交身份：不读用户 git 配置，也不往全局配置里写东西。
 _GIT_IDENTITY = ("-c", "user.name=am-workflow", "-c", "user.email=am@local")

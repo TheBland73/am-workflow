@@ -12,8 +12,8 @@ import pytest
 from app.artifacts import store
 from app.db.base import init_db, session_scope
 from app.db.models import Event, Node, Run, Workflow, new_run_id
-from app.engine.acceptance import build_map, collect_test_names, parse_ac, run_map
-from app.engine.runners import NodeContext, NodeFailureError
+from app.extras.acceptance import build_map, collect_test_names, parse_ac, run_map
+from app.engine.nodes import NodeContext, NodeFailureError
 from app.engine.templates import seed_defaults
 
 

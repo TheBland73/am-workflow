@@ -1,10 +1,10 @@
 """分析 API（ANA-01）门面：装载顺序即路由注册顺序。"""
 from __future__ import annotations
 
-from app.engine.analytics import COST_MISSING_NOTE as COST_MISSING_NOTE
-from app.engine.analytics import COST_NOTE as COST_NOTE
-from app.engine.analytics import FAILED_STATUS as FAILED_STATUS
-from app.engine.analytics import SUCCESS_STATUS as SUCCESS_STATUS
+from app.extras.analytics import COST_MISSING_NOTE as COST_MISSING_NOTE
+from app.extras.analytics import COST_NOTE as COST_NOTE
+from app.extras.analytics import FAILED_STATUS as FAILED_STATUS
+from app.extras.analytics import SUCCESS_STATUS as SUCCESS_STATUS
 
 from . import overview as overview
 from . import runs as runs

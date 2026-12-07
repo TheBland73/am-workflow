@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.db.base import session_scope
-from app.engine.analytics import overview_view, status_distribution_view, trends_view
+from app.extras.analytics import overview_view, status_distribution_view, trends_view
 
 from .common import _window, router
 

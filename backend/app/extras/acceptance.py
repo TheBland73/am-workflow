@@ -21,7 +21,7 @@ from pathlib import Path
 from app.artifacts import store, writer
 from app.db.base import session_scope
 from app.db.models import Event
-from app.engine.runners.base import NodeContext, NodeFailureError
+from app.engine.nodes.base import NodeContext, NodeFailureError
 
 #: ``AC-1`` / ``AC1`` / ``AC_1``，允许出现在标题、列表项或行首定义位置。
 _AC_HEAD = re.compile(

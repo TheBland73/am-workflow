@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 from app.db.base import session_scope
-from app.engine.analytics import RUN_STATUSES, failed_runs_view, recent_runs_view
+from app.extras.analytics import RUN_STATUSES, failed_runs_view, recent_runs_view
 
 from .common import DEFAULT_LIMIT, _limit, _window, router
 
