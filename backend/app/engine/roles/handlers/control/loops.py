@@ -137,7 +137,7 @@ async def supervisor_handler(rc: RoleContext) -> RoleResult:
             details={"hint": "配置 objective（这一阶段要达成的目标）"},
         )
 
-    from app.engine import runners as runners_mod
+    from app.engine import nodes as runners_mod
 
     try:
         data = await runners_mod._run_review(rc.node)

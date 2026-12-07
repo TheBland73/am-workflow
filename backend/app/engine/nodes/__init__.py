@@ -1,7 +1,7 @@
 """节点运行时：按节点类型执行（设计规格 §5.2、§5.6、§5.7）。
 
 拆分后的分工（私有函数也全部再导出：`node_types/dispatch.py` 通过
-`from app.engine import runners as runners_mod` 再取 `runners_mod._run_dev` 这类属性，
+`from app.engine import nodes as runners_mod` 再取 `runners_mod._run_dev` 这类属性，
 `backend/tests/test_dispatch.py:129/144/145` 也把补丁打在包属性上）：
 
 - ``base.py``        ``NodeContext``/``NodeFailureError``/失败分类/教训/产物查询；

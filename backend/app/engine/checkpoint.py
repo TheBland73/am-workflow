@@ -21,7 +21,7 @@ from pathlib import Path
 from app.artifacts.store import workspace_dir
 from app.db.base import session_scope
 from app.db.models import NodeAttempt
-from app.engine.runners.base import NodeContext, NodeFailureError
+from app.engine.nodes.base import NodeContext, NodeFailureError
 
 #: 与 verify.py 的 ``_SKIP_DIRS`` 保持同一套语义（这里独立维护，不 import 私有函数）：
 #: 依赖目录/构建产物/缓存不属于「节点产出的工作区内容」，它们变了不该判定产物变了。

@@ -21,6 +21,7 @@ from typing import Any, Protocol
 
 from app.db.base import session_scope
 from app.db.models import Node, Task
+from app.engine.node_types import kinds
 
 from .runtime import emit
 
@@ -186,7 +187,8 @@ async def open_repair(host: RepairHost, run_id: str, node: dict, *, attempt_id: 
         fix_keys: list[str] = []
         for uid in task_uids:
             key = f"{FIX_PREFIX}{uid}"
-            fix_config = {
+            fix_type = "agent.task"
+            fix_config = kinds.with_key({
                 "task_uid": uid,
                 "description": prompt,
                 "prompt": prompt,
@@ -194,7 +196,7 @@ async def open_repair(host: RepairHost, run_id: str, node: dict, *, attempt_id: 
                 "repair_round": round_no,
                 "evidence": evidence,
                 "feedback_kind": "repair",
-            }
+            }, fix_type)
             fix = (
                 s.query(Node)
                 .filter(Node.run_id == run_id, Node.node_key == key)
@@ -202,7 +204,7 @@ async def open_repair(host: RepairHost, run_id: str, node: dict, *, attempt_id: 
             )
             if fix is None:
                 fix = Node(
-                    run_id=run_id, node_key=key, type="AGENT",
+                    run_id=run_id, node_key=key, type=kinds.kind_for(fix_type),
                     name=f"返工 {uid}（{node.get('name') or verify_key}）",
                     phase=str(verify.phase or "execution"), status="pending",
                     assignee_json={"role": "dev"}, deps_json=list(base_deps),

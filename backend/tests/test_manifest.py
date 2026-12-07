@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.db.base import engine, init_db, session_scope
 from app.db.models import Manifest, Node, NodeAttempt, Run, Workflow
 from app.engine.manifest import content_hash, record
-from app.engine.orchestrator.persistence import PersistenceMixin
+from app.engine.flow.persistence import PersistenceMixin
 
 
 class _Probe(PersistenceMixin):

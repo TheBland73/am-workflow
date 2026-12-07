@@ -1,7 +1,7 @@
 """执行内核适配层：后端 NodeContext ⇄ 契约 NodeInvocation / NodeResult。
 
 单独成模块是为了让 scheduling.py 只多一条「走哪条路」的分支：字段映射、状态比较、失败
-折叠都在这里，legacy 那一支保持原样。契约包在函数体内导入，legacy 进程缺包也能 import。
+折叠都在这里。契约包在函数体内导入，装不上内核时也能 import 出本模块报出可读的错。
 
 P0-1 S2 起这一层是**双写**的：``to_node_result`` 把后端 result dict 搬进契约（契约不认识的
 键原样进 ``payload``），``from_result`` 再搬回来，两个方向都不许丢字段——
@@ -17,7 +17,7 @@ from dataclasses import fields as dc_fields
 from typing import TYPE_CHECKING, Any
 
 from app.engine import harness_bridge
-from app.engine.runners import NodeContext, NodeFailureError
+from app.engine.nodes import NodeContext, NodeFailureError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -26,15 +26,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("am-workflow.harness")
 
-#: 旧内核名。P0-1 起冻结，P1-3 随 ``runners/`` 一起删除。
-LEGACY = "legacy"
-
 #: 人工门归哪一侧。P0-1 的答案是「归后端」：人工节点在 ``scheduling`` 里就提前分流
 #: （``role_catalog.is_human_node`` → 程序/模型/人工门），永远到不了内核，内核的
 #: ``interrupt()/resume`` 在这条链上不会有人调。P1-2 把门做成事件协议的一部分时再翻真。
 GATE_IN_KERNEL = False
-
-_LEGACY_WARNED = False
 
 
 #: 契约字段认识的键。其余键一律进 ``payload`` 原样透传——后端分叉数据比契约字段多得多。
@@ -54,24 +49,12 @@ class HarnessNodeFailureError(NodeFailureError):
 
 
 def harness_name() -> str:
-    """当前进程的内核名（由 ``AM_KERNEL`` 决定，与 run 无关）。
+    """当前进程的内核名，与 run 无关。
 
-    桥自己出错时按 legacy 报，只为日志不炸：真正的失败会在 ``execute`` 路径上抛出来，
-    不会因为这里兜底就悄悄换成另一套调度。
-
-    走到 ``legacy`` 说明有人显式设了 ``AM_KERNEL=legacy``：这条路已冻结（P1-3 删除），
-    每个进程只喊一次，免得日志被逐节点刷屏。
+    P1-4 起没有 ``legacy`` 可回落：桥读不到内核就直接抛。真正的失败也会在 ``execute``
+    路径上抛，这里不兜底，免得「读名字失败」被悄悄记成另一套调度。
     """
-    global _LEGACY_WARNED
-    try:
-        name = harness_bridge.harness_name()
-    except Exception:
-        logger.debug("读执行内核名失败，按 legacy 上报", exc_info=True)
-        return LEGACY
-    if name == LEGACY and not _LEGACY_WARNED:
-        _LEGACY_WARNED = True
-        logger.warning("AM_KERNEL=legacy：正在走已冻结的旧内核路径（P1-3 随 runners/ 删除）")
-    return name
+    return harness_bridge.harness_name()
 
 
 def to_invocation(ctx: NodeContext) -> NodeInvocation:
@@ -186,7 +169,7 @@ async def decide_gate(run_id: str, *, gate_id: int, action: str, feedback: str |
                       target_node: str | None = None, edited_body: str | None = None,
                       artifact_kind: str | None = None) -> bool:
     """把人工门的裁决回放给内核；``GATE_IN_KERNEL`` 为假时一次都不碰桥（门归后端）。"""
-    if not GATE_IN_KERNEL or harness_name() == LEGACY:
+    if not GATE_IN_KERNEL:
         return False
     try:
         from am_contracts.harness import GateDecision

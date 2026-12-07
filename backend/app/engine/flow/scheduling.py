@@ -10,12 +10,12 @@ from datetime import UTC, datetime
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Run
-from app.engine import changelog, harness_adapter, judge
+from app.engine import changelog, harness_adapter, judge, routes
 from app.engine.roles import catalog as role_catalog
-from app.engine.runners import NodeContext, classify_failure
+from app.engine.nodes import NodeContext, classify_failure
 
 from .base import TERMINAL, _now
-from .runtime import emit, execute_node, pause_poll_s
+from .runtime import emit, pause_poll_s
 
 
 class SchedulingMixin:
@@ -154,12 +154,9 @@ class SchedulingMixin:
         )
         timeout = self._timeout_for(node)
         heartbeat = asyncio.create_task(self._heartbeat(attempt_id))
-        # 内核接线：legacy 仍走包级 execute_node（16 处测试打桩点就在它身上），其它内核交给桥；
-        # 两条路产出同一种 result dict，下面的分流一行不改。名字由 AM_KERNEL 单开关决定。
-        if harness_adapter.harness_name() == harness_adapter.LEGACY:
-            runner = execute_node(ctx)
-        else:
-            runner = harness_adapter.run_via_bridge(ctx)
+        # 内核接线：只有一条路——交给后端唯一的桥，由它转进 runners.execute_node。
+        # P1-4 起没有第二个内核，也没有「名字等于某个值就走老路」的分支。
+        runner = harness_adapter.run_via_bridge(ctx)
         try:
             if timeout > 0:
                 result = await asyncio.wait_for(runner, timeout)
@@ -211,6 +208,10 @@ class SchedulingMixin:
             return
         self._update_node(node["id"], status="done", clear_feedback=True,
                           drop=["retry_at", "retry_count"])
+        # 图上的条件边在这里生效：本节点的结果状态决定哪些下游被剪（P1-3）。
+        # 分支判断不再散在代码里——边怎么写，跑的时候就怎么走。
+        routes.apply(run_id, node["node_key"],
+                     {"verdict": verdict, "status": str(result.get("status") or "")})
         await emit(run_id, "node_finished", node["id"], {
             "node_key": node["node_key"], "attempt": attempt_no, **result,
         })

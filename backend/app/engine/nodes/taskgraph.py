@@ -11,6 +11,7 @@ from app.db.models import Node, Task
 from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.events import emit
 from app.engine.graph import GraphError, compute_waves
+from app.engine.node_types import kinds
 from app.engine.tasks import parse_tasks, validate_tasks
 
 from .base import (
@@ -110,12 +111,14 @@ async def _taskgraph_expand(ctx: NodeContext) -> dict:
         for task in task_list:
             key = f"dev_{task['task_uid']}"
             deps = ["expand_exec"] + [f"dev_{d}" for d in task["deps"]]
-            config = {"task_uid": task["task_uid"], "task_title": task["title"],
-                      "design_section": task["design_section"]}
+            task_type = "agent.task"
+            config = kinds.with_key({"task_uid": task["task_uid"],
+                                     "task_title": task["title"],
+                                     "design_section": task["design_section"]}, task_type)
             node = nodes.get(key)
             if node is None:
                 node = Node(
-                    run_id=ctx.run_id, node_key=key, type="AGENT",
+                    run_id=ctx.run_id, node_key=key, type=kinds.kind_for(task_type),
                     name=f"开发 {task['task_uid']} {task['title']}", phase="execution",
                     status="pending", assignee_json={"role": "dev"}, deps_json=deps,
                     config_json=config, max_attempts=3, order_index=100 + len(nodes),

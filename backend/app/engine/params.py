@@ -16,6 +16,7 @@ import math
 from app.conversation.policy import policy_from_config, validate_context_policy
 from app.db.base import session_scope
 from app.db.models import Node, Run, Workflow
+from app.engine.node_types import kinds
 from app.engine.templates import workflow_definition
 
 DEFAULT_LEVEL = "L2"
@@ -193,7 +194,8 @@ def _deciders_for(definition: dict, checkpoint: str) -> tuple[str, ...] | None:
     if checkpoint == "gate_proposal":
         # 方案确认点在模型模式下不调用裁决模型，直接送评审（详设 §5.3）
         return ("human", "auto")
-    is_gate = any(node.get("type") == "HUMAN_GATE" and node.get("key") == checkpoint
+    is_gate = any(kinds.kind_for(node.get("type_key"), fallback=node.get("type")) == "HUMAN_GATE"
+                  and node.get("key") == checkpoint
                   for node in definition.get("nodes") or [])
     return ("human", "model") if is_gate else None
 

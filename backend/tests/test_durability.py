@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run, Workflow, new_run_id
-from app.engine import runners as runners_mod
+from app.engine import nodes as runners_mod
 from app.engine.events import emit, load_events, reset_seq_cache
-from app.engine.orchestrator import Orchestrator
-from app.engine.runners import NodeFailure
+from app.engine.flow import Orchestrator
+from app.engine.nodes import NodeFailure
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 

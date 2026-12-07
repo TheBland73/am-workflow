@@ -14,7 +14,7 @@ from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run, Workflow, new_run_id
 from app.engine.events import load_events
 from app.engine.gates import get_gate, open_gate_for_run, request_gate
-from app.engine.orchestrator import Orchestrator, orchestrator
+from app.engine.flow import Orchestrator, orchestrator
 from app.engine.templates import seed_defaults
 
 

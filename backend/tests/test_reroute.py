@@ -6,7 +6,7 @@ import asyncio
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, Run, Workflow
 from app.engine.events import load_events
-from app.engine.orchestrator import Orchestrator
+from app.engine.flow import Orchestrator
 from app.engine.templates import seed_defaults
 
 _counter = iter(range(1, 1000))
@@ -138,7 +138,7 @@ def test_run_attempt_dispatches_reroute(monkeypatch) -> None:
     async def fake_handle(run_id_: str, node: dict, instruction: dict) -> None:
         captured.update(instruction)
 
-    monkeypatch.setattr("app.engine.runners.execute_node", fake_execute)
+    monkeypatch.setattr("app.engine.nodes.execute_node", fake_execute)
     monkeypatch.setattr(orchestrator, "_handle_reroute", fake_handle)
     asyncio.run(orchestrator._run_attempt(run_id, _self_node(orchestrator, run_id)))
     assert captured["targets"] == ["target"]

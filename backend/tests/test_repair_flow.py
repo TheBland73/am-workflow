@@ -24,7 +24,7 @@ import pytest
 import app.engine.gates as gates_module
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run, Task, Workflow, new_run_id
-from app.engine.orchestrator import Orchestrator, repair
+from app.engine.flow import Orchestrator, repair
 from app.engine.templates import seed_defaults
 from app.storage import run_dir, workspace_dir
 

@@ -7,7 +7,7 @@ from datetime import datetime
 
 from app.db.base import session_scope
 from app.db.models import Gate, Node, Run
-from app.engine import changelog, harness_adapter, judge
+from app.engine import changelog, harness_adapter, judge, routes
 from app.engine.gates import GateError, gate_payload
 from app.engine.gates import decide_gate as _decide_gate
 
@@ -248,6 +248,13 @@ class GateMixin:
         if route_spec is not None:
             result["skipped_nodes"] = await self._skip_route_nodes(
                 result["run_id"], route_spec, route)
+        # 人工/模型的裁断也要过图上的条件边：门批了哪条路由边决定，不由代码决定。
+        if gate_node is not None:
+            with session_scope() as s:
+                row = s.get(Node, gate_node)
+                node_key = row.node_key if row is not None else ""
+            if node_key:
+                routes.apply(result["run_id"], node_key, {"verdict": action})
         await emit(result["run_id"], "gate_decided", None, result)
         if gate_meeting is not None:
             # 会议内确认点的人工决定：与委托、程序、模型四类判定者统一推 checkpoint_decided

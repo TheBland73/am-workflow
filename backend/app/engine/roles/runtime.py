@@ -99,7 +99,7 @@ def _failure_message(rc: RoleContext, result: RoleResult) -> str:
 
 async def run(ctx: Any) -> dict:
     """执行一个角色节点的完整流程。签名与 ``runners.execute_node`` 一致。"""
-    from app.engine.runners import NodeFailureError
+    from app.engine.nodes import NodeFailureError
 
     try:
         spec = mounts.resolve_role(ctx)

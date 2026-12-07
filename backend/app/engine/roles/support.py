@@ -421,7 +421,7 @@ def _write_back(run_id: str, items: list[tuple[str, str]]) -> None:
     """事务提交后把状态补进 ``task.md``：读入口以文档为准，落后就是决策读假值。"""
     if not items:
         return
-    from app.engine.runners.common import _write_status_back
+    from app.engine.nodes.common import _write_status_back
 
     for task_uid, status in items:
         _write_status_back(run_id, task_uid, status)

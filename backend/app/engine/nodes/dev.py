@@ -5,7 +5,8 @@ from __future__ import annotations
 from app.artifacts.store import (
     workspace_dir,
 )
-from app.engine import checkpoint, workspace_git
+from app.engine import checkpoint
+from app.extras import workspace_git
 from app.engine.context import build_system, build_user, dev_workspace_rules
 from app.engine.doc_read import task_note
 from app.llm.budget import ContextBudget

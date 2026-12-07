@@ -8,7 +8,7 @@ import json
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Node, NodeAttempt, Run, Workflow
-from app.engine import harness_adapter
+from app.engine import harness_adapter, snapshot
 from app.engine.manifest import content_hash, record
 from app.engine.run_status import set_run_status
 from app.engine.templates import phase_names
@@ -35,11 +35,16 @@ class PersistenceMixin:
     """读写：把调度状态落库，attempt 收据与节点状态。"""
 
     def _load(self, run_id: str) -> tuple[dict | None, list[dict]]:
+        """读一次调度视图：**拓扑来自图快照，状态来自节点行**。
+
+        P1-1 的判据是「Node 行不再是拓扑来源」。快照缺失（P1-1 之前建的运行）才回落
+        到整份读行，那是历史兼容路径，新运行一律有快照。
+        """
         with session_scope() as s:
             run = s.get(Run, run_id)
             if run is None:
                 return None, []
-            nodes = (
+            rows = (
                 s.query(Node)
                 .filter(Node.run_id == run_id)
                 .order_by(Node.order_index.asc(), Node.id.asc())
@@ -49,15 +54,7 @@ class PersistenceMixin:
                 "id": run.id, "status": run.status, "current_phase": run.current_phase,
                 "budget_tokens": run.budget_tokens, "error": run.error,
             }
-            return run_dict, [
-                {
-                    "id": n.id, "node_key": n.node_key, "type": n.type, "name": n.name,
-                    "phase": n.phase, "status": n.status, "assignee": n.assignee_json or {},
-                    "deps": list(n.deps_json or []), "config": n.config_json or {},
-                    "max_attempts": n.max_attempts, "wave": n.wave,
-                }
-                for n in nodes
-            ]
+            return run_dict, snapshot.node_view(run_id, rows)
 
     def _definition(self, run_id: str) -> dict:
         with session_scope() as s:

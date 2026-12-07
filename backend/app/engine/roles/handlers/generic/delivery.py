@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.engine import runners as runners_mod
+from app.engine import nodes as runners_mod
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 

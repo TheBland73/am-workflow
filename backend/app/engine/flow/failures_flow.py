@@ -15,7 +15,7 @@ from app.artifacts import writer
 from app.db.base import session_scope
 from app.db.models import Message, Node, NodeAttempt
 from app.engine import changelog
-from app.engine.runners import NodeContext, lesson_for
+from app.engine.nodes import NodeContext, lesson_for
 from app.storage import run_dir, workspace_dir
 
 from . import repair as repair_flow

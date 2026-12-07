@@ -3,7 +3,7 @@
 实现按「失败主分流 / 任务桥接 / 角色升级与回滚 / 评审人工回退」拆到同目录的
 `failures_flow.py`、`failures_tasks.py`、`failures_role.py`、`failures_review.py`；
 本文件保留轮次判定与三个 ``_handle_*`` 回流入口，并作为唯一出口：
-调用方 ``from app.engine.orchestrator.failures import X`` 一行都不用改。
+调用方 ``from app.engine.flow.failures import X`` 一行都不用改。
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from app.db.models import Meeting, Message, Node, NodeAttempt, Run, Task
 from app.engine import changelog
 from app.engine.doc_read import read_task_doc, task_rows
 from app.engine.gates import GateError
-from app.engine.runners import NodeContext, lesson_for
+from app.engine.nodes import NodeContext, lesson_for
 from app.storage import run_dir, workspace_dir
 
 from . import repair as repair_flow
@@ -64,9 +64,8 @@ def _round_ceiling(configured: int) -> int:
 def _with_feedback(config: dict | None, feedback: str | None,
                    kind: str | None = None) -> dict:
     """经包入口取 `with_feedback`：`tests/test_reroute_marker.py` 打桩的是
-    `app.engine.orchestrator.with_feedback`，直接 import 会让补丁失效。"""
-    from app.engine import orchestrator as pkg
-
+    `app.engine.flow.with_feedback`，直接 import 会让补丁失效。"""
+    from app.engine import flow as pkg
     return pkg.with_feedback(config, feedback, kind)
 
 

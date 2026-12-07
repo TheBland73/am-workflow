@@ -11,7 +11,7 @@ import pytest
 
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow, new_run_id
-from app.engine import runners
+from app.engine import nodes as runners
 from app.engine.node_types import seed_builtin_types
 from app.engine.node_types.catalog import BUILTIN_TYPES
 from app.engine.node_types.dispatch import (
@@ -21,7 +21,7 @@ from app.engine.node_types.dispatch import (
     resolve,
     type_key_for,
 )
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.nodes import NodeContext, NodeFailure
 
 
 @pytest.fixture(autouse=True)

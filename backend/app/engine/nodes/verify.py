@@ -34,9 +34,9 @@ from .dev import (
 
 #: ``config.mode`` → (模块路径, 入口函数)。专用实现由并行代理维护，这里只做分派。
 _MODE_TARGETS: dict[str, tuple[str, str]] = {
-    "release_package": ("app.engine.release", "run_package"),
-    "build_android": ("app.engine.android", "run_build"),
-    "acceptance_map": ("app.engine.acceptance", "run_map"),
+    "release_package": ("app.extras.release", "run_package"),
+    "build_android": ("app.extras.android", "run_build"),
+    "acceptance_map": ("app.extras.acceptance", "run_map"),
 }
 
 

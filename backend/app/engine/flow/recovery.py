@@ -85,8 +85,8 @@ class RecoveryMixin:
         接 P0-5 之前一致。复用不消耗 attempt 预算，也不重跑 Agent。
         """
         from app.engine import checkpoint
-        from app.engine.runners.base import NodeContext
-        from app.engine.runners.common import _mark_task
+        from app.engine.nodes.base import NodeContext
+        from app.engine.nodes.common import _mark_task
 
         with session_scope() as s:
             rows = (

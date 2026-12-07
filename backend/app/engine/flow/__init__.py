@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from app.engine.events import emit as emit
 from app.engine.feedback import with_feedback as with_feedback
-from app.engine.runners import execute_node as execute_node
+from app.engine.nodes import execute_node as execute_node
 
 from .base import PAUSE_POLL_S as PAUSE_POLL_S
 from .base import BaseMixin

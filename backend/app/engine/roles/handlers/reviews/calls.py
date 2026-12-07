@@ -22,7 +22,7 @@ async def _call_review(
     交给调用方决定怎么记账。只吞 ``NodeFailureError``——预算超限、取消之类的控制流异常
     必须继续往上抛，否则编排器会以为节点正常结束。
     """
-    from app.engine import runners as runners_mod  # 延迟导入：handlers 与 runners 互不拖累导入期
+    from app.engine import nodes as runners_mod  # 延迟导入：handlers 与 runners 互不拖累导入期
 
     config = dict(rc.config)
     if focus:

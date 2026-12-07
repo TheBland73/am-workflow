@@ -34,7 +34,7 @@ def _revert_tasks(run_id: str, task_uids: list[str], status: str = "pending") ->
             row = s.query(Task).filter(Task.run_id == run_id, Task.task_uid == uid).one_or_none()
             if row is not None:
                 row.status = status
-    from app.engine.runners.common import _write_status_back
+    from app.engine.nodes.common import _write_status_back
 
     for uid in changed:
         _write_status_back(run_id, uid, status)

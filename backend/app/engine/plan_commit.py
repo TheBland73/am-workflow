@@ -35,7 +35,8 @@ from app.engine import team as team_engine
 from app.engine.doc_render import render_task_doc
 from app.engine.doc_store_file import FileDocStore
 from app.engine.graph import compute_waves
-from app.engine.orchestrator import orchestrator
+from app.engine.node_types import kinds
+from app.engine.flow import orchestrator
 from app.engine.planner import (
     match_section,
     normalize_node_key,
@@ -314,23 +315,23 @@ def commit_plan(
                 dev_keys: list[str] = []
                 for index, row in enumerate(rows):
                     key = f"dev_{row.task_uid}"
+                    dev_type = "agent.task"
                     dev_keys.append(key)
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key=key,
-                            type="AGENT",
+                            type=kinds.kind_for(dev_type),
                             name=f"开发 {row.task_uid} {row.title}",
                             phase="execution",
                             status="pending",
                             assignee_json={"role_key": row.role_key},
                             deps_json=[f"dev_{dep}" for dep in (row.deps_json or [])],
-                            config_json={
+                            config_json=kinds.with_key({
                                 "task_uid": row.task_uid,
                                 "task_title": row.title,
                                 "design_section": row.design_section,
                                 "behaviour": node_key_of(row.task_uid),
-      "type_key": "agent.task",
                                 # 计划节点的 uid：运行期按 node_uid 精确匹配团队分配，
                                 # 而不是按角色/家族模糊蹭到别人的模型与资源。
                                 "node_uid": row.node_uid,
@@ -344,7 +345,7 @@ def commit_plan(
                                 "description": row.description,
                                 "effort": row.effort,
                                 "priority": row.priority,
-                            },
+                            }, dev_type),
                             max_attempts=3,
                             order_index=index,
                             wave=waves.get(row.task_uid, 1),
@@ -357,10 +358,10 @@ def commit_plan(
                     # verify：单测退出码之外，再带上「入口存在 / 冒烟启动」两级校验的配置。
                     # 入口只做最低保障提取（设计正文里出现 main.py / __main__.py 才写），
                     # 提取不到就不写这个键（不写 None）；smoke 由模板 / API 显式覆盖。
-                    verify_config: dict[str, Any] = {
-                        "type_key": "verify.command",
+                    verify_type = "verify.command"
+                    verify_config: dict[str, Any] = kinds.with_key({
                         "command": 'python -m unittest discover -s . -p "test_*.py"',
-                    }
+                    }, verify_type)
                     inferred_entry = _infer_entry_point(design_text)
                     if inferred_entry:
                         verify_config["entry"] = inferred_entry
@@ -368,7 +369,7 @@ def commit_plan(
                         Node(
                             run_id=run_id,
                             node_key="verify",
-                            type="VERIFY",
+                            type=kinds.kind_for(verify_type),
                             name="验证测试",
                             phase="execution",
                             status="pending",
@@ -386,25 +387,25 @@ def commit_plan(
                 if dev_keys and review:
                     review_key = "review"
                     review_gate = True
+                    review_type = "agent.review"
                     nodes_created += 1
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key="review",
-                            type="REVIEW",
+                            type=kinds.kind_for(review_type),
                             name="代码评审",
                             phase="execution",
                             status="pending",
                             deps_json=["verify"],
-                            config_json={
-                                "type_key": "agent.review",
-      "task_uids": [row.task_uid for row in rows],
+                            config_json=kinds.with_key({
+                                "task_uids": [row.task_uid for row in rows],
                                 "max_rounds": 2,
                                 "round": 1,
                                 "artifact": "review",
                                 "kind": "plan_review",
                                 "timeout_s": 600,
-                            },
+                            }, review_type),
                             max_attempts=2,
                             order_index=len(rows) + 1,
                             wave=base_wave + 2,
@@ -415,23 +416,23 @@ def commit_plan(
                 # 验收门：计划 Run 不再「verify 通过即结束」，保留最后一次人工确认。
                 if dev_keys and accept_gate:
                     accept_gate_created = True
+                    gate_type = "gate.human"
                     nodes_created += 1
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key="gate_accept",
-                            type="HUMAN_GATE",
+                            type=kinds.kind_for(gate_type),
                             name="验收确认",
                             phase="execution",
                             status="pending",
                             deps_json=accept_deps,
-                            config_json={
-                                "type_key": "gate.human",
-      "title": "验收确认",
+                            config_json=kinds.with_key({
+                                "title": "验收确认",
                                 "description": "确认评审报告、验证结果与交付物后再结束运行。",
                                 "artifact": review_key or "design",
                                 "kind": "accept",
-                            },
+                            }, gate_type),
                             max_attempts=1,
                             order_index=len(rows) + 2,
                             wave=base_wave + 3,

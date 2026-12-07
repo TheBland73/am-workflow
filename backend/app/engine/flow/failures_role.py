@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from app.engine.runners import NodeContext, lesson_for
+from app.engine.nodes import NodeContext, lesson_for
 
 from .failures_flow import _escalation_payload
 from .runtime import emit
