@@ -28,7 +28,7 @@ from app.engine.events import emit
 from app.engine.feedback import REOPEN_KINDS, with_feedback
 from app.engine.gates import gate_payload
 from app.engine.run_status import set_run_status
-from app.engine.runners import NodeContext, NodeFailureError
+from app.engine.nodes import NodeContext, NodeFailureError
 from app.meeting import store
 from app.meeting.checkpoints import get_decision
 from app.meeting.protocols.base import get_protocol

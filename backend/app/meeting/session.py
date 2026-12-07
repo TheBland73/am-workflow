@@ -11,7 +11,7 @@ from app.meeting import store
 from app.meeting.checkpoints import get_decision, open_checkpoint
 
 if TYPE_CHECKING:
-    from app.engine.runners import NodeContext
+    from app.engine.nodes import NodeContext
 
 # 节点配置里由编排器维护的键，不属于会议的生效参数
 RUNTIME_KEYS = ("feedback", "feedback_kind", "feedback_seq", "retry_at", "retry_count",
@@ -79,13 +79,13 @@ class MeetingSession:
 
     async def advance(self, next_step: str | None, steps: tuple[str, ...]) -> None:
         if next_step is not None and next_step not in steps:
-            from app.engine.runners import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
+            from app.engine.nodes import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
 
             raise NodeFailureError(f"协议指定了不存在的下一步：{next_step}", fatal=True)
         index = steps.index(self.current_step(steps))
         if next_step is None and index + 1 >= len(steps):
             # 协议写错了：重试也不会好，所以按不可重试处理
-            from app.engine.runners import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
+            from app.engine.nodes import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
 
             raise NodeFailureError(
                 f"协议的最后一步「{steps[index]}」返回了 advance：最后一步必须返回 done、suspend 或 reroute",

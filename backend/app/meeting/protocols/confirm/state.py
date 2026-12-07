@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from app.artifacts.store import latest_artifact, parse_front_matter, read_artifact
 from app.conversation.builder import Segment
-from app.engine.runners import NodeFailureError
+from app.engine.nodes import NodeFailureError
 from app.meeting import confirm_rules, render, review_rules, store
 from app.meeting.calls import meeting_input_budget
 

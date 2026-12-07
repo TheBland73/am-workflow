@@ -1,5 +1,11 @@
-"""用户的运行中介入：等待人工时改判评审意见、导出会议纪要；
-运行指标增加上下文与会议两段。"""
+"""用户的运行中介入：导出会议纪要；运行指标增加上下文与会议两段。
+
+P2-2 撤掉会议写接口，改判走协议：原来「等待人工时改判评审意见」的
+`PATCH /runs/{run_id}/meetings/{meeting_id}/issues/{issue_id}` 连同它的三个用例
+（改判成功 / 非等待态被拒 / 未知编号 404）一并删除。评审问题的处置由 review 协议
+自己写账本（`state.issues` 里的 `disposition`），前端要展示就读
+`GET /runs/{run_id}/meetings/{meeting_id}` 的 `issues`，不再有第二条写路径。
+"""
 from __future__ import annotations
 
 import asyncio
@@ -50,66 +56,6 @@ def _meeting(run_id: str, node_key: str, protocol: str, *, status: str = "suspen
         s.add(row)
         s.flush()
         return row.id
-
-
-def _state_issue(meeting_id: int, issue_id: str) -> dict:
-    from app.meeting import store
-
-    issues = list(store.get_state(meeting_id).get("issues") or [])
-    return next(item for item in issues if str(item.get("id")) == issue_id)
-
-
-def _minutes_body(run_id: str, meeting_id: int) -> str:
-    """与评审协议写报告同一条路径：纪要正文 + 问题清单及处置状态。"""
-    from app.meeting import minutes, review_rules, store
-
-    meeting = store.get_meeting(meeting_id)
-    issues = list(meeting["state"].get("issues") or [])
-    return minutes.minutes_markdown(
-        meeting=meeting, participants=[], points=[], turns=[],
-        extra_sections=[("问题清单及处置状态", "\n".join(review_rules.issue_lines(issues)))])
-
-
-def test_patch_a_review_issue_while_waiting_for_human() -> None:
-    run_id = _make_run("waiting_human")
-    meeting_id = _meeting(run_id, "review", "review", state={"issues": [dict(ISSUE)]})
-
-    with TestClient(app) as client:
-        response = client.patch(
-            f"/api/runs/{run_id}/meetings/{meeting_id}/issues/I1",
-            json={"accepted": True})
-        assert response.status_code == 200, response.text
-
-    issue = _state_issue(meeting_id, "I1")
-    assert issue["accepted"] is True
-    assert issue["disposition"] == "用户改判：采纳"
-    # 下一轮写报告时用同一份账本：处置跟着变
-    assert "用户改判：采纳" in _minutes_body(run_id, meeting_id)
-
-
-def test_patch_is_refused_when_the_run_is_not_waiting_for_human() -> None:
-    run_id = _make_run("running")
-    meeting_id = _meeting(run_id, "review", "review", state={"issues": [dict(ISSUE)]})
-
-    with TestClient(app) as client:
-        response = client.patch(
-            f"/api/runs/{run_id}/meetings/{meeting_id}/issues/I1",
-            json={"accepted": True})
-        assert response.status_code == 400
-
-    issue = _state_issue(meeting_id, "I1")
-    assert issue["accepted"] is False and issue["disposition"] == ""
-
-
-def test_patch_an_unknown_issue_is_404() -> None:
-    run_id = _make_run("waiting_human")
-    meeting_id = _meeting(run_id, "review", "review", state={"issues": [dict(ISSUE)]})
-
-    with TestClient(app) as client:
-        response = client.patch(
-            f"/api/runs/{run_id}/meetings/{meeting_id}/issues/I9",
-            json={"accepted": True})
-        assert response.status_code == 404
 
 
 def test_minutes_export_for_a_discussion_meeting() -> None:

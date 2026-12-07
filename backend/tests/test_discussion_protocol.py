@@ -18,7 +18,7 @@ from app.engine.feedback import with_feedback
 from app.engine.gates import decide_gate, get_gate, request_gate
 from app.engine.materials import save_material
 from app.engine.params import apply_run_config
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.nodes import NodeContext, NodeFailure
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -621,7 +621,7 @@ def _run_once(run_id: str, node_id: int, *, idea: str = IDEA) -> dict:
     """执行一次会议节点，不自动回答确认点；用于模拟"停在某个确认点上"。"""
     import asyncio
 
-    from app.engine.runners import NodeContext
+    from app.engine.nodes import NodeContext
     from app.meeting.runner import run_meeting
 
     with session_scope() as s:

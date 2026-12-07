@@ -4,7 +4,7 @@
 from app.artifacts.store import latest_artifact
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.runners import NodeFailureError
+from app.engine.nodes import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.meeting import minutes, review_rules, store
 from app.meeting.calls import speak_many

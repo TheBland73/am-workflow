@@ -1,4 +1,4 @@
-"""会议相关的表与加列：建表幂等，行能写能读，旧库启动时补列。"""
+"""会议相关的表与加列：建表幂等，行能写能读，旧库靠显式迁移补列。"""
 from __future__ import annotations
 
 from sqlalchemy import create_engine, inspect, text
@@ -6,6 +6,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import base
 from app.db.base import init_db, session_scope
+from app.db.migrate_legacy import SCHEMA_VERSION, applied_versions, apply
 from app.db.models import (
     DecisionPoint,
     Gate,
@@ -64,8 +65,27 @@ def test_init_db_is_idempotent_and_tables_exist() -> None:
         assert s.get(DecisionPoint, ids[5]).index == "D1"
 
 
-def test_old_database_gets_new_columns_on_startup(monkeypatch) -> None:
-    # 开发库是在加列之前建的：新列靠启动时的 _ensure_columns 补上（建表语句管不到已有的表）
+def test_startup_does_not_add_columns(monkeypatch) -> None:
+    """意图变了（P1-4）：启动只建缺失的表，不再顺手补列。
+
+    旧行为是 ``init_db()`` 每次 inspect 全表再 ``ALTER``；现在老库必须先跑
+    ``scripts/migrate_legacy_schema.py``。这条用例把「启动路径不含补列」钉住。
+    """
+    old_engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    with old_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE runs (id VARCHAR(24) PRIMARY KEY, workflow_id INTEGER, "
+                          "status VARCHAR(30))"))
+    monkeypatch.setattr(base, "engine", old_engine)
+    try:
+        init_db()
+        columns = {column["name"] for column in inspect(old_engine).get_columns("runs")}
+    finally:
+        old_engine.dispose()
+    assert "config_json" not in columns
+
+
+def test_old_database_is_migrated_by_the_explicit_script() -> None:
+    # 开发库是在加列之前建的：新列靠一次性迁移 scripts/migrate_legacy_schema.py 补上
     old_engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
     with old_engine.begin() as conn:
         conn.execute(text("CREATE TABLE runs (id VARCHAR(24) PRIMARY KEY, workflow_id INTEGER, "
@@ -76,10 +96,10 @@ def test_old_database_gets_new_columns_on_startup(monkeypatch) -> None:
                           "role_key VARCHAR(80), name VARCHAR(120))"))
         conn.execute(text("INSERT INTO gates (id, run_id, node_id, status) "
                           "VALUES (1, 'old-run', 1, 'approved')"))
-    monkeypatch.setattr(base, "engine", old_engine)
     try:
-        base._ensure_columns()
-        base._ensure_columns()                      # 幂等：第二次不会重复加列
+        assert apply(old_engine) == 1
+        assert apply(old_engine) == 0           # 可重入：版本已登记就是空操作
+        assert applied_versions(old_engine) == {SCHEMA_VERSION}
         inspector = inspect(old_engine)
         def names(table):
             return {column["name"] for column in inspector.get_columns(table)}

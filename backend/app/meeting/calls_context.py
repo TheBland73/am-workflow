@@ -36,7 +36,7 @@ async def _summarize_exchanges(mtg: MeetingSession, model, text: str) -> str:
         "把下面这些会议发言压成一段摘要。保留：已经确定的结论及其理由、还没解决的问题、"
         "谁坚持什么。不要加入原文没有的信息。只输出摘要正文，不要标题。\n\n"
         f"{truncate_to_tokens(text, int(input_budget * 0.6))}\n\n{call_tag('summarize')}")
-    result = await _facade().run_agent(
+    result = await _facade().run_chat(
         run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
         system_prompt=BASE_SYSTEM_PROMPT, user_prompt=prompt, toolbox=None,
         max_steps=1, temperature=0.2, quiet=True,

@@ -58,7 +58,7 @@ async def _continued_output(mtg: MeetingSession, participant: dict, *, kind: str
         heartbeat = asyncio.create_task(
             _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
         try:
-            result = await _facade().run_agent(
+            result = await _facade().run_chat(
                 run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
                 model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None,
                 max_steps=1, temperature=temperature, quiet=True,

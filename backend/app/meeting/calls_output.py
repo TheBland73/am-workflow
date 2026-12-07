@@ -8,17 +8,17 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from app.artifacts.store import strip_outer_fence
-from app.engine.agent_loop import _extract_json
+from app.engine.json_text import extract_json
 
 Validator = Callable[[dict], list[str]]
 
 
 def _facade():
-    """取门面模块 `calls` 本身：`run_agent` / `emit` / `compact_messages` / `_model_for`
+    """取门面模块 `calls` 本身：`run_chat` / `emit` / `compact_messages` / `_model_for`
     一律经它解析。
 
     这几个名字是**可打桩的**（tests/test_meeting_calls.py、tests/test_meeting_truncation.py
-    用 ``monkeypatch.setattr(calls, "run_agent", ...)`` 换掉它们）。拆分后若在子模块里直接
+    用 ``monkeypatch.setattr(calls, "run_chat", ...)`` 换掉它们）。拆分后若在子模块里直接
     绑定名字，补丁就只改门面的属性，子模块照旧用原来的对象，行为与拆分前不一致。
     """
     from app.meeting import calls as module
@@ -58,7 +58,7 @@ def _repair_prompt(instruction: str, problem: BaseException) -> str:
 
 
 def parse_structured(content: str, validator: Validator | None = None) -> dict:
-    data = _extract_json(strip_outer_fence(content))
+    data = extract_json(strip_outer_fence(content))
     if data is None:
         raise CallOutputError("模型没有返回合法的 JSON 对象", unparsable=True)
     issues = validator(data) if validator else []

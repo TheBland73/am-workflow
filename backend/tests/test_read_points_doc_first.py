@@ -1,6 +1,8 @@
-"""W4-03 三个读点：角色任务行、波次重算、组会计划行都按 ``task.md`` 取值。
+"""W4-03 两个读点：角色任务行、波次重算都按 ``task.md`` 取值。
 
-三个函数原来直接读 ``Task`` 行，于是「文档说 done、库说 pending」「文档改了依赖、
+（第三个读点「组会计划行」随组会 API 一起下线，见 P2-2「会议降级」。）
+
+这两个函数原来直接读 ``Task`` 行，于是「文档说 done、库说 pending」「文档改了依赖、
 库还是旧图」这类间隙会被当成事实做决策。这里各钉两条：文档优先，且 legacy run
 （没有 ``task.md``）行为与旧实现完全一致。
 """
@@ -12,7 +14,6 @@ import uuid
 import pytest
 
 from app import storage
-from app.api.group_meetings.plan import _run_task_rows
 from app.api.tasks import _rewave
 from app.db.base import init_db, session_scope
 from app.db.models import Run, Task, Workflow
@@ -127,29 +128,6 @@ def test_rewave_uses_doc_deps():
         waves = {row.task_uid: row.wave for row in
                  session.query(Task).filter(Task.run_id == legacy_run).all()}
     assert waves == {"T1": 1, "T2": 2}
-
-
-def test_plan_rows_take_doc_acceptance():
-    """组会计划行：验收标准与角色取文档的（库行还是空的）。"""
-    run_id = _new_run()
-    _seed(run_id, doc=DOC)
-    with session_scope() as session:
-        rows = {row["task_uid"]: row for row in _run_task_rows(session, run_id)}
-    assert rows["T2"]["acceptance"] == ["TC-09"]
-    assert rows["T2"]["role_key"] == "qa"
-    assert rows["T2"]["deps"] == []
-    assert rows["T1"]["acceptance"] == []
-    assert rows["T1"]["role_key"] == "dev"
-
-
-def test_plan_rows_legacy_run_reads_db():
-    run_id = _new_run()
-    _seed(run_id, doc=None)
-    with session_scope() as session:
-        rows = {row["task_uid"]: row for row in _run_task_rows(session, run_id)}
-    assert rows["T2"]["acceptance"] == []
-    assert rows["T2"]["role_key"] == "dev"
-    assert rows["T2"]["deps"] == ["T1"]
 
 
 @pytest.mark.parametrize("uid", ["T1", "T2"])

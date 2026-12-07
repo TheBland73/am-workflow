@@ -29,7 +29,7 @@ from app.artifacts.store import (
 )
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.runners import NodeFailureError
+from app.engine.nodes import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, render, store

@@ -1,7 +1,7 @@
 """角色发言：拼装上下文 → 调模型 → 落盘 → 推事件。
 
 会议里的每一次模型调用都走 speak()。上下文按 冻结 → 追加 → 尾部 排好交给装配器，
-调用标识追加在最后。模型调用复用工具循环 run_agent（单步、无工具），从而沿用它的
+调用标识追加在最后。模型调用走 `agent_engine.run_chat`（单步、无工具），从而沿用它的
 流式输出、用量记账与预算扣减。
 
 一次调用发出去的内容，顺序固定（详设 §7.7、§10.1）：
@@ -31,7 +31,7 @@ from app.conversation.compact import (
 )
 from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
-from app.engine.agent_loop import _extract_json, run_agent
+from app.engine.agent_engine import run_chat
 from app.engine.continuation import (
     CONTINUE_INSTRUCTION,
     MAX_CONTINUATIONS,
@@ -40,7 +40,7 @@ from app.engine.continuation import (
     stitch,
 )
 from app.engine.events import emit
-from app.engine.runners import NodeFailureError
+from app.engine.nodes import NodeFailureError
 from app.engine.usage import BudgetExceededError
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 from app.llm.pool import ProviderError, pool
@@ -128,7 +128,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
     heartbeat = asyncio.create_task(
         _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
     try:
-        result = await run_agent(
+        result = await run_chat(
             run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
             system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
             temperature=temperature, quiet=True,
@@ -182,7 +182,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                 heartbeat = asyncio.create_task(
                     _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
                 try:
-                    result = await run_agent(
+                    result = await run_chat(
                         run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
                         model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
                         toolbox=None, max_steps=1, temperature=temperature, quiet=True,

@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from app.engine.runners import NodeFailureError
+from app.engine.nodes import NodeFailureError
 from app.llm.budget import ContextBudget
 from app.llm.pool import ProviderError, pool
 from app.meeting.calls_output import _facade
