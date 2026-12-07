@@ -11,6 +11,7 @@ from app.conversation.store import record_compaction
 from app.db.base import session_scope
 from app.db.models import Message as MessageRow
 from app.engine.events import emit, emit_token
+from app.engine.json_text import extract_json as _extract_json
 from app.engine.params import output_cap_for
 from app.engine.usage import BudgetExceededError, add_attempt_usage, consume_run_budget
 from app.llm.budget import ContextBudget
@@ -30,10 +31,6 @@ _MAX_STREAK_NUDGES = 3
 
 class AgentExceededError(RuntimeError):
     pass
-
-
-# 旧名保留：`tests/` 与第三方调用点仍在用；下个版本删
-AgentExceeded = AgentExceededError
 
 
 @dataclass
@@ -324,15 +321,3 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
             return AgentResult(content=outcome.output, usage=total, steps=step,
                                stopped_by="finish")
     raise AgentExceededError(f"超过最大步数 {max_steps}（JSON 协议）")
-
-
-def _extract_json(text: str) -> dict | None:
-    start = text.find("{")
-    end = text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        value = json.loads(text[start:end + 1])
-        return value if isinstance(value, dict) else None
-    except json.JSONDecodeError:
-        return None

@@ -10,7 +10,7 @@ from app.conversation.builder import Segment
 from app.db.base import init_db, session_scope
 from app.db.models import MeetingIntervention, Node, Run, Workflow
 from app.engine.events import load_events
-from app.engine.runners import NodeContext, NodeFailureError
+from app.engine.nodes import NodeContext, NodeFailureError
 from app.engine.templates import seed_defaults
 from app.llm.types import Usage
 from app.meeting import calls, store
@@ -394,7 +394,7 @@ def test_speak_many_cancels_siblings_on_failure(monkeypatch) -> None:
         return SimpleNamespace(content="立场", usage=Usage(10, 5, 0), steps=1,
                                stopped_by="final")
 
-    monkeypatch.setattr(calls, "run_agent", fake_run_agent)
+    monkeypatch.setattr(calls, "run_chat", fake_run_agent)
     monkeypatch.setattr(calls, "_model_for", lambda participant: MODEL)
     call = {"kind": "position", "turn_kind": "position", "segments": [], "instruction": "请写立场"}
     with pytest.raises(CallOutputError):
@@ -427,7 +427,7 @@ def test_intervention_ack_failure_keeps_it_queued(monkeypatch) -> None:
 
 def test_a_too_large_previous_proposal_fails_instead_of_being_truncated(monkeypatch) -> None:
     """修订要看到上一版全文：放不下时致命失败，不能截短后当作全文写回。"""
-    from app.engine.runners import NodeFailure
+    from app.engine.nodes import NodeFailure
 
     install(monkeypatch, {"position": "立场"})
     small = SimpleNamespace(id=1, model_name="mock-small", display_name="Mock Small",
@@ -496,7 +496,7 @@ def _install_capped_output(monkeypatch, output_tokens: int) -> None:
         return SimpleNamespace(content=f"立场{next(rounds)}", usage=Usage(100, output_tokens, 0),
                                steps=1, stopped_by="final")
 
-    monkeypatch.setattr(calls, "run_agent", fake_run_agent)
+    monkeypatch.setattr(calls, "run_chat", fake_run_agent)
     monkeypatch.setattr(calls, "_model_for", lambda participant: _cap_model())
 
 
@@ -585,7 +585,7 @@ def _failing_run_agent(monkeypatch, message: str) -> None:
     async def fake_run_agent(**kwargs):
         raise ProviderError(message)
 
-    monkeypatch.setattr(calls, "run_agent", fake_run_agent)
+    monkeypatch.setattr(calls, "run_chat", fake_run_agent)
     monkeypatch.setattr(calls, "_model_for", lambda participant: MODEL)
 
 

@@ -7,10 +7,11 @@
   改动靠执行前后快照比对；本模块不看它的输出格式，只取 ``ok/changed_files/summary/reason``。
 - ``local``：本仓 ``app.engine.agent_loop`` 的工具循环（P1-5 收口期内仍可用，**显式开关**才选得到）。
 
-缺省仍是 ``local``：把缺省翻成 ``external`` 必须与「40+ 个依赖本地循环假件的用例迁到 mock provider」
-同一个提交（作业书 P1-5 第 4 步的 4b）。先翻默认再迁测试，等于让验收门替一个没跑过的路径盖章。
+缺省是 ``external``（见 ``DEFAULT_ENGINE``）；``local`` 只剩显式 ``AGENT_ENGINE=local`` 的回滚开关，
+P3-2 要把 ``agent_loop`` 的工具循环一起删掉。删它之前必须先把依赖本地循环假件的用例迁到 mock
+provider（作业书 P1-5 第 4 步的 4b）：反过来做，等于让验收门替一个没跑过的路径盖章。
 
-调用方不必知道当前是哪种引擎：``app.engine.runners`` 把 ``run_agent`` 绑到本模块的 ``run_agent``，
+调用方不必知道当前是哪种引擎：``app.engine.nodes`` 把 ``run_agent`` 绑到本模块的 ``run_agent``，
 返回对象保持 ``content / steps / stopped_by / usage`` 四个属性，两种引擎一致。
 """
 
@@ -34,6 +35,7 @@ __all__ = [
     "ExternalAgentResult",
     "engine_name",
     "run_agent",
+    "run_chat",
 ]
 
 AGENT_ENGINE_ENV = "AGENT_ENGINE"
@@ -169,6 +171,31 @@ async def run_agent(
     return await _run_external(
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox
     )
+
+
+async def run_chat(**kwargs: Any) -> AgentResult:
+    """单步对话：一次模型调用，不给工具箱，不循环。
+
+    裁决（写核对要点、下判词）和会议的每一轮发言只需要「问一句、拿一段文本」，它们不该认识
+    工具循环。把这条路径单列出来，调用方从此只依赖本模块；P3-2 收口时这里换成直接的模型客户端
+    调用，调用方一行都不用改。
+
+    单步对话固定走本仓的模型客户端，**不经过外部 CLI**：外部 CLI 是「把活干完」的执行者，
+    让它回一句 JSON 要点既慢又不可控。所以这里不看 ``AGENT_ENGINE``。
+
+    显式拒绝 ``toolbox`` 与 ``max_steps > 1``：单步对话给不了工具，也给不了第二步——传进来
+    就是把「问答」和「干活」搞混了，宁可报错。
+    """
+    if kwargs.get("toolbox") is not None:
+        raise AgentEngineError(
+            "run_chat 是单步对话：不接受 toolbox。工具执行只属于节点执行路径（run_agent）。")
+    kwargs.pop("toolbox", None)
+    steps = int(kwargs.get("max_steps") or 1)
+    if steps != 1:
+        raise AgentEngineError(f"run_chat 只跑一步，收到 max_steps={steps}；要循环请用 run_agent。")
+    kwargs["max_steps"] = 1
+    # toolbox 必须显式传：单步对话没有工具，但本地循环的签名要求这个关键字在位
+    return await _run_local(toolbox=None, **kwargs)
 
 
 def current_provider() -> str:

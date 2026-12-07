@@ -15,7 +15,8 @@ from __future__ import annotations
 from app.artifacts.store import parse_front_matter, read_artifact, strip_outer_fence
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Gate, Meeting, MeetingParticipant, Node
-from app.engine.agent_loop import _extract_json, run_agent
+from app.engine.agent_engine import run_chat
+from app.engine.json_text import extract_json
 from app.engine.context import build_system
 from app.engine.events import emit
 from app.engine.gates import request_gate
@@ -285,11 +286,11 @@ async def _write_points(run_id: str, node: dict, attempt_id: int, model: ModelIn
         GATE_POINTS_INSTRUCTION,
         call_tag("gate_points"),
     ])
-    result = await run_agent(
+    result = await run_chat(
         run_id=run_id, node_id=node["id"], attempt_id=attempt_id, model=model,
         system_prompt=_judge_system(), user_prompt=prompt, toolbox=None,
         max_steps=1, temperature=0.2, quiet=True)
-    data = _extract_json(strip_outer_fence(result.content))
+    data = extract_json(strip_outer_fence(result.content))
     points = []
     if isinstance(data, dict):
         points = [str(item).strip() for item in data.get("points") or []
@@ -329,11 +330,11 @@ async def _verdict(run_id: str, node: dict, attempt_id: int, model: ModelInfo,
         tail[1],
         tail[2],
     ])
-    result = await run_agent(
+    result = await run_chat(
         run_id=run_id, node_id=node["id"], attempt_id=attempt_id, model=model,
         system_prompt=_judge_system(), user_prompt=prompt, toolbox=None,
         max_steps=1, temperature=0.2, quiet=True)
-    data = _extract_json(strip_outer_fence(result.content))
+    data = extract_json(strip_outer_fence(result.content))
     if not isinstance(data, dict):
         return None
     return data, str(data.get("verdict") or "").strip().lower()
@@ -349,7 +350,7 @@ async def _decide(run_id: str, node_id: int, gate_id: int, model: ModelInfo, con
     same_family_judge：裁决模型与全部参会者同家族。决定照常生效，但在决定、事件与日志里标注，
     提示用户复核（详设 §5.3 的"异构默认"：标注并提示，不静默通过，也不阻断）。
     """
-    from app.engine.orchestrator import orchestrator  # 延迟导入：避免与编排器循环导入
+    from app.engine.flow import orchestrator  # 延迟导入：避免与编排器循环导入
 
     decider = decided_by or f"model:{model.display_name}"
     decision: dict = {"action": action, "feedback": feedback or "",

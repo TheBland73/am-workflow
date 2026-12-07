@@ -13,7 +13,7 @@ import pytest
 
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
-from app.engine.runners import NodeContext, docs_agent
+from app.engine.nodes import NodeContext, docs_agent
 from app.engine.templates import seed_defaults
 from app.llm.types import Usage
 from tests.meeting_fakes import MODEL

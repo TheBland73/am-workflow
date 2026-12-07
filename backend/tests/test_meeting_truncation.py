@@ -14,7 +14,7 @@ from app.conversation.builder import Segment
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
 from app.engine.events import load_events
-from app.engine.runners import NodeContext
+from app.engine.nodes import NodeContext
 from app.engine.templates import seed_defaults
 from app.llm.types import Usage
 from app.meeting import calls, store
@@ -83,7 +83,7 @@ def _replies(monkeypatch, replies: list[tuple[str, str, int]],
         return SimpleNamespace(content=content, usage=Usage(100, output_tokens, 60),
                                steps=1, stopped_by="final", stop_reason=stop_reason)
 
-    monkeypatch.setattr(calls, "run_agent", fake_run_agent)
+    monkeypatch.setattr(calls, "run_chat", fake_run_agent)
 
 
 def _cap_model() -> SimpleNamespace:
