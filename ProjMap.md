@@ -246,7 +246,7 @@ am-workflow/
 
 | 模块 | 作用 | 网页端对应 |
 |---|---|---|
-| `agent_loop.py` | 节点内的 Agent 循环：流式 → 工具调用 → 观测 → 再推理，超限抛 `AgentExceeded` | 节点执行中不断冒出的工具调用事件 |
+| `chat.py` | 单步模型调用：流式 → 用量 → 落会话；会议发言、评审裁决、文档生成都走它 | 会议里逐字冒出的发言、裁决要点 |
 | `context.py` | 上下文组装与预算截断 | 长提示不报错 |
 | `usage.py` | token 计量与 run 级预算（超额抛 `BudgetExceeded`） | 运行概览的用量、`/analytics` |
 | `analytics.py` | 统计聚合（不依赖 HTTP） | `/analytics` 的全部数字 |
@@ -258,7 +258,7 @@ am-workflow/
 | `tags.py` | 提示末尾的「调用类型」标记（供 Mock 供应商路由） | 无页面 |
 | `run_spec.py` | 导出 RunSpec（图 + 参数 + 预算） | 无页面，`tools/run_spec_dump.py` 用 |
 | `harness_adapter.py` / `harness_bridge.py` | `NodeContext` ↔ 契约 `NodeInvocation`/`NodeResult` 映射，按 run 选内核 | 无页面；决定这条 run 跑 legacy 还是 langgraph |
-| `agent_engine.py` | agent 执行引擎的选路（P1-5 第 4 步）：`AGENT_ENGINE=external`（缺省）把节点 prompt 打包成 `TaskSpec` 交给 `HARNESS_PROVIDER`（缺省 `pi`），把 `HarnessResult` 投影成 `content/steps/stopped_by`；`AGENT_ENGINE=local` 走本仓工具循环，仅作回滚 | 无页面；`runners.run_agent` 绑的就是它，`AGENT_ENGINE` 决定 agent 节点在哪跑 |
+| `agent_engine.py` | agent 执行引擎的选路（P1-5 第 4 步）：把节点 prompt 打包成 `TaskSpec` 交给 `HARNESS_PROVIDER`（缺省 `pi`），把 `HarnessResult` 投影成 `content/steps/stopped_by`；本仓工具循环已随 P3-2b 删除，`AGENT_ENGINE` 只剩 `external` 一个合法值 | 无页面；`runners.run_agent` 绑的就是它，`AGENT_ENGINE` 决定 agent 节点在哪跑 |
 
 **交付、验收与运行快照（v1 补强新增）**
 
@@ -332,7 +332,7 @@ am-workflow/
 | `budget.py` | 给 `ContextBudget` 与分区比例（system 5% / memory 10% / artifact 25% / history 30%） | 长节点不超预算 |
 | `health.py` | 按 `base_url` 记 120s 冷却 | 供应商挂掉后自动降级到下一个 |
 | `providers/` | 统一 `ProtocolAdapter` + `openai_chat` / `anthropic_messages` / `gemini_generate` 三适配器 + presets | 「协议」下拉与预设一键填 |
-| 能力降级 | `cap_tools=false` 时 `agent_loop` 转 `_run_json_protocol`（无工具、JSON 协议）；`cap_json=false` 关 json_mode；死地址排到候选末尾 | `/providers` 的模型能力勾选直接决定节点怎么跑 |
+| 能力降级 | `cap_tools=false` 的模型只用于单步对话（`chat.complete`）；`cap_json=false` 关 json_mode；死地址排到候选末尾 | `/providers` 的模型能力勾选直接决定节点怎么跑 |
 
 ### 2.9 `backend/app/toolkit/`（Agent 工具集）
 

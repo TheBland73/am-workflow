@@ -543,7 +543,7 @@ am-workflow/
 │   │   │   ├── team.py              团队配置：实例化策略、异构体检、运行期落地
 │   │   │   ├── events.py            run 主体事件落盘（seq 缓存 + 摘要块）
 │   │   │   ├── stream.py            统一事件流（信封 / 游标 / 回放 / 扇出）
-│   │   │   ├── agent_loop.py        模型 ↔ 工具循环、JSON 协议降级
+│   │   │   ├── chat.py              单步模型调用：流式、用量、落会话
 │   │   │   ├── context.py           提示词装配、平台规则、输出约束
 │   │   │   └── validate.py          工件结构校验（证据判定的第一道闸）
 │   │   ├── models/                  类型、加密、预算估算、Provider 适配器与模型池

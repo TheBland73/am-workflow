@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from app.artifacts.store import (
     latest_artifact,
 )
-from app.engine.agent_loop import AgentExceededError
+from app.engine.chat import AgentExceededError
 from app.engine.usage import BudgetExceededError
 from app.llm.types import ProviderError
 from app.memory.store import record_lesson

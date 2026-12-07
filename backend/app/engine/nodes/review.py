@@ -10,7 +10,7 @@ from app.artifacts.store import (
 )
 from app.db.base import session_scope
 from app.db.models import Node, Task
-from app.engine.agent_loop import _extract_json
+from app.engine.json_text import extract_json as _extract_json
 from app.engine.doc_read import role_of
 from app.engine.doc_read import task_rows as doc_task_rows
 from app.llm.pool import pool

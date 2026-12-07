@@ -108,7 +108,7 @@ docs/install.md（缺失或内容为空）；可执行入口（…）
 
 **【改动】**
 - `backend/app/engine/params.py:41-55`：`MIN_OUTPUT_TOKENS=256`、`FALLBACK_OUTPUT_TOKENS=4096`、`DEFAULT_OUTPUT_TOKENS{deepseek-chat: 32768, deepseek-reasoner: 32768}`、`LEGACY_OUTPUT_TOKENS={4096, 8192}`（老值自动抬到默认）、`output_ceiling` / `_output_spec` / `output_token_limit` / `output_cap_for`。
-- `backend/app/engine/agent_loop.py:14,138,163,168,277,293`：`output_cap, cap_error = output_cap_for(model)`；`ContextBudget(model.context_window, output_cap)`；`max_tokens=max(output_cap, budget.max_output)`；`_run_json_protocol(..., output_cap)` —— 删除写死的 `min(4096, …)`。
+- 当时的 `engine/agent_loop.py`（P3-2b 已删）：`output_cap, cap_error = output_cap_for(model)`；`ContextBudget(model.context_window, output_cap)`；`max_tokens=max(output_cap, budget.max_output)`；`_run_json_protocol(..., output_cap)` —— 删除写死的 `min(4096, …)`。
 - `backend/app/meeting/protocols/review/constants.py:71` `REVISE_FILL_ROUNDS = 2` + `REVISE_SECTION_INSTRUCTION` / `REVISE_ROUND_INSTRUCTION`。
 - `backend/app/meeting/protocols/review/__init__.py:168` `_fill_segments`（按 `PROPOSAL_SECTIONS` 逐节补齐）、`:181` `_missing_suffix`（文案 `方案修订后仍缺章节：`）、`:187` `_record_revise_usage`（finally 写回 `tokens_out`/`finish_reason`）、`:454` 分轮补齐循环。
 - DB：`backend/app/db/models/runs.py:88` `NodeAttempt.finish_reason` VARCHAR(40)；`backend/app/db/base.py` 里当时的 `ALTER TABLE node_attempts ADD COLUMN finish_reason`（该补列逻辑已在 P1-4 删除）。

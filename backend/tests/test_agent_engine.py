@@ -1,11 +1,10 @@
-"""agent 执行引擎的两种选路（P1-5 第 4 步）。
+"""agent 执行引擎（P1-5 第 4 步 / P3-2b 收口）。
 
-钉住四件事，避免「换人」变成「偷偷两条路都在跑」：
+钉住三件事：
 
-1. 缺省仍是 ``local``（翻默认与迁测试必须同一个提交）；
-2. 引擎名非法就报错，不回落；
-3. ``external`` 真的走外部 provider：``HarnessResult`` 被投影成 ``content/steps/stopped_by``；
-4. ``runners.run_agent`` 绑的是本模块——用例补丁打在这个包属性上，换绑不能让它失效。
+1. 引擎名只有一个合法值 ``external``；``local`` 已经被删，写它报错不回落；
+2. ``external`` 真的走外部 provider：``HarnessResult`` 被投影成 ``content/steps/stopped_by``；
+3. ``runners.run_agent`` 绑的是本模块——用例补丁打在这个包属性上，换绑不能让它失效。
 """
 
 from __future__ import annotations
@@ -79,22 +78,15 @@ def test_external_failure_keeps_reason(tmp_path, monkeypatch: pytest.MonkeyPatch
     assert result.stopped_by == "failed"
 
 
-def test_local_engine_still_calls_local_loop(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """显式 `AGENT_ENGINE=local` 仍走本仓循环——回滚开关必须真的可用。"""
+def test_local_engine_is_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``AGENT_ENGINE=local`` 已经不认了：工具循环删掉，回滚开关随之消失。
+
+    留着它当"能跑但少人知道"的第二条路，等于把红线 5 的违例重新请回来。
+    """
     monkeypatch.setenv(agent_engine.AGENT_ENGINE_ENV, "local")
-    seen: dict[str, object] = {}
-
-    async def fake_local(**kwargs: object) -> str:
-        seen.update(kwargs)
-        return "local-result"
-
-    monkeypatch.setattr(agent_engine, "_run_local", fake_local)
-    result = asyncio.run(agent_engine.run_agent(**_call(Toolbox(tmp_path))))
-
-    assert result == "local-result"
-    assert seen["run_id"] == "run-1"
+    with pytest.raises(agent_engine.AgentEngineError) as caught:
+        agent_engine.engine_name()
+    assert "external" in str(caught.value)
 
 
 def test_runners_binding_points_at_engine(monkeypatch: pytest.MonkeyPatch) -> None:

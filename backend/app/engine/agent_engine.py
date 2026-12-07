@@ -3,13 +3,13 @@
 **定位**（`AGENTS.md` 红线 5、`docs/adr/0006-harness-换人.md`）：执行内核是 langgraph，agent
 「怎么干活」不由本仓自研。这里只做一件事——把节点写好的 prompt 交给谁去跑：
 
-- ``external``：打包成 ``am_contracts.TaskSpec`` 交给外部 CLI（``HARNESS_PROVIDER``，缺省 ``pi``），
-  改动靠执行前后快照比对；本模块不看它的输出格式，只取 ``ok/changed_files/summary/reason``。
-- ``local``：本仓 ``app.engine.agent_loop`` 的工具循环（P1-5 收口期内仍可用，**显式开关**才选得到）。
+节点执行**只有一条路**：打包成 ``am_contracts.TaskSpec`` 交给外部 agent
+（``HARNESS_PROVIDER``，缺省 ``pi``），改动靠执行前后快照比对；本模块不看它的输出格式，
+只取 ``ok/changed_files/summary/reason``。
 
-缺省是 ``external``（见 ``DEFAULT_ENGINE``）；``local`` 只剩显式 ``AGENT_ENGINE=local`` 的回滚开关，
-P3-2 要把 ``agent_loop`` 的工具循环一起删掉。删它之前必须先把依赖本地循环假件的用例迁到 mock
-provider（作业书 P1-5 第 4 步的 4b）：反过来做，等于让验收门替一个没跑过的路径盖章。
+P3-2b 之前这里还有第二条路——本仓 ``agent_loop`` 的工具循环，靠 ``AGENT_ENGINE=local`` 显式
+选中。那条路是红线 5 的违例（agent 循环长在 harness 里），已随 P3-2b 删除：
+``AGENT_ENGINE`` 只剩一个合法值，写别的直接报错，不回落。
 
 调用方不必知道当前是哪种引擎：``app.engine.nodes`` 把 ``run_agent`` 绑到本模块的 ``run_agent``，
 返回对象保持 ``content / steps / stopped_by / usage`` 四个属性，两种引擎一致。
@@ -24,7 +24,6 @@ from typing import Any
 
 from am_contracts.harness import HarnessResult, TaskSpec
 from am_harness.providers import get_provider, provider_name
-from app.engine.agent_loop import run_agent as _run_local
 from app.engine.chat import AgentResult, complete
 
 __all__ = [
@@ -40,7 +39,7 @@ __all__ = [
 
 AGENT_ENGINE_ENV = "AGENT_ENGINE"
 DEFAULT_ENGINE = "external"
-ENGINES = ("external", "local")
+ENGINES = ("external",)
 
 # 外部引擎一次节点尝试的默认超时；节点自己声明超时就以节点为准（P1-5 之后由 config 覆盖）。
 _DEFAULT_TIMEOUT_S = 900.0
@@ -149,25 +148,12 @@ async def run_agent(
     max_steps: int = 12,
     temperature: float = 0.4,
     quiet: bool = False,
-) -> AgentResult | ExternalAgentResult:
-    """与 ``agent_loop.run_agent`` 同签名，按 ``AGENT_ENGINE`` 选引擎。
+) -> ExternalAgentResult:
+    """一次节点尝试：交给外部 agent，返回统一的四属性结果。
 
-    签名固定成关键字参数：``runners`` 下的调用点与用例补丁都依赖这些名字，
-    加参数要同时改三种引擎的实现，不该悄悄透传。
+    签名保留 ``model`` / ``max_steps`` / ``temperature`` / ``quiet``：它们归本地循环所有，
+    外部 agent 不读，但调用点与用例补丁都按这些名字写，删掉只会让改动扩散。
     """
-    if engine_name() == "local":
-        return await _run_local(
-            run_id=run_id,
-            node_id=node_id,
-            attempt_id=attempt_id,
-            model=model,
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            toolbox=toolbox,
-            max_steps=max_steps,
-            temperature=temperature,
-            quiet=quiet,
-        )
     return await _run_external(
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox
     )

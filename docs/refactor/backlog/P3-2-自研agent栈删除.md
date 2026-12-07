@@ -97,3 +97,27 @@ docstack 在 §6 提的两个决策点，按下面执行；这两条同时是 P3
 - 验证：`pytest tests/test_e2e_front_half.py tests/test_harness_kernel_entry.py` → 10 passed；
   `pytest -k "agent_engine or context_hook or budget or meeting"` → 67 passed。
 
+## 已落地（P3-2b 第三刀，2026-12-07）：删掉工具循环
+
+前置两刀把「问答」与「节点执行」都从 `agent_loop` 上摘下来之后，这个文件不再有生产调用方，
+本刀删掉它本身：
+
+- `backend/app/engine/agent_loop.py` 删除（268 行）；`ENGINES = ("external",)`，
+  `AGENT_ENGINE=local` 现在是**非法值**，`engine_name()` 抛 `AgentEngineError`，不回落。
+- `agent_engine.run_agent` 只剩外部一条路；`_run_local` 与其 import 一并消失。
+- 节点侧两个 import 改到新家：`nodes/base.py` 的 `AgentExceededError` → `app.engine.chat`，
+  `nodes/review.py` 的 `_extract_json` → `app.engine.json_text.extract_json`。
+- 用例迁移：`tests/test_context_hook.py`（十七例里十三例在测循环内部的压缩钩子/日志/冷却）、
+  `tests/test_agent_budget_guard.py`（五例全在测循环的步数提醒）整文件删除——被测符号消失；
+  `tests/test_agent_engine.py` 的「local 仍走本仓循环」改成「local 已经不认」；
+  新增 `tests/test_chat.py` 四例钉住留下来的那层（模型输出上限、token 附加字段、拒绝 toolbox、
+  预算耗尽仍抛 `BudgetExceeded`）。
+- `specs/test-baseline.txt` 随之下调（用例数变化见文件本身）。
+- 文档：`docs/architecture/02`（预算扣减点改指 `chat.py:112`、失败分类表 `AgentExceededError` 改指 `chat`）、
+  `README.md` 目录树、`ProjMap.md` 三行、`docs/guides/02` 的打桩点、`docs/changes-p0.md` 的历史行。
+
+**代价（必须写下来）**：随循环一起消失的还有三样原本长在循环里的能力——会话压缩钩子
+（`conversation.compact` 在节点执行里的应用）、只读步数提醒、循环内 token 事件。它们不再有
+生产调用方：外部 CLI 自己管上下文，这些提醒也只对自研循环有意义。`conversation/*` 仍被会议
+与 `engine/params.py` 使用，所以整包不删（P3-2c 只删其中随会议降级失效的部分）。
+
