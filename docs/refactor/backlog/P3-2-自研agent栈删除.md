@@ -121,3 +121,17 @@ docstack 在 §6 提的两个决策点，按下面执行；这两条同时是 P3
 生产调用方：外部 CLI 自己管上下文，这些提醒也只对自研循环有意义。`conversation/*` 仍被会议
 与 `engine/params.py` 使用，所以整包不删（P3-2c 只删其中随会议降级失效的部分）。
 
+## 现场勘测（2026-12-07）：P3-2c 现在没有可删的孤儿
+
+第三刀删掉循环之后，我把 `conversation/`（574 行：`builder`/`compact`/`policy`/`store`/
+`telemetry`）与 `memory/`（97 行）里每个公开符号都数了一遍引用（定义处之外）：
+
+- 零引用的：0 个；
+- 只有一次引用的：`compact.MAX_SUMMARY_CALLS`、`store.get_or_create_conversation`、
+  `store.append_message`、`memory.store.add_memory` —— 都是"测试 + 一处实现"的正常形态。
+
+也就是说 **P3-2c 没有"顺手删死代码"这条路**：剩下的删除全部取决于别的阶段——
+`conversation.builder` 被会议渲染与三种协议使用（要等会议再降一层），
+`conversation.policy` 被 `engine/params.py` 与 `api/runs/config.py` 使用（要等 `db/**` 解禁），
+`memory.store` 被 dev / docs_agent / base 三个节点与 `api/memories.py` 使用。
+按 backlog §4 的顺序卡在下游，不是"没做"，是"做了会先打红别的门"。
