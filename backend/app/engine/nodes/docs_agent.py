@@ -32,6 +32,7 @@ from .common import (
     _artifact_body,
     _input_artifacts,
 )
+from . import delivery as delivery_facts
 from .runtime import run_agent
 
 
@@ -104,6 +105,9 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
         evidence = _latest_verify_evidence(ctx.run_id)
         if evidence:
             artifacts.append(("verify_result", evidence))
+        # 交付事实（分支/HEAD/提交/构建/产物）由系统采集，模型只能引用不能编
+        delivery_section, _facts = await delivery_facts.collect(ctx)
+        artifacts.append(("delivery_facts", delivery_section))
 
     previous = _artifact_body(ctx.run_id, kind) if (ctx.config or {}).get("append") else ""
     # 任务工件的模块覆盖校验要对照设计正文：从输入工件里取，拿不到就按老行为跳过
@@ -179,6 +183,9 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
                         "请调大模型的最大输出后重试这一步")[:300]})
     if previous:
         body = previous.rstrip() + "\n\n---\n\n" + body
+    if kind == "changelog":
+        # 事实段追加在模型正文之后：模型漏写也不会丢，写错也盖不掉
+        body = body.rstrip() + "\n\n" + delivery_section
     issues = validate_artifact(kind, body, design_text)
     if issues:
         raise NodeFailureError("工件校验未通过：" + "；".join(issues))

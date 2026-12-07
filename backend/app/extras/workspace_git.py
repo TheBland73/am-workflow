@@ -123,6 +123,54 @@ def commit_node(workspace: Path, *, node_key: str, attempt_no: int) -> str:
     return _commit(ws, f"node:{node_key} attempt:{int(attempt_no)}")
 
 
+# ---------------- 只读查询（交付证据用） ----------------
+#
+# 交付节点要把「这次到底交付了什么」写成可核对的事实，而不是让模型编一段话。
+# 下面四个函数只读、不写仓库，也不抛「没有仓库」之外的异常：调用方自己决定缺信息时
+# 怎么退化（交付节点会把它写成「未 git 化」而不是失败）。
+
+
+def head_sha(workspace: Path) -> str:
+    """当前 HEAD 的完整 sha；没有提交返回空串。"""
+    ws = Path(workspace)
+    if not _is_repo(ws) or not _has_head(ws):
+        return ""
+    return _head(ws)
+
+
+def current_branch(workspace: Path) -> str:
+    """当前分支名；游离 HEAD 返回空串。"""
+    ws = Path(workspace)
+    if not _is_repo(ws) or not _has_head(ws):
+        return ""
+    return _git(["branch", "--show-current"], ws).stdout.strip()
+
+
+def is_dirty(workspace: Path) -> bool:
+    """工作区是否有未提交改动（含未跟踪文件）。"""
+    ws = Path(workspace)
+    if not _is_repo(ws):
+        return False
+    return bool(_git(["status", "--porcelain"], ws).stdout.strip())
+
+
+def recent_commits(workspace: Path, limit: int = 20) -> list[dict[str, str]]:
+    """最近 ``limit`` 条提交，形如 ``[{"sha": 短 sha, "subject": 提交标题}]``。"""
+    ws = Path(workspace)
+    if not _is_repo(ws) or not _has_head(ws):
+        return []
+    proc = _git(
+        ["log", f"-{max(1, int(limit))}", "--pretty=format:%h%x1f%s"],
+        ws, ok=(0, 128),
+    )
+    commits: list[dict[str, str]] = []
+    for line in proc.stdout.splitlines():
+        sha, _, subject = line.partition("\x1f")
+        if sha.strip():
+            commits.append({"sha": sha.strip(), "subject": subject.strip()})
+    return commits
+
+
 def branch_for_run(run_id: str) -> str:
     """一条运行的工作分支名。"""
     run_id = str(run_id or "").strip()
