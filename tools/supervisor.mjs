@@ -221,6 +221,15 @@ if (fs.existsSync(WATCH)) {
     const name = String(file);
     if (!name.endsWith(".py")) return;
     if (name.includes("__pycache__") || name.includes(".tmp")) return;
+    // Windows 的 recursive watch 会报出根本没动过的路径（历史日志里就有 views.py / crud.py
+    // 这种 mtime 停在几小时前的「改动」）。重起会打断正在跑的 run —— 恢复流程要么作废旧
+    // attempt、要么等一个心跳窗口，代价都是分钟级。这里用 mtime 复核，只有真的刚改过才算。
+    try {
+      const ageMs = Date.now() - fs.statSync(path.join(WATCH, name)).mtimeMs;
+      if (ageMs > 30000) return;
+    } catch {
+      // 文件被删或改名：当成真改动，走重起
+    }
     // 日志里只记相对路径，改动来自哪一目了然
     const shown = path.relative(WATCH, path.join(WATCH, name)) || name;
     clearTimeout(timer);

@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { installPageLifecycle } from "./api/client/lifecycle";
 import RunsPage from "./pages/RunsPage";
 import RunPage from "./pages/RunPage";
 import RunRedirect from "./pages/RunRedirect";
@@ -45,5 +47,7 @@ function page(path: string) {
 export default function App() {
   const { pathname } = useLocation();
   const path = pathname.replace(/\/+$/, "") || "/";
+  // 页面开着就向网关报活；关页/刷新时发 bye，网关据此在宽限期后自动停服
+  useEffect(() => installPageLifecycle(), []);
   return <CrumbProvider>{page(path)}</CrumbProvider>;
 }
