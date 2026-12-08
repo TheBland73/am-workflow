@@ -16,7 +16,7 @@ from app.db.models import (
 )
 from app.engine.gates import gate_payload
 
-from .common import (
+from .meeting_defaults import (
     _iso,
 )
 

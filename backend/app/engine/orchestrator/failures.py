@@ -50,7 +50,7 @@ def _revert_tasks(run_id: str, task_uids: list[str], status: str = "pending") ->
 
     要不要动手由文档说了算（``_doc_first_status``）：只比 ``Task.status`` 时，「文档说 done、
     库说 pending」会被当成「已经回退过」而漏改，评审报告接着按 done 读。
-    写序先库后文档（同 ``runners.common._mark_task``）：回退动作不能被文档写失败挡住，
+    写序先库后文档（同 ``runners.task_io._mark_task``）：回退动作不能被文档写失败挡住，
     文档写回是尽力而为的投影，失败只 warning。
     """
     current = _doc_first_status(run_id)
@@ -62,7 +62,7 @@ def _revert_tasks(run_id: str, task_uids: list[str], status: str = "pending") ->
             row = s.query(Task).filter(Task.run_id == run_id, Task.task_uid == uid).one_or_none()
             if row is not None:
                 row.status = status
-    from app.engine.runners.common import _write_status_back
+    from app.engine.runners.task_io import _write_status_back
 
     for uid in changed:
         _write_status_back(run_id, uid, status)

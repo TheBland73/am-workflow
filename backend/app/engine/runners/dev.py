@@ -15,13 +15,13 @@ from .base import (
     NodeContext,
     NodeFailureError,
 )
-from .common import (
+from .runtime import run_agent
+from .task_io import (
     _agent_template,
     _artifact_body,
     _mark_task,
     _task_row,
 )
-from .runtime import run_agent
 
 ROLE_INTENT: dict[str, str] = {
     "test": "本任务偏测试：补齐 test_*.py 用例与回归覆盖，不要把业务实现塞进测试文件。",

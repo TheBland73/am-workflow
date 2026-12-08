@@ -27,7 +27,7 @@ from app.db.models import Run, Task, Workflow
 from app.engine.doc_read import read_task_doc, task_rows
 from app.engine.doc_store import AddTask, DocPatchError, SetStatus, parse_tasks
 from app.engine.doc_store_file import DocStoreError, FileDocStore
-from app.engine.runners import common
+from app.engine.runners import task_io
 from app.main import app
 
 DOC = (
@@ -196,7 +196,7 @@ def test_mark_task_writes_running_back_into_the_document(ready, caplog):
     write_artifact(run_id, "task", DOC, created_by="docs_agent")
 
     with caplog.at_level(logging.WARNING, logger="am-workflow.docstore"):
-        common._mark_task(run_id, "T1", "running")
+        task_io._mark_task(run_id, "T1", "running")
 
     assert _status_of(run_id, "T1") == "running", "库照旧更新"
     assert _doc_uid_status(run_id) == "running", "文档也要看到执行态"
@@ -211,7 +211,7 @@ def test_mark_task_keeps_the_table_when_the_document_is_missing(ready, caplog):
     ready(run_id)
 
     with caplog.at_level(logging.WARNING, logger="am-workflow.docstore"):
-        common._mark_task(run_id, "T1", "done")
+        task_io._mark_task(run_id, "T1", "done")
 
     assert _status_of(run_id, "T1") == "done"
     assert read_task_doc(run_id).exists is False
@@ -225,7 +225,7 @@ def test_mark_task_skips_a_task_the_document_does_not_carry(ready, caplog):
     before = FileDocStore().read(run_id)
 
     with caplog.at_level(logging.WARNING, logger="am-workflow.docstore"):
-        common._mark_task(run_id, "T2", "done")
+        task_io._mark_task(run_id, "T2", "done")
 
     assert _status_of(run_id, "T2") == "done"
     assert FileDocStore().read(run_id) == before, "找不到行时文档一个字节都不许动"
@@ -238,17 +238,17 @@ def test_mark_task_does_not_corrupt_the_document_on_a_stale_hash(ready, caplog, 
     write_artifact(run_id, "task", DOC, created_by="docs_agent")
     before = FileDocStore().read(run_id)
 
-    real_read = common.read_task_doc
+    real_read = task_io.read_task_doc
     attempts: list[str] = []
 
     def _stale(run_id: str):
         attempts.append(run_id)
         return replace(real_read(run_id), content_hash="stale-hash")
 
-    monkeypatch.setattr(common, "read_task_doc", _stale)
+    monkeypatch.setattr(task_io, "read_task_doc", _stale)
 
     with caplog.at_level(logging.WARNING, logger="am-workflow.docstore"):
-        common._mark_task(run_id, "T1", "running")
+        task_io._mark_task(run_id, "T1", "running")
 
     assert _status_of(run_id, "T1") == "running"
     assert FileDocStore().read(run_id) == before, "乐观锁冲突绝不许写出半份文档"
@@ -265,10 +265,10 @@ def test_mark_task_survives_a_store_error(ready, caplog, monkeypatch):
         def patch(self, *args, **kwargs):
             raise DocStoreError("磁盘写失败")
 
-    monkeypatch.setattr(common, "FileDocStore", _BrokenStore)
+    monkeypatch.setattr(task_io, "FileDocStore", _BrokenStore)
 
     with caplog.at_level(logging.WARNING, logger="am-workflow.docstore"):
-        common._mark_task(run_id, "T1", "done")
+        task_io._mark_task(run_id, "T1", "done")
 
     assert _status_of(run_id, "T1") == "done"
     assert any("状态写回失败" in record.getMessage() for record in caplog.records)

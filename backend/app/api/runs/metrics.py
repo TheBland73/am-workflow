@@ -20,11 +20,11 @@ from app.db.models import (
     Run,
 )
 
-from .common import (
-    router,
-)
 from .review import (
     _front_review_reports,
+)
+from .run_payload import (
+    router,
 )
 
 

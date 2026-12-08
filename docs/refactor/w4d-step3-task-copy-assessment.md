@@ -45,7 +45,7 @@
 
 | 站点 | 做什么 | 症状 |
 | --- | --- | --- |
-| `backend/app/engine/runners/common.py:61-69` | `_mark_task` 把任务置 done/failed | dev 跑完了任务还是"未完成" |
+| `backend/app/engine/runners/task_io.py:74-82` | `_mark_task` 把任务置 done/failed | dev 跑完了任务还是"未完成" |
 | `backend/app/engine/node_actions.py:95-106` | `_sync_task_status` 把节点状态同步进任务 | 跳过/重跑后任务状态不再跟着变 |
 | `backend/app/engine/orchestrator/failures.py:237-245` | 评审驳回，目标任务回 `pending` | 返工后任务仍显示 done |
 | `backend/app/engine/orchestrator/failures.py:461-469` | 人工回退，目标任务回 `pending` | 同上，人工干预失效 |
@@ -62,7 +62,7 @@
 | `backend/app/engine/runners/taskgraph.py:80-91` | `expand` 的执行图来源就是 Task 行 | 直接 `NodeFailureError("没有可展开的任务")`，**整条执行链断在这里** |
 | `backend/app/engine/runners/taskgraph.py:43-53` | `parse` 的差异比对（删/改判定） | 每次解析都当全新任务重建 |
 | `backend/app/engine/runners/review.py:50-64` | 评审 prompt 的任务清单与验收项 | 评审收到"（没有任务）"，等于盲评 |
-| `backend/app/engine/runners/common.py:44-58` | `_task_row` 读自己任务的验收项与角色 | dev 节点拿不到验收标准 |
+| `backend/app/engine/runners/task_io.py:53-70` | `_task_row` 读自己任务的验收项与角色 | dev 节点拿不到验收标准 |
 | `backend/app/engine/orchestrator/failures.py:263-290` | `_nodes_for_targets` 用 `Task.node_key` 把任务 uid 映射到节点 | 只能退回 `dev_<uid>` 猜，配了自定义 `node_key` 就找不到 |
 | `backend/app/engine/roles/support.py:185-188` | `task_rows`（角色层看板） | 角色看不到自己挂了哪些任务 |
 | `backend/app/engine/roles/mounts.py:41` | 用 `support.task_rows` 过滤 `node_key` | 误报 `mount_forbidden` 之类的挂载问题 |

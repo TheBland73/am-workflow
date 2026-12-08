@@ -14,7 +14,7 @@ from app.engine.materials import check_materials, free_material_name
 from app.engine.params import validate_run_config
 from app.engine.templates import workflow_definition
 
-from .common import (
+from .meeting_defaults import (
     DEFAULT_CHECKPOINTS,
     GROUP_TEMPLATE_KEY,
     router,

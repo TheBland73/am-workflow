@@ -18,13 +18,13 @@ from .base import (
     NodeContext,
     NodeFailureError,
 )
-from .common import (
+from .delivery import publish_if_configured
+from .runtime import run_agent
+from .task_io import (
     _agent_template,
     _artifact_body,
     _input_artifacts,
 )
-from .delivery import publish_if_configured
-from .runtime import run_agent
 
 
 async def _run_doc_agent(ctx: NodeContext) -> dict:

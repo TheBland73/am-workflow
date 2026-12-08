@@ -14,7 +14,7 @@ from app.db.models import (
 from app.engine import plan_nodes
 from app.engine.roles import catalog as role_catalog
 
-from .common import (
+from .model_resolve import (
     family_defaults,
     family_for,
     model_index,

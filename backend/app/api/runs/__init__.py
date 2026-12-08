@@ -20,7 +20,8 @@ from app.db.models import Run
 from app.engine import run_create as run_create_engine
 from app.engine.materials import save_material
 
-from .common import (
+from .config import _roster_errors
+from .run_payload import (
     EDITABLE_RUN_STATUSES,
     _iso,
     _merge_run_config,
@@ -28,7 +29,6 @@ from .common import (
     _run_or_404,
     router,
 )
-from .config import _roster_errors
 
 
 @router.post("/runs", status_code=201)

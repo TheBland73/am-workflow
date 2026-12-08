@@ -21,7 +21,7 @@ from app.engine.events import load_events
 from app.engine.materials import list_materials
 from app.meeting import store
 
-from .common import (
+from .meeting_defaults import (
     EVENT_LIMIT,
     LIST_TEMPLATE_KEYS,
     _iso,

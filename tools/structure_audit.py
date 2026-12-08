@@ -49,10 +49,6 @@ LEGACY_ALLOWED = {
 # 已跟踪但尚未改名的违规模块：显式列出，报 WARN 而不是 FAIL，保证门禁在改名批次
 # 落地前仍然可合并。S3/S4 每改一个就删一行；这张表只许缩短，不许新增。
 PENDING_RENAMES = frozenset({
-    "backend/app/api/analytics/common.py",
-    "backend/app/api/group_meetings/common.py",
-    "backend/app/api/plans/common.py",
-    "backend/app/api/runs/common.py",
     "backend/app/db/models/_helpers.py",
     "backend/app/engine/node_types/catalog/common.py",
     "backend/app/engine/node_types/catalog/helpers.py",
@@ -60,8 +56,6 @@ PENDING_RENAMES = frozenset({
     "backend/app/engine/roles/handlers/generic/common.py",
     "backend/app/engine/roles/handlers/reviews/common.py",
     "backend/app/engine/roles/handlers/state/common.py",
-    "backend/app/engine/runners/common.py",
-    "backend/app/engine/team/common.py",
 })
 
 

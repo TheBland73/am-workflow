@@ -10,7 +10,7 @@
   commit      提交成运行
   graph       手工边与图编译
 
-`router` 只在 common 里创建一次，各子模块 `from .common import router` 后注册端点；
+`router` 只在 plan_payload 里创建一次，各子模块 `from .plan_payload import router` 后注册端点；
 下面的子模块 import 顺序就是端点的注册顺序。
 """
 
@@ -27,11 +27,11 @@ from . import graph as graph
 from . import snapshots as snapshots
 from . import structure as structure
 from . import views as views
-from .common import (
+from .plan_lookup import _load_plan
+from .plan_payload import (
     EFFORT_POINTS,
     _error,
     _iso,
-    _load_plan,
     _plan_dict,
     _section_index,
     _snapshot_dict,

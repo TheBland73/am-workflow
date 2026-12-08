@@ -29,7 +29,7 @@ from app.db.models import (
 )
 from app.engine.orchestrator import orchestrator
 
-from .common import (
+from .meeting_defaults import (
     router,
 )
 

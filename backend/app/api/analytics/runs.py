@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from app.db.base import session_scope
 from app.engine.analytics import RUN_STATUSES, failed_runs_view, recent_runs_view
 
-from .common import DEFAULT_LIMIT, _limit, _window, router
+from .query_window import DEFAULT_LIMIT, _limit, _window, router
 
 
 @router.get("/analytics/recent-runs")

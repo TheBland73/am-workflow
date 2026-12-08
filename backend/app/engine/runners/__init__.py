@@ -5,7 +5,7 @@
 `backend/tests/test_dispatch.py:129/144/145` 也把补丁打在包属性上）：
 
 - ``base.py``        ``NodeContext``/``NodeFailureError``/失败分类/教训/产物查询；
-- ``common.py``      模板、产物正文、输入产物、任务行读写；
+- ``task_io.py``     模板、产物正文、输入产物、任务行读写；
 - ``dispatch.py``    ``execute_node`` 转给 ``node_types.dispatch``；
 - ``docs_agent.py``  文档类 Agent；
 - ``dev.py``         开发类 Agent 与 ``ROLE_INTENT``；
@@ -28,13 +28,6 @@ from .base import (
     latest_artifact_info,
     lesson_for,
 )
-from .common import (
-    _agent_template,
-    _artifact_body,
-    _input_artifacts,
-    _mark_task,
-    _task_row,
-)
 from .dev import (
     _COMMAND_MISSING_MARKERS,
     _NO_TESTS_MARKERS,
@@ -45,6 +38,13 @@ from .dev import (
 from .dispatch import execute_node
 from .docs_agent import _run_doc_agent
 from .review import _REVIEW_SYSTEM, _run_review
+from .task_io import (
+    _agent_template,
+    _artifact_body,
+    _input_artifacts,
+    _mark_task,
+    _task_row,
+)
 from .taskgraph import _run_taskgraph, _taskgraph_expand, _taskgraph_parse
 from .verify import _SKIP_DIRS, _TEXT_SUFFIXES, _run_verify, _workspace_digest
 

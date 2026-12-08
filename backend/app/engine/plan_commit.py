@@ -76,7 +76,7 @@ class CommitResult:
 
 
 def _section_index(sections: list[dict], section: dict | None) -> int | None:
-    """与 ``app.api.plans.common._section_index`` 同义。
+    """与 ``app.api.plans.plan_payload._section_index`` 同义。
 
     领域层不反向依赖 API 层，故在这里保留一份；两处都只被各自层使用。
     """

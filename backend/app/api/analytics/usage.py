@@ -5,7 +5,7 @@ from __future__ import annotations
 from app.db.base import session_scope
 from app.engine.analytics import usage_view
 
-from .common import _window, router
+from .query_window import _window, router
 
 
 @router.get("/analytics/usage")

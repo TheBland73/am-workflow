@@ -16,7 +16,7 @@ from app.engine.templates import (
     workflow_definition,
 )
 
-from .common import (
+from .run_payload import (
     EDITABLE_RUN_STATUSES,
     _merge_run_config,
     _run_or_404,

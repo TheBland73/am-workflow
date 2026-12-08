@@ -16,7 +16,7 @@ from app.db.models import (
 from app.engine import plan_compile, task_versions
 from app.engine.planner import extract_sections
 
-from .common import (
+from .meeting_defaults import (
     router,
 )
 
