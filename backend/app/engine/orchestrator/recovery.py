@@ -2,24 +2,42 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+
+from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run
 
 from .base import _now
 from .runtime import emit
 
+log = logging.getLogger("am-workflow.recovery")
+
 
 class RecoveryMixin:
     """断点恢复：进程重启后把没跑完的 run 拉起来。"""
 
     async def recover(self) -> None:
-        """W1 必做：进程重启后恢复挂起/运行中的 run（不改变待决门）。"""
+        """W1 必做：进程重启后恢复挂起/运行中的 run（不改变待决门）。
+
+        有节点带着新鲜心跳还在跑，说明这个 run 归另一个活着的执行者所有（旧进程没退干净、
+        或者两个实例同时起来）。这时既不能作废它的 attempt，也不能再起第二个调度器：那会把
+        同一步骤并行跑两遍，两边抢着改同一批节点。接管推迟到心跳过期之后。
+        """
         with session_scope() as s:
             runs = [
                 (r.id, r.status)
                 for r in s.query(Run).filter(Run.status.in_(["created", "running", "waiting_human"])).all()
             ]
+        self._deferred = False
         for run_id, status in runs:
+            # 还在跑的：既不判死也不抢调度权，等心跳过期再说。
+            if self._has_live_attempt(run_id):
+                log.info("恢复：运行 %s 仍被其他执行者持有（在跑节点 %s），推迟接管",
+                         run_id, ",".join(self._live_node_keys(run_id)))
+                self._deferred = True
+                continue
             reset = 0
             with session_scope() as s:
                 for row in (
@@ -58,3 +76,20 @@ class RecoveryMixin:
                     request_gate(run_id, waiting.id, feedback=(waiting.config_json or {}).get("feedback"))
                 continue
             self.start(run_id)
+        if self._deferred:
+            self._schedule_recheck()
+
+    def _schedule_recheck(self) -> None:
+        """还没接手的运行先等着，心跳过期后再看一次（只保留一个待执行的复检）。"""
+        if self._recheck is not None and not self._recheck.done():
+            return
+        self._recheck = asyncio.create_task(self._recover_later())
+
+    async def _recover_later(self) -> None:
+        """等一个过期窗口再扫一遍：执行者还活着就继续等，它没了才接管。"""
+        interval = max(1.0, float(settings.attempt_stale_s)) + 1.0
+        while True:
+            await asyncio.sleep(interval)
+            await self.recover()
+            if not self._deferred:
+                return

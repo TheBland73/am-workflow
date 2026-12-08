@@ -311,7 +311,10 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
         run_id = gate.run_id
         approve_artifact: str | None = None
         now = datetime.now(UTC)
-        gate.feedback = feedback
+        # 空反馈不覆盖原失败原因：_escalation_repeated 靠它识别「同一原因反复失败」，
+        # 覆盖成空串会让防重复门熔断永远失效（现场表现为「点通过后同款门无限重生」）。
+        if feedback and feedback.strip():
+            gate.feedback = feedback
         gate.decided_by = decided_by
         gate.decided_at = now
         reset_keys: list[str] = []
@@ -339,9 +342,21 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 gate_node.status = "pending"
                 for key in ("escalation", "escalation_reason"):
                     config.pop(key, None)
+                # 人工放行＝重新给一整轮重试预算：不记基线的话，历史 attempt 仍占着
+                # max_attempts 名额，重跑一次失败就立刻又转人工——「点通过」等于没点。
+                # 延迟 import：failures 顶层 import 了本模块，模块级会绕回来。
+                from app.engine.orchestrator.failures import _attempts_used
+
+                config["retry_baseline"] = _attempts_used(gate_node.id)
+                # 记录「人刚要求再跑一次」的时刻：_escalation_repeated 以它为止损点，
+                # 本次 approve 自己不算「人已处理过、还是不行」的证据。
+                config["last_human_retry_at"] = datetime.now(UTC).isoformat(timespec="seconds")
             else:
                 gate_node.status = "done"
                 approve_artifact = config.get("artifact")
+            if feedback and feedback.strip():
+                # 失败转人工时人手写的意见就是重试的输入，不能被上面的清空吞掉
+                config = with_feedback(config, feedback, "user")
             gate_node.config_json = config
             # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
             set_run_status(s, run_id, "running")

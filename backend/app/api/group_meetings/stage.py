@@ -204,8 +204,21 @@ def _meetings_of(s, run_ids: list[str]) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {run_id: [] for run_id in run_ids}
     if not run_ids:
         return out
+    # 只取列表要用的列。整实体加载会连 state_json（单场可达上百 KB）一起读进
+    # ORDER BY 的结果集，会议一多就把 SQLite 推到落临时存储的路径上 ——
+    # 历史故障就是列表到 15 场以上时进程报 "unable to open database file"。
     rows = (
-        s.query(Meeting)
+        s.query(
+            Meeting.id,
+            Meeting.run_id,
+            Meeting.node_id,
+            Meeting.node_key,
+            Meeting.protocol,
+            Meeting.status,
+            Meeting.phase,
+            Meeting.round,
+            Meeting.created_at,
+        )
         .filter(Meeting.run_id.in_(run_ids))
         .order_by(Meeting.id.asc())
         .all()

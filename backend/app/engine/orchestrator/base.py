@@ -26,6 +26,9 @@ class BaseMixin:
         self._tasks: dict[str, asyncio.Task] = {}
         self._running: set[str] = set()
         self._wake: set[str] = set()
+        # 恢复流程的推迟接管：别的执行者心跳还新鲜时先不抢（见 RecoveryMixin）。
+        self._deferred = False
+        self._recheck: asyncio.Task | None = None
 
     def start(self, run_id: str) -> None:
         if run_id in self._running:
@@ -64,5 +67,8 @@ class BaseMixin:
         for task in list(self._tasks.values()):
             if task and not task.done():
                 task.cancel()
+        if self._recheck is not None and not self._recheck.done():
+            self._recheck.cancel()
+        self._recheck = None
         self._tasks.clear()
         self._running.clear()

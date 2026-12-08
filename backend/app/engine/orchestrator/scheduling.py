@@ -13,6 +13,7 @@ from app.db.models import Run
 from app.engine import harness_adapter, judge
 from app.engine.roles import catalog as role_catalog
 from app.engine.runners import NodeContext, classify_failure
+from app.engine.usage import BudgetExceededError
 
 from .base import TERMINAL, _now
 from .runtime import emit, execute_node, pause_poll_s
@@ -22,6 +23,7 @@ class SchedulingMixin:
     """调度循环：拓扑就绪、并发槽、超时与重试退避。"""
 
     async def _loop(self, run_id: str) -> None:
+        stall = 0
         try:
             while True:
                 run, nodes = self._load(run_id)
@@ -62,7 +64,41 @@ class SchedulingMixin:
                     elif any(n["status"] == "failed" for n in nodes):
                         await self._fail(run_id, "存在失败节点，且没有可重试路径")
                     else:
-                        await self._fail(run_id, "调度死锁：存在依赖未满足的节点")
+                        # 有节点正在跑（attempt 心跳新鲜）就没有死锁：本轮没有可启动的节点，
+                        # 只是因为上游还在跑。真机上见过「评审回流把讨论会议重开、评审自己等它
+                        # 跑完」的瞬间，按卡死判死会把一条正常运行的运行整条杀掉。
+                        live = self._live_node_keys(run_id)
+                        if live:
+                            stall = 0
+                            await asyncio.sleep(1.0)
+                            continue
+                        # 没有就绪节点、也没有在跑的节点：先自愈几轮再判死。
+                        # 真机上见过「回流把上游重置成 pending，但同一轮里下游仍等着它」的瞬间，
+                        # 粗暴判死会把一次可恢复的讨论判成失败；这里把卡住的节点名与缺的依赖写进日志，
+                        # 连撞 5 轮才认死，且退避期间会清掉过早的 retry_at。
+                        stalled = [
+                            n["node_key"] for n in nodes
+                            if n["status"] in ("pending", "ready") and not self._deps_done(n, nodes)
+                        ]
+                        stall += 1
+                        if stall <= 5:
+                            await emit(run_id, "node_log", None, {
+                                "level": "warn",
+                                "message": "本轮没有就绪节点，等待回流收敛："
+                                           + ("、".join(stalled) or "（无 pending 节点）")
+                                           + f"；第 {stall}/5 次",
+                            })
+                            for n in nodes:
+                                if n["status"] in ("pending", "ready") and self._deps_done(n, nodes):
+                                    self._update_node(n["id"], drop=["retry_at"])
+                            await asyncio.sleep(1.0)
+                            continue
+                        await self._fail(
+                            run_id,
+                            "调度停滞：存在依赖未满足的节点（"
+                            + ("、".join(stalled) or "无 pending 节点")
+                            + "）",
+                        )
                     return
 
                 self._set_run(run_id, status="running")
@@ -70,6 +106,7 @@ class SchedulingMixin:
                 batch = [n for n in ready if (n["wave"] if n["wave"] is not None else 0) == wave]
                 slots = self._slots()
                 await asyncio.gather(*(self._run_node(run_id, n, slots) for n in batch))
+                stall = 0
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # 编排器自身异常：标记失败，保留堆栈到事件
@@ -178,12 +215,23 @@ class SchedulingMixin:
             return
         except Exception as exc:
             message, fatal = classify_failure(exc)
-            await self._handle_failure(run_id, node, attempt_id, attempt_no, message, fatal)
+            await self._handle_failure(
+                run_id, node, attempt_id, attempt_no, message, fatal,
+                reason_code="budget" if isinstance(exc, BudgetExceededError) else None,
+            )
             return
         finally:
             heartbeat.cancel()
 
-        self._finish_attempt(attempt_id, result)
+        if not self._finish_attempt(attempt_id, result):
+            # 本次执行已被判死（恢复流程 / 另一个调度器接手）：结果不入账，节点状态归别人。
+            # 这里再往前走一步就会把别人写的 done / pending 改写回来。
+            await emit(run_id, "node_log", node["id"], {
+                "level": "warn",
+                "message": (f"{node['node_key']} 第 {attempt_no} 次执行的收据已被作废，"
+                            f"结果不再入账（执行权已易主）"),
+            })
+            return
         verdict = str(result.get("verdict") or "")
         if result.get("suspended"):
             # 会议在确认点挂起：门、节点与运行的状态已由会议运行器置好，这里只补一条事件。

@@ -261,15 +261,17 @@ export default function GroupPage() {
     return () => window.clearTimeout(timer);
   }, [thinking]);
 
-  /* 兜底轮询：SSE 不可用时补漏；页面切到后台就停手 */
+  /* 兜底轮询：SSE 不可用时补漏；页面切到后台就停手。
+     waiting_human 也要继续轮询：模型自动裁决、别的页面处理门都不会经过本页的点击，
+     停掉轮询会让一扇已被裁决的门永远留在界面上。 */
   useEffect(() => {
-    if (!runId || !ready || !live || halted) return undefined;
+    if (!runId || !ready || !live) return undefined;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       loadRef.current(false);
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [runId, ready, live, halted]);
+  }, [runId, ready, live]);
 
   const proposalArtifact = detail?.artifacts.find((item) => item.kind === "proposal") ?? null;
   const requirementArtifact = detail?.artifacts.find((item) => item.kind === "requirement") ?? null;

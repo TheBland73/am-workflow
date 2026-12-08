@@ -6,13 +6,36 @@ from datetime import timedelta
 
 from app.config import settings
 from app.db.base import session_scope
-from app.db.models import Meeting, Node, Run, Task
+from app.db.models import Meeting, Node, NodeAttempt, Run, Task
 from app.engine.doc_read import read_task_doc, task_rows
 from app.engine.gates import GateError
 from app.engine.runners import NodeContext, lesson_for
 
 from .base import _now
 from .runtime import emit
+
+# 进程重启 / 运行取消留下的收据不是真实执行：没有回执、也没烧 token，不该占重试预算。
+_VOID_ERROR_PREFIXES = ("进程重启", "运行被取消")
+
+
+def _attempts_used(node_id: int, baseline: int = 0) -> int:
+    """这个节点真正执行过的尝试次数（failed/done，排除重启/取消留下的空转收据）。
+
+    ``baseline`` 是人工放行时记下的起点：那之前的尝试已由人处理过，不该继续占预算。
+    """
+    with session_scope() as s:
+        rows = (
+            s.query(NodeAttempt)
+            .filter(NodeAttempt.node_id == node_id,
+                    NodeAttempt.status.in_(("failed", "done")))
+            .all()
+        )
+    used = 0
+    for row in rows:
+        if str(row.error or "").startswith(_VOID_ERROR_PREFIXES):
+            continue
+        used += 1
+    return max(0, used - max(0, baseline))
 
 
 def _doc_first_status(run_id: str) -> dict[str, str]:
@@ -82,9 +105,40 @@ class FailureMixin:
     """失败回流：驳回级联、返工、角色升级、回看。"""
 
     async def _handle_failure(self, run_id: str, node: dict, attempt_id: int,
-                              attempt_no: int, message: str, fatal: bool) -> None:
-        self._fail_attempt(attempt_id, message)
-        retry = (not fatal) and attempt_no < node["max_attempts"]
+                              attempt_no: int, message: str, fatal: bool,
+                              reason_code: str | None = None) -> None:
+        if self._attempt_taken(attempt_id):
+            # 收据已被作废：重试计数、退避、升级门都不该再按这次执行算一遍。
+            await emit(run_id, "node_log", node["id"], {
+                "level": "warn",
+                "message": (f"{node['node_key']} 第 {attempt_no} 次执行的收据已被作废，"
+                            f"失败不再入账（执行权已易主）：{message[:200]}"),
+            })
+            return
+        self._fail_attempt(attempt_id, message, reason_code=reason_code)
+        if reason_code == "budget":
+            # 预算耗尽重跑同一个节点只会再烧一遍：拿钱换不来结论，必须由人把预算调大。
+            # 不在这里开升级门——批准再跑一次是能点到的死循环。
+            reason = (f"运行 token 预算已耗尽，{node['node_key']} 无法继续：{message[:300]}"
+                      f"（把运行预算调大后重启这条运行，或换更省的模型再重跑）")
+            self._update_node(node["id"], status="failed", feedback=reason,
+                              drop=["retry_at", "feedback_kind"],
+                              extra={"escalation": True, "escalation_reason": message,
+                                     "budget_exhausted": True})
+            self._set_run(run_id, status="failed")
+            await emit(run_id, "node_failed", node["id"], {
+                "node_key": node["node_key"], "attempt": attempt_no, "error": message,
+                "will_retry": False, "fatal": True, "reason_code": "budget",
+            })
+            await emit(run_id, "node_log", node["id"], {
+                "level": "error", "message": reason[:300]})
+            await emit(run_id, "run_error", None, {"error": reason[:500]})
+            return
+        # 预算按「真实执行过的尝试」算，而不是 attempt_no：热重启/人工放行后
+        # attempt_no 会被历史收据推高，拿它比 max_attempts 会把刚重开的节点立刻又转人工。
+        baseline = int((node["config"] or {}).get("retry_baseline") or 0)
+        used = _attempts_used(node["id"], baseline)
+        retry = (not fatal) and used < node["max_attempts"]
         await emit(run_id, "node_failed", node["id"], {
             "node_key": node["node_key"], "attempt": attempt_no, "error": message,
             "will_retry": retry,
@@ -181,9 +235,23 @@ class FailureMixin:
         # 发起节点、目标节点与"已回流"标记放进同一个事务：进程级中断不会留下
         # "轮次已加、目标没重开"或"目标对同一反馈重复返工"的半截状态。
         reset: list[str] = []
+        duplicate = False
         with session_scope() as s:
+            rows = (
+                s.query(Node)
+                .filter(Node.run_id == run_id)
+                .order_by(Node.order_index.asc(), Node.id.asc())
+                .all()
+            )
+            reopen = [r for r in rows if r.node_key in targets and r.status != "running"]
+            # 同一份反馈被重复回流（并行执行器、重入的协议）：目标已经在别人手里重开，
+            # 这次不能再算一轮——否则轮次被空耗、发起节点被打回 pending 却永远等不到就绪。
+            duplicate = bool(targets) and not reopen
             initiator = s.get(Node, node["id"])
-            if initiator is not None:
+            if duplicate:
+                if initiator is not None and initiator.status == "running":
+                    initiator.status = "pending"
+            elif initiator is not None:
                 cfg = dict(initiator.config_json or {})
                 if self_feedback:
                     updated = _with_feedback(cfg, self_feedback, "reroute_self")
@@ -196,14 +264,8 @@ class FailureMixin:
                     cfg.pop("feedback_kind", None)
                 initiator.config_json = cfg
                 initiator.status = "pending"
-            rows = (
-                s.query(Node)
-                .filter(Node.run_id == run_id)
-                .order_by(Node.order_index.asc(), Node.id.asc())
-                .all()
-            )
-            for other in rows:
-                if other.node_key in targets and other.status != "running":
+            if not duplicate:
+                for other in reopen:
                     updated = _with_feedback(dict(other.config_json or {}), feedback, "reroute")
                     cfg = {**updated}
                     cfg.pop("retry_at", None)
@@ -211,17 +273,27 @@ class FailureMixin:
                     other.config_json = cfg
                     other.status = "pending"
                     reset.append(other.node_key)
-            # "已回流"的标记在目标节点确实重开之后才写（目标正在运行被跳过时不写）：
-            # 协议不再提前写，这样进程在编排器接受回流之前中断时，重入的协议会重新发起回流而不是空等返工。
-            if reset:
-                meeting = (
-                    s.query(Meeting)
-                    .filter(Meeting.node_id == node["id"])
-                    .order_by(Meeting.id.desc())
-                    .first()
-                )
-                if meeting is not None:
-                    meeting.state_json = {**(meeting.state_json or {}), "rework_pending": True}
+                # "已回流"的标记在目标节点确实重开之后才写（目标正在运行被跳过时不写）：
+                # 协议不再提前写，这样进程在编排器接受回流之前中断时，重入的协议会重新发起回流而不是空等返工。
+                if reset:
+                    meeting = (
+                        s.query(Meeting)
+                        .filter(Meeting.node_id == node["id"])
+                        .order_by(Meeting.id.desc())
+                        .first()
+                    )
+                    if meeting is not None:
+                        meeting.state_json = {**(meeting.state_json or {}), "rework_pending": True}
+        if duplicate:
+            await emit(run_id, "node_rerouted", node["id"], {
+                "from": node["node_key"], "targets": [], "round": round_no,
+                "max_rounds": max_rounds, "escalated": False, "duplicate": True})
+            await emit(run_id, "node_log", node["id"], {
+                "level": "warn",
+                "message": (f"回流目标未重置（正在运行或不存在）：{'、'.join(targets)}；"
+                            f"同一份回流已经生效，本次不重复计入轮次（round={round_no}）"),
+            })
+            return
         await emit(run_id, "node_rerouted", node["id"], {
             "from": node["node_key"], "targets": reset, "round": round_no + 1,
             "max_rounds": bump.get("max_rounds", max_rounds), "escalated": False})

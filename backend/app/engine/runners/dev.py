@@ -77,9 +77,9 @@ async def _run_dev(ctx: NodeContext) -> dict:
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox,
-        max_steps=max(1, int(template["max_steps"] or 16)),
+        max_steps=max(1, int(template["max_steps"] or 32)),
     )
-    if result.stopped_by != "finish":
+    if result.stopped_by not in ("finish", "final"):
         raise NodeFailureError("Agent 没有调用 finish 声明完成，视为未完成")
     _mark_task(ctx.run_id, task_uid, "done")
     return {"summary": result.content[:1000], "task_uid": task_uid, "steps": result.steps}

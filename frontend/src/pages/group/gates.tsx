@@ -33,6 +33,8 @@ function ArtifactGateCard({
     } catch (err) {
       setError(errorText(err));
       setPending(null);
+      // 门可能已被模型/另一个页面处理掉：刷新一次，别把过期卡片留在界面上。
+      onDone();
     }
   };
 

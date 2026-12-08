@@ -117,6 +117,8 @@ export function CheckpointCard({
       onDone();
     } catch (exc) {
       setError((exc as Error).message);
+      // 门可能已被别处处理：刷新快照，避免同一张过期卡片反复报错。
+      onDone();
     } finally {
       setBusy(false);
     }

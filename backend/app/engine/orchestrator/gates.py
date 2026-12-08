@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 
 from app.db.base import session_scope
 from app.db.models import Gate, Node, Run
@@ -12,6 +13,19 @@ from app.engine.gates import decide_gate as _decide_gate
 
 from .base import _now
 from .runtime import emit
+
+
+def _normalize_reason(text: str | None) -> str:
+    """失败原因归一：所有空白（含全角空格/换行/缩进）折成单个半角空格再比较。"""
+    return " ".join(str(text or "").split())
+
+
+def _decided_no_later_than(decided_at, since) -> bool:
+    """门是否在人要求重跑的那一刻（含同一秒）之前就已经裁决。"""
+    if since is None or decided_at is None:
+        return False
+    naive = decided_at.replace(tzinfo=None) if decided_at.tzinfo else decided_at
+    return naive.replace(microsecond=0) <= since
 
 
 class GateMixin:
@@ -102,21 +116,43 @@ class GateMixin:
         return result["action"]
 
     def _escalation_repeated(self, node_id: int, message: str) -> bool:
-        """同一节点、同一条失败原因，人工已经处理过（同意/驳回）就说明再开同款门没用。"""
-        wanted = (message or "").strip()
+        """同一节点、同一条失败原因，人**在上一次要求重跑之后**已处理过（同意/驳回）。
+
+        人工 approve 会写 ``last_human_retry_at``：该时刻（含同一秒）以前裁决的门全部
+        作废，approve 自己不算「人已经处理过、还是不行」的证据。这样 approve 之后节点
+        先拿到一整轮 max_attempts 预算，同因失败一次只够触发重试；预算再次耗尽才允许
+        再转一次人工，而不是当场判死。
+        """
+        wanted = _normalize_reason(message)
         if not wanted:
             return False
+        since = self._human_retry_since(node_id)
         with session_scope() as s:
             rows = (s.query(Gate)
-                    .filter(Gate.node_id == node_id, Gate.status != "open")
-                    .order_by(Gate.id.desc()).limit(5).all())
+                    .filter(Gate.node_id == node_id, Gate.status != "open",
+                            Gate.feedback.isnot(None))
+                    .order_by(Gate.id.desc()).limit(200).all())
             for row in rows:
-                if (row.feedback or "").strip() != wanted:
+                if _normalize_reason(row.feedback) != wanted:
+                    continue
+                if _decided_no_later_than(row.decided_at, since):
                     continue
                 action = str((row.decision_json or {}).get("action") or "")
                 if action in ("approve", "reject"):
                     return True
         return False
+
+    def _human_retry_since(self, node_id: int):
+        with session_scope() as s:
+            row = s.query(Node).filter(Node.id == node_id).first()
+            raw = str(((row.config_json if row else None) or {}).get("last_human_retry_at") or "")
+        if not raw:
+            return None
+        try:
+            stamp = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        return stamp.replace(tzinfo=None) if stamp.tzinfo else stamp
 
     async def _gate_to_human(self, run_id: str, node: dict, reason: str) -> str:
         """判不了就留给人：已有决定的不动，否则保证有一扇开着的门，原因写进 hint。"""

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from app.config import settings
@@ -87,7 +88,8 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                     system_prompt: str, user_prompt: str, toolbox: Toolbox | None,
                     max_steps: int = 12, temperature: float = 0.4, quiet: bool = False,
                     token_extra: dict | None = None,
-                    extra_messages: list[Message] | None = None) -> AgentResult:
+                    extra_messages: list[Message] | None = None,
+                    json_mode: bool = False) -> AgentResult:
     if toolbox is not None and not model.cap_tools:
         return await _run_json_protocol(
             run_id=run_id, node_id=node_id, attempt_id=attempt_id, model=model,
@@ -108,6 +110,8 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
             temperature=temperature,
             # 单次输出上限跟模型配置走：模型的输出上限与窗口 15% 取小，输入预算已为它留位
             max_tokens=budget.max_output,
+            # 结构化调用要求供应商直接产出 JSON 对象；不支持 JSON 模式的模型照常走提示词
+            json_mode=bool(json_mode and getattr(model, "cap_json", True)),
         )
         if extra_messages is None and len(messages) > 2 and step >= cooldown_until:
             # 压缩钩子：占用不到阈值时原样返回（此时不会留下任何记录）。
@@ -156,6 +160,12 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                 if after_tokens >= policy.compact_at * max(1, input_budget):
                     # 压不到触发线以下：冷却几轮再试，避免每一步都把最近的消息重新摘要一遍
                     cooldown_until = step + _COMPACT_COOLDOWN_STEPS
+        if step == max_steps:
+            # 最后一步的硬提醒：模型常在调试里耗尽步数、始终不调 finish，
+            # 导致整个节点作废。这里明确要求它收尾。
+            messages.append(Message(role="user", content=(
+                f"这是最后一步（{step}/{max_steps}）。立即调用 finish 工具给出完成总结；"
+                "不要再调用其他工具或继续调试。")))
         if not quiet:
             await emit(run_id, "node_log", node_id,
                        {"level": "info",
@@ -198,7 +208,36 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                 summary = outcome.output
                 return AgentResult(content=summary, usage=total, steps=step,
                                    stopped_by="finish")
-    raise AgentExceededError(f"超过最大步数 {max_steps}，Agent 未声明完成")
+    # 步数耗尽：不再作废整个节点，强制收尾一次（关闭工具），把已有工作作为总结返回。
+    # 目的：模型在多轮调试里常见「写完了但不调用 finish」，让它整节点失败再重试既烧钱
+    # 又可能永远复现。收尾总结仍会进入任务记录，验证/评审照常兜底质量。
+    wrap_budget = ContextBudget(model.context_window, model.max_output_tokens)
+    wrap_params = GenParams(model=model.model_name, temperature=temperature,
+                            max_tokens=wrap_budget.max_output)
+    wrap_messages = [
+        *messages,
+        Message(role="user", content=(
+            f"已达到最大步数 {max_steps}。请直接用文字输出本次完成情况总结"
+            "（改了什么、测试结果、遗留问题），不要再调用工具。")),
+    ]
+    try:
+        final, usage = await _call_stream(model, wrap_messages, None, wrap_params,
+                                          run_id=run_id, node_id=node_id,
+                                          token_extra=token_extra)
+    except BudgetExceededError:
+        raise
+    except Exception:
+        raise AgentExceededError(f"超过最大步数 {max_steps}，Agent 未声明完成") from None
+    total.input_tokens += usage.input_tokens
+    total.output_tokens += usage.output_tokens
+    total.cached_tokens += usage.cached_tokens
+    add_attempt_usage(attempt_id, usage, model_id=model.id)
+    consume_run_budget(run_id, usage)
+    await emit(run_id, "node_log", node_id, {
+        "level": "warn",
+        "message": f"达到最大步数 {max_steps}，已强制收尾并记录总结"})
+    return AgentResult(content=final.content, usage=total, steps=max_steps + 1,
+                       stopped_by="finish")
 
 
 async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, model: ModelInfo,
@@ -250,13 +289,60 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
     raise AgentExceededError(f"超过最大步数 {max_steps}（JSON 协议）")
 
 
-def _extract_json(text: str) -> dict | None:
+def _json_candidates(text: str):
+    """依次给出可能是一个 JSON 值的片段：整段、围栏块、每个配平的 {...}。"""
+    stripped = text.strip()
+    if stripped:
+        yield stripped
+    for match in re.findall(r"```(?:[a-zA-Z0-9_-]+)?\s*\n?(.*?)```", text, re.S):
+        block = match.strip()
+        if block:
+            yield block
     start = text.find("{")
-    end = text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        value = json.loads(text[start:end + 1])
-        return value if isinstance(value, dict) else None
-    except json.JSONDecodeError:
-        return None
+    while start >= 0:
+        depth = 0
+        in_string = False
+        escaped = False
+        for position in range(start, len(text)):
+            char = text[position]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    yield text[start:position + 1]
+                    break
+        start = text.find("{", start + 1)
+
+
+def _without_trailing_commas(text: str) -> str:
+    return re.sub(r",\s*([}\]])", r"\1", text)
+
+
+def _extract_json(text: str) -> dict | None:
+    """从模型输出里取一个 JSON 对象。
+
+    不假设整段就是 JSON：模型常先写解释、用围栏、或把示例写在正文里。逐个候选尝试，
+    取能解析且最大的那个——正文里的示例通常比最终答案小，取最大能避免拿到示例。
+    """
+    best: tuple[int, dict] | None = None
+    for candidate in _json_candidates(text):
+        for variant in (candidate, _without_trailing_commas(candidate)):
+            try:
+                value = json.loads(variant)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                continue
+            if isinstance(value, dict) and (best is None or len(variant) > best[0]):
+                best = (len(variant), value)
+            break
+    return best[1] if best else None

@@ -102,7 +102,9 @@ async def emit(run_id: str, type_: str, node_id: int | None = None,
     """
     with _run_lock(run_id):
         ts = datetime.now(UTC)
-        for attempt in range(2):
+        # 并行发言与门裁决会同时 emit：多给两次重取 seq 的机会，避免一条事件
+        # 的唯一键冲突把整个节点打成失败（真机上出现过 events.run_id, events.seq 冲突）。
+        for attempt in range(3):
             seq = _next_seq(run_id, reload=attempt > 0)
             try:
                 with session_scope() as s:
@@ -112,8 +114,8 @@ async def emit(run_id: str, type_: str, node_id: int | None = None,
                     s.flush()
                 break
             except IntegrityError:
-                # 另一进程抢先写入了同号：丢弃缓存、重取最大 seq 后重试一次。
-                if attempt == 1:
+                # 另一进程抢先写入了同号：丢弃缓存、重取最大 seq 后重试。
+                if attempt == 2:
                     raise
         event = {
             "seq": seq,

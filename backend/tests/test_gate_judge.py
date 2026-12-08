@@ -358,6 +358,26 @@ def test_precheck_failure_rejects_without_calling_the_model(monkeypatch) -> None
     assert _config(run_id, "review")["feedback"] == "评审仍有阻塞意见没有处理"
 
 
+def test_user_accepted_confirm_lets_the_requirement_gate_pass(monkeypatch) -> None:
+    """人已在确认点接受「不通过」现状：下游需求门直接放行，不再调模型重审。"""
+    seen: list[dict] = []
+    install(monkeypatch, {"gate_points": POINTS, "gate_verdict": REJECT}, seen)
+    _no_kick(monkeypatch)
+    _seed_model()
+    run_id = _make_run({"automation": {"level": "L3"}})
+    _meeting(run_id, "confirm", "confirm", state={
+        "verdict": "fail", "precheck_ok": True, "accepted_by_user": True})
+
+    _run_node(run_id, "gate_requirement")
+
+    assert seen == []                              # 没有调用裁决模型
+    assert _status(run_id, "gate_requirement") == "done"
+    with session_scope() as s:
+        gate = (s.query(Gate).filter(Gate.node_id == _node_id(run_id, "gate_requirement"))
+                .order_by(Gate.id.desc()).first())
+        assert gate.status == "approved" and gate.decided_by == "program"
+
+
 @pytest.mark.parametrize("reply,reason", [
     ("这不是 JSON", "JSON"),
     (json.dumps({"verdict": "abstain", "reasons": [], "concerns": [], "feedback": ""}),

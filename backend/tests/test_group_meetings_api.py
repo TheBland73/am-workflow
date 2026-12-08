@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.artifacts.store import write_artifact
 from app.db.base import init_db, session_scope
-from app.db.models import Gate, Node, Run, Workflow
+from app.db.models import Gate, Meeting, Node, Run, Workflow
 from app.engine.orchestrator import orchestrator
 from app.engine.templates import seed_defaults
 from app.main import app
@@ -175,6 +175,30 @@ def test_list_shows_stage_points_and_query_filter(monkeypatch) -> None:
     assert item["points"] == {"total": 2, "agreed": 1, "open": 1, "deferred": 0}
     assert item["requirement_ready"] is False
     assert hit == {"items": [], "total": 0}
+
+
+def test_list_handles_many_runs_with_large_meeting_state(monkeypatch) -> None:
+    """列表有 20+ 场会议、每场 state_json 很大时也必须 200。
+
+    回归背景：2026-12-07 的运行里，会议列表到 15 场以上时 SQLite 报
+    ``unable to open database file``（整实体加载把大 JSON 带进 ORDER BY 结果集）；
+    查询改成只取需要的列后，临时存储压力不再随 state_json 增长。
+    """
+    marker = "批量列表回归：大 state_json"
+    with _client(monkeypatch) as client:
+        expected: dict[str, int] = {}
+        for _ in range(20):
+            run_id = _create(client, idea=marker)["run_id"]
+            meeting_id = _open_meeting(run_id)
+            with session_scope() as s:
+                s.get(Meeting, meeting_id).state_json = {"blob": "x" * 120_000}
+            expected[run_id] = meeting_id
+        response = client.get("/api/group-meetings", params={"q": marker, "limit": 50})
+    assert response.status_code == 200, response.text
+    items = {item["run_id"]: item for item in response.json()["items"]}
+    assert set(items) == set(expected)
+    assert all(items[run_id]["meeting_id"] == meeting_id
+               for run_id, meeting_id in expected.items())
 
 
 def test_list_filters_by_status(monkeypatch) -> None:

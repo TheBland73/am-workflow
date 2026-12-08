@@ -177,14 +177,23 @@ async def judge_gate(run_id: str, node: dict, deps: list[dict], attempt_id: int)
         return await open_("这是失败转人工的确认点，没有可交给模型判定的内容；"
                            "请按失败原因修配置或直接重试节点")
 
+    definition = definition_of(run_id)
+    rubric = rubric_for(definition, config)
+    if _user_accepted_confirm(deps):
+        # 人已经在确认点上接受现状：视为放行，不再让模型用「结论须为通过」重审同一个结论。
+        # 否则会出现「人点通过 → 模型立刻驳回 → 退回确认会 → 同一份规格再失败」的空转。
+        return await _decide(run_id, node_id, gate_id, None, config, "approve", "",
+                             reasons=["人在确认点上接受了现状"],
+                             concerns=[], rubric=rubric,
+                             kind=checkpoint_key(config, node["node_key"]),
+                             decided_by="program", count=False)
+
     participants = _participant_models(run_id, node)
     model = pick_judge_model(participants)
     if model is None:
         return await open_("没有可用的裁决模型：请先配置供应商与模型")
     homogeneous = same_family(participants, model.model_name)
 
-    definition = definition_of(run_id)
-    rubric = rubric_for(definition, config)
     precheck = _precheck_failure(deps)
     if precheck:
         if not config.get("reject_target"):
@@ -259,6 +268,26 @@ def _precheck_failure(deps: list[dict]) -> str:
         if "precheck_ok" in state and not state.get("precheck_ok"):
             return str(state.get("precheck_reason") or "上游会议的前置检查未通过")
     return ""
+
+
+def _user_accepted_confirm(deps: list[dict]) -> bool:
+    """上游确认会议里人已接受失败现状（accepted_by_user）：下游门直接放行。
+
+    这与 confirm 自己的 precheck 口径一致；判定文本里的「结论须为通过」是给模型的
+    默认判据，不能反过来推翻人已经做出的「接受现状」决定。
+    """
+    for dep in deps or []:
+        if dep.get("type") != "MEETING":
+            continue
+        with session_scope() as s:
+            row = (s.query(Meeting).filter(Meeting.node_id == dep["id"])
+                   .order_by(Meeting.id.desc()).first())
+            if row is None or row.protocol != "confirm":
+                continue
+            state = dict(row.state_json or {})
+        if state.get("accepted_by_user"):
+            return True
+    return False
 
 
 def _max_auto_rejects(run_id: str) -> int:

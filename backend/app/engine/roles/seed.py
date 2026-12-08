@@ -269,7 +269,7 @@ ROLES: list[dict] = [
         ),
         "tools_json": DEV_TOOLS,
         "memory_scope": "agent",
-        "max_steps": 16,
+        "max_steps": 32,
         "meta": {"description": "在隔离工作区实现任务并跑通测试",
                  "tags": ["开发"], "meeting_roles": ["discussion", "review"]},
     },

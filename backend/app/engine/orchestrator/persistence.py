@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, timedelta
 
 from app.config import settings
 from app.db.base import session_scope
@@ -102,22 +103,70 @@ class PersistenceMixin:
             if row and row.status == "running":
                 row.heartbeat_at = _now()
 
-    def _finish_attempt(self, attempt_id: int, result: dict | None = None) -> None:
-        with session_scope() as s:
-            row = s.get(NodeAttempt, attempt_id)
-            if row:
-                row.status = "done"
-                row.finished_at = _now()
-                self._record_manifest(s, row, verdict="done", result=result)
+    def _live_node_keys(self, run_id: str) -> list[str]:
+        """这个运行里「心跳还新鲜的在跑节点」：说明执行者活着，只是这一轮还没收口。
 
-    def _fail_attempt(self, attempt_id: int, error: str, *, reason_code: str | None = None) -> None:
+        判据只看 `NodeAttempt.heartbeat_at`：没有心跳的执行记录（旧数据、测试夹具、
+        已经被判死的 attempt）一律不算活着，恢复流程与死锁判定照旧当陈旧收据处理。
+        心跳时间在 Python 侧比，避免 SQLite 存的无时区字符串与时区感知值比较失真。
+        """
+        cutoff = _now() - timedelta(seconds=max(1.0, float(settings.attempt_stale_s)))
+        with session_scope() as s:
+            rows = (
+                s.query(Node.node_key, NodeAttempt.heartbeat_at)
+                .join(Node, Node.id == NodeAttempt.node_id)
+                .filter(Node.run_id == run_id, NodeAttempt.status == "running")
+                .all()
+            )
+        live: set[str] = set()
+        for key, heartbeat in rows:
+            if heartbeat is None:
+                continue
+            seen = heartbeat if heartbeat.tzinfo else heartbeat.replace(tzinfo=UTC)
+            if seen > cutoff:
+                live.add(str(key))
+        return sorted(live)
+
+    def _has_live_attempt(self, run_id: str) -> bool:
+        return bool(self._live_node_keys(run_id))
+
+    def _attempt_taken(self, attempt_id: int) -> bool:
+        """收据是否已经被别的执行者接手（存在，但不再是 running）。
+
+        行不存在时返回 False：历史数据、或直接调 `_handle_failure` 这类没有收据可查的路径，
+        按"仍归本次执行"处理，保持从前的落库行为。
+        """
         with session_scope() as s:
             row = s.get(NodeAttempt, attempt_id)
-            if row:
-                row.status = "failed"
-                row.error = error[:2000]
-                row.finished_at = _now()
-                self._record_manifest(s, row, verdict="failed", reason_code=reason_code)
+            return row is not None and row.status != "running"
+
+    def _finish_attempt(self, attempt_id: int, result: dict | None = None) -> bool:
+        """给这次尝试落 done 收据；返回本执行者是否还拥有它。
+
+        另一个执行者（旧进程、恢复流程）已经把这条 attempt 判死后，本次执行就是僵尸：
+        它必须停手，不能再改节点状态，否则 done/pending 会被无声改写。
+        """
+        with session_scope() as s:
+            row = s.get(NodeAttempt, attempt_id)
+            if row is None or row.status != "running":
+                return False
+            row.status = "done"
+            row.finished_at = _now()
+            self._record_manifest(s, row, verdict="done", result=result)
+            return True
+
+    def _fail_attempt(self, attempt_id: int, error: str, *,
+                      reason_code: str | None = None) -> bool:
+        """给这次尝试落 failed 收据；返回本执行者是否还拥有它（已被判死的不要二次覆盖）。"""
+        with session_scope() as s:
+            row = s.get(NodeAttempt, attempt_id)
+            if row is None or row.status != "running":
+                return False
+            row.status = "failed"
+            row.error = error[:2000]
+            row.finished_at = _now()
+            self._record_manifest(s, row, verdict="failed", reason_code=reason_code)
+            return True
 
     def _record_manifest(self, s, row: NodeAttempt, *, verdict: str,
                          reason_code: str | None = None, result: dict | None = None) -> None:
