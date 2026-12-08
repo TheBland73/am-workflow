@@ -297,6 +297,14 @@
       }
 
       document.getElementById("retry").addEventListener("click", () => location.reload());
+      // 关掉引导页也要让网关知道：轮询一停，宽限期后自动停服（不必干等空闲兜底）
+      addEventListener("pagehide", () => {
+        try {
+          navigator.sendBeacon?.("/__gw/bye");
+        } catch {
+          /* 忽略：网关还有空闲兜底 */
+        }
+      });
       tick();
       setInterval(tick, 400);
     </script>

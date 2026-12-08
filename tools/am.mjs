@@ -5,8 +5,9 @@
  * 设计目标：双击 `AM-Workflow.bat` 就该能用，且「一个地址、改代码立刻生效」。
  *
  *   1. 唯一的入口：`am start` / `am stop` / `am restart` / `am status` / `am url` / `am open` / `am logs`
- *   2. 服务是常驻的：子进程 detached + unref + windowsHide，
- *      启动器自己退出、关掉终端、关掉浏览器都不会带走服务
+ *   2. 服务是常驻的（detached + unref + windowsHide）：启动器退出、关掉终端都不带走服务；
+ *      浏览器页面关掉后，网关会在宽限期后自动 `am stop`，端口不再一直挂着
+ *      （想让它一直跑：`am start --keep-alive`）
  *   3. 一个端口：对外只有网关那一个端口（默认 8099）。网关按路径分流到内部 uvicorn 与内部 Vite，
  *      HMR 的 WebSocket 也走它 —— 所以 dev 与 prod 对用户是同一个地址（见 tools/gateway.mjs）
  *   4. 热更新：dev 下 Vite HMR 改前端浏览器自己变，supervisor 盯 backend/app 改 .py 整进程重起；
@@ -643,6 +644,8 @@ async function startLocked(mode, open, rebuild = false) {
     AM_MODE: mode,
     AM_API_PORT: String(apiPort),
     AM_WEB_PORT: String(webPort),
+    // 页面关掉/长时间没人用 → 网关自己执行 am stop（--keep-alive 可关闭）
+    AM_AUTO_STOP: autoStopEnabled() ? "1" : "0",
   });
   console.log(`  ✓ 网关         pid ${pids.gateway} · http://127.0.0.1:${publicPort} · 对外唯一端口`);
 
@@ -727,6 +730,11 @@ async function startLocked(mode, open, rebuild = false) {
 
   console.log("");
   console.log(`✓ ${MODE_LABEL[mode]}已就绪（关掉这个窗口不影响运行）`);
+  console.log(
+    autoStopEnabled()
+      ? "  关掉浏览器页面后会自动停止；想让它常驻：am restart --keep-alive"
+      : "  自动停服已关闭（--keep-alive）：关掉页面也会继续运行",
+  );
   console.log("");
   printUrls(mode, ports);
   if (open) openBrowser(url);
@@ -987,6 +995,11 @@ function cmdLogs(name) {
 
 /* ---------- 模式选择 ---------- */
 
+/** 关掉浏览器页面后是否自动停服。默认开；`--keep-alive` 或 AM_AUTO_STOP=0 关闭。 */
+function autoStopEnabled() {
+  return !flags.has("--keep-alive") && process.env.AM_AUTO_STOP !== "0";
+}
+
 /** 默认 --auto：有 vite 就 dev（改代码即时生效），只有 dist 就 prod，都没有则失败。 */
 function resolveMode(flags) {
   if (flags.has("--dev")) return { mode: "dev" };
@@ -1005,6 +1018,7 @@ function usage() {
   am start --prod             生产模式：构建产物，单端口同源托管
   am start --no-browser       不自动开浏览器
   am start --rebuild          prod 下强制重新构建前端
+  am start --keep-alive       关掉浏览器页面后也不自动停（默认会停）
   am stop                     全部停掉（含网关与残留 supervisor）
   am restart                  重启
   am status [--json]          看状态与实际端口（--json 给脚本读）

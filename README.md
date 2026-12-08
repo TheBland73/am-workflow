@@ -316,7 +316,7 @@ AM-Workflow.bat
 
 服务没就绪时（冷启动、后端重载中），网关对页面请求直接返回内置引导页（`tools/boot.html`，还是同一个 8099），页面每 0.4 秒问一次 `/__gw/state`，好了自己 `location.reload()` 回到原地址（深链接也一样）；这期间接口请求返回 503 + 一句「稍后重试」，不会把连接挂死。
 
-- **常驻**：网关 / API / 前端都是 detached 进程。关掉窗口、关掉终端、关掉浏览器都不会带走它们；再执行 `am start` 只打开界面，不重启（`start` 幂等，已在跑就直接报地址）
+- **常驻但会自己收摊**：网关 / API / 前端都是 detached 进程，关掉启动窗口、关掉终端都不带走它们。浏览器页面关掉（或长时间没有请求）后，网关会在宽限期（默认 30s）后自动执行 `am stop`，端口与后台进程一起释放；有 run 正在跑、或计划正在生成时会等它结束再停。想让它一直跑就加 `--keep-alive`。再执行 `am start` 只打开界面，不重启（`start` 幂等，已在跑就直接报地址）
 - **模式自选**：`am start` 默认 `--auto` —— 装了前端依赖（`frontend\node_modules`）走 dev（Vite HMR + 后端自动重起）；只有构建产物走 prod（网关 + 单 uvicorn）；两者都没有就报错并给出该装的命令
 - **热更新是代码级的**：dev 下前端走 Vite HMR（改 `.tsx` / `.css` 浏览器里直接变，不刷新、不丢页面状态），后端由 [`tools/supervisor.mjs`](tools/supervisor.mjs) 盯着 `backend/app`，`.py` 一变就整进程重起（实测约 2 秒；uvicorn 自带的 `--reload` 在脱离终端 + 日志重定向时会卡在 `Reloading...`，所以不用它），连续崩溃按 1s→2s→…→15s 退避重起。**正在跑的运行会被打断**，重起后照日志与事件流里记下的进度继续 —— 不是「不打断运行」的那种热更新
 - **就绪判定**：只认对外端口上 `GET /` 返回 `<div id="root">`（引导页没有这串，不会假就绪）且 `/api/health` 200；启动中再执行 `am start` 会等前一个流程（最多 120 秒）
@@ -328,6 +328,7 @@ AM-Workflow.bat
 am start            启动（自动选模式：有前端依赖走 dev，只有构建产物走 prod）
 am start --dev      启动 dev（Vite HMR + 后端自动重起）
 am start --prod     启动 prod（构建产物；--rebuild 强制重建）
+am start --keep-alive  关掉浏览器页面后也不自动停（默认会停）
 am stop             全部停掉
 am restart          重启（可带 --dev / --prod 换模式）
 am status           看状态、对外端口与内部端口（--json 给机器读）

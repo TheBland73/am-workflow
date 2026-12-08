@@ -24,6 +24,7 @@
  *   AM_API_PORT     内部 API 端口
  *   AM_WEB_PORT     内部 Vite 端口（prod 不用）
  */
+import { spawn } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import fs from "node:fs";
@@ -44,6 +45,25 @@ const MODE = process.env.AM_MODE === "prod" ? "prod" : "dev";
 const API_PORT = num(process.env.AM_API_PORT, PUBLIC_PORT + 10000);
 const WEB_PORT = MODE === "dev" ? num(process.env.AM_WEB_PORT, 15173) : 0;
 const BOOTED_AT = Date.now();
+const AM_SCRIPT = path.join(ROOT, "tools", "am.mjs");
+
+/**
+ * 无人使用就自动停服：页面关掉之后，端口、supervisor、uvicorn 不该一直挂着。
+ *
+ * 三个信号一起判断，避免误杀：
+ *   - 页面开着但没操作：前端每 15s 打一次 /__gw/ping，刷新 last；
+ *   - 页面关闭/刷新：pagehide 时 sendBeacon /__gw/bye，宽限期后停；
+ *   - 浏览器崩溃/断网：没有请求也没有常连，空闲兜底。
+ * 有 HMR WebSocket 或 SSE 常连（streams > 0）时一定不停 —— 那说明页面还开着。
+ * 有 run 正在跑（running/created）或计划正在生成（generating/validating）时也不停，
+ * 等它跑完再判断。
+ *
+ * AM_AUTO_STOP=0（am start --keep-alive）可关闭。
+ */
+const AUTO_STOP = process.env.AM_AUTO_STOP !== "0";
+const IDLE_STOP_MS = num(process.env.AM_IDLE_STOP_S, 300) * 1000;
+const BYE_GRACE_MS = num(process.env.AM_BYE_GRACE_S, 30) * 1000;
+const LIFE_TICK_MS = 5000;
 
 /** 逐跳头不能转发（RFC 7230），转发了两头会各按自己的 framing 解析，容易挂。 */
 const HOP_BY_HOP = new Set([
@@ -125,7 +145,92 @@ function stateDoc() {
     ],
     uptimeMs: Date.now() - BOOTED_AT,
     checkedAt: state.at ? new Date(state.at).toISOString() : null,
+    // 自动停服的现场：排查「页面关了怎么还不停 / 还开着怎么停了」
+    auto: {
+      enabled: AUTO_STOP,
+      streams: life.streams,
+      idleMs: Date.now() - life.last,
+      closedMs: life.closedAt ? Date.now() - life.closedAt : null,
+      byeGraceMs: BYE_GRACE_MS,
+      idleStopMs: IDLE_STOP_MS,
+    },
   };
+}
+
+/* ---------- 浏览器活动 / 自动停服 ---------- */
+
+/** last: 最近一次请求；closedAt: 收到 /__gw/bye 的时间；streams: 常连数（HMR / SSE）。 */
+const life = { last: Date.now(), closedAt: 0, streams: 0, stopping: false };
+let checking = false;
+
+const log = (msg) => console.log(`[gateway] ${msg}`);
+
+/** 任何从浏览器（或本地脚本）来的请求都算「还有人用」，同时取消待执行的 bye。 */
+function noteActivity() {
+  life.last = Date.now();
+  life.closedAt = 0;
+}
+
+/** 取一个返回 {items:[...]} 的列表接口；查不到（后端正在重起）按空处理。 */
+async function apiItems(pathname) {
+  try {
+    const r = await reachable(`http://127.0.0.1:${API_PORT}${pathname}`, 2000);
+    if (!r || r.status !== 200) return [];
+    const doc = await r.json();
+    return Array.isArray(doc?.items) ? doc.items : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 有 run / 计划生成在跑时别停：等它结束，下一轮再判断。 */
+async function backendBusy() {
+  const [runs, plans] = await Promise.all([apiItems("/api/runs"), apiItems("/api/plans")]);
+  return (
+    runs.some((it) => it && (it.status === "running" || it.status === "created")) ||
+    plans.some((it) => it && (it.status === "generating" || it.status === "validating"))
+  );
+}
+
+/** 交给 `am stop`：它按 run.json / 端口 / 项目进程三条线索清，包括 supervisor 和 uvicorn。 */
+function stopStack(reason) {
+  if (life.stopping) return;
+  life.stopping = true;
+  log(`${reason}，自动停止整套服务`);
+  try {
+    const child = spawn(process.execPath, [AM_SCRIPT, "stop"], {
+      cwd: ROOT,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      // 避免把自动停服的开关又传回别的进程
+      env: { ...process.env, AM_AUTO_STOP: "0" },
+    });
+    child.unref();
+  } catch (e) {
+    log(`自动停止失败：${e?.message ?? e}`);
+  }
+  // 不再接新请求，但给 am stop 子进程一点启动时间再退出；2s 是兜底 ——
+  // 正常情况下 am stop 会在这之前把整个进程树结束掉。
+  server.close();
+  setTimeout(() => process.exit(0), 2000);
+}
+
+async function maybeStop() {
+  if (!AUTO_STOP || life.stopping || checking) return;
+  const now = Date.now();
+  const closed = life.closedAt > 0 && now - life.closedAt >= BYE_GRACE_MS;
+  const idle = now - life.last >= IDLE_STOP_MS;
+  if (!closed && !idle) return;
+  // 还有 HMR WebSocket / SSE 常连，说明页面还开着（多标签页也靠这个兜住）
+  if (life.streams > 0) return;
+  checking = true;
+  try {
+    if (await backendBusy()) return;
+    stopStack(closed ? "页面已关闭" : "长时间没有浏览器活动");
+  } finally {
+    checking = false;
+  }
 }
 
 /* ---------- 引导页 ---------- */
@@ -209,6 +314,16 @@ function proxy(req, res, target) {
       agent: false,
     },
     (ur) => {
+      // SSE 是一个「页面还开着」的强信号：一直连着就不自动停服
+      if (String(ur.headers["content-type"] || "").startsWith("text/event-stream")) {
+        life.streams += 1;
+        let done = false;
+        ur.once("close", () => {
+          if (done) return;
+          done = true;
+          life.streams = Math.max(0, life.streams - 1);
+        });
+      }
       res.writeHead(ur.statusCode || 502, responseHeaders(ur.headers));
       ur.pipe(res);
       ur.on("error", () => res.destroy());
@@ -264,6 +379,16 @@ function forwardUpgrade(req, socket, head) {
   // HMR 永远在 Vite 那边；prod 没有 Vite，也就没有需要转发的 upgrade
   const target = MODE === "dev" ? WEB_PORT : routeTo(pathname).port;
 
+  // HMR WebSocket 只在页面开着时存在，是「有人看」的最可靠信号
+  noteActivity();
+  life.streams += 1;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    life.streams = Math.max(0, life.streams - 1);
+  };
+
   socket.setNoDelay(true);
   socket.setTimeout(0);
 
@@ -281,13 +406,27 @@ function forwardUpgrade(req, socket, head) {
   up.on("error", kill);
   socket.on("error", kill);
   up.on("close", () => socket.destroy());
-  socket.on("close", () => up.destroy());
+  socket.on("close", () => {
+    release();
+    up.destroy();
+  });
+  up.on("close", release);
+  socket.on("error", release);
 }
 
 /* ---------- 服务 ---------- */
 
 const server = http.createServer(async (req, res) => {
   const pathname = String(req.url || "/").split("?")[0];
+
+  // 页面关闭信标：只打标记，不刷新活动时间；宽限期内有新请求就会取消
+  if (pathname === "/__gw/bye") {
+    life.closedAt = Date.now();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // 任何从浏览器/脚本来的请求都说明「还有人用」
+  noteActivity();
 
   // 引导页自己的轮询接口：不转发、不缓冲、永远最新
   if (pathname === "/__gw/state") {
@@ -332,6 +471,15 @@ server.listen(PUBLIC_PORT, "127.0.0.1", () => {
     `[gateway] ${MODE} · 对外 http://127.0.0.1:${PUBLIC_PORT} · api :${API_PORT}` +
       (MODE === "dev" ? ` · web :${WEB_PORT}` : " · 同源托管 dist"),
   );
+  if (AUTO_STOP) {
+    log(
+      `自动停服：页面关闭 ${Math.round(BYE_GRACE_MS / 1000)}s 后 / 空闲 ` +
+        `${Math.round(IDLE_STOP_MS / 1000)}s 后停止（am start --keep-alive 可关闭）`,
+    );
+    setInterval(() => {
+      void maybeStop();
+    }, LIFE_TICK_MS);
+  }
 });
 
 for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"]) {
