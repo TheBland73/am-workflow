@@ -23,6 +23,7 @@ from .common import (
     _artifact_body,
     _input_artifacts,
 )
+from .delivery import publish_if_configured
 from .runtime import run_agent
 
 
@@ -78,6 +79,9 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
     body = strip_outer_fence(result.content)
     if previous:
         body = previous.rstrip() + "\n\n---\n\n" + body
+    if kind == "changelog":
+        # 交付是 changelog 的一部分：先推分支/开 PR/发 release，把证据贴进正文再落盘
+        body, _delivered = await publish_if_configured(ctx, body)
     issues = validate_artifact(kind, body)
     if issues:
         raise NodeFailureError("工件校验未通过：" + "；".join(issues))

@@ -15,7 +15,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import os
 import shutil
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -25,6 +27,7 @@ from app.artifacts.store import write_artifact
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Run, Workflow, new_run_id
+from app.engine import github_delivery
 from app.engine.events import emit
 from app.engine.materials import check_materials, free_material_name
 from app.engine.orchestrator import orchestrator
@@ -40,6 +43,20 @@ class RunCreateError(Exception):
         super().__init__(message)
         self.reason = reason
         self.message = message
+
+
+def _seed_workspace(run_id: str, run_config: dict[str, Any]) -> None:
+    """配置了 delivery.repo_url 就从目标仓库克隆，交付节点才能把提交推回去。"""
+    cfg = (run_config or {}).get("delivery") or {}
+    if not isinstance(cfg, dict):
+        return
+    repo_url = str(cfg.get("repo_url") or os.environ.get("AM_DELIVERY_REPO") or "").strip()
+    if not repo_url:
+        return
+    try:
+        github_delivery.seed_workspace(storage.workspace_dir(run_id), repo_url)
+    except github_delivery.DeliveryError as exc:
+        raise RunCreateError("delivery", f"仓库播种失败：{exc}") from exc
 
 
 async def create_run(
@@ -87,6 +104,9 @@ async def create_run(
         apply_run_config(run_id, definition, run_config)   # 生效参数写进会议节点
         for name, content in named:
             save_material(run_id, name, content)
+        # 播种要 clone 远端仓库，可能几十秒；放进线程池，别把事件循环占住——否则
+        # 同一个进程里的其它请求（连「运行列表」）都会一起卡住。
+        await asyncio.to_thread(_seed_workspace, run_id, run_config)
         record = write_artifact(run_id, "idea", idea, created_by="user",
                                inputs=[], status="approved")
         await emit(run_id, "run_created", None,

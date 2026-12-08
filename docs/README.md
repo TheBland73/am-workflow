@@ -23,6 +23,9 @@
 | [adr/0001-以本地代码为唯一基线.md](adr/0001-以本地代码为唯一基线.md) | 分支树收敛、基线重建、每块一 PR 的协作规则 | 现行 |
 | [adr/0002-执行内核边界.md](adr/0002-执行内核边界.md) | `am_contracts` / `am_harness` 的职责边界与换芯前置条件 | 现行 |
 | [adr/0003-文档即事实源.md](adr/0003-文档即事实源.md) | 计划与产物以文档为源、DB 退为索引，及三条硬约束与迁移三步 | 已接受（未实施） |
+| [adr/0004-交付到-github.md](adr/0004-交付到-github.md) | 交付节点：一条分支、一个 PR、一个 release，以及 token 的脱敏边界 | 现行 |
+| [adr/0005-组会抗断裂.md](adr/0005-组会抗断裂.md) | 组会输出走形时的协议层降级与续跑加固 | 现行（部分被 0006 修订） |
+| [adr/0006-组会输出修复与收敛.md](adr/0006-组会输出修复与收敛.md) | restance 自带 schema、形状错误重发、议题防膨胀与程序化收敛 | 现行 |
 | [architecture/01-系统总览.md](architecture/01-系统总览.md) | 四个交付面、后端分层、前端结构、一次请求的完整路径 | 现行 |
 | [architecture/02-运行模型.md](architecture/02-运行模型.md) | run 状态机、调度循环、节点契约、门、产物版本、恢复语义 | 现行 |
 | [architecture/03-会议式流程.md](architecture/03-会议式流程.md) | discussion / review / confirm 三种协议与组会 | 现行 |
