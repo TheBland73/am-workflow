@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from app.meeting import store
-from app.meeting.calls import speak_many
 from app.meeting.checkpoints import record_auto_decision
 from app.meeting.protocols.base import advance, suspend
 from app.meeting.rules import (
     DEFERRED,
+    defer_need_info,
     relax,
     snapshot,
     to_rule,
@@ -26,6 +26,7 @@ from .state import (
     _conclusion_of,
     _consensus_description,
     _ledger_updated,
+    _log_ignored_new_points,
     _open_brief,
     _open_points,
     _points,
@@ -34,7 +35,6 @@ from .state import (
     _view,
     _voters,
 )
-from .validators import _validate_stances
 
 
 class RuleSteps:
@@ -51,23 +51,30 @@ class RuleSteps:
             mtg.set_state(consensus_reason="all_closed")
             return advance("consensus")
         charter, view = _charter(mtg), _view(mtg, _ROUND_KINDS)
-        results = await speak_many(mtg, [
-            {"participant": member, "kind": "restance", "turn_kind": "restance",
-             "charter": charter, "segments": view, "instruction": RESTANCE_INSTRUCTION,
-             "structured": _validate_stances([point["index"] for point in
-                                              _open_points(_points(mtg))]),
-             "turn_round": round_no} for member in members])
+        results = await self._speak_stances(
+            mtg, members, view=view, charter=charter, instruction=RESTANCE_INSTRUCTION,
+            indexes=[point["index"] for point in _open_points(_points(mtg))],
+            round_no=round_no, kind="restance")
+        ignored: list[str] = []
         for member, result in zip(members, results, strict=False):
-            _apply_stances(mtg, member, result["data"])
+            ignored += _apply_stances(mtg, member, result["data"])
+        await _log_ignored_new_points(mtg, ignored)
         outcome = _settle_round(mtg)
         # 闭合规则是"主持人裁决"：跨轮累计的交锋次数已满、重新表态之后仍未了的，
         # 由主持人裁决（详设 §7.4 的轮次顺序：交锋 → 重新表态 → 闭合计算）
-        if str(params.get("closure_rule") or "unanimous") == "facilitator_rules":
+        if str(params.get("closure_rule") or "no_objection") == "facilitator_rules":
             used_up = to_rule(_points(mtg), mtg.state().get("exchanges") or {},
                               int(params.get("exchanges_per_point") or 2))
             if used_up:
                 await self._rule(mtg, used_up)
                 mtg.reset_builder()                   # 裁决改写了账本，下一次调用以新账本为基线
+        # 信息缺口不是分歧：交锋次数用完后仍全员「需要更多信息」的点转待定，
+        # 不再占用后续轮次；它们会如实进入方案的「待确认问题」。
+        for index in defer_need_info(_points(mtg), _voters(mtg),
+                                     mtg.state().get("exchanges") or {},
+                                     int(params.get("exchanges_per_point") or 2)):
+            _close(mtg, index, DEFERRED, "缺少必要信息，待确认",
+                   "交锋次数用完后仍全员停在「需要更多信息」，不再空转轮次")
         remaining = _open_points(_points(mtg))
         await _ledger_updated(mtg)
         mtg.reset_builder()                           # 结算可能关闭了决策点
@@ -76,14 +83,15 @@ class RuleSteps:
             return advance("consensus")
         stall = 0 if outcome["changed"] else int(mtg.state().get("stall") or 0) + 1
         mtg.set_state(stall=stall)
+        # 轮次上限先于“全程人审”：到限时把具体原因告诉人，而不是一律写 round_end
+        if round_no >= int(mtg.state().get("rounds_limit") or _rounds_max(mtg)):
+            mtg.set_state(consensus_reason="rounds_max")
+            return advance("consensus")
         if mtg.decider("consensus") == "human":       # 全程人审：每轮结束都由人判
             mtg.set_state(consensus_reason="round_end")
             return advance("consensus")
         if stall >= int(params.get("stall_rounds") or 2):
             mtg.set_state(consensus_reason="stall")
-            return advance("consensus")
-        if round_no >= int(mtg.state().get("rounds_limit") or _rounds_max(mtg)):
-            mtg.set_state(consensus_reason="rounds_max")
             return advance("consensus")
         # 进入下一轮：账本快照会更新，这是预期内的变化，不该报冻结段被改。
         # 交锋次数跨轮累计，这里不清 exchanges
@@ -101,8 +109,9 @@ class RuleSteps:
                      or ("all_closed" if not open_points else "stall"))
         if not open_points and decider != "human":
             return advance()                          # 程序判定：全部了结，直接成稿
-        if open_points and decider == "program_fallback":
-            # 全自动模式下的退让：先按"无反对即可"了结，仍不行的记为待定
+        if open_points and decider in ("program", "program_fallback"):
+            # 程序判定（L2/L3）：先按"无反对即可"了结，仍不行的记为待定。
+            # L2 的 consensus 以前名不副实——标着 program 却照样挂起等人；现在真正按程序收口。
             outcome = relax(points, _voters(mtg))
             by_index = {point["index"]: point for point in points}
             for index in outcome["agreed"]:

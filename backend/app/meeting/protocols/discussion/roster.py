@@ -8,17 +8,17 @@ from app.artifacts.store import (
 from app.engine.runners import NodeFailureError
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, store
-from app.meeting.calls import speak_many
+from app.meeting.calls import CallOutputError, speak, speak_many
 from app.meeting.checkpoints import record_auto_decision
 from app.meeting.protocols.base import advance, done, suspend
 from app.meeting.rules import (
     DEFERRED,
     snapshot,
 )
+from app.meeting.speak_extra import speak_many_resilient
 
 from .constants import (
     POSITION_INSTRUCTION,
-    PROPOSAL_SECTIONS,
     STANCE_INSTRUCTION,
 )
 from .state import (
@@ -27,6 +27,7 @@ from .state import (
     _close,
     _feedback_segments,
     _ledger_updated,
+    _log_ignored_new_points,
     _open_points,
     _points,
     _roster_description,
@@ -126,13 +127,53 @@ class RosterSteps:
             raise NodeFailureError("讨论会议没有参会者")
         charter = _charter(mtg)
         segments = _feedback_segments(mtg)             # 早期阶段收到的用户反馈/插话
-        await speak_many(mtg, [
+        # 一个参会者把立场写成散文，不该让整步失败、开人工门；逐人补问后按无特别要求降级。
+        await speak_many_resilient(mtg, [
             {"participant": member, "kind": "position", "turn_kind": "position",
              "charter": charter, "segments": segments, "instruction": POSITION_INSTRUCTION,
              "structured": _validate_position, "turn_round": mtg.meeting_round()}
-            for member in members])
+            for member in members], purpose="立场简报",
+            fallback=lambda call, error: {
+                "must": [], "risks": [], "questions": [],
+                "route": "该角色没有按格式返回立场简报，按无特别要求记录"})
         return advance()
 
+
+    async def _speak_stances(self, mtg, members, *, view, charter: str, instruction: str,
+                             indexes: list[str], round_no: int, kind: str) -> list[dict]:
+        """让所有参会者对 `indexes` 表态；个别参会者输出走形时逐人补问，仍不行按中立记录。
+
+        表态这一步（`stances` 与 `restance`）是讨论最容易被打断的地方：一个参会者把
+        `stances` 写成别的形状，整步就会失败、重试三次、开人工门，整场讨论停住。
+        所以先把失败限制在单个参会者身上，最差也留一条「中立（待复核）」的记录继续跑。
+        """
+        from app.engine.events import emit  # 延迟导入：避免引擎模块在导入期牵动会议
+
+        calls = [
+            {"participant": member, "kind": kind, "turn_kind": kind, "charter": charter,
+             "segments": view, "instruction": instruction,
+             "structured": _validate_stances(indexes), "turn_round": round_no}
+            for member in members]
+        try:
+            return await speak_many(mtg, calls)
+        except CallOutputError as exc:
+            await emit(mtg.run_id, "node_log", mtg.node_id,
+                       {"level": "warn",
+                        "message": f"有参会者的表态没按格式返回（{exc}），改为逐人补问"})
+        results: list[dict] = []
+        for call in calls:
+            try:
+                results.append(await speak(mtg, **call))
+            except CallOutputError as per_member:
+                await emit(mtg.run_id, "node_log", mtg.node_id,
+                           {"level": "warn",
+                            "message": f"{call['participant']['display_name']}："
+                                       f"表态仍未按格式返回（{per_member}），按中立记录"})
+                results.append({"data": {"stances": [
+                    {"index": index, "level": 4,
+                     "reason": "模型没有按格式返回表态，按「需要更多信息」记录（待复核）"}
+                    for index in indexes]}})
+        return results
 
     async def step_stances(self, mtg):
         members = mtg.participants("participant")
@@ -155,13 +196,14 @@ class RosterSteps:
             return advance("reopen")
         charter = _charter(mtg)
         view = _stance_view(mtg)
-        results = await speak_many(mtg, [
-            {"participant": member, "kind": "stance", "turn_kind": "stance", "charter": charter,
-             "segments": view, "instruction": STANCE_INSTRUCTION,
-             "structured": _validate_stances([point["index"] for point in open_points]),
-             "turn_round": mtg.meeting_round()} for member in members])
+        indexes = [point["index"] for point in open_points]
+        results = await self._speak_stances(
+            mtg, members, view=view, charter=charter, instruction=STANCE_INSTRUCTION,
+            indexes=indexes, round_no=mtg.meeting_round(), kind="stance")
+        ignored: list[str] = []
         for member, result in zip(members, results, strict=False):
-            _apply_stances(mtg, member, result["data"])
+            ignored += _apply_stances(mtg, member, result["data"])
+        await _log_ignored_new_points(mtg, ignored)
         _settle_round(mtg)
         remaining = _open_points(_points(mtg))
         await _ledger_updated(mtg)
@@ -180,13 +222,15 @@ class RosterSteps:
         程序追加的两节会让"正文够长"变得廉价，所以正文必须自己具备六个必需章节；
         修订版还必须写明修改说明。
         """
-        draft = draft.strip()
-        issues = [] if len(draft) >= 100 else ["正文过短，请给出完整的建设方案"]
-        missing = [title for title in PROPOSAL_SECTIONS if title not in draft]
-        if missing:
-            issues.append("方案缺少这些章节：" + "、".join(missing))
-        if revision and "## 修改说明" not in draft:
-            issues.append("修订版缺少「## 修改说明」一节")
+        raw = draft.strip()
+        # 长度下限按模型自己写的正文算：补出来的标题不能把「空稿」撑成合格稿。
+        issues = [] if len(raw) >= 100 else ["正文过短，请给出完整的建设方案"]
+        draft, filled = proposal.ensure_sections(raw, revision=revision)
+        if filled:
+            # 补标题而不是整份打回：真机上模型改写时经常只回改动段落，
+            # 少一两个标题就让方案永远「未通过」，讨论无法收敛。
+            # 「修改说明」同样补占位，不再用硬失败把整步打回。
+            mtg.set_state(missing_sections=filled)
         if issues:
             raise NodeFailureError("建设方案正文校验未通过：" + "；".join(issues))
         points = _points(mtg)

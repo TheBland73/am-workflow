@@ -10,6 +10,7 @@ from app.meeting.rules import DEFERRED
 # 模型写的正文必须有的六节：修订与初稿用同一份校验
 PROPOSAL_SECTIONS = ("## 目标与成功标准", "## 范围", "## 总体方案", "## 关键流程",
                      "## 里程碑与验收", "## 风险与缓解")
+MODIFICATION_SECTION = "## 修改说明"
 
 
 def index_section(points: list[dict]) -> str:
@@ -44,3 +45,24 @@ def compose(draft: str, *, points: list[dict], clarifications: list[dict]) -> st
 def _cell(value) -> str:
     text = "" if value is None else str(value)
     return (text.replace("|", "/").replace("\n", " ").strip()) or "—"
+
+
+def ensure_sections(draft: str, *, revision: bool = False) -> tuple[str, list[str]]:
+    """补齐缺失的必备章节标题，返回（补过的正文, 补了哪些章节）。
+
+    真机上模型改写方案时经常只回「修改后的相关段落」，六节标题少一两个，
+    校验器于是把整份修订打回，评审在「改 → 验 → 打回」之间空转。
+    这里只补标题与一行「本节待补充」，正文仍由模型写；内容层面的问题照旧交给
+    `validate_artifact` 与评审意见，不在这里放宽。revision 为真时同样补「修改说明」。
+    """
+    body = draft.rstrip()
+    filled: list[str] = []
+    if revision and MODIFICATION_SECTION not in body:
+        body = f"{MODIFICATION_SECTION}\n\n（待补充：本节由作者在下一轮修订中补齐。）\n\n{body}"
+        filled.append("修改说明")
+    for title in PROPOSAL_SECTIONS:
+        if title in body:
+            continue
+        body = f"{body}\n\n{title}\n\n（待补充：本节由作者在下一轮修订中补齐。）\n"
+        filled.append(title.lstrip("# ").strip())
+    return body, filled

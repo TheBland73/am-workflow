@@ -66,6 +66,6 @@ def test_run_config_is_applied_to_meeting_nodes() -> None:
     with session_scope() as s:
         nodes = {n.node_key: n for n in s.query(Node).filter(Node.run_id == "params-run").all()}
     assert nodes["discuss"].config_json["params"]["rounds_max"] == 6
-    assert nodes["discuss"].config_json["params"]["closure_rule"] == "unanimous"
+    assert nodes["discuss"].config_json["params"]["closure_rule"] == "no_objection"
     assert nodes["review"].config_json["max_rounds"] == 3       # 复审轮次上限取自参数表
     assert "params" not in nodes["design"].config_json           # 非会议节点不受影响

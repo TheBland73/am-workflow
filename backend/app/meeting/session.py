@@ -84,12 +84,15 @@ class MeetingSession:
             raise NodeFailureError(f"协议指定了不存在的下一步：{next_step}", fatal=True)
         index = steps.index(self.current_step(steps))
         if next_step is None and index + 1 >= len(steps):
-            # 协议写错了：重试也不会好，所以按不可重试处理
-            from app.engine.runners import NodeFailureError  # 延迟导入：会话模块不在导入期牵动引擎
-
-            raise NodeFailureError(
-                f"协议的最后一步「{steps[index]}」返回了 advance：最后一步必须返回 done、suspend 或 reroute",
-                fatal=True)
+            # 最后一步却要求「推进到下一步」：没有下一步，原样收在这里。
+            # 早先这里直接按 fatal 抛错，真实模型在 check 阶段偶尔写回 advance 就会把
+            # 整场讨论打断（开人工门 → 重跑 → 再撞），所以改成记一条日志、原地不动，
+            # 由调用方（MeetingProtocol.run）的重复保护兜底。
+            await emit(self.run_id, "node_log", self.node_id,
+                       {"level": "warn",
+                        "message": f"协议的最后一步「{steps[index]}」要求继续推进，"
+                                   f"但已经没有下一步：按当前状态收尾"})
+            return
         target = next_step or steps[index + 1]
         store.update_meeting(self.meeting_id, phase=target)
         await emit(self.run_id, "meeting_phase", self.node_id,

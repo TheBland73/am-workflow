@@ -57,7 +57,7 @@ export const EMPTY: Draft = {
   idea: "",
   members: [],
   roundsMax: "5",
-  closureRule: "unanimous",
+  closureRule: "no_objection",
   proxy: true,
   reviewersMin: "2",
   reviewersMax: "3",

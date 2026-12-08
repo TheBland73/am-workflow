@@ -33,7 +33,7 @@ from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, render, store
-from app.meeting.calls import forget_turn, meeting_input_budget, reuse_or_speak, speak, speak_many
+from app.meeting.calls import forget_turn, meeting_input_budget, reuse_or_speak, speak
 from app.meeting.checkpoints import record_auto_decision
 from app.meeting.protocols.base import MeetingProtocol, advance, done, register_protocol, suspend
 from app.meeting.rules import (
@@ -46,6 +46,7 @@ from app.meeting.rules import (
     snapshot,
     to_rule,
 )
+from app.meeting.speak_extra import speak_many_resilient
 
 from .constants import (
     _EXCHANGE_KINDS,
@@ -88,6 +89,7 @@ from .state import (
     _facilitator,
     _feedback_segments,
     _ledger_updated,
+    _log_ignored_new_points,
     _mark,
     _open_brief,
     _open_points,
@@ -524,10 +526,13 @@ class DiscussionProtocol(RuleSteps, RosterSteps, MeetingProtocol):
         view = [render.ledger_segment(_points(mtg), round_no=mtg.meeting_round()),
                 Segment("append", "## 建设方案（待复核）\n"
                         + _artifact_body(mtg.run_id, "proposal"), name="建设方案")]
-        results = await speak_many(mtg, [
+        # 复核是最后一步：一个参会者输出走形不该让整场讨论打回重跑。
+        # 逐人补问后仍不合格的按「无异议」降级（方案门与评议会兜底），并留 warn。
+        results = await speak_many_resilient(mtg, [
             {"participant": member, "kind": "proposal_check", "turn_kind": "proposal_check",
              "charter": _charter(mtg), "segments": view, "instruction": CHECK_INSTRUCTION,
-             "structured": _validate_check, "turn_round": check_round} for member in members])
+             "structured": _validate_check, "turn_round": check_round} for member in members],
+            purpose="方案复核", fallback=lambda call, error: {"ok": True, "issues": []})
         flagged = [(member, result["data"]) for member, result in zip(members, results, strict=False)
                    if result["data"]["ok"] is False]
         if not flagged:

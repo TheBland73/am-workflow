@@ -125,7 +125,7 @@
       },
       "closure_rule": {
         "type": "str",
-        "default": "unanimous",
+        "default": "no_objection",
         "choices": [
           "unanimous",
           "no_objection",

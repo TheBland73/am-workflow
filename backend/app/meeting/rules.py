@@ -41,8 +41,16 @@ def settle(points: list[dict], *, rule: str, voters: list[int],
     agreed = [point["index"] for point in working if point_agreed(point, rule, voters)]
     changed = False
     for point in working:
-        for voter, level in ((before or {}).get(point["index"]) or {}).items():
-            if level_of(point, voter) != level:
+        current = point.get("stances") or {}
+        for voter, previous in ((before or {}).get(point["index"]) or {}).items():
+            stance = current.get(str(voter)) or {}
+            # 旧版本的快照只存等级；新快照存 (level, choice)。
+            # 换了候选方案但等级没变，也是立场变化，不该被判成停滞。
+            if isinstance(previous, dict):
+                if (stance.get("level") != previous.get("level")
+                        or str(stance.get("choice") or "") != str(previous.get("choice") or "")):
+                    changed = True
+            elif stance.get("level") != previous:
                 changed = True
     return {"open": [point["index"] for point in working if point["index"] not in agreed],
             "agreed": agreed, "changed": changed}
@@ -73,10 +81,31 @@ def relax(points: list[dict], voters: list[int]) -> dict:
 
 
 def snapshot(points: list[dict]) -> dict:
-    """未了结决策点当前的表态等级 {编号: {参会者 id: 等级}}，供下一轮判断有没有人改立场。"""
-    return {point["index"]: {pid: (stance or {}).get("level")
-                             for pid, stance in (point.get("stances") or {}).items()}
-            for point in points if point["status"] in OPEN_STATUSES}
+    """未了结决策点当前的表态 {编号: {参会者 id: {level, choice}}}，供下一轮判断有没有人改立场。"""
+    return {point["index"]: {
+        str(pid): {"level": (stance or {}).get("level"),
+                   "choice": (stance or {}).get("choice")}
+        for pid, stance in (point.get("stances") or {}).items()}
+        for point in points if point["status"] in OPEN_STATUSES}
+
+
+def defer_need_info(points: list[dict], voters: list[int], exchanges: dict[str, int],
+                    exchanges_per_point: int) -> list[str]:
+    """交锋次数用完、全员仍停在「需要更多信息」的决策点：转待定，不再空转轮次。
+
+    这类点多半是「材料里没有说明」的信息缺口，再讨论也闭不了。它们进方案的
+    「待确认问题」，而不是继续占用后续轮次的交锋与表态。
+    """
+    starved: list[str] = []
+    for point in points:
+        if point["status"] not in OPEN_STATUSES:
+            continue
+        if exchanges.get(point["index"], 0) < exchanges_per_point:
+            continue
+        levels = [level_of(point, voter) for voter in voters]
+        if levels and all(level == NEED_INFO for level in levels):
+            starved.append(point["index"])
+    return starved
 
 
 def rank_speakers(point: dict, voters: list[int]) -> list[int]:

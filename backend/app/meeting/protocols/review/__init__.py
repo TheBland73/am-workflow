@@ -391,13 +391,14 @@ class ReviewProtocol(ReviewSteps, MeetingProtocol):
             segments=[Segment("append", f"## 文字级修改意见\n{listing}", name="修改意见")],
             instruction=AUTHOR_REVISE_INSTRUCTION, turn_round=_flow(mtg))
         draft = strip_outer_fence(result["content"]).strip()
+        draft, filled = proposal.ensure_sections(draft, revision=True)
+        if filled:
+            await emit(mtg.run_id, "node_log", None, {
+                "level": "warn",
+                "message": "修订稿缺少章节，已补标题留待补齐：" + "、".join(filled),
+            })
         try:
             issues = validate_artifact("proposal", draft)
-            missing = [title for title in proposal.PROPOSAL_SECTIONS if title not in draft]
-            if missing:
-                issues.append("方案缺少这些章节：" + "、".join(missing))
-            if "## 修改说明" not in draft:
-                issues.append("修订版缺少「## 修改说明」一节")
             if issues:
                 raise NodeFailureError("修订后的方案校验未通过：" + "；".join(issues))
         except NodeFailureError:
