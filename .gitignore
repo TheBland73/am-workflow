@@ -62,7 +62,7 @@ _bak/
 .mypy_cache/
 .import_linter_cache/
 
-# 本地验收截图与散落依赖目录（不入库）
+# 鏈湴楠屾敹鎴浘涓庢暎钀戒緷璧栫洰褰曪紙涓嶅叆搴擄級
 _diag/
 /node_modules/
 pomodoro/

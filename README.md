@@ -278,6 +278,11 @@ uv pip install --python .\.venv\Scripts\python.exe -r backend\requirements.txt
 # 没有 uv 时：
 # .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 
+# 工作区里的两个包要 editable 装进同一个 venv（CI 也是这么装的）。
+# 缺了它们，uvicorn 启动会直接 `ModuleNotFoundError: am_contracts`。
+.\.venv\Scripts\python.exe -m pip install -e packages\py\contracts
+.\.venv\Scripts\python.exe -m pip install --no-deps -e packages\py\harness
+
 # 前端（构建产物由 FastAPI 直接托管）
 cd frontend
 npm install
