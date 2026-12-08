@@ -16,6 +16,7 @@ from app.llm.types import Usage
 from app.meeting import calls, store
 from app.meeting.calls import CallOutputError, speak, speak_many
 from app.meeting.session import MeetingSession
+from app.meeting.speak_extra import speak_many_resilient
 from tests.meeting_fakes import MODEL, install
 
 _counter = iter(range(1, 1000))
@@ -92,15 +93,28 @@ def test_speak_validates_structured_output(monkeypatch) -> None:
     assert store.list_turns(mtg.meeting_id)[0]["structured"] == {"must": ["可验证"]}
 
 
-def test_speak_rejects_bad_structured_output(monkeypatch) -> None:
+def test_speak_repairs_a_bad_shape_once(monkeypatch) -> None:
     seen: list[dict] = []
     install(monkeypatch, {"position": '{"must": "不是数组"}'}, seen)
     mtg, (_, speaker) = _meeting()
     with pytest.raises(CallOutputError):
         _speak(mtg, speaker, segments=[], instruction="请写立场",
                structured=_is_list_of_strings)
-    # JSON 能解析、只是内容不合要求：属于协议层判断，不重发
-    assert len(seen) == 1
+    # JSON 能解析但字段类型不对：同样给一次带 schema 的重发机会，仍不合格才失败
+    assert len(seen) == 2
+    assert "上一次的问题" in seen[1]["text"]
+    assert "请写立场" in seen[1]["text"]          # 修复调用重复了本次的尾部指令
+
+
+def test_speak_repairs_bad_shape_with_the_expected_schema(monkeypatch) -> None:
+    replies = iter(['{"must": "不是数组"}', '{"must": ["可验证"]}'])
+    seen: list[dict] = []
+    install(monkeypatch, {"position": lambda text: next(replies)}, seen)
+    mtg, (_, speaker) = _meeting()
+    result = _speak(mtg, speaker, segments=[], instruction="请写立场",
+                    structured=_is_list_of_strings)
+    assert result["data"] == {"must": ["可验证"]}
+    assert len(seen) == 2
 
 
 def test_speak_repairs_unparsable_output_with_one_resend(monkeypatch) -> None:
@@ -146,6 +160,46 @@ def test_frozen_segment_change_raises_warning_event(monkeypatch) -> None:
     _speak(mtg, speaker, segments=[Segment("frozen", "章程 B", name="章程")], instruction="x")
     warnings = [e for e in load_events(mtg.run_id) if e["type"] == "context_prefix_changed"]
     assert len(warnings) == 1 and warnings[0]["payload"]["segments"] == ["章程"]
+
+
+def test_structured_speak_requests_json_mode(monkeypatch) -> None:
+    seen: list[dict] = []
+
+    async def fake_run_agent(**kwargs):
+        seen.append(kwargs)
+        return SimpleNamespace(content='{"must": []}', usage=Usage(1, 1, 0), steps=1,
+                               stopped_by="final")
+
+    monkeypatch.setattr(calls, "run_agent", fake_run_agent)
+    monkeypatch.setattr(calls, "_model_for", lambda participant: MODEL)
+    mtg, (_facilitator, speaker) = _meeting()
+    _speak(mtg, speaker, segments=[], instruction="请写立场",
+           structured=_is_list_of_strings)
+
+    assert seen and seen[0]["json_mode"] is True
+
+
+def test_speak_many_resilient_falls_back_for_one_bad_member(monkeypatch) -> None:
+    good = '{"must": ["可验证"]}'
+
+    def reply(text: str) -> str:
+        return good if "架构" in text else "我不按 JSON 回答"
+
+    install(monkeypatch, {"position": reply})
+    mtg, (_facilitator, speaker) = _meeting()
+    other_id = store.add_participant(mtg.meeting_id, role_key="qa", display_name="测试",
+                                     mode="participant", system_prompt="你是测试")
+    other = next(p for p in store.list_participants(mtg.meeting_id) if p["id"] == other_id)
+    call = {"kind": "position", "turn_kind": "position", "segments": [],
+            "instruction": "请写立场", "structured": _is_list_of_strings}
+
+    results = asyncio.run(speak_many_resilient(
+        mtg, [{**call, "participant": speaker}, {**call, "participant": other}],
+        purpose="立场简报",
+        fallback=lambda call, error: {"must": [], "risks": [], "questions": [], "route": "降级"}))
+
+    assert results[0]["data"] == {"must": ["可验证"]}
+    assert results[1]["data"]["route"] == "降级"
 
 
 def test_speak_many_skips_completed_speakers(monkeypatch) -> None:

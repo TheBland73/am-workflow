@@ -1344,20 +1344,35 @@ def test_review_prepare_fails_without_a_proposal(monkeypatch) -> None:
     assert "方案还没有产出" in str(excinfo.value) and excinfo.value.fatal is True
 
 
-@pytest.mark.parametrize("draft, message", [
-    ("## 修改说明\n\n只改了范围一处。\n", "方案缺少这些章节"),
-    (PROPOSAL, "修订版缺少「## 修改说明」一节"),
-])
-def test_revising_with_a_bad_draft_is_rejected(monkeypatch, draft, message) -> None:
-    """修订稿缺章节或缺修改说明：带明确原因被拒，不写出不合格的版本。"""
+def test_revising_without_change_notes_gets_a_placeholder(monkeypatch) -> None:
+    """修订稿缺「修改说明」：补占位继续走，不再整份拒收。
+
+    缺章节与缺修改说明都改成「补标题留待补齐」（见 ADR-0005）。
+    """
+    install(monkeypatch, _replies(author_revise=PROPOSAL), None)
+    run_id, node_id = _review_run()
+    mtg = _review_session(run_id, node_id, phase="revise", state={"issues": [dict(ISSUE)]})
+
+    asyncio.run(review_module.ReviewProtocol().step_revise(mtg))
+
+    body = read_artifact(run_id, "proposal")
+    assert "## 修改说明" in body and "待补充" in body
+    assert parse_front_matter(body)[0]["version"] == 2
+
+
+def test_revising_a_draft_missing_sections_fills_stubs_instead_of_failing(monkeypatch) -> None:
+    """修订稿只回改动段落时补章节标题、留「待补充」占位，方案继续往前走。"""
+    draft = "## 修改说明\n\n只改了范围一处。\n"
     install(monkeypatch, _replies(author_revise=draft), None)
     run_id, node_id = _review_run()
     mtg = _review_session(run_id, node_id, phase="revise", state={"issues": [dict(ISSUE)]})
 
-    with pytest.raises(NodeFailure, match=message):
-        asyncio.run(review_module.ReviewProtocol().step_revise(mtg))
+    asyncio.run(review_module.ReviewProtocol().step_revise(mtg))
 
-    assert read_artifact(run_id, "proposal").count("# 建设方案") == 1   # 没有写出新版
+    body = read_artifact(run_id, "proposal")
+    for title in review_module.proposal.PROPOSAL_SECTIONS:
+        assert title in body
+    assert "待补充" in body
 
 
 def test_precheck_rejects_a_returned_verdict_without_user_acceptance() -> None:
@@ -1392,8 +1407,15 @@ def test_a_rejected_revision_is_asked_again_on_retry(monkeypatch) -> None:
     targets = [dict(ISSUE)]
     key = review_module._step_key("revise", mtg, [ISSUE["id"]],
                                   extra=review_module._issue_states(targets))
+    checks = {"count": 0}
 
-    with pytest.raises(NodeFailure, match="修订版缺少"):
+    def flaky_validate(kind: str, body: str) -> list[str]:
+        checks["count"] += 1
+        return ["第一次校验不通过"] if checks["count"] == 1 else []
+
+    monkeypatch.setattr(review_module, "validate_artifact", flaky_validate)
+
+    with pytest.raises(NodeFailure, match="第一次校验不通过"):
         asyncio.run(protocol._revise(mtg, targets))
     assert key not in (store.get_state(mtg.meeting_id).get("step_turns") or {})
 

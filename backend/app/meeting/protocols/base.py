@@ -94,6 +94,7 @@ class MeetingProtocol:
     async def run(self, mtg: MeetingSession) -> StepResult:
         """从当前步骤跑到挂起、回流或完成。每一步返回 advance 时推进到下一步。"""
         await self.on_enter(mtg)
+        dead_ends = 0
         while True:
             # 拼装这一步的视图之前先处理排队的插话：协议与主持人回应都能看到它
             from app.meeting.calls import drain_interventions  # 延迟导入：避免循环导入
@@ -104,6 +105,12 @@ class MeetingProtocol:
             result = await handler(mtg)
             if result.action != "advance":
                 return result
+            if result.next is None and self.steps and step == self.steps[-1]:
+                # 最后一步要求「推进」，但没有下一步（见 MeetingSession.advance）。
+                # 允许它原地再看一轮（模型常常第二次就说 done），连撞两次就收尾。
+                dead_ends += 1
+                if dead_ends >= 2:
+                    return done(f"协议在最后一步「{step}」反复要求推进，按当前状态收尾")
             await mtg.advance(result.next, self.steps)
 
 

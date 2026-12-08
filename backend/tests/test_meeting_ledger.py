@@ -15,6 +15,7 @@ from app.meeting.rules import (
     OPPOSE,
     RESERVED,
     SUPPORT,
+    defer_need_info,
     point_agreed,
     rank_speakers,
     relax,
@@ -65,6 +66,25 @@ def test_settle_reports_open_points_and_stance_changes() -> None:
 
     again = settle(points, rule="unanimous", voters=voters, before=snapshot(points))
     assert again["changed"] is False
+
+
+def test_a_choice_change_counts_as_a_stance_change() -> None:
+    """等级没变但换了候选方案，也是立场在变，不该被判成停滞。"""
+    voters = [1, 2]
+    point = _point("D1", {1: SUPPORT, 2: SUPPORT})
+    point["stances"]["1"]["choice"] = "乙"
+    before = {"D1": {"1": {"level": SUPPORT, "choice": "甲"},
+                     "2": {"level": SUPPORT, "choice": ""}}}
+    assert settle([point], rule="unanimous", voters=voters, before=before)["changed"] is True
+
+
+def test_defer_need_info_only_after_exchanges_are_used_up() -> None:
+    voters = [1, 2]
+    points = [_point("D1", {1: NEED_INFO, 2: NEED_INFO}),
+              _point("D2", {1: NEED_INFO, 2: SUPPORT})]
+    assert defer_need_info(points, voters, {"D1": 2, "D2": 2}, 2) == ["D1"]
+    # 交锋次数还没用完：先继续讨论，不急着转待定
+    assert defer_need_info(points, voters, {"D1": 1, "D2": 2}, 2) == []
 
 
 def test_to_rule_flags_points_whose_exchanges_are_used_up() -> None:

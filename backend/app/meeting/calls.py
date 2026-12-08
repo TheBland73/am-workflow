@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import time
 from collections.abc import Callable
 
@@ -36,6 +37,7 @@ from app.llm.types import Message
 from app.meeting import store
 from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
 from app.meeting.session import MeetingSession
+from app.meeting.speak_extra import _phase, _thinking, repair_structured
 
 Validator = Callable[[dict], list[str]]
 
@@ -44,17 +46,14 @@ class CallOutputError(RuntimeError):
     """模型的输出不符合要求的结构。
 
     unparsable 为真表示连 JSON 都没解析出来（可以按格式重发一次补救）；
-    为假表示 JSON 合法但内容不合要求（属于协议层判断，交给上层处理）。
+    repairable 为真表示 JSON 合法但结构/字段不合要求，同样值得带 schema 重发一次。
     """
 
-    def __init__(self, message: str, *, unparsable: bool = False) -> None:
+    def __init__(self, message: str, *, unparsable: bool = False,
+                 repairable: bool = False) -> None:
         super().__init__(message)
         self.unparsable = unparsable
-
-
-JSON_REPAIR_INSTRUCTION = (
-    "你上一次的输出不是符合要求的 JSON。请只重新输出一个 JSON 对象："
-    "不要解释、不要 Markdown 围栏、不要任何前后缀文字，字段与示例完全一致。")
+        self.repairable = repairable
 
 
 def parse_structured(content: str, validator: Validator | None = None) -> dict:
@@ -63,7 +62,9 @@ def parse_structured(content: str, validator: Validator | None = None) -> dict:
         raise CallOutputError("模型没有返回合法的 JSON 对象", unparsable=True)
     issues = validator(data) if validator else []
     if issues:
-        raise CallOutputError("；".join(issues))
+        # 合法 JSON 但形状不对（外层键、字段类型）：给一次带 schema 的重发机会。
+        # 真机上绝大多数致命失败属于这一类，而不是「连 JSON 都没解析出来」。
+        raise CallOutputError("；".join(issues), repairable=True)
     return data
 
 
@@ -95,10 +96,6 @@ def _model_for(participant: dict):
         raise NodeFailureError(
             "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True)
     return model
-
-
-def _phase(mtg: MeetingSession) -> str:
-    return store.get_meeting(mtg.meeting_id)["phase"]
 
 
 _TAIL_RESERVE = 300          # 尾部指令很短，压缩判断时按固定值预留
@@ -265,26 +262,69 @@ async def _fit(mtg: MeetingSession, model, segments: list[Segment],
                 + kept + previous)
 
 
-THINK_HEARTBEAT_S = 2.0
+# 一次发言的瞬时失败不该掀翻整场会议：先在本层重试，用尽次数才交给节点级重试。
+SPEAK_RETRIES = int(os.environ.get("AM_MEETING_SPEAK_RETRIES") or 2)
+SPEAK_BACKOFF_S = float(os.environ.get("AM_MEETING_SPEAK_BACKOFF_S") or 0.2)
+_RETRYABLE = (ProviderError, asyncio.TimeoutError, TimeoutError, ConnectionError)
 
 
-async def _thinking(mtg: MeetingSession, participant: dict, *, kind: str,
-                    turn_kind: str, since: float) -> None:
-    """模型在想的时候每两秒报一次心跳：前端据此显示「谁、哪一步、已经想了几秒」。"""
-    base = {
-        "meeting_id": mtg.meeting_id, "speaker": participant["display_name"],
-        "speaker_id": participant["id"], "call": kind, "turn_kind": turn_kind,
-        "phase": _phase(mtg), "round": int(mtg.round_no() or 1),
-    }
+class EmptyTurnError(CallOutputError):
+    """这一轮模型什么都没说。与「说了但内容不合格」不同：空正文可以原地重试。"""
+
+
+async def _speak_once(mtg: MeetingSession, participant: dict, *, model, temperature: float,
+                      extra_messages: list[Message], kind: str, turn_kind: str,
+                      json_mode: bool = False):
+    """一次模型调用 + 心跳。返回 AgentResult；空正文按可重试错误抛出。"""
+    started = time.monotonic()
+    heartbeat = asyncio.create_task(
+        _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
     try:
-        while True:
-            await asyncio.sleep(THINK_HEARTBEAT_S)
-            await emit(mtg.run_id, "meeting_thinking", mtg.node_id, {
-                **base, "elapsed_s": round(time.monotonic() - since, 1)})
-    except asyncio.CancelledError:
-        return
-    except Exception:            # 心跳失败不该拖累这通发言
-        return
+        result = await run_agent(
+            run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
+            system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
+            temperature=temperature, quiet=True,
+            token_extra={"meeting_id": mtg.meeting_id},
+            extra_messages=extra_messages, json_mode=json_mode)
+    finally:
+        heartbeat.cancel()
+        await asyncio.gather(heartbeat, return_exceptions=True)
+    if not result.content.strip():
+        raise EmptyTurnError("模型返回了空正文（可能把输出额度用在了推理上）")
+    return result
+
+
+async def _speak_with_retry(mtg: MeetingSession, participant: dict, *, model, temperature: float,
+                            extra_messages: list[Message], kind: str, turn_kind: str,
+                            json_mode: bool = False):
+    """发言重试：瞬时错误与空正文原地重试；fatal 的节点错误立刻抛。"""
+    last: BaseException | None = None
+    for attempt in range(SPEAK_RETRIES + 1):
+        try:
+            return await _speak_once(
+                mtg, participant, model=model, temperature=temperature,
+                extra_messages=extra_messages, kind=kind, turn_kind=turn_kind,
+                json_mode=json_mode)
+        except NodeFailureError as exc:
+            if exc.fatal:
+                raise
+            last = exc
+        except _RETRYABLE as exc:
+            last = exc
+        except EmptyTurnError as exc:
+            last = exc
+        except CallOutputError as exc:
+            if not exc.unparsable:
+                raise
+            last = exc
+        if attempt < SPEAK_RETRIES:
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "warn",
+                "message": f"【{participant['display_name']}】这次发言失败，正在重试"
+                           f"（{attempt + 1}/{SPEAK_RETRIES}）：{last}"[:300]})
+            await asyncio.sleep(SPEAK_BACKOFF_S * (attempt + 1))
+    assert last is not None
+    raise last
 
 
 async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind: str,
@@ -326,25 +366,10 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                    {"meeting_id": mtg.meeting_id, "segments": built.frozen_changed})
     speaker_id = participant["id"]
     speaker_name = participant["display_name"]
-    started = time.monotonic()
-    heartbeat = asyncio.create_task(
-        _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
-    try:
-        result = await run_agent(
-            run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
-            system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
-            temperature=temperature, quiet=True,
-            token_extra={"meeting_id": mtg.meeting_id},
-            extra_messages=built.messages[1:])
-    except BaseException:
-        heartbeat.cancel()
-        raise
-    heartbeat.cancel()
-    await asyncio.gather(heartbeat, return_exceptions=True)
-    if not result.content.strip():
-        # 思考型模型可能把输出额度全花在推理上：空正文不算说完，一行都不落，
-        # 让节点级重试重新发言。不留空壳，前端也就永远看不到空气泡。
-        raise CallOutputError("模型返回了空正文（可能把输出额度用在了推理上）")
+    result = await _speak_with_retry(
+        mtg, participant, model=model, temperature=temperature,
+        extra_messages=built.messages[1:], kind=kind, turn_kind=turn_kind,
+        json_mode=bool(structured))
     if result.usage.output_tokens >= cap:
         # 自由文本（如建设方案）被截断时供应商不会报错：只提示，由人决定是否调大上限
         message = (f"【{speaker_name}】的输出达到单次上限（{cap} token），可能被截断；"
@@ -355,35 +380,14 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
         try:
             data = parse_structured(result.content, structured)
         except CallOutputError as exc:
-            if not exc.unparsable:
+            # 连 JSON 都没解析出来，或 JSON 合法但形状不对：都只重发这一句。
+            if not (exc.unparsable or exc.repairable):
                 raise
-            # 连 JSON 都没解析出来：只重发这一句。节点级重试会把整场会议
-            # （前面所有轮次）推倒重来，代价是分钟级；补一次「按格式重发」通常就够。
-            await emit(mtg.run_id, "node_log", mtg.node_id, {
-                "level": "warn",
-                "message": f"【{speaker_name}】的输出不合要求（{exc}），已要求按格式重发一次"[:300]})
-            started = time.monotonic()
-            heartbeat = asyncio.create_task(
-                _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
-            try:
-                result = await run_agent(
-                    run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
-                    model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
-                    toolbox=None, max_steps=1, temperature=temperature, quiet=True,
-                    token_extra={"meeting_id": mtg.meeting_id, "repair": True},
-                    extra_messages=[
-                        *built.messages[1:],
-                        Message(role="assistant", content=result.content[-4000:]),
-                        Message(
-                            role="user",
-                            content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}",
-                        ),
-                    ])
-            except BaseException:
-                heartbeat.cancel()
-                raise
-            heartbeat.cancel()
-            await asyncio.gather(heartbeat, return_exceptions=True)
+            result = await repair_structured(
+                mtg, participant, model=model, temperature=temperature, kind=kind,
+                turn_kind=turn_kind, messages=built.messages[1:],
+                previous=result.content, problem=str(exc), tail_text=tail_text,
+                json_mode=True)
             if not result.content.strip():
                 raise CallOutputError("按格式重发时模型返回了空正文") from exc
             data = parse_structured(result.content, structured)

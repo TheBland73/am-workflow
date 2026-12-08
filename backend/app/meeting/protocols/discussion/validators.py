@@ -77,6 +77,10 @@ def _validate_agenda(data: dict) -> list[str]:
     if not isinstance(rows, list) or not rows:
         return ["points 须是非空数组：至少提炼出一个决策点"]
     issues: list[str] = []
+    if len(rows) > 10:
+        # 议题膨胀会让每一轮的交锋与表态线性变长，方案迟迟收不住；
+        # 超过 10 个基本可以确定是把"实现细节"也列成了决策点。
+        issues.append(f"决策点过多（{len(rows)} 个）：只保留影响实现的 3–6 个，最多 10 个")
     for row in rows:
         if not isinstance(row, dict):
             issues.append("points 的每一项须是对象")
@@ -94,7 +98,10 @@ def _validate_agenda(data: dict) -> list[str]:
 
 _INDEX_ALIASES = ("index", "point", "point_id", "id", "key", "decision_point", "决策点", "编号")
 
-_LEVEL_ALIASES = ("level", "stance_level", "立场等级")
+_LEVEL_ALIASES = ("level", "stance_level", "立场等级", "stance", "attitude", "position", "立场", "态度", "表态")
+
+# 等级归不出来时，用这些字段的文字兜底（"反对：范围太大" 这种）
+_LEVEL_TEXT_FIELDS = ("stance", "attitude", "position", "reason", "choice")
 
 _LEVEL_WORDS = {
     "1": 1, "同意": 1, "支持": 1, "赞成": 1, "agree": 1, "support": 1,
@@ -129,14 +136,26 @@ def _coerce_level(value) -> int | None:
     return None
 
 
-def _normalize_stances(data: dict) -> None:
+def _normalize_stances(data: dict, required: list[str] | None = None) -> None:
     """把模型常见的写法偏差归一，再交给严格校验。
 
     实测里模型会把 stances 写成「编号 → 表态」的字典、把 index 写成 point/id、
     把 level 写成 "支持"/"反对"/1.0 这类形式。这些都不改变语义，先在原地归一；
     归一不掉的才判失败。
+
+    ``required`` 是这一轮必须表态的决策点。少写 ``index`` 的行会按顺序对齐回去——
+    条数与待表态数量一致时，「第几条」本身就是模型表达的对应关系，不该因此整轮重来。
     """
     rows = data.get("stances")
+    if rows is None:
+        # 真机上模型会把外层键写成 decisions / statements / points / responses。
+        # 这些只是名字不同，把内容搬到 stances 后照常归一，不整轮打回。
+        for alias in ("decisions", "statements", "points", "responses", "rows"):
+            value = data.get(alias)
+            if isinstance(value, (list, dict, str)):
+                rows = value
+                data["stances"] = rows
+                break
     if isinstance(rows, str):
         # 有的模型把数组又 JSON 编码成字符串塞进来
         try:
@@ -145,8 +164,19 @@ def _normalize_stances(data: dict) -> None:
             rows = None
         data["stances"] = rows
     if isinstance(rows, dict):
-        rows = [{**value, "index": key} if isinstance(value, dict) else value
-                for key, value in rows.items()]
+        values = list(rows.values())
+        if values and all(isinstance(value, dict) for value in values):
+            # 「编号 → 表态」的字典：把键补成 index
+            rows = [{**value, "index": key} for key, value in rows.items()]
+        elif any(key in rows for key in ("items", "rows", "list", "stances")):
+            # 模型多包了一层 {"stances": {"items": [...]}}
+            inner = next(rows[key] for key in ("items", "rows", "list", "stances") if key in rows)
+            rows = inner if isinstance(inner, list) else list(values)
+        elif any(key in rows for key in ("level", "reason", "choice", "stance")):
+            # 只有一条表态时模型会直接给对象而不是数组
+            rows = [dict(rows)]
+        else:
+            rows = list(values)
         data["stances"] = rows
     if not isinstance(rows, list):
         return
@@ -167,6 +197,29 @@ def _normalize_stances(data: dict) -> None:
             if level is not None:
                 row["level"] = level
                 break
+        if _coerce_level(row.get("level")) is None:
+            # 模型常常只写一句「反对：…」而不给等级数字，按文字判一次
+            for field in _LEVEL_TEXT_FIELDS:
+                level = _coerce_level(row.get(field))
+                if level is not None:
+                    row["level"] = level
+                    break
+    _align_missing_indexes(rows, required)
+
+
+def _align_missing_indexes(rows: list, required: list[str] | None) -> None:
+    """少写 index 的行按顺序对齐到还没被覆盖的决策点。"""
+    required_indexes = [str(item).strip() for item in (required or []) if str(item).strip()]
+    if not required_indexes:
+        return
+    objects = [row for row in rows if isinstance(row, dict)]
+    covered = {str(row.get("index") or "").strip() for row in objects}
+    open_indexes = [item for item in required_indexes if item not in covered]
+    blank = [row for row in objects if not str(row.get("index") or "").strip()]
+    if not blank or len(blank) != len(open_indexes):
+        return
+    for row, index in zip(blank, open_indexes, strict=False):
+        row["index"] = index
 
 
 def _validate_stances(required: list[str] | None = None) -> Validator:
@@ -174,7 +227,7 @@ def _validate_stances(required: list[str] | None = None) -> Validator:
     required_indexes = list(required or [])
 
     def validate(data: dict) -> list[str]:
-        _normalize_stances(data)
+        _normalize_stances(data, required_indexes)
         rows = data.get("stances")
         if not isinstance(rows, list):
             return ["stances 须是数组"]
@@ -268,8 +321,13 @@ def _validate_check(data: dict) -> list[str]:
 
 def _validate_reopen(data: dict) -> list[str]:
     rows = data.get("points")
-    if not isinstance(rows, list) or not rows:
-        return ["points 须是非空数组：至少重开或新建一个决策点"]
+    if rows is None:
+        return ["points 须是数组（没有需要重开的决策点时给空数组）"]
+    if not isinstance(rows, list):
+        return ["points 须是数组"]
+    # 空数组是合法结果：反馈对不上任何决策点、或模型判断没有要重开的点。
+    # 早先这里要求「至少重开或新建一个」，真实模型写回空数组就三次重试全部打回并开人工门，
+    # 讨论整场被卡住；现在把空数组当作「没有再要重开的东西」交给协议按现状收尾。
     issues: list[str] = []
     for row in rows:
         if not isinstance(row, dict):

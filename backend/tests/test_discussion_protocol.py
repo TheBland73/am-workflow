@@ -523,7 +523,8 @@ def test_a_fixed_headcount_still_binds_the_roster_proposed_after_a_rejection(mon
 
     with pytest.raises(NodeFailure, match="固定人数"):
         drive(run_id, node_id, answer, idea=IDEA)
-    _first, second = [call["text"] for call in seen if call["kind"] == "roster"]
+    # 第二次提议的形状校验会触发一次带 schema 的重发，取最后一次调用仍能验证提示内容
+    second = [call["text"] for call in seen if call["kind"] == "roster"][-1]
     assert "请正好挑选 1 名" in second and "换一个人" in second   # 重新提议时仍按固定人数，并带着意见
 
 
@@ -677,11 +678,15 @@ def test_reopen_requires_fresh_stances_instead_of_reusing_old_ones(monkeypatch) 
         return '{"stances": [{"index": "D3", "level": 1, "reason": "支持"}]}'
 
     install(monkeypatch, _replies(restance=_by_round(_agree, _agree), stance=omit_reopened))
-    with pytest.raises(NodeFailure, match="缺少这些未了结决策点的表态"):
+    # 意图变了：漏答不再整步失败（那会把一次形状走形变成整场讨论中断），而是按
+    # 「需要更多信息」（level 4）记录——既留痕又不让决策点被判为已一致。
+    with pytest.raises(NodeFailure):
         drive(run_id, node_id, _approve, idea=IDEA)
-    assert _ledger(node_id)["D2"]["status"] == "reopened"
+    assert _ledger(node_id)["D2"]["status"] != "agreed"
+    assert all(stance["level"] == 4 for stance in _ledger(node_id)["D2"]["stances"].values())
 
-    install(monkeypatch, _replies(restance=_by_round(_agree, _agree)))
+    install(monkeypatch, _replies(restance=_by_round(_agree, _agree),
+                                  exchange_summary=_summary_by_ledger))
     result = drive(run_id, node_id, _approve, idea=IDEA)
 
     assert result["done"] is True
@@ -965,12 +970,24 @@ def test_early_feedback_speech_is_not_repeated_after_a_crash(monkeypatch) -> Non
     assert len(feedbacks) == 1
 
 
-def test_a_proposal_missing_required_sections_is_rejected(monkeypatch) -> None:
-    install(monkeypatch, _replies(proposal="## 目标与成功标准\n\n两句话。"))
+def test_a_proposal_missing_required_sections_gets_stubs(monkeypatch) -> None:
+    """正文够长但缺一节时补标题留「待补充」，不再整份打回（真机上这样会让讨论永远收敛不了）。"""
+    partial = ("## 目标与成功标准\n\n把学习周期切成专注与休息两段，段落切换时提醒；"
+               "成功标准是计时准确、提醒可听见。\n\n"
+               "## 范围\n\n先做单页前端与本地计时，不做多设备同步。\n\n"
+               "## 总体方案\n\n一个单页应用，计时状态机负责专注/休息切换与提醒。\n\n"
+               "## 关键流程\n\n开始学习 → 专注计时 → 提醒 → 休息计时 → 提醒 → 下一轮。\n\n"
+               "## 里程碑与验收\n\n里程碑一：计时与提醒可用；验收：手动跑完一轮不偏差。\n")
+    assert len(partial) >= 100 and "## 风险与缓解" not in partial
+    install(monkeypatch, _replies(proposal=partial))
     run_id, node_id = _meeting_run({"automation": {"level": "L3"}})
 
-    with pytest.raises(NodeFailure, match="方案缺少这些章节"):
-        drive(run_id, node_id, _never, idea=IDEA)
+    drive(run_id, node_id, _never, idea=IDEA)
+
+    _meta, body = _proposal(run_id)
+    for title in discussion_module.PROPOSAL_SECTIONS:
+        assert title in body
+    assert "待补充" in body
 
 
 def test_a_proposal_body_below_the_artifact_floor_is_rejected(monkeypatch) -> None:
@@ -1052,7 +1069,9 @@ def test_structured_output_validators_reject_the_remaining_bad_shapes() -> None:
     assert _validate_stances(["D1"])({"stances": "不是数组"})
     assert _validate_stances(["D1"])({"stances": []})
     assert _validate_stances(["D1"])({"stances": ["不是对象"]})
-    assert _validate_stances(["D1"])({"stances": [{"level": 1}]})            # 缺 index
+    # 缺 index 但条数与待表态数量一致：按顺序对齐（真机跑组会时模型反复漏这个字段）
+    assert _validate_stances(["D1"])({"stances": [{"level": 1}]}) == []
+    assert _validate_stances(["D1", "D2"])({"stances": [{"level": 1}]})       # 条数对不上才报错
     assert _validate_stances([])({"stances": [{"index": "D1", "level": 9}]})
     assert _validate_stances([])({"stances": [{"index": "D1", "level": 2}]})  # 有保留没写顾虑
     assert _validate_stances([])({"stances": [{"index": "D1", "level": 1}],
@@ -1068,7 +1087,10 @@ def test_structured_output_validators_reject_the_remaining_bad_shapes() -> None:
         {"index": "D1", "conclusion": "", "rationale": "理由"}]})
     assert _validate_check({"ok": "是"})
     assert _validate_check({"ok": False, "issues": []})
-    assert _validate_reopen({"points": []})
+    # 意图变了：空复议计划是合法结果（反馈对不上任何决策点）。真机上模型回空数组时，
+    # 「至少重开或新建一个」会让复议步骤连续三次打回并开人工门，整场讨论停住。
+    assert _validate_reopen({"points": []}) == []
+    assert _validate_reopen({"points": "不是数组"})
     assert _validate_reopen({"points": ["不是对象", {"index": 5}, {"title": 6}, {"options": 3}]})
     assert _validate_reopen({"points": [{"question": "只有问题"}]})
 
@@ -1087,8 +1109,14 @@ def test_stance_validator_normalizes_dicts_and_aliases() -> None:
     assert aliased["stances"][0]["index"] == "D1"
     assert aliased["stances"][0]["level"] == 1
 
-    # 归一不掉的仍然报错：没有编号也没有任何别名
-    assert _validate_stances(["D1"])({"stances": [{"level": 1}]})
+    # 只少写了编号、条数又与待表态数量一致：按顺序对齐，不再整轮重来
+    # （意图变了：真机跑组会时模型反复漏 index，导致讨论连续三次失败升级人工）
+    aligned = {"stances": [{"level": 1}, {"level": 3, "reason": "信息不足"}]}
+    assert _validate_stances(["D1", "D2"])(aligned) == []
+    assert [row["index"] for row in aligned["stances"]] == ["D1", "D2"]
+
+    # 归一不掉的仍然报错：条数对不上，也没有编号或别名
+    assert _validate_stances(["D1", "D2"])({"stances": [{"level": 1}]})
 
     # 等级写成中文或带后缀的写法也认；1.0 这种整数浮点也认
     words = {"stances": [{"index": "D1", "level": "支持"},
@@ -1209,6 +1237,43 @@ def test_the_same_new_point_from_two_participants_stays_two_points() -> None:
     assert len(points) == 2
     assert {point["raised_by"] for point in points} == {"架构师", "用户体验"}
     assert {point["index"] for point in points} == {"D1", "D2"}
+
+
+def test_new_points_are_not_added_after_the_first_round() -> None:
+    """后续轮次不扩议题：新问题应由 reopen / 用户反馈带进来。"""
+    run_id, node_id = _meeting_run()
+    meeting_id, mtg = _bare_meeting(run_id, node_id, "restance")
+    participant_id = store.add_participant(meeting_id, role_key="architect",
+                                           display_name="架构师", mode="participant")
+    participant = next(row for row in store.list_participants(meeting_id)
+                       if row["id"] == participant_id)
+    store.update_meeting(meeting_id, round=2)
+    data = {"stances": [], "new_points": [
+        {"title": "是否支持离线填写", "level": 5, "reason": "外勤场景"}]}
+
+    ignored = discussion_module._apply_stances(mtg, participant, data)
+
+    assert ignored == ["是否支持离线填写"]
+    assert store.list_decision_points(meeting_id) == []
+
+
+def test_new_points_per_participant_are_capped() -> None:
+    """每位参会者第 1 轮最多补充两个决策点，超出的忽略并留痕。"""
+    run_id, node_id = _meeting_run()
+    meeting_id, mtg = _bare_meeting(run_id, node_id, "stances")
+    participant_id = store.add_participant(meeting_id, role_key="architect",
+                                           display_name="架构师", mode="participant")
+    participant = next(row for row in store.list_participants(meeting_id)
+                       if row["id"] == participant_id)
+    data = {"stances": [], "new_points": [
+        {"title": "问题一", "level": 3}, {"title": "问题二", "level": 3},
+        {"title": "问题三", "level": 3}]}
+
+    ignored = discussion_module._apply_stances(mtg, participant, data)
+
+    assert ignored == ["问题三"]
+    assert [point["title"] for point in store.list_decision_points(meeting_id)] == [
+        "问题一", "问题二"]
 
 
 def test_a_temporary_role_proposed_by_the_facilitator_can_sit_in_the_meeting(
@@ -1478,8 +1543,8 @@ def test_reopen_commits_the_new_round_and_the_cleared_state_together(monkeypatch
     assert titles.count("是否支持离线填写") == 1
 
 
-def test_a_revision_without_change_notes_is_rejected(monkeypatch) -> None:
-    """复议后的成稿是修订版：缺少「## 修改说明」要带着明确的错误失败，方案停在旧版。"""
+def test_a_revision_without_change_notes_gets_a_placeholder(monkeypatch) -> None:
+    """复议后的成稿是修订版：模型漏写「## 修改说明」时补占位，不再整份打回。"""
     install(monkeypatch, _replies(restance=_by_round(_agree, _agree)))
     run_id, node_id = _meeting_run()
     drive(run_id, node_id, _approve, idea=IDEA)
@@ -1488,16 +1553,19 @@ def test_a_revision_without_change_notes_is_rejected(monkeypatch) -> None:
 
     install(monkeypatch, _replies(restance=_by_round(_agree, _agree),
                                   proposal=PROPOSAL, proposal_revise=PROPOSAL))
-    with pytest.raises(NodeFailure, match="修订版缺少"):
-        drive(run_id, node_id, _approve, idea=IDEA)
+    result = drive(run_id, node_id, _approve, idea=IDEA)
 
-    assert _proposal(run_id)[0]["version"] == 1
+    assert result["done"] is True
+    meta, body = _proposal(run_id)
+    assert meta["version"] == 2
+    assert "## 修改说明" in body and "（待补充" in body   # 占位标题，内容仍待作者补齐
 
 
 def test_rounds_max_sends_the_discussion_to_consensus_at_the_limit(monkeypatch) -> None:
     """轮次到上限仍有未决点：带着 rounds_max 的原因开共识确认点，由人决定怎么办。"""
     install(monkeypatch, _replies(restance=_split))
-    run_id, node_id = _meeting_run({"params": {"discussion": {"rounds_max": 1}}})
+    run_id, node_id = _meeting_run({"automation": {"level": "L1"},
+                                    "params": {"discussion": {"rounds_max": 1}}})
     asked: list[dict] = []
 
     def answer(checkpoint: dict) -> tuple:
@@ -1513,6 +1581,27 @@ def test_rounds_max_sends_the_discussion_to_consensus_at_the_limit(monkeypatch) 
     assert consensus["payload"]["reason"] == "rounds_max"
     assert _ledger(node_id)["D1"]["status"] == "agreed"
     assert _ledger(node_id)["D2"]["status"] == "deferred"      # 带着分歧整合
+
+
+def test_program_consensus_resolves_without_asking_a_human(monkeypatch) -> None:
+    """L2 的共识判定者是 program：停滞时按“无反对即可”自动收口，其余转待定，不挂确认点。"""
+    install(monkeypatch, _replies(restance=_split))
+    run_id, node_id = _meeting_run({"params": {"discussion": {"rounds_max": 1}}})
+    asked: list[str] = []
+
+    def answer(checkpoint: dict) -> tuple:
+        asked.append(checkpoint["kind"])
+        data = {"answers": ["Markdown 即可"]} if checkpoint["kind"] == "clarify" else {}
+        return "approve", data, ""
+
+    result = drive(run_id, node_id, answer, idea=IDEA)
+
+    assert result["done"] is True and "consensus" not in asked
+    assert _ledger(node_id)["D1"]["status"] == "agreed"
+    assert _ledger(node_id)["D2"]["status"] == "deferred"
+    with session_scope() as s:
+        gates = {(g.kind, g.decided_by) for g in s.query(Gate).filter(Gate.run_id == run_id).all()}
+    assert ("consensus", "program") in gates                  # 程序判定留了审计门
 
 
 def test_consensus_falls_back_to_a_reason_from_the_ledger(monkeypatch) -> None:
@@ -1810,7 +1899,7 @@ def test_a_rejected_draft_is_asked_again_on_retry(monkeypatch) -> None:
                           mode="facilitator", system_prompt="你是主持人")
     protocol = discussion_module.DiscussionProtocol()
 
-    with pytest.raises(NodeFailure, match="方案缺少这些章节"):
+    with pytest.raises(NodeFailure, match="正文过短"):
         asyncio.run(protocol.step_draft(mtg))
     key = f"proposal_draft:{mtg.meeting_round()}"
     assert key not in (store.get_state(meeting_id).get("step_turns") or {})
@@ -1825,7 +1914,7 @@ def test_a_rejected_check_revision_is_asked_again_on_retry(monkeypatch) -> None:
     """复核修订校验不过同样丢键：重试只重新问修订，复核发言仍按复用键取回。"""
     seen: list[dict] = []
     install(monkeypatch, _replies(proposal_check=CHECK_ISSUE,
-                                  proposal_revise=_first_then(PROPOSAL, PROPOSAL_V2)), seen)
+                                  proposal_revise=_first_then("太短", PROPOSAL_V2)), seen)
     run_id, node_id = _meeting_run()
     write_artifact(run_id, "proposal", PROPOSAL, created_by="facilitator",
                    inputs=["idea", "discussion"], status="draft")
@@ -1836,7 +1925,7 @@ def test_a_rejected_check_revision_is_asked_again_on_retry(monkeypatch) -> None:
                           mode="participant", system_prompt="你是架构师")
     protocol = discussion_module.DiscussionProtocol()
 
-    with pytest.raises(NodeFailure, match="修订版缺少"):
+    with pytest.raises(NodeFailure, match="正文过短"):
         asyncio.run(protocol.step_check(mtg))
     key = f"proposal_revise:{mtg.state().get('check_round') or 1}"
     assert key not in (store.get_state(meeting_id).get("step_turns") or {})

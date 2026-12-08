@@ -280,7 +280,7 @@ def test_reroute_before_rounds_run_out() -> None:
 
 @register_protocol
 class LeakyProtocol(MeetingProtocol):
-    """最后一步返回了 advance：协议写错了。"""
+    """最后一步返回了 advance：没有下一步可去（真机里模型偶尔就这么写）。"""
 
     name = "leaky"
     steps = ("only",)
@@ -289,12 +289,15 @@ class LeakyProtocol(MeetingProtocol):
         return advance()
 
 
-def test_advancing_past_the_last_step_is_a_clear_fatal_error() -> None:
+def test_advancing_past_the_last_step_stops_first_instead_of_failing() -> None:
+    # 意图变了：真机跑组会时，check 阶段（协议最后一步）偶尔写回 advance。按 fatal 处理会
+    # 直接开人工门 → 重跑 → 再撞，讨论整场卡住。现在记一条 warn、原地再问一次，
+    # 连撞两次才收尾，节点本身不失败。
     run_id, node_id = _run("leaky")
-    # 协议自己的错，重试也不会好：报清楚的错，并按不可重试处理
-    with pytest.raises(NodeFailure, match="最后一步") as caught:
-        asyncio.run(run_meeting(_ctx(run_id, node_id, "leaky")))
-    assert caught.value.fatal is True
+
+    result = asyncio.run(run_meeting(_ctx(run_id, node_id, "leaky")))
+
+    assert "反复要求推进" in result["summary"]
 
 
 def test_suspended_meeting_keeps_waiting_when_reentered_without_a_decision() -> None:

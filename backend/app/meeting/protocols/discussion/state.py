@@ -1,6 +1,7 @@
 """会议状态的只读视图与记账辅助（不调模型，不写产物）。"""
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from app.artifacts.store import (
@@ -162,7 +163,7 @@ def _settle_round(mtg) -> dict:
     复议轮只认重开之后写下的表态（_accounted_points），重开前的旧等级不参与结算。
     """
     points = _accounted_points(mtg)
-    result = settle(points, rule=str(mtg.params().get("closure_rule") or "unanimous"),
+    result = settle(points, rule=str(mtg.params().get("closure_rule") or "no_objection"),
                     voters=_voters(mtg), before=mtg.state().get("stance_snapshot"))
     by_index = {point["index"]: point for point in points}
     for index in result["agreed"]:
@@ -174,19 +175,41 @@ def _settle_round(mtg) -> dict:
     return result
 
 
-def _apply_stances(mtg, participant: dict, data: dict) -> None:
+# 议题膨胀是讨论不收敛的主因：番茄钟这种小应用也曾膨胀到 16–19 个决策点。
+# 只允许第 1 轮补充新点，每人最多两个，账本总数封顶在 12。
+_NEW_POINTS_PER_PARTICIPANT = 2
+_POINTS_HARD_MAX = 12
+_TITLE_NOISE = re.compile(
+    r"[\s　，。、；：！？（）()【】\[\]「」『』“”‘’\"'`,.;:!?/\\|_\-—]+")
+
+
+def _title_key(title: str) -> str:
+    """标题归一：忽略标点、空白与大小写，用于识别换一种写法的同一个决策点。"""
+    return _TITLE_NOISE.sub("", str(title or "")).casefold()
+
+
+def _apply_stances(mtg, participant: dict, data: dict) -> list[str]:
     """把一次表态写进账本。表态里补充的遗漏决策点先建成新的决策点。
 
     崩溃重入时同一份表态会被重放：标题、提议者与轮次都相同的新决策点已经建过就复用，
-    不再重复建点（否则账本里会出现同名的重复决策点）。不同参会者提同名问题、
-    或同一参会者在别的轮次提的问题，仍各建各的。
+    不再重复建点（否则账本里会出现同名的重复决策点）。不同参会者提同名问题各建各的；
+    同一参会者在后续轮次重复提同名问题则归并到已有点，不再新增。
+
+    只有第 1 轮允许新增决策点，且每人最多两个、账本总数封顶。返回被忽略的标题，
+    调用方据此写一条 warn 日志。
     """
     by_index = {point["index"]: point for point in _points(mtg)}
     number = len(by_index) + 1
     round_no = mtg.meeting_round()
     rows = list(data["stances"])
+    ignored: list[str] = []
+    own_points = {_title_key(point.get("title") or ""): point
+                  for point in by_index.values()
+                  if point.get("raised_by") == participant["display_name"]}
     for extra in data.get("new_points") or []:
-        title = extra["title"].strip()
+        title = str(extra.get("title") or "").strip()
+        if not title:                              # 校验器已拦；防御性跳过
+            continue
         existing = next((point for point in by_index.values()
                          if (point.get("title") or "").strip() == title
                          and point.get("raised_by") == participant["display_name"]
@@ -194,14 +217,30 @@ def _apply_stances(mtg, participant: dict, data: dict) -> None:
         if existing is not None:
             index = existing["index"]
         else:
-            index = f"D{number}"
-            number += 1
-            point_id = store.upsert_decision_point(
-                mtg.meeting_id, index, title=title,
-                question=str(extra.get("question") or ""), options_json=list(extra.get("options") or []),
-                raised_by=participant["display_name"], origin_round=round_no)
-            by_index[index] = {"id": point_id, "index": index, "title": title,
-                               "raised_by": participant["display_name"], "origin_round": round_no}
+            key = _title_key(title)
+            own_count = sum(1 for point in by_index.values()
+                            if point.get("raised_by") == participant["display_name"])
+            if round_no > 1:
+                # 后续轮次不扩议题：新问题应由 reopen/用户反馈带进来
+                ignored.append(title)
+                continue
+            if key in own_points:
+                index = own_points[key]["index"]       # 换一种写法的同名问题：归并
+            elif own_count >= _NEW_POINTS_PER_PARTICIPANT or len(by_index) >= _POINTS_HARD_MAX:
+                ignored.append(title)
+                continue
+            else:
+                index = f"D{number}"
+                number += 1
+                point_id = store.upsert_decision_point(
+                    mtg.meeting_id, index, title=title,
+                    question=str(extra.get("question") or ""),
+                    options_json=list(extra.get("options") or []),
+                    raised_by=participant["display_name"], origin_round=round_no)
+                by_index[index] = {"id": point_id, "index": index, "title": title,
+                                   "raised_by": participant["display_name"],
+                                   "origin_round": round_no}
+                own_points[key] = by_index[index]
         # 校验器允许 new_points 不带 level 或写成 null：按弃权（3）处理，落库处不会碰到 None
         level = extra.get("level")
         rows.append({"index": index, "level": 3 if level is None else level,
@@ -214,6 +253,15 @@ def _apply_stances(mtg, participant: dict, data: dict) -> None:
             "level": int(row["level"]), "reason": str(row.get("reason") or ""),
             "choice": str(row.get("choice") or ""), "round": round_no,
             "name": participant["display_name"]})
+    return ignored
+
+
+async def _log_ignored_new_points(mtg, ignored: list[str]) -> None:
+    if not ignored:
+        return
+    await emit(mtg.run_id, "node_log", mtg.node_id, {
+        "level": "warn",
+        "message": "表态里新增的决策点超过本轮上限，已忽略：" + "、".join(ignored[:5])[:240]})
 
 
 def _can_join_discussion(role: dict) -> bool:
@@ -236,7 +284,7 @@ def _write_charter(mtg) -> None:
         f"- 问：{item['question']}\n  答：{item['answer']}（{SOURCE_NAMES[item['source']]}）"
         + (f"\n  出处：{str(item.get('evidence') or '')[:200]}" if item.get("evidence") else "")
         for item in clarifications) or "（没有需要澄清的问题）"
-    rule = str(params.get("closure_rule") or "unanimous")
+    rule = str(params.get("closure_rule") or "no_objection")
     materials, _truncated = mtg.materials()
     charter = {
         "title": "讨论会议章程",
@@ -245,7 +293,7 @@ def _write_charter(mtg) -> None:
             {"title": "想法简报", "text": state.get("brief") or ""},
             {"title": "已澄清的问题", "text": answered},
             {"title": "参会名单", "text": "\n".join(roster)},
-            {"title": "闭合规则", "text": CLOSURE_TEXT.get(rule, CLOSURE_TEXT["unanimous"])},
+            {"title": "闭合规则", "text": CLOSURE_TEXT.get(rule, CLOSURE_TEXT["no_objection"])},
             {"title": "轮次", "text": (
                 f"讨论最多进行 {_rounds_max(mtg)} 轮；"
                 f"连续 {params.get('stall_rounds') or 2} 轮没有人改变立场时，进入共识确认。")},
@@ -275,7 +323,7 @@ def _open_brief(point: dict) -> dict:
 
 
 def _consensus_description(mtg, open_points: list[dict], reason: str) -> str:
-    rule = str(mtg.params().get("closure_rule") or "unanimous")
+    rule = str(mtg.params().get("closure_rule") or "no_objection")
     lines = [REASON_TEXT.get(reason, ""),
              f"已进行 {mtg.meeting_round()} 轮。闭合规则：{CLOSURE_TEXT.get(rule, '')}"]
     if open_points:
