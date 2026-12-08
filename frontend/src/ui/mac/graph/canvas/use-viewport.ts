@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, MutableRefObject, PointerEvent as ReactPointerEvent, SetStateAction } from "react";
 import { FIT_MIN_K, NODE_H, NODE_W, PAD_X, PAD_Y, autoLayout, clamp } from "./layout";
-import type { CanvasNode, NodeSize, Point, View } from "./types";
+import type { CanvasNode, Point, View } from "./types";
 
 /** 小地图固定宽度（高度按包围盒比例，clamp 到 68..150） */
 export const MINI_W = 196;
@@ -39,8 +39,6 @@ export interface CanvasViewport {
   bounds: { minX: number; minY: number; maxX: number; maxY: number; w: number; h: number };
   /** 画布可视尺寸（屏幕外裁剪用） */
   size: { w: number; h: number };
-  /** 每张卡的真实尺寸（ResizeObserver 实测，缺项时调用方回退 NODE_W/NODE_H） */
-  sizes: Record<string, NodeSize>;
   toWorld: (clientX: number, clientY: number) => Point;
   fit: () => void;
   centerOn: (point: Point) => void;
@@ -67,7 +65,6 @@ export function useCanvasViewport({
   /* 展开卡的 DOM：卡片是 transform 平移画出来的，没有原生滚动区，
      「把它滚进视野」只能拿真实矩形自己算（见 revealOpenNode） */
   const nodeRefs = useRef(new Map<string, HTMLDivElement>());
-  const nodeResize = useRef(new Map<string, ResizeObserver>());
   const [pos, setPos] = useState<Record<string, Point>>({});
   const [view, setView] = useState<View>({ x: 24, y: 16, k: 1 });
   const [mini, setMini] = useState(Boolean(minimap));
@@ -83,36 +80,16 @@ export function useCanvasViewport({
     setPos(laidOut);
   }, [laidOut]);
 
-  const [sizes, setSizes] = useState<Record<string, NodeSize>>({});
-  const sizesRef = useRef<Record<string, NodeSize>>({});
-
-  /** 世界坐标包围盒：fit 与小地图共用同一份计算，避免两处各算一遍对不上。
-      循环求极值（不是 Math.min(...spread)）：节点上百张时展开参数会把栈打满，
-      而且每帧都要分配两个临时数组。尺寸用实测值，量不到就回退常量。 */
+  /** 世界坐标包围盒：fit 与小地图共用同一份计算，避免两处各算一遍对不上 */
   const bounds = useMemo(() => {
     if (nodes.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0, w: 1, h: 1 };
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const node of nodes) {
-      const point = pos[node.uid];
-      const x = point ? point.x : 0;
-      const y = point ? point.y : 0;
-      const measured = sizes[node.uid];
-      const w = measured ? measured.w : NODE_W;
-      const h = measured ? measured.h : NODE_H;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x + w > maxX) maxX = x + w;
-      if (y + h > maxY) maxY = y + h;
-    }
-    minX -= PAD_X;
-    minY -= PAD_Y;
-    maxX += PAD_X;
-    maxY += PAD_Y;
+    const points = nodes.map((node) => pos[node.uid] ?? { x: 0, y: 0 });
+    const minX = Math.min(...points.map((p) => p.x)) - PAD_X;
+    const minY = Math.min(...points.map((p) => p.y)) - PAD_Y;
+    const maxX = Math.max(...points.map((p) => p.x)) + NODE_W + PAD_X;
+    const maxY = Math.max(...points.map((point) => point.y)) + NODE_H + PAD_Y;
     return { minX, minY, maxX, maxY, w: Math.max(maxX - minX, 1), h: Math.max(maxY - minY, 1) };
-  }, [nodes, pos, sizes]);
+  }, [nodes, pos]);
 
   const toWorld = useCallback(
     (clientX: number, clientY: number): Point => {
@@ -215,58 +192,10 @@ export function useCanvasViewport({
     fit();
   }, [fitKey, fit, size.w, size.h, nodes.length]);
 
-  /** 尺寸落库：只在像素级真的变了才 setState（ResizeObserver 抖动很频繁） */
-  const writeSize = useCallback((uid: string, w: number, h: number) => {
-    const nextW = Math.round(w);
-    const nextH = Math.round(h);
-    if (nextW <= 0 || nextH <= 0) return;
-    const prev = sizesRef.current[uid];
-    if (prev && prev.w === nextW && prev.h === nextH) return;
-    const next = { ...sizesRef.current, [uid]: { w: nextW, h: nextH } };
-    sizesRef.current = next;
-    setSizes(next);
-  }, []);
-
-  /** 节点卡 DOM 登记：展开卡「滚进视野」要拿它算真实矩形；
-      同时挂 ResizeObserver 量 offsetWidth/offsetHeight，供路由引擎按真实尺寸绕障碍
-      （spec §7.2：缺实测时引擎回退 NODE_W/NODE_H）。 */
-  const registerNodeRef = useCallback(
-    (uid: string, el: HTMLDivElement | null) => {
-      if (!el) {
-        nodeRefs.current.delete(uid);
-        const observer = nodeResize.current.get(uid);
-        if (observer) {
-          observer.disconnect();
-          nodeResize.current.delete(uid);
-        }
-        if (sizesRef.current[uid]) {
-          const next = { ...sizesRef.current };
-          delete next[uid];
-          sizesRef.current = next;
-          setSizes(next);
-        }
-        return;
-      }
-      nodeRefs.current.set(uid, el);
-      writeSize(uid, el.offsetWidth, el.offsetHeight);
-      if (nodeResize.current.has(uid)) return;
-      const observer = new ResizeObserver(() => {
-        const target = nodeRefs.current.get(uid);
-        if (target) writeSize(uid, target.offsetWidth, target.offsetHeight);
-      });
-      observer.observe(el);
-      nodeResize.current.set(uid, observer);
-    },
-    [writeSize],
-  );
-
-  /* 卸载时把每张卡的尺子一起拆掉：卡片的 ref 回调不一定按顺序解绑 */
-  useEffect(() => {
-    const observers = nodeResize.current;
-    return () => {
-      for (const observer of observers.values()) observer.disconnect();
-      observers.clear();
-    };
+  /** 节点卡 DOM 登记：展开卡「滚进视野」要拿它算真实矩形 */
+  const registerNodeRef = useCallback((uid: string, el: HTMLDivElement | null) => {
+    if (el) nodeRefs.current.set(uid, el);
+    else nodeRefs.current.delete(uid);
   }, []);
 
   /* ---------- 小地图：只读节点矩形 + 当前视口框，点一下把那儿挪到中央 ---------- */
@@ -303,7 +232,6 @@ export function useCanvasViewport({
     setView,
     bounds,
     size,
-    sizes,
     toWorld,
     fit,
     centerOn,

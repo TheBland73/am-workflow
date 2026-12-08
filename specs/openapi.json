@@ -1,5 +1,5 @@
 {
-  "path_count": 102,
+  "path_count": 112,
   "paths": {
     "/api/agent-templates": [
       "get",
@@ -27,9 +27,6 @@
     "/api/analytics/usage": [
       "get"
     ],
-    "/api/changelogs": [
-      "get"
-    ],
     "/api/events/{event_id}": [
       "get"
     ],
@@ -48,7 +45,33 @@
     "/api/gates/{gate_id}/reject": [
       "post"
     ],
+    "/api/group-meetings": [
+      "get",
+      "post"
+    ],
+    "/api/group-meetings/{run_id}": [
+      "delete",
+      "get"
+    ],
+    "/api/group-meetings/{run_id}/plan": [
+      "post"
+    ],
+    "/api/group-meetings/{run_id}/records/export": [
+      "post"
+    ],
+    "/api/group-meetings/{run_id}/records/{name}": [
+      "get"
+    ],
+    "/api/group-meetings/{run_id}/storage": [
+      "get"
+    ],
+    "/api/group-meetings/{run_id}/turns": [
+      "get"
+    ],
     "/api/health": [
+      "get"
+    ],
+    "/api/meetings": [
       "get"
     ],
     "/api/memories": [
@@ -123,6 +146,9 @@
       "delete",
       "get",
       "post"
+    ],
+    "/api/plans/{plan_id}/events": [
+      "get"
     ],
     "/api/plans/{plan_id}/generate": [
       "post"
@@ -213,8 +239,12 @@
       "get",
       "patch"
     ],
-    "/api/runs/{run_id}/fork": [
+    "/api/runs/{run_id}/events": [
+      "get",
       "post"
+    ],
+    "/api/runs/{run_id}/events/history": [
+      "get"
     ],
     "/api/runs/{run_id}/materials": [
       "get",
@@ -229,8 +259,20 @@
     "/api/runs/{run_id}/meetings/{meeting_id}": [
       "get"
     ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/decision-points/{point_id}": [
+      "patch"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/intervene": [
+      "post"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/issues/{issue_id}": [
+      "patch"
+    ],
     "/api/runs/{run_id}/meetings/{meeting_id}/minutes": [
       "get"
+    ],
+    "/api/runs/{run_id}/meetings/{meeting_id}/participants": [
+      "put"
     ],
     "/api/runs/{run_id}/meetings/{meeting_id}/turns": [
       "get"
@@ -239,9 +281,6 @@
       "get"
     ],
     "/api/runs/{run_id}/pause": [
-      "post"
-    ],
-    "/api/runs/{run_id}/plan": [
       "post"
     ],
     "/api/runs/{run_id}/resume": [
@@ -277,12 +316,6 @@
     ],
     "/api/storage/reveal": [
       "post"
-    ],
-    "/api/streams/{subject}/{subject_id}": [
-      "get"
-    ],
-    "/api/streams/{subject}/{subject_id}/history": [
-      "get"
     ],
     "/api/team/candidates": [
       "get"

@@ -27,9 +27,9 @@ from app.db.models import (
 from app.engine import judge
 from app.engine.events import load_events
 from app.engine.gates import GateError, request_gate
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 from app.engine.params import apply_run_config
-from app.engine.nodes import NodeContext
+from app.engine.runners import NodeContext
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.llm.crypto import encrypt_key
 from app.llm.pool import ModelInfo
@@ -358,6 +358,26 @@ def test_precheck_failure_rejects_without_calling_the_model(monkeypatch) -> None
     assert _config(run_id, "review")["feedback"] == "评审仍有阻塞意见没有处理"
 
 
+def test_user_accepted_confirm_lets_the_requirement_gate_pass(monkeypatch) -> None:
+    """人已在确认点接受「不通过」现状：下游需求门直接放行，不再调模型重审。"""
+    seen: list[dict] = []
+    install(monkeypatch, {"gate_points": POINTS, "gate_verdict": REJECT}, seen)
+    _no_kick(monkeypatch)
+    _seed_model()
+    run_id = _make_run({"automation": {"level": "L3"}})
+    _meeting(run_id, "confirm", "confirm", state={
+        "verdict": "fail", "precheck_ok": True, "accepted_by_user": True})
+
+    _run_node(run_id, "gate_requirement")
+
+    assert seen == []                              # 没有调用裁决模型
+    assert _status(run_id, "gate_requirement") == "done"
+    with session_scope() as s:
+        gate = (s.query(Gate).filter(Gate.node_id == _node_id(run_id, "gate_requirement"))
+                .order_by(Gate.id.desc()).first())
+        assert gate.status == "approved" and gate.decided_by == "program"
+
+
 @pytest.mark.parametrize("reply,reason", [
     ("这不是 JSON", "JSON"),
     (json.dumps({"verdict": "abstain", "reasons": [], "concerns": [], "feedback": ""}),
@@ -464,7 +484,7 @@ def test_delegate_meeting_checkpoints_lands_the_fallback_decision() -> None:
         # 已经决定过的门不能再交
         assert client.post(f"/api/gates/{gate_id}/delegate").status_code == 400
 
-    # 会议节点上不带类型的历史门就是失败转人工门：代点＝接受现状，不再当「不能交」
+    # 会议节点上不带类型的安全网确认点不能交
     with session_scope() as s:
         node = s.get(Node, node_id)
         node.status = "waiting_human"
@@ -474,13 +494,7 @@ def test_delegate_meeting_checkpoints_lands_the_fallback_decision() -> None:
         s.flush()
         plain_gate_id = gate.id
     with TestClient(app) as client:
-        response = client.post(f"/api/gates/{plain_gate_id}/delegate")
-        assert response.status_code == 202, response.text
-
-    plain_row = _gate(plain_gate_id)
-    assert plain_row["status"] == "approved"
-    assert plain_row["decided_by"] == "user-delegated"
-    assert get_decision(plain_gate_id)["data"]["option"] == "accept"
+        assert client.post(f"/api/gates/{plain_gate_id}/delegate").status_code == 400
 
 
 # ---------------- 同一家族的提示 ----------------

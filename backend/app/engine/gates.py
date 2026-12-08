@@ -15,7 +15,7 @@ from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Artifact, DecisionPoint, Gate, Meeting, Node
 from app.engine.feedback import with_feedback
-from app.engine.node_actions import downstream_nodes, stamp_human_retry
+from app.engine.node_actions import downstream_nodes
 from app.engine.run_status import set_run_status
 from app.llm.budget import truncate_to_tokens
 
@@ -29,17 +29,6 @@ _RANK = {"blocker": 0, "major": 1, "minor": 2}
 
 class GateError(ValueError):
     pass
-
-
-class GateConflict(GateError):  # noqa: N818 — 对外契约名，API 409 与前端都按这个名字识别冲突
-    """门已经被处理过（重复点击、并发决定）：错误里带上门的当前载荷。
-
-    前端据此刷新卡片（409 + already_decided），而不是把「已经点过」当成真失败弹红字。
-    """
-
-    def __init__(self, message: str, gate: dict) -> None:
-        super().__init__(message)
-        self.gate = gate
 
 
 def _pending_questions(s, run_id: str) -> list[str]:
@@ -211,8 +200,6 @@ def gate_payload(s, gate: Gate) -> dict:
         "run_id": gate.run_id,
         "node_id": gate.node_id,
         "node_key": node_key,
-        # 节点类型：前端靠它把无 kind 的历史会议门当升级卡（会议节点 + 空 kind＝失败转人工）
-        "node_type": node.type if node is not None else "",
         "meeting_id": gate.meeting_id,       # 会议内确认点所属的会议；人工门为空
         "status": gate.status,
         "feedback": gate.feedback,
@@ -229,19 +216,12 @@ def gate_payload(s, gate: Gate) -> dict:
     }
 
 
-def request_gate(run_id: str, node_id: int, feedback: str | None = None, *,
-                 kind: str | None = None, meeting_id: int | None = None,
-                 payload: dict | None = None) -> dict:
+def request_gate(run_id: str, node_id: int, feedback: str | None = None) -> dict:
     """给节点开门；同一节点同时只保留一扇 open 门。
 
     同一个节点反复失败时（尤其 verify 这种会连续重试的节点），每轮都新开一扇门会让前端
     看到一串内容相同的「确认点」。这里改成复用：已有 open 门就把新的失败原因写回去，
     没有才新建。返回值仍是同一份 payload，调用方无需区分。
-
-    ``kind`` / ``meeting_id`` / ``payload`` 是门自身的身份与材料（payload → payload_json，
-    空则 {}）：新建时写进库；复用已有 open 门时只要本次传了（非 None）就覆盖刷新，
-    于是同一个失败节点可以被「升级」成一扇带类型的门（例如 kind="escalation"），
-    前端不必换卡片。
     """
     with session_scope() as s:
         node = s.get(Node, node_id)
@@ -254,18 +234,10 @@ def request_gate(run_id: str, node_id: int, feedback: str | None = None, *,
             .first()
         )
         if gate is None:
-            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback,
-                        kind=kind, meeting_id=meeting_id, payload_json=dict(payload or {}))
+            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback)
             s.add(gate)
-        else:
-            if feedback and feedback != gate.feedback:
-                gate.feedback = feedback
-            if kind is not None:
-                gate.kind = kind
-            if meeting_id is not None:
-                gate.meeting_id = meeting_id
-            if payload is not None:
-                gate.payload_json = dict(payload)
+        elif feedback and feedback != gate.feedback:
+            gate.feedback = feedback
         node.status = "waiting_human"
         # 暂停位优先：条件 UPDATE，暂停期间开出来的门只挂节点，不把 run 拽回 waiting_human
         set_run_status(s, run_id, "waiting_human")
@@ -326,8 +298,7 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
         if gate is None:
             raise GateError("门不存在")
         if gate.status != "open":
-            # 重复点击/并发决定：错误文案不变，另带上门现在的样子供前端刷卡片
-            raise GateConflict(f"门已处理（当前状态 {gate.status}）", gate_payload(s, gate))
+            raise GateError(f"门已处理（当前状态 {gate.status}）")
         gate_node = s.get(Node, gate.node_id)
         if gate_node is None:
             raise GateError("门节点不存在")
@@ -340,18 +311,17 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
         run_id = gate.run_id
         approve_artifact: str | None = None
         now = datetime.now(UTC)
-        # 没有新反馈就保留原来的失败原因：_escalation_repeated 靠它识别「同一原因反复失败」，
-        # 门卡在人工点「通过」后也仍能说清这一步当初为什么被转人工。
+        # 空反馈不覆盖原失败原因：_escalation_repeated 靠它识别「同一原因反复失败」，
+        # 覆盖成空串会让防重复门熔断永远失效（现场表现为「点通过后同款门无限重生」）。
         if feedback and feedback.strip():
             gate.feedback = feedback
         gate.decided_by = decided_by
         gate.decided_at = now
         reset_keys: list[str] = []
 
-        if gate_node.type == "MEETING" and gate.kind and gate.meeting_id is not None:
-            # 会议内确认点（open_checkpoint 开出，带类型 + 所属会议）：决定存在门上，
-            # 节点回到待调度；驳回不需要目标节点。会议节点上的失败转人工门没有
-            # meeting_id，走下面工件门的升级规则（清 escalation、把人的意见交给重试）。
+        if gate_node.type == "MEETING" and gate.kind:
+            # 会议内确认点（门上带类型）：决定存在门上，节点回到待调度；驳回不需要目标节点。
+            # 会议节点上的失败转人工门、恢复时补开的门没有类型，仍走下面工件门的规则。
             gate.status = "approved" if action == "approve" else "rejected"
             gate.decision_json = {"action": action, "feedback": feedback or "", "data": data or {}}
             gate_node.status = "pending"
@@ -372,23 +342,20 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 gate_node.status = "pending"
                 for key in ("escalation", "escalation_reason"):
                     config.pop(key, None)
-                # 人工放行等于重新给一次完整预算：不记基线的话，历史上的 attempt 仍然占着
-                # max_attempts 的名额，再失败一次就立刻又转人工——人点「通过」等于没点。
-                # 延迟 import：failures 顶层 import 了本模块，放在模块级会绕回来。
-                from app.engine.flow.failures import _attempts_used
+                # 人工放行＝重新给一整轮重试预算：不记基线的话，历史 attempt 仍占着
+                # max_attempts 名额，重跑一次失败就立刻又转人工——「点通过」等于没点。
+                # 延迟 import：failures 顶层 import 了本模块，模块级会绕回来。
+                from app.engine.orchestrator.failures import _attempts_used
 
                 config["retry_baseline"] = _attempts_used(gate_node.id)
-                # 人的「通过」就是"再跑一次"的指令，和节点重试/重置路径写同一枚时间戳
-                # （同一格式、同一实现）。漏写这一步时 _escalation_repeated 没有时间基准，
-                # 会把本次 approve 自己当成"人已经处理过、还是不行"的证据——重跑一次即熔断，
-                # 人只得到一次重试机会（缺陷 run df1209a8dff3）。写在这里而不是开门时：
-                # 只有人真的点了「通过」才算重新给机会。
-                config = stamp_human_retry(config)
+                # 记录「人刚要求再跑一次」的时刻：_escalation_repeated 以它为止损点，
+                # 本次 approve 自己不算「人已处理过、还是不行」的证据。
+                config["last_human_retry_at"] = datetime.now(UTC).isoformat(timespec="seconds")
             else:
                 gate_node.status = "done"
                 approve_artifact = config.get("artifact")
             if feedback and feedback.strip():
-                # 失败转人工时人手写的意见就是重试的输入，不能被上面的「先清空」吞掉
+                # 失败转人工时人手写的意见就是重试的输入，不能被上面的清空吞掉
                 config = with_feedback(config, feedback, "user")
             gate_node.config_json = config
             # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
@@ -411,10 +378,6 @@ def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
             gate.status = "rejected"
             gate.decision_json = {"action": "reject", "feedback": feedback or "",
                                   "data": data or {}, "target_node": target_node}
-            # 驳回不写 last_human_retry_at：驳回本身就是"带着新意见回去重做"，意见文本会进
-            # 目标节点的 feedback，重复出现的同因门自然带不同原因、不会误触熔断；只有在人
-            # 重申同一个原因时才算"已处理过依然不行"。approve 不同——它是"原样再跑一次"，
-            # 不盖章就会把自己算成判死证据（缺陷 run df1209a8dff3）。
             gate_node.status = "pending"
             target.status = "pending"
             target.config_json = with_feedback(target.config_json, feedback, "reject")

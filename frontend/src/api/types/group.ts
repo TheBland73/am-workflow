@@ -120,48 +120,6 @@ export type GroupCreateIn = {
   budget_tokens?: number;
 };
 
-/** 席位预览：建会页的「席位四格实时体检」。
- *
- * 与建会同一份请求体（`GroupCreateIn`），只回答「现在这组人凑不凑得齐四席」，
- * 不改名单、不落库。字段与 `POST /group-meetings/seat-plan/preview` 响应一一对应。 */
-export type SeatKey = "discussion" | "review" | "checker" | "quality";
-
-/** 一席的缺口：还差几人、可补哪些角色键。 */
-export type SeatGap = {
-  seat: string;
-  need: number;
-  have: number;
-  fix: string[];
-};
-
-/** 四格读数中的一格：`have/need` 是给人看的分数，`ok` 决定是否标红。 */
-export type SeatCard = {
-  seat: SeatKey;
-  label: string;
-  have: number;
-  need: number;
-  ok: boolean;
-  members: string[];
-};
-
-/** 预览里的计划片段：讨论/评审名单、确认点三席与缺口。 */
-export type SeatPreviewPlan = {
-  version: number;
-  discussion: { min: number; members: string[] };
-  review: { min: number; members: string[]; source: "planned" | "inherited" | "empty" };
-  confirm: { chair: string | null; checker: string | null; quality: string | null };
-  gaps: SeatGap[];
-};
-
-/** `POST /group-meetings/seat-plan/preview` 的完整响应。 */
-export type SeatPreview = {
-  ok: boolean;
-  plan: SeatPreviewPlan;
-  gaps: SeatGap[];
-  seats: SeatCard[];
-  hint: string;
-};
-
 /** 群聊流的一行（GET /group-meetings/{run_id}/turns）。
  * 后端把会议发言原样带出来（含用量），所以监视盘能按人 / 按轮拆 token。 */
 

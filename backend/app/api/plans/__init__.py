@@ -18,7 +18,7 @@ from __future__ import annotations
 
 # 打桩点：测试用 monkeypatch 改 `plans_api.orchestrator.start`，
 # 因此这里必须暴露 orchestrator 本体（同一个单例对象）。
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 
 from . import commit as commit
 from . import crud as crud

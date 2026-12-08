@@ -5,7 +5,7 @@ from app.artifacts.store import (
     latest_artifact,
     write_artifact,
 )
-from app.engine.nodes import NodeFailureError
+from app.engine.runners import NodeFailureError
 from app.engine.validate import validate_artifact
 from app.meeting import minutes, proposal, store
 from app.meeting.calls import speak_many

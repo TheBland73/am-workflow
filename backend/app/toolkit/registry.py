@@ -134,8 +134,8 @@ class Toolbox:
         content = args.get("content")
         if not isinstance(content, str):
             raise ToolError("content 必须是字符串")
-        from app.artifacts import writer  # 函数内导入：agent_loop_lines 只降不升，模块级会多吃两行
-        writer.put_text(path, content, kind="workspace", writer="toolkit.write_file")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
         rel = path.relative_to(self.workspace.resolve()).as_posix()
         return ToolOutcome(f"已写入 {rel}（{len(content)} 字符）")
 

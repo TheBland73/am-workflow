@@ -20,7 +20,7 @@ from app.engine.node_actions import (
     build_node_detail,
     load_node,
 )
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 
 router = APIRouter(tags=["nodes"])
 

@@ -22,7 +22,6 @@ import { NodeSheet } from "./node-sheet";
 import { TaskSheet } from "./task-sheet";
 import type { SheetKind } from "./sheet";
 import type { Draft } from "./version";
-import type { RoleNames } from "./derive";
 
 export interface PlanSheetsProps {
   sheet: SheetKind;
@@ -47,11 +46,11 @@ export interface PlanSheetsProps {
   versionDetailLoading: boolean;
   versionDetailError: string | null;
   versionDetail: PlanTaskVersionDetail | undefined;
-  /* 节点抽屉（只读：类型、角色、挂载任务） */
+  /* 节点抽屉 */
   nodeTypes: readonly NodeType[];
-  roleNames: RoleNames;
   nodeTypesLoading: boolean;
   nodeTypesError: string | null;
+  switching: boolean;
   /* 提交抽屉 */
   commitMode: "save" | "run";
   commitBudget: number;
@@ -68,8 +67,7 @@ export interface PlanSheetsProps {
   onDelete: () => void;
   onSave: () => void;
   onCloseTask: () => void;
-  /** 抽屉里点任务：跳到左侧任务栏并定位。 */
-  onPickTask: (uid: string) => void;
+  onSwitchType: (typeKey: string) => void;
   onCommitMode: (mode: "save" | "run") => void;
   onCommitBudget: (budget: number) => void;
   onCommitReview: (on: boolean) => void;
@@ -86,10 +84,10 @@ export function PlanSheets({
   draft, busy, locked, confirmDelete,
   verUid, verPick, verCurrent, verItems, versionListLoading, versionListError,
   versionDetailLoading, versionDetailError, versionDetail,
-  nodeTypes, roleNames, nodeTypesLoading, nodeTypesError,
+  nodeTypes, nodeTypesLoading, nodeTypesError, switching,
   commitMode, commitBudget, commitReview, commitAccept, commitRunNodes, commitValidBudget,
   commitPending, commitError,
-  onClose, onDraft, onConfirmDelete, onDelete, onSave, onCloseTask, onPickTask,
+  onClose, onDraft, onConfirmDelete, onDelete, onSave, onCloseTask, onSwitchType,
   onCommitMode, onCommitBudget, onCommitReview, onCommitAccept, onCommitSubmit,
   onVerPick, onCloseVersions, overlay,
 }: PlanSheetsProps) {
@@ -140,12 +138,15 @@ export function PlanSheets({
       {/* ---------- 抽屉：节点 / 任务 ---------- */}
       {sheet === "node" && selectedNodeUid ? (
         <NodeSheet
+          planId={planId}
           nodeUid={selectedNodeUid}
           node={selectedNode}
           types={nodeTypes}
-          tasks={tasks}
-          roleName={roleNameOf(selectedNode, roleNames)}
-          onPick={onPickTask}
+          typesLoading={nodeTypesLoading}
+          typesError={nodeTypesError}
+          switching={switching}
+          locked={locked}
+          onSwitchType={onSwitchType}
           onClose={onClose}
         />
       ) : null}
@@ -169,11 +170,3 @@ export function PlanSheets({
     </>
   );
 }
-
-/** 节点详情里显示的角色名：显式覆盖的优先，跟随类型时也报确定的角色名。 */
-function roleNameOf(node: PlanNode | null | undefined, names: RoleNames) {
-  const key = node?.role_key;
-  if (!key) return null;
-  return names.byKey.get(key) ?? key;
-}
-

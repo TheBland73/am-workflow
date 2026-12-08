@@ -22,29 +22,31 @@ export function ThinkingStrip({
   stageLabel: string;
 }) {
   if (thinking) {
-    const seconds = Math.max(1, Math.round(thinking.elapsed_s));
     return (
       <div className="gp-think">
-        <span className="gp-think-bead" aria-hidden="true">
-          <i className="gp-think-arc" />
+        <span className="gp-think-flow" aria-hidden="true">
+          <i />
+          <i />
+          <i />
         </span>
-        <span className="gp-think-main" role="status">
+        <span>
           <b>{thinking.speaker}</b> 正在{CALL_LABEL[thinking.call] ?? "思考"}
+          {thinking.round ? ` · 第 ${thinking.round} 轮` : ""} · 已 {Math.max(1, Math.round(thinking.elapsed_s))} 秒
         </span>
-        {thinking.round ? <span className="gp-think-tag">第 {thinking.round} 轮</span> : null}
-        <span className="gp-think-tag is-time">已 {seconds} 秒</span>
-        <span className="gp-think-hint">生成中，暂无新发言</span>
+        <span className="gp-think-hint">模型在算，这期间不产生新发言</span>
       </div>
     );
   }
   if (stageActive && !halted) {
     return (
       <div className="gp-think">
-        <span className="gp-think-bead" aria-hidden="true">
-          <i className="gp-think-arc" />
+        <span className="gp-think-flow" aria-hidden="true">
+          <i />
+          <i />
+          <i />
         </span>
-        <span className="gp-think-main" role="status">引擎正在推进「{stageLabel}」</span>
-        <span className="gp-think-hint">上下文准备中</span>
+        <span>引擎正在推进「{stageLabel}」这一段</span>
+        <span className="gp-think-hint">没有心跳时说明在排队或准备上下文</span>
       </div>
     );
   }

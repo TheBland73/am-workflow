@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""开一条尽量短的 run（2 名参会者、1 名评审），用来快速打通 idea→…→delivery 的链路。
-
-P2-2 之后不再有「建组会」接口：会议是 ``discussion`` 节点的行为，名单从运行级 ``config.rosters``
-读。这里把名额压到最小，跑通的是同一条 run 流水线。
-
-用法:
-    .\\.venv\\Scripts\\python.exe tools\\make_short_run.py ["一句话需求"]
-"""
+"""开一条尽量短的 L1 组会（2 人、1 轮），用来快速打通 idea→…→delivery 的链路。"""
 from __future__ import annotations
 
 import json
@@ -36,12 +29,14 @@ idea = sys.argv[1] if len(sys.argv) > 1 else (
 
 body = {
     "idea": idea,
-    "template_key": "sdlc_v1",
-    "config": {
-        "rosters": {"participants": {"count": 2}, "reviewers": {"count": 1}},
-        "params": {"rounds_max": 1},
+    "level": "L1",
+    "members": [{"role_key": "architect"}, {"role_key": "dev"}],
+    "params": {
+        "rounds_max": 1,
+        "closure_rule": "facilitator_rules",
+        "reviewers_min": 1,
+        "reviewers_max": 2,
     },
 }
-out = post("/runs", body)
-run = out.get("run") or {}
-print(json.dumps({"run_id": run.get("id"), "status": run.get("status")}, ensure_ascii=False))
+out = post("/group-meetings", body)
+print(json.dumps({k: out.get(k) for k in ("run_id", "status", "stage", "meeting_id")}, ensure_ascii=False))

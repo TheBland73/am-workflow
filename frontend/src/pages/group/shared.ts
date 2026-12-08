@@ -10,14 +10,6 @@ import { tokens } from "../../ui/mac/run-format";
 
 export const POLL_MS = 8000;
 
-/**
- * 等人状态下的补偿重取间隔。
- *
- * 停在确认点上时 SSE 与 8 秒轮询原本一起停掉，提交回答后若刷新被后端热重启掐断，
- * 页面就永久停在陈旧快照上。这里留一条更慢的腿：人等门时仍然定期自愈。
- */
-export const RESYNC_MS = 4000;
-
 /** 目录占用写成好读的尺寸。 */
 export function bytesLabel(bytes: number): string {
   if (!bytes) return "0 B";
@@ -89,14 +81,11 @@ export const MEETING_EVENTS = new Set([
   "gate_requested",
   "gate_decided",
   "nodes_reset",
-  // 一次模型调用失败：会议里落了一条错误发言，页面要重取才看得见
-  "meeting_error",
 ]);
 
 /** 会议类事件不在 subscribeRun 的基础清单里，显式追加。 */
 export const MEETING_STREAM_TYPES = [
   "meeting_thinking",
-  "meeting_error",
   "meeting_started",
   "meeting_resumed",
   "meeting_finished",
@@ -281,31 +270,6 @@ export function statusLabel(status: string): string {
 
 export function gateKind(gate: Gate | null | undefined): string {
   return (gate?.kind ?? "").toLowerCase();
-}
-
-/**
- * 该用哪张卡作答：门的 kind 决定卡片形态。
- *
- * 后端「失败转人工」的门修好之后会带 `kind="escalation"`；历史门 kind 为空，
- * 靠 `node_type === "MEETING"` 或 `meeting_id != null` 兜底成升级卡——
- * 否则会被当成工件型门画成「通过 / 带意见驳回」，语义是错的。
- */
-export function gateCardKind(gate: Gate | null | undefined): string {
-  const kind = gateKind(gate);
-  if (kind) return kind;
-  const nodeType = String(gate?.node_type ?? "").toUpperCase();
-  if (nodeType === "MEETING" || gate?.meeting_id != null) return "escalation";
-  return "";
-}
-
-/**
- * 门已经处理过（后端把「门已处理」改成 409）。
- *
- * 动态读 status 而不用 `instanceof ApiError`：这里在 shared 层，不引 api/client，
- * 免得 api → pages 的反向依赖与测试替身下的 identity 不匹配。
- */
-export function isGateConflict(err: unknown): boolean {
-  return typeof err === "object" && err !== null && (err as { status?: unknown }).status === 409;
 }
 
 /** 确认点的人话动词：页头徽标、停机条、待办条共用同一套说法。 */

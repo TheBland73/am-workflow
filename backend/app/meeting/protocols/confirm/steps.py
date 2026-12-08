@@ -19,7 +19,6 @@ from .constants import (
     QUALITY_INSTRUCTION,
 )
 from .state import (
-    _baseline_lines,
     _blocking,
     _chair,
     _charter,
@@ -139,6 +138,8 @@ class ConfirmSteps:
         if _done(mtg, "expect"):
             return advance("fidelity")
         state = mtg.state()
+        if state.get("mechanical"):
+            return advance("merge")                   # 机械核对不过：不调模型
         if mtg.state().get("expected"):               # 写下的预期各轮沿用，不再重写
             _mark(mtg, "expect")
             return advance("fidelity")
@@ -166,6 +167,8 @@ class ConfirmSteps:
     async def step_fidelity(self, mtg):
         if _done(mtg, "fidelity"):
             return advance("quality")
+        if mtg.state().get("mechanical"):
+            return advance("merge")
         points = _ledger_points(mtg)
         coverage = str(mtg.params().get("coverage") or "full")
         checkers = _checkers(mtg)
@@ -240,6 +243,8 @@ class ConfirmSteps:
         if _done(mtg, "quality"):
             return advance("merge")
         state = mtg.state()
+        if state.get("mechanical"):
+            return advance("merge")
         requirement_ids = [item["id"]
                            for item in confirm_rules.parse_requirements(_spec_text(mtg))]
         allowed = requirement_ids
@@ -300,9 +305,8 @@ class ConfirmSteps:
                 if item.get("origin") == "user" and not item.get("requirement")
                 and item.get("id") not in existing_ids)
         program = _program_items(mtg)
-        # 机械条目照样进清单，但它不再是"跳过主席归类"的理由：清单里同时有走样/遗漏时
-        # 仍要主席去重归类，否则重跑会让同一批条目以新编号重复入账。
-        if program:
+        # 详设 §9.4：机械核对不过时不调模型，清单是纯程序结果，直接进入编号入账
+        if program and not state.get("mechanical"):
             # 详设 §9.2：主席把各方的核对条目去重归类，走样与遗漏的还要补上落点。
             # 行首序号是去重的凭据：quality/added 条目没有决策点编号，按序号标记重复
             listing = "\n".join(f"- {position}。 [{KIND_NAMES.get(item['kind'], item['kind'])}] "
@@ -389,7 +393,6 @@ class ConfirmSteps:
             ("质量评审意见", _quality_table(quality)),
             ("结论", "\n".join(conclusion)),
             ("核对清单", _items_table(items)),
-            ("核对基线", _baseline_lines(mtg)),
         ]
         return minutes.write_minutes(
             mtg.run_id, kind="review", created_by="chair", inputs=["requirement"],

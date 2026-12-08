@@ -15,7 +15,6 @@ data/
 # å‰ç«¯
 frontend/node_modules/
 frontend/dist/
-frontend/coverage/
 frontend/.tmp/
 frontend/.vite/
 .tmp/
@@ -61,11 +60,3 @@ structure-audit.json
 _bak/
 .mypy_cache/
 .import_linter_cache/
-
-# ±¾µØÑéÊÕ½ØÍ¼ÓëÉ¢ÂäÒÀÀµÄ¿Â¼£¨²»Èë¿â£©
-_diag/
-/node_modules/
-pomodoro/
-
-# æµ‹è¯•/å·¥å…·åœ¨ backend ç›®å½•æ®‹ç•™çš„ tmp* ä¸´æ—¶ç›®å½•
-/backend/tmp*/

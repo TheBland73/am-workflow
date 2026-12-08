@@ -1,12 +1,8 @@
 # -*- coding: utf-8 -*-
-"""用 UTF-8 安全的方式开一条 run（PowerShell 内联中文 body 会变问号）。
-
-P2-2 之后「组会」不再是产品面：建 run 走 ``POST /runs``，参数只有模板、预算与运行级配置
-（``automation`` / ``params`` / ``rosters``）。会议由 ``discussion`` 节点在运行中自己开。
+"""用 UTF-8 安全的方式开一条组会 run（PowerShell 内联中文 body 会变问号）。
 
 用法:
-    .\\.venv\\Scripts\\python.exe tools\\make_run.py "做一个简单的记账小程序"
-    .\\.venv\\Scripts\\python.exe tools\\make_run.py "…" --template sdlc_v1 --config '{"rosters": {"participants": {"count": 2}}}'
+    .\\.venv\\Scripts\\python.exe tools\\make_run.py "做一个简单的记账小程序" [--level L1]
 """
 from __future__ import annotations
 
@@ -30,18 +26,23 @@ def post(path: str, body: dict) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("idea")
-    ap.add_argument("--template", default="sdlc_v1")
-    ap.add_argument("--budget", type=int, default=None)
-    ap.add_argument("--config", default="{}", help="运行级配置 JSON：automation/params/rosters")
+    ap.add_argument("--level", default="L1")
+    ap.add_argument("--members", default="architect,ux,qa,dev")
+    ap.add_argument("--rounds", type=int, default=2)
     args = ap.parse_args()
 
     body = {
         "idea": args.idea,
-        "template_key": args.template,
-        "budget_tokens": args.budget,
-        "config": json.loads(args.config),
+        "level": args.level,
+        "members": [m.strip() for m in args.members.split(",") if m.strip()],
+        "params": {
+            "rounds_max": args.rounds,
+            "closure_rule": "no_objection",
+            "reviewers_min": 2,
+            "reviewers_max": 3,
+        },
     }
-    out = post("/runs", body)
+    out = post("/group-meetings", body)
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 

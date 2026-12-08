@@ -5,7 +5,7 @@ import logging
 
 from app.db.base import session_scope
 from app.db.models import Plan
-from app.engine import stream
+from app.engine.plan_bus import plan_bus
 
 log = logging.getLogger("am-workflow.plan")
 
@@ -35,5 +35,5 @@ async def _fail(plan_id: str, message: str, *, raw_text: str = "",
         plan.error = detail[:2000]
         if raw_text:
             plan.raw_output = raw_text[:200000]
-    await stream.append("plan", plan_id, "plan_failed", {"plan_id": plan_id, "error": detail})
+    await plan_bus.publish(plan_id, "plan_failed", {"plan_id": plan_id, "error": detail})
     log.warning("plan %s failed: %s", plan_id, detail)

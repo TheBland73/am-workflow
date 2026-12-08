@@ -6,9 +6,6 @@
 - 不改调度器语义：动作只把节点改回 ``pending`` / 置 ``skipped``，让既有 ``_loop`` 继续推进；
 - 不新增表/列（零迁移）：审计复用 ``events``；
 - ``config_json`` 同时承载执行参数与调度状态，本模块只清理调度键，绝不碰执行参数。
-
-实现按「只读投影 / 共享底座 / 事务内写入」拆到同目录三个模块，本文件仍是唯一出口：
-``from app.engine.node_actions import X`` 的调用方一行都不用改。
 """
 from __future__ import annotations
 
@@ -16,68 +13,57 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session, object_session
 
-from app.db.models import Artifact as Artifact
-from app.db.models import Event as Event
-from app.db.models import Gate, Node, Run, Task
-from app.db.models import Message as Message
-from app.db.models import NodeAttempt as NodeAttempt
+from app.db.models import (
+    Artifact,
+    Event,
+    Gate,
+    Message,
+    Node,
+    NodeAttempt,
+    Run,
+    Task,
+)
 from app.engine.feedback import with_feedback
 from app.engine.run_status import set_run_status
 
-from .node_actions_common import (
-    _RESETTABLE_STATUSES as _RESETTABLE_STATUSES,
-)
-from .node_actions_common import (
-    _SCHEDULING_KEYS as _SCHEDULING_KEYS,
-)
-from .node_actions_common import (
-    PROTECTED_CONFIG_KEYS as PROTECTED_CONFIG_KEYS,
-)
-from .node_actions_common import (
-    RECOVERABLE_RUN_STATUS as RECOVERABLE_RUN_STATUS,
-)
-from .node_actions_common import (
-    TERMINAL_RUN_STATUS as TERMINAL_RUN_STATUS,
-)
-from .node_actions_common import (
-    NodeActionError as NodeActionError,
-)
-from .node_actions_common import (
-    _children_by_key as _children_by_key,
-)
-from .node_actions_common import (
-    _clean_scheduling_config as _clean_scheduling_config,
-)
-from .node_actions_common import (
-    _iso as _iso,
-)
-from .node_actions_common import (
-    _node_ref as _node_ref,
-)
-from .node_actions_view import (
-    _has_output_artifact as _has_output_artifact,
-)
-from .node_actions_view import (
-    action_flags as action_flags,
-)
-from .node_actions_view import (
-    build_node_detail as build_node_detail,
-)
-from .node_actions_view import (
-    collect_open_gates as collect_open_gates,
-)
-from .node_actions_view import (
-    downstream_nodes as downstream_nodes,
-)
-from .node_actions_view import (
-    load_node as load_node,
-)
-from .node_actions_view import (
-    upstream_keys as upstream_keys,
-)
+TERMINAL_RUN_STATUS = frozenset({"finished", "failed", "stopped"})
+
+# config_json 中的调度状态键：人工动作不得让它们残留（§2「reset 清调度键」）。
+_SCHEDULING_KEYS = ("feedback", "retry_at", "retry_count", "escalation", "escalation_reason")
+
+# 契约 §1 常量：config_json 里由调度器独占、外部（未来的配置编辑）永不可写的键。
+PROTECTED_CONFIG_KEYS = {
+    "feedback",
+    "retry_at",
+    "retry_count",
+    "escalation",
+    "escalation_reason",
+    "round",
+    "review",
+    "review_history",
+}
+
+# reset_downstream 需要重置的状态（与 gates.decide_gate reject 分支保持一致）。
+_RESETTABLE_STATUSES = ("done", "failed", "waiting_human", "ready")
+
+
+class NodeActionError(ValueError):
+    """节点动作的领域异常：`code` 供 API 映射结构化 HTTPException。"""
+
+    def __init__(self, code: str, message: str, hint: str | None = None,
+                 details: dict | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.hint = hint
+        self.details: dict = dict(details or {})
 
 
 # ---------------- 内部辅助 ----------------
+def _iso(value) -> str | None:
+    return value.isoformat() if value else None
+
+
 def _session_of(node: Node) -> Session:
     session = object_session(node)
     if session is None:
@@ -85,22 +71,25 @@ def _session_of(node: Node) -> Session:
     return session
 
 
-def stamp_human_retry(config: dict | None) -> dict:
-    """记下"人刚刚要求再跑一次"的时刻（公共实现，升级门 approve 也走这里）。
-
-    调度器用它区分两种同因失败：人工处理过之前的那次（该熔断）
-    与人工明确重试之后的这次（该重新给机会）。格式固定为 UTC、秒级、带 ``+00:00`` 后缀
-    （``2026-12-05T09:35:43+00:00``）：``orchestrator._human_retry_since`` 用
-    ``datetime.fromisoformat`` 解析后去掉时区，再与门上的 ``decided_at`` 截到秒比较；
-    多一份格式就多一处对不齐的隐患（缺陷 run df1209a8dff3 的成因之一）。
-    """
-    stamped = _clean_scheduling_config(config)
-    stamped["last_human_retry_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-    return stamped
+def _node_ref(node: Node) -> dict:
+    return {"node_key": node.node_key, "name": node.name, "status": node.status}
 
 
-# 旧私有名保留：同仓已有调用/测试按这个名字引用，改名不该连带改它们的语义。
-_stamp_human_retry = stamp_human_retry
+def _clean_scheduling_config(config: dict | None) -> dict:
+    """复制 config 并剔除调度状态键；执行参数（instruction/artifact/timeout_s…）原样保留。"""
+    cleaned = dict(config or {})
+    for key in _SCHEDULING_KEYS:
+        cleaned.pop(key, None)
+    return cleaned
+
+
+def _children_by_key(nodes: list[Node]) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {node.node_key: [] for node in nodes}
+    for node in nodes:
+        for dep_key in node.deps_json or []:
+            if dep_key in children:
+                children[dep_key].append(node.node_key)
+    return children
 
 
 def _sync_task_status(s: Session, run_id: str, node_key: str, status: str) -> None:
@@ -120,7 +109,7 @@ def _sync_task_status(s: Session, run_id: str, node_key: str, status: str) -> No
     )
     if row is not None:
         row.status = status
-        from app.engine.nodes.common import _write_status_back
+        from app.engine.runners.common import _write_status_back
 
         _write_status_back(run_id, task_uid, status)
 
@@ -146,7 +135,7 @@ def _reset_downstream_impl(s: Session, run_id: str, node_key: str, *,
 
 
 def _ensure_run_active(run: Run) -> None:
-    if run.status in TERMINAL_RUN_STATUS and run.status not in RECOVERABLE_RUN_STATUS:
+    if run.status in TERMINAL_RUN_STATUS:
         raise NodeActionError(
             "run_terminal",
             f"运行已结束（{run.status}），不能再修改节点",
@@ -167,7 +156,7 @@ def _ensure_node_not_running(node: Node) -> None:
 
 def _resume_run(s: Session, run: Run) -> None:
     """动作之后把 run 从等待态唤回 running；仍有其他待决门时保持 waiting_human。"""
-    if run.status in TERMINAL_RUN_STATUS and run.status not in RECOVERABLE_RUN_STATUS:
+    if run.status in TERMINAL_RUN_STATUS:
         return
     # 会话是 autoflush=False：先 flush 让本事务内关闭门的状态对下面的 count 可见。
     s.flush()
@@ -178,6 +167,233 @@ def _resume_run(s: Session, run: Run) -> None:
         return
     # 暂停位优先：清空门只说明「没有卡点了」，不表示用户取消了暂停。
     set_run_status(s, run.id, "running")
+
+
+# ---------------- 读取与投影 ----------------
+def load_node(s: Session, node_id: int) -> Node:
+    node = s.get(Node, node_id)
+    if node is None:
+        raise NodeActionError(
+            "node_not_found",
+            f"节点不存在：{node_id}",
+            hint="确认节点 id 是否正确，或刷新运行快照后重试",
+            details={"node_id": node_id},
+        )
+    return node
+
+
+def downstream_nodes(nodes: list[Node], node_key: str) -> list[Node]:
+    """依赖图上 node_key 的所有下游节点（含间接）。
+
+    遍历顺序与 gates._downstream 完全一致（同一 BFS 实现），保证 decide_gate 的
+    reject 重置行为逐字节等价。
+    """
+    by_key = {node.node_key: node for node in nodes}
+    children = _children_by_key(nodes)
+    result: list[str] = []
+    stack = list(children.get(node_key, []))
+    while stack:
+        current = stack.pop()
+        if current in result:
+            continue
+        result.append(current)
+        stack.extend(children.get(current, []))
+    return [by_key[key] for key in result if key in by_key]
+
+
+def upstream_keys(node: Node, nodes: list[Node]) -> list[str]:
+    """node 的所有上游节点 key（含间接，按依赖深度优先顺序）。"""
+    by_key = {item.node_key: item for item in nodes}
+    result: list[str] = []
+    stack = [key for key in (node.deps_json or []) if key in by_key]
+    while stack:
+        current = stack.pop()
+        if current in result:
+            continue
+        result.append(current)
+        stack.extend(key for key in (by_key[current].deps_json or []) if key in by_key)
+    return result
+
+
+def collect_open_gates(s: Session, node_id: int) -> list[Gate]:
+    return (
+        s.query(Gate)
+        .filter(Gate.node_id == node_id, Gate.status == "open")
+        .order_by(Gate.id.asc())
+        .all()
+    )
+
+
+def _has_output_artifact(s: Session, node: Node) -> bool:
+    """会议节点是否已经产出过工件（任意版本）。
+
+    跳过会议等于让下游在没有会议产出（纪要 / 方案 / 评审报告）的情况下继续；
+    详设 §6.7 要求"产出工件已存在才允许跳过"。
+    """
+    return (
+        s.query(Artifact.id)
+        .filter(Artifact.run_id == node.run_id, Artifact.created_by_node == node.node_key)
+        .first()
+        is not None
+    )
+
+
+def action_flags(node: Node, run: Run) -> dict:
+    """按 §2 矩阵推导 can_*；run 终态时全部为 False。"""
+    run_terminal = run is None or run.status in TERMINAL_RUN_STATUS
+    status = node.status
+    is_gate = node.type == "HUMAN_GATE"
+    session = object_session(node)
+    gate_open = bool(session and is_gate and collect_open_gates(session, node.id))
+
+    def allowed(action: str) -> bool:
+        if run_terminal:
+            return False
+        if action == "retry":
+            # pending 尚未执行（改反馈请用 feedback）；running 不可重入
+            if gate_open:
+                return False
+            return status not in ("pending", "running")
+        if action == "reset":
+            if gate_open:
+                return False
+            return status != "running"
+        if action == "skip":
+            # HUMAN_GATE 一律不可跳过；skipped 幂等重放
+            if is_gate:
+                return False
+            # 会议节点：还没有产出工件时不可跳过（下游会缺输入）
+            if node.type == "MEETING" and (
+                session is None or not _has_output_artifact(session, node)
+            ):
+                return False
+            return status in ("pending", "waiting_human", "skipped")
+        if action == "feedback":
+            return status not in ("running", "skipped")
+        if action == "edit_config":
+            if status == "running":
+                return False
+            # 人工门挂起时配置走门审批接口，节点级配置编辑不可用
+            return not (is_gate and status == "waiting_human")
+        return False
+
+    return {
+        "can_retry": allowed("retry"),
+        "can_reset": allowed("reset"),
+        "can_skip": allowed("skip"),
+        "can_feedback": allowed("feedback"),
+        "can_edit_config": allowed("edit_config"),
+    }
+
+
+def build_node_detail(s: Session, node: Node, *, messages: int = 40,
+                      events: int = 20) -> dict:
+    """GET /nodes/{id} 的响应投影：现有字段全部保留 + §3 新增字段。"""
+    run = s.get(Run, node.run_id)
+    attempts = (
+        s.query(NodeAttempt)
+        .filter(NodeAttempt.node_id == node.id)
+        .order_by(NodeAttempt.attempt_no.asc())
+        .all()
+    )
+    msg_limit = max(1, min(int(messages), 200))
+    rows = (
+        s.query(Message)
+        .filter(Message.node_id == node.id)
+        .order_by(Message.id.desc())
+        .limit(msg_limit)
+        .all()
+    )
+    nodes = (
+        s.query(Node)
+        .filter(Node.run_id == node.run_id)
+        .order_by(Node.order_index.asc(), Node.id.asc())
+        .all()
+    )
+    upstream_set = set(upstream_keys(node, nodes))
+    upstream = [_node_ref(item) for item in nodes if item.node_key in upstream_set]
+    downstream = downstream_nodes(nodes, node.node_key)
+    downstream.sort(key=lambda item: (item.order_index or 0, item.id))
+    open_gates = collect_open_gates(s, node.id)
+    open_gate = None
+    if open_gates:
+        gate = open_gates[0]
+        open_gate = {
+            "id": gate.id,
+            "node_id": gate.node_id,
+            "node_key": node.node_key,
+            "status": gate.status,
+        }
+    event_limit = max(0, min(int(events), 200))
+    event_rows: list[Event] = []
+    if event_limit:
+        # 取最近 N 条再按 seq 升序输出：运行中节点的事件流更有用，且满足契约「seq 升序」。
+        event_rows = (
+            s.query(Event)
+            .filter(Event.run_id == node.run_id, Event.node_id == node.id)
+            .order_by(Event.seq.desc())
+            .limit(event_limit)
+            .all()
+        )
+        event_rows.reverse()
+    artifact_kinds = [
+        kind
+        for (kind,) in (
+            s.query(Artifact.kind)
+            .filter(Artifact.run_id == node.run_id,
+                    Artifact.created_by_node == node.node_key)
+            .distinct()
+            .order_by(Artifact.kind.asc())
+            .all()
+        )
+    ]
+    return {
+        # —— 现有字段全部保留 ——
+        "id": node.id, "run_id": node.run_id, "node_key": node.node_key,
+        "type": node.type, "name": node.name, "phase": node.phase,
+        "status": node.status, "deps": list(node.deps_json or []),
+        "wave": node.wave, "config": node.config_json or {},
+        "assignee": node.assignee_json or {},
+        "attempts": [
+            {
+                "id": attempt.id, "attempt_no": attempt.attempt_no,
+                "model_id": attempt.model_id, "status": attempt.status,
+                "error": attempt.error,
+                "started_at": _iso(attempt.started_at),
+                "finished_at": _iso(attempt.finished_at),
+                "tokens_in": attempt.tokens_in, "tokens_out": attempt.tokens_out,
+            }
+            for attempt in attempts
+        ],
+        "messages": [
+            {
+                "role": row.role,
+                "content": (row.content_json or {}).get("content", ""),
+                "tool_call_id": (row.content_json or {}).get("tool_call_id"),
+            }
+            for row in reversed(rows)
+        ],
+        # —— 新增字段（§3）——
+        "max_attempts": node.max_attempts,
+        "order_index": node.order_index,
+        "run_status": run.status if run is not None else "",
+        "upstream": upstream,
+        "downstream": [_node_ref(item) for item in downstream],
+        "open_gate": open_gate,
+        **action_flags(node, run),
+        "events": [
+            {
+                "seq": row.seq,
+                "ts": _iso(row.ts),
+                "type": row.type,
+                "node_id": row.node_id,
+                "node_key": node.node_key,
+                "payload": row.payload_json or {},
+            }
+            for row in event_rows
+        ],
+        "artifact_kinds": artifact_kinds,
+    }
 
 
 # ---------------- 下游 / 门 ----------------
@@ -239,11 +455,10 @@ def apply_retry(node: Node, run: Run, *, feedback: str | None,
     closed = close_open_gates(
         s, node.id, decided_by="human-retry", feedback=feedback
     )
-    config = stamp_human_retry(node.config_json)
-    # 与 with_feedback 同一口径：会议运行器靠 feedback_kind/feedback_seq 认出待复议的反馈；
-    # 不带反馈的重试要清掉上一次的意见，否则会议会把旧意见再复议一遍。
-    config = (with_feedback(config, feedback, "user") if feedback
-              else with_feedback(config, None))
+    config = with_feedback(_clean_scheduling_config(node.config_json), None)
+    if feedback:
+        # 与 with_feedback 同一口径：会议运行器靠 feedback_kind/feedback_seq 认出待复议的反馈
+        config = with_feedback(config, feedback, "user")
     node.config_json = config
     node.status = "pending"
     _resume_run(s, run)
@@ -264,7 +479,7 @@ def apply_reset(s: Session, node: Node, run: Run, *, reset_downstream: bool = Tr
     _ensure_node_not_running(node)
     _ensure_no_open_gate_bypass(s, node)
     before = node.status
-    node.config_json = stamp_human_retry(node.config_json)
+    node.config_json = with_feedback(_clean_scheduling_config(node.config_json), None)
     node.status = "pending"
     # 保留门的原始反馈（升级原因）供审计，人工动作用 decided_by 区分。
     closed = close_open_gates(s, node.id, decided_by="human-reset", feedback=None)

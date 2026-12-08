@@ -22,7 +22,7 @@ def main() -> None:
         print(f"[sse] run={run_id} since={since or '-'}")
         event_type = None
         seen = 0
-        with client.stream("GET", f"/streams/run/{run_id}", headers=headers) as resp:
+        with client.stream("GET", f"/runs/{run_id}/events", headers=headers) as resp:
             print(f"[sse] status={resp.status_code} type={resp.headers.get('content-type')}")
             for line in resp.iter_lines():
                 if line.startswith("event:"):

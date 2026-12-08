@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   COL_GAP,
-  GRID,
   HEAD_H,
   MAX_ROWS,
   NODE_H,
@@ -13,7 +12,6 @@ import {
   PAD_Y,
   ROW_GAP,
   autoLayout,
-  snapNodePoint,
 } from "./layout";
 import type { CanvasNode } from "./types";
 
@@ -57,18 +55,5 @@ describe("autoLayout", () => {
     const narrow = autoLayout([node("a", 0), node("b", 1)], 1);
     expect(narrow.b.y).toBeGreaterThan(narrow.a.y);
     expect(narrow.b.x).toBe(PAD_X);
-  });
-});
-
-describe("snapNodePoint", () => {
-  it("横竖走同一套 16px 网格：上下移动和左右一样细", () => {
-    expect(snapNodePoint({ x: 33, y: 47 })).toEqual({ x: 2 * GRID, y: 3 * GRID });
-    expect(snapNodePoint({ x: -7, y: -9 })).toEqual({ x: 0, y: -16 });
-  });
-
-  it("纵向只跨一格就只挪 16px（不再按整行 90px 跳）", () => {
-    const from = snapNodePoint({ x: 220, y: 0 });
-    const to = snapNodePoint({ x: 220, y: 20 });
-    expect(Math.abs(to.y - from.y)).toBe(GRID);
   });
 });

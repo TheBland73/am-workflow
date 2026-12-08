@@ -312,21 +312,12 @@ def build_snapshot(tasks: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def validate_plan(
-    raw_tasks: list[Any], design_text: str, *, min_tasks: int | None = None
-) -> dict[str, Any]:
-    """返回 `{ok, errors, snapshot}`；errors 可直接给前端定位。
-
-    `min_tasks` 只给「任务分解已经发生过一次」的来源用：运行里的 `task.md` 是上一段
-    链路（模板的 tasks/taskgraph 节点）亲手拆出来的，条数由那一步负责；计划侧再按
-    生成口径要求 ≥8 条，等于把已经落地的分解判成非法。缺省仍按 `task_bounds()`。
-    """
+def validate_plan(raw_tasks: list[Any], design_text: str) -> dict[str, Any]:
+    """返回 `{ok, errors, snapshot}`；errors 可直接给前端定位。"""
     tasks = _normalize_tasks(raw_tasks or [])
     errors: list[dict[str, Any]] = []
     sections = extract_sections(design_text)
     lower, upper = task_bounds(len(sections))
-    if min_tasks is not None:
-        lower = max(1, int(min_tasks))
     if len(tasks) < lower or len(tasks) > upper:
         errors.append(
             _error(

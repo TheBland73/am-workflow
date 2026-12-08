@@ -27,10 +27,9 @@ from app.db.base import session_scope
 from app.db.models import Run, Workflow, new_run_id
 from app.engine.events import emit
 from app.engine.materials import check_materials, free_material_name
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 from app.engine.params import apply_run_config, validate_run_config
 from app.engine.roster import roster_errors
-from app.engine.snapshot import freeze as freeze_snapshot
 from app.engine.templates import instantiate_nodes, workflow_definition
 
 
@@ -86,10 +85,6 @@ async def create_run(
     try:
         instantiate_nodes(run_id, definition)
         apply_run_config(run_id, definition, run_config)   # 生效参数写进会议节点
-        # P1-1：拓扑在这一刻定格（graph.snapshot.json）。之后任何画布改动都进不来，
-        # 想换图就 fork 新运行——这是「运行中改图不可能」的结构保证。
-        with session_scope() as s:
-            freeze_snapshot(s, run_id, template_key=template_key)
         for name, content in named:
             save_material(run_id, name, content)
         record = write_artifact(run_id, "idea", idea, created_by="user",

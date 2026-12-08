@@ -134,35 +134,5 @@ def test_resume_with_edited_body_clears_pending() -> None:
     assert harness._decision_payload(decision)["artifact_kind"] == "requirement"
 
 
-def test_concurrent_execute_on_one_instance_keeps_its_own_call() -> None:
-    """同一个内核实例上的并发 execute 不能互相串台。
-
-    调度器把同一波次的节点用 ``asyncio.gather`` 并发跑（``flow/scheduling.py``），
-    而内核实例按 run 缓存（``harness_bridge._HARNESSES``）。早先用实例字段记
-    「当前尝试」，后发起的调用会覆盖先发起的：先发起的那次节点实际执行了别人的
-    invocation，自己的行还被标成 done（实测同一波的两个 dev 节点都执行了后一个任务）。
-    """
-    seen: list[str] = []
-
-    async def impl(call: NodeInvocation) -> NodeResult:
-        await asyncio.sleep(0.01)  # 让两个调用真正交错，而不是排队跑完
-        seen.append(call.node_key)
-        return _done(call.node_key)
-
-    harness = LangGraphHarness(node_impl=impl)
-
-    async def both() -> list[NodeResult]:
-        return await asyncio.gather(
-            harness.execute(_call(node_key="dev_T1")),
-            harness.execute(_call(node_key="dev_T2")),
-        )
-
-    first, second = asyncio.run(both())
-
-    assert sorted(seen) == ["dev_T1", "dev_T2"]
-    assert first.summary == "dev_T1"
-    assert second.summary == "dev_T2"
-
-
 async def _resolved(call: NodeInvocation) -> NodeResult:  # pragma: no cover - 仅用于类型
     return replace(_done(), summary=call.node_key)

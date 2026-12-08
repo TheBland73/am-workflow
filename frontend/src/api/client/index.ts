@@ -11,6 +11,7 @@ import { analyticsApi } from "./analytics";
 import { plansApi } from "./plans";
 import { teamApi } from "./team";
 import { meetingsApi } from "./meetings";
+import { groupsApi } from "./groups";
 import { storageApi } from "./storage";
 import { nodeTypesApi } from "./node-types";
 
@@ -21,6 +22,7 @@ const api = {
   ...plansApi,
   ...teamApi,
   ...meetingsApi,
+  ...groupsApi,
   ...storageApi,
   ...nodeTypesApi,
 };

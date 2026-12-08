@@ -5,7 +5,6 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from app.llm import health
 from app.llm.providers.base import ProtocolAdapter
 from app.llm.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
 
@@ -86,9 +85,7 @@ class AnthropicAdapter(ProtocolAdapter):
                 resp = await client.post(url, json=self._payload(messages, tools, params),
                                          headers=self._headers())
         except httpx.HTTPError as exc:
-            health.mark_down(self.base_url)
             raise ProviderError(f"无法连接供应商：{exc}") from exc
-        health.mark_ok(self.base_url)
         if resp.status_code >= 400:
             raise ProviderError(
                 f"Anthropic 请求失败（{resp.status_code}）：{resp.text[:500]}", resp.status_code

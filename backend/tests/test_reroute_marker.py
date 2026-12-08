@@ -7,8 +7,8 @@ import pytest
 
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
-from app.engine import flow as orchestrator_module
-from app.engine.flow import orchestrator
+from app.engine import orchestrator as orchestrator_module
+from app.engine.orchestrator import orchestrator
 from app.engine.templates import seed_defaults
 from app.meeting import store
 

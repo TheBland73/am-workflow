@@ -14,7 +14,6 @@ import type {
   PlanNode,
   PlanNodes,
   PlanTaskVersionDetail,
-  ChangeLogs,
   PlanTaskVersions,
   NodeRoleView,
   RoleCatalog,
@@ -127,14 +126,6 @@ export const plansApi = {
   planPhases: (planId: string) => request<PlanPhases>(`/plans/${planId}/phases`),
   planActivity: (planId: string, limit = 50) =>
     request<PlanActivity>(`/plans/${planId}/activity?limit=${limit}`),
-  /* 变更日志：计划维度（编译/校验/提交）与运行维度（节点/门）是同一张表。 */
-  changelogs: (params: { planId?: string; runId?: string; limit?: number }) => {
-    const query = new URLSearchParams();
-    if (params.planId) query.set("plan_id", params.planId);
-    if (params.runId) query.set("run_id", params.runId);
-    query.set("limit", String(params.limit ?? 100));
-    return request<ChangeLogs>(`/changelogs?${query.toString()}`);
-  },
 
   /* ---------- 编排连线 / 自动编排 ---------- */
   planEdges: (planId: string) => request<PlanEdges>(`/plans/${planId}/edges`),

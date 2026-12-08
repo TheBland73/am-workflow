@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
 
-from app.extras.analytics import RUN_STATUSES as RUN_STATUSES
+from app.engine.analytics import RUN_STATUSES as RUN_STATUSES
 
 router = APIRouter(tags=["analytics"])
 

@@ -7,18 +7,15 @@
  *  红线（与 use-plan-mutations 同一套）：
  *  - `selectedUid` / `draft` / `sheet` / `note` / `locked` / `undoStack` / timer ref
  *    的唯一实例仍在 PlanPage.tsx，这里只收 setter、当前值与回调；
- *    唯一的例外是拖动落点的合并定时器（`layoutTimer`）：它只服务 handleNodeMove
- *    一个函数，搬回页面反而要把「300ms」这条规则写在没人看得见的地方。
  *  - `notify` / `refreshAll` / `scheduleValidate` 由父层注入，提示条文案不搬家；
  *    `PlanKeys` / `invalidate` 直接 import 同目录的 query-keys.ts；
  *  - `subscribePlan`、`flushGenText`、undo 的 keydown 监听仍留在父层。
  */
 
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type {
-  NodeType,
   PlanEdge,
   PlanEdgeKind,
   PlanEdges,
@@ -27,7 +24,7 @@ import type {
   PlanNodes,
   PlanTask,
 } from "../../api/types";
-import type { Point } from "../../ui/mac/graph/plan-canvas";
+import { type NodeEditPatch, type Point } from "../../ui/mac/graph/plan-canvas";
 import { stageKeyOf } from "../../ui/mac/graph/stage-view";
 import { clamp, writeSize } from "../../ui/mac/split";
 import { withLayoutStamp } from "./format";
@@ -51,8 +48,6 @@ export interface UsePlanHandlersOptions {
   layoutRef: MutableRefObject<Record<string, Point>>;
   planEdges: PlanEdge[];
   planNodes: PlanNode[];
-  /** 新建节点要先选类型：名字与家族都从这里取。 */
-  nodeTypes: NodeType[];
   taskFingerprint: string;
   client: QueryClient;
   /** 顶部提示条：文案与 timer 都归父层，这里只决定何时提示。 */
@@ -99,7 +94,6 @@ export function usePlanHandlers({
   layoutRef,
   planEdges,
   planNodes,
-  nodeTypes,
   taskFingerprint,
   client,
   notify,
@@ -136,16 +130,10 @@ export function usePlanHandlers({
     );
   }
 
-  /* 新建节点：类型必须由调用方给定（画布上先弹选择器挑），
-     名字就用类型名——节点在图上代表「哪种节点」，不是一张可以随便命名的便签。 */
-  async function addNode(typeKey: string) {
-    const key = typeKey.trim();
-    if (!key) return;
-    const known = nodeTypes.find((type) => type.type_key === key);
-    const node = await api.createPlanNode(planId, {
-      name: known?.name ?? key,
-      type_key: key,
-    });
+  /* 新建的节点默认落在 agent.task；建完直接把抽屉打开，类型选择器就在最上面，
+     省得再点一次卡片才知道新节点是什么类型。 */
+  async function addNode() {
+    const node = await api.createPlanNode(planId, { name: "新节点" });
     await refetchNodes();
     setSelectedUid(`node:${node.node_uid}`);
     setSheet("node");
@@ -264,6 +252,63 @@ export function usePlanHandlers({
       if (before) client.setQueryData(cacheKey, before);
       notify("bad", `删除连线失败：${(error as Error).message}`);
       invalidate(client, PlanKeys.edges(planId));
+    }
+  }
+
+  /* 就地编辑节点：先乐观改缓存（标题/类型/描述立刻反映到卡片和右侧详情），
+     失败回滚；成功后失效节点与计划缓存，让计数、阶段统计、校验都重算。 */
+  async function saveNodeEdit(uid: string, patch: NodeEditPatch) {
+    if (readOnly) throw new Error("计划已提交或归档，节点只读");
+    const nodeUid = uid.startsWith("node:") ? uid.slice(5) : uid;
+    const cacheKey = ["plan-nodes", planId, taskFingerprint] as const;
+    const before = client.getQueryData<PlanNodes>(cacheKey);
+    const prev = before?.items.find((node) => node.node_uid === nodeUid);
+    client.setQueryData<PlanNodes>(cacheKey, (current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((node) =>
+              node.node_uid === nodeUid
+                ? {
+                    ...node,
+                    name: patch.title ?? node.name,
+                    type_key: patch.typeKey ?? node.type_key,
+                    ...(patch.roleKey !== undefined ? { role_key: patch.roleKey || null } : {}),
+                    ...(patch.description !== undefined ? { description: patch.description } : {}),
+                  }
+                : node,
+            ),
+          }
+        : current,
+    );
+    try {
+      await api.patchPlanNode(planId, nodeUid, {
+        name: patch.title,
+        type_key: patch.typeKey,
+        role_key: patch.roleKey,
+        description: patch.description,
+      });
+      notify("ok", `已更新节点 ${nodeUid}`);
+      if (prev) {
+        pushUndo({
+          label: `${nodeUid} 的属性`,
+          run: () =>
+            api
+              .patchPlanNode(planId, nodeUid, {
+                name: prev.name,
+                type_key: prev.type_key,
+                role_key: prev.role_key ?? "",
+                description: prev.description ?? "",
+              })
+              .then(() => undefined),
+        });
+      }
+      invalidate(client, PlanKeys.nodes(planId), PlanKeys.plan(planId), PlanKeys.phases(planId));
+      scheduleValidate();
+    } catch (error) {
+      if (before) client.setQueryData(cacheKey, before);
+      notify("bad", `节点保存失败：${(error as Error).message}`);
+      throw error;
     }
   }
 
@@ -500,34 +545,11 @@ export function usePlanHandlers({
     toggleNode(uid);
   }
 
-  /* 拖动落点写库做 300ms 合并：一次拖动会连着报几十帧位置，每帧一个 PATCH 既打满
-     后端，也让「保存中」一直闪。只保留最后一帧的坐标，停手 300ms 后落库；
-     卸载时把还在等的那一帧补发掉，切走页面不会丢掉这次移动。 */
-  const layoutTimer = useRef<number | null>(null);
-  const layoutPending = useRef<Record<string, Point> | null>(null);
-  const saveLayoutRef = useRef(saveLayout);
-  saveLayoutRef.current = saveLayout;
-
-  useEffect(() => () => {
-    if (layoutTimer.current) window.clearTimeout(layoutTimer.current);
-    if (layoutPending.current) saveLayoutRef.current(withLayoutStamp(layoutPending.current));
-  }, []);
-
-  function flushLayout() {
-    const pending = layoutPending.current;
-    layoutTimer.current = null;
-    layoutPending.current = null;
-    if (pending) saveLayoutRef.current(withLayoutStamp(pending));
-  }
-
   function handleNodeMove(uid: string, point: Point) {
     const previous = layout[uid];
     const next = { ...layout, [uid]: point };
     setLayoutDraft(next);
-    /* 只留最后一帧：连续拖动期间不重新排期，等的那一份被覆盖就是合并本身 */
-    layoutPending.current = next;
-    if (layoutTimer.current) window.clearTimeout(layoutTimer.current);
-    layoutTimer.current = window.setTimeout(flushLayout, 300);
+    saveLayout(withLayoutStamp(next));
     /* 拖动落点也进撤销栈：Ctrl+Z 把这张卡放回原位 */
     if (previous && (previous.x !== point.x || previous.y !== point.y)) {
       const before = { x: previous.x, y: previous.y };
@@ -545,6 +567,7 @@ export function usePlanHandlers({
   return {
     addNode,
     removeGraphEdge,
+    saveNodeEdit,
     deleteNodes,
     validateNow,
     saveTask,
@@ -567,6 +590,3 @@ export function usePlanHandlers({
     handleNodeMove,
   };
 }
-
-/** 页面级事件编排的类型：PlanBody / PlanPage 都按它取句柄，不再重复形状。 */
-export type PlanHandlers = ReturnType<typeof usePlanHandlers>;

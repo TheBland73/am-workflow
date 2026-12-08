@@ -2,26 +2,16 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
 
 from app import storage
-from app.artifacts import writer
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Artifact
-
-#: 写台账里记的来源名（``file_writes.written_by``）。
-WRITER = "ArtifactService"
-
-#: 读侧观测钩子（P0-3 S3）：节点执行期由 ``app.engine.state_guard`` 接上 ``state_keys.note_read``。
-read_hook: Callable[[str], None] | None = None
 
 ARTIFACT_KINDS = [
     "idea",
@@ -33,11 +23,6 @@ ARTIFACT_KINDS = [
     "task",
     "test",
     "changelog",
-    # 发布阶段（P0-3/P1-2）：交付清单、验收映射、APK 清单、成本摘要
-    "delivery_manifest",
-    "acceptance_map",
-    "apk_manifest",
-    "cost_summary",
 ]
 
 _META_KEYS = ("id", "kind", "status", "version", "inputs", "created")
@@ -128,19 +113,6 @@ def artifact_version(run_id: str, kind: str, version: int) -> dict | None:
         return _record(row) if row else None
 
 
-def _write_both(versioned: Path, canonical: Path, text: str, *, run_id: str, kind: str,
-                session: Session | None = None) -> str:
-    """版本文件与 canonical 文件同写，返回内容 sha256（P0-2：只走 writer）。
-
-    `session` 必须传：调用方此刻正持着写事务，台账那一行只能落在同一个会话里，
-    否则第二个连接会在 SQLite 的 `busy_timeout` 上干等。
-    """
-    blob = writer.put_text(versioned, text, run_id=run_id, kind=kind, writer=WRITER,
-                           session=session)
-    writer.put_text(canonical, text, run_id=run_id, kind=kind, writer=WRITER, session=session)
-    return blob.sha256
-
-
 def read_record(record: dict | None) -> str | None:
     """读一条工件记录指向的正文；没有记录或文件不存在返回 None。"""
     if not record:
@@ -154,11 +126,6 @@ def read_record(record: dict | None) -> str | None:
 
 
 def read_artifact(run_id: str, kind: str) -> str | None:
-    # 读侧观测（P0-3 S3）：节点执行期由 engine 注册钩子记录「读了哪个 kind」；
-    # 非执行期钩子为空，行为与从前逐字相同。注册反了方向会引入 artifacts→engine 的环，
-    # 所以这里只留一个可赋值变量，由 `app.engine.state_guard` 在导入时接上。
-    if read_hook is not None:
-        read_hook(kind)
     return read_record(latest_artifact(run_id, kind))
 
 
@@ -205,35 +172,15 @@ def write_artifact(run_id: str, kind: str, body: str, *, created_by: str | None 
         text = render_front_matter(meta, body)
         directory = artifacts_dir(run_id)
         versioned = directory / f"{kind}.v{version}.md"
-        canonical = directory / f"{kind}.md"
-        sha = _write_both(versioned, canonical, text, run_id=run_id, kind=kind, session=s)
+        versioned.write_text(text, encoding="utf-8")
+        (directory / f"{kind}.md").write_text(text, encoding="utf-8")
         rel_path = str(versioned.relative_to(settings.base_dir))
         row = Artifact(run_id=run_id, kind=kind, path=rel_path, version=version,
-                       created_by_node=created_by, status="active", sha256=sha)
+                       created_by_node=created_by, status="active")
         s.add(row)
         s.flush()
         return {"kind": kind, "version": version, "path": rel_path,
-                "created_by_node": created_by, "status": status, "sha256": sha}
-
-
-def write_json_artifact(run_id: str, kind: str, data: dict, *,
-                        created_by: str | None = None, status: str = "draft") -> dict:
-    """把一份结构化数据落成工件：正文是**合法 JSON 文本**，机器可直接反序列化。
-
-    专给发布阶段这类"工件本身就是数据"的场景用（``delivery_manifest``、
-    ``acceptance_map``、``apk_manifest``、``cost_summary``）：调用方拿到 dict 就写，
-    不用自己序列化，也不用担心手工拼字符串写出半截 JSON。
-
-    实现上仍然走 :func:`write_artifact`，所以版本号、superseded 翻转、索引行、
-    DocStore 例外（``task``）等规则完全一致；正文用 ``ensure_ascii=False`` + 两空格缩进，
-    中文可读，``parse_front_matter`` 按 ``---`` 切三段的解析方式对 JSON 正文同样安全
-    （JSON 里不会出现裸的 ``---`` 单行分隔符，除非它本身在字符串里且独占一行——这种
-    正文请先自己转义成 ``\\n``，本函数只负责序列化）。
-    """
-    if not isinstance(data, dict):
-        raise ValueError(f"JSON 工件的正文必须是 dict，收到 {type(data).__name__}")
-    body = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=False)
-    return write_artifact(run_id, kind, body, created_by=created_by, status=status)
+                "created_by_node": created_by, "status": status}
 
 
 def adopt_artifact(run_id: str, kind: str, *, created_by: str | None = None,
@@ -266,12 +213,11 @@ def adopt_artifact(run_id: str, kind: str, *, created_by: str | None = None,
         )
         for row in rows:
             row.status = "superseded"
-        sha = writer.sha256_of(canonical)
         s.add(Artifact(run_id=run_id, kind=kind, path=rel_path, version=version,
-                       created_by_node=created_by, status="active", sha256=sha))
+                       created_by_node=created_by, status="active"))
         s.flush()
     return {"kind": kind, "version": version, "path": rel_path,
-            "created_by_node": created_by, "status": status, "sha256": sha}
+            "created_by_node": created_by, "status": status}
 
 
 def _write_task_via_docstore(run_id: str, body: str, *,
@@ -303,23 +249,11 @@ def set_status(run_id: str, kind: str, status: str) -> dict | None:
     meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
     meta["status"] = status
     text = render_front_matter(meta, body)
-    sha = writer.put_text(path, text, run_id=run_id, kind=kind, writer=WRITER).sha256
+    path.write_text(text, encoding="utf-8")
     canonical = artifacts_dir(run_id) / f"{kind}.md"
     if canonical.exists() and canonical != path:
-        writer.put_text(canonical, text, run_id=run_id, kind=kind, writer=WRITER)
-    with session_scope() as s:
-        row = (
-            s.query(Artifact)
-            .filter(Artifact.run_id == run_id, Artifact.kind == kind,
-                    Artifact.status == "active")
-            .order_by(Artifact.version.desc())
-            .first()
-        )
-        if row is not None:
-            # 正文换了（front-matter 里的 status），指纹跟着走；版本号不动。
-            row.sha256 = sha
+        canonical.write_text(text, encoding="utf-8")
     record["status"] = status
-    record["sha256"] = sha
     return record
 
 
@@ -335,9 +269,6 @@ def _set_status_in_db(run_id: str, kind: str, status: str) -> dict | None:
         if row is None:
             return None
         row.status = status
-        if not row.sha256:  # 老行（P0-2 之前 adopt 的）拿磁盘补一次指纹
-            target = Path(row.path)
-            row.sha256 = writer.sha256_of(target if target.is_absolute() else settings.base_dir / target)
         s.flush()
         return _record(row)
 

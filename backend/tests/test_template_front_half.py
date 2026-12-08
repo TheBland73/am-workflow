@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
-from app.engine.node_types import kinds
 from app.engine.params import apply_run_config
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 
@@ -18,9 +17,7 @@ def _definition() -> dict:
 def test_front_half_nodes_and_dependencies() -> None:
     definition = _definition()
     nodes = {node["key"]: node for node in definition["nodes"]}
-    # 意图变了（P1-4）：节点定义只写类型键，kind 由类型键投影；双写已退出。
-    assert "type" not in nodes["discuss"]
-    assert kinds.kind_for(nodes["discuss"]["type_key"]) == "MEETING"
+    assert nodes["discuss"]["type"] == "MEETING"
     assert nodes["discuss"]["config"]["protocol"] == "discussion"
     assert nodes["review"]["deps"] == ["gate_proposal", "discuss"]
     assert nodes["review"]["config"]["protocol"] == "review"
@@ -51,7 +48,7 @@ def test_every_param_group_is_consumed_by_code() -> None:
     # 参数表里不保留没人读取的组：界面照着它生成输入项，用户改了却没有效果
     definition = _definition()
     protocols = {node["config"]["protocol"] for node in definition["nodes"]
-                 if kinds.kind_for(node.get("type_key"), fallback=node.get("type")) == "MEETING"}
+                 if node["type"] == "MEETING"}
     assert set(definition["params"]) == protocols | {"gates", "context"}
 
 

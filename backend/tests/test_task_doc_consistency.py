@@ -1,14 +1,13 @@
-"""提交即派生：`commit_plan` 之后 `task.md` 逐字节等于 `plan_tasks` 的那一次渲染（P2-3 守卫）。
+"""提交即一致：`commit_plan` 之后 `task.md` 与 `plan_tasks` 必须零漂移（W4 第 3 步的前置守卫）。
 
-`docs/adr/0003-文档即事实源.md` 定了「文档是唯一事实源、库是索引」。P2-3 把方向钉成**单向**：
-库行 → 文档只在提交那一刻发生一次（`app.engine.plan_commit.materialize_task_doc`），此后
-文档只说自己的话；没有任何模块拿两边的差异去"对齐"——所以这里不再做三方比对，只断言一件事：
+`docs/adr/0003-文档即事实源.md` 定了「文档是唯一事实源、库是索引」，但反转读路径之前，
+至少要先保证**写**是一致的：一次提交写出来的 `artifacts/task.md` 与 `plan_tasks` 要对得上。
 
-    artifacts/task.md  ==  render_task_doc(plan_tasks 按 order_index 排好、取六列)
+比对逻辑复用 `app.engine.doc_drift.compare_run`（纯函数，不读盘不连库），这里只负责造数据、
+读文档、把 `DriftReport` 翻译成断言。
 
-两处与运行期的 `tasks` 表无关：`Task` 没有 `order_index`，也**不复制** `acceptance`。
-`node_key` / `wave` / `status` 不参与首次渲染（它们属于执行态，见 `app.engine.doc_render`
-的模块注释），文档里留占位、读侧回落库 —— 这条守卫顺带把"首渲染只有六列"钉住。
+两处与 `Task` 表无关：运行期的 `tasks` 表没有 `order_index`，也**不复制** `acceptance`，
+所以这条守卫只比文档与 `plan_tasks`（`doc_plan` 形态）——"文档/库两份状态"的真正对象是它。
 """
 
 from __future__ import annotations
@@ -20,23 +19,20 @@ from sqlalchemy import select
 
 from app.db.base import session_scope
 from app.db.models import PlanTask
-from app.engine.doc_render import render_task_doc
+from app.engine.doc_drift import compare_run
 from app.engine.doc_store_file import FileDocStore
-from app.engine.tasks import parse_tasks
 from app.main import app
 
 
 def _plan_rows(plan_id: str) -> list[dict[str, Any]]:
-    """`materialize_task_doc` 取的那六列，顺序与它一致（`order_index`, `id`）。"""
     with session_scope() as session:
         return [
             {
                 "task_uid": row.task_uid,
                 "title": row.title,
-                "deps": list(row.deps_json or []),
-                "design_section": row.design_section,
-                "acceptance": list(row.acceptance_json or []),
-                "role_key": row.role_key,
+                "acceptance": len(row.acceptance_json or []),
+                "node_uid": row.node_uid,
+                "order": row.order_index,
             }
             for row in session.scalars(
                 select(PlanTask)
@@ -46,17 +42,9 @@ def _plan_rows(plan_id: str) -> list[dict[str, Any]]:
         ]
 
 
-def test_commit_writes_task_doc_that_matches_plan_tasks(monkeypatch):
-    """一次提交之后：`task.md` 就是 `plan_tasks` 的一次渲染，没有第二份解释。
-
-    编排器不在这里启动：它一跑起来就会把 `plan_tasks.status` 改成 done，而 `task.md`
-    是提交那一刻的快照——两边本来就不该再相等。这条守卫要钉的是「提交时那一次渲染」，
-    所以把执行挡掉，只留提交路径。
-    """
-    from app.engine.flow import orchestrator
+def test_commit_writes_task_doc_that_matches_plan_tasks():
+    """一次提交之后：`task.md` 的任务行与 `plan_tasks` 逐条对齐、顺序一致。"""
     from tests.test_golden_path import _seed_plan
-
-    monkeypatch.setattr(orchestrator, "start", lambda run_id: None)
 
     with TestClient(app) as client:
         plan_id = _seed_plan(client)
@@ -66,16 +54,16 @@ def test_commit_writes_task_doc_that_matches_plan_tasks(monkeypatch):
 
         document = FileDocStore().read(run_id)
         plan_rows = _plan_rows(plan_id)
+        report = compare_run(run_id, document, plan_tasks=plan_rows, plan_id=plan_id)
 
-    # 逐字节：文档不是"看起来一致"，而是同一批行渲染出来的那一份。
-    assert document == render_task_doc(plan_rows)
-
-    parsed = parse_tasks(document)
-    assert [item["task_uid"] for item in parsed] == [row["task_uid"] for row in plan_rows]
-    assert [item["title"] for item in parsed] == [row["title"] for row in plan_rows]
-    assert [item["deps"] for item in parsed] == [row["deps"] for row in plan_rows]
-    # 验收条已经写进 `PlanTask.acceptance_json`（原先只活在文档里），所以两侧逐条相等，
-    # 不再需要"文档多带信息"的豁免断言；这条一旦再出现不对称就是回退。
-    assert [item["test_cases"] for item in parsed] == [
-        row["acceptance"] for row in plan_rows
-    ]
+    assert report.comparability == "doc_plan", report.comparability
+    assert report.counts["doc"] == len(plan_rows)
+    # 已知缺口（W4 第 3 步的目标）：`task.md` 的 `test-cases` 来自设计规格，
+    # 而 `plan_tasks.acceptance_json` 至今是空的——文档此刻确实承载了库里没有的信息。
+    # 这条断言把现状钉住：等哪天真把验收条写进 `PlanTask`，这里会红，提醒同步改反转后的读路径。
+    assert report.counts["plan_acceptance"] == 0, report.counts
+    assert report.counts["doc_acceptance"] > 0, report.counts
+    assert report.doc_only_ids == [], f"文档有、库里没有：{report.doc_only_ids}"
+    assert report.db_only_ids == [], f"库里有、文档没有：{report.db_only_ids}"
+    assert report.titles["doc_vs_plan"] == [], report.titles
+    assert report.node_binding["mismatches"] == [], report.node_binding

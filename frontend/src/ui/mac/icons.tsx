@@ -57,13 +57,10 @@ export function Icon({
   name,
   size = 14,
   className,
-  strokeWidth = 1.5,
 }: {
   name: IconName;
   size?: number;
   className?: string;
-  /** 线宽：24 格坐标里 1.5 在 12px 下只有 0.75px，小尺寸段标要传 2.4 以上才立得住。 */
-  strokeWidth?: number;
 }) {
   return (
     <svg
@@ -73,7 +70,7 @@ export function Icon({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={strokeWidth}
+      strokeWidth={1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

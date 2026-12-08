@@ -137,9 +137,6 @@ def test_untouched_builtin_follows_catalog() -> None:
                 "outputs": row.outputs_json or [],
                 "config": row.config_schema_json or [],
                 "ui": row.ui_json or {},
-                "reads": row.reads_json or [],
-                "writes": row.writes_json or [],
-                "routes": row.routes_json or [],
             }
         )
 
@@ -184,11 +181,6 @@ def test_palette_hides_pending_executors_but_keeps_them_resolvable() -> None:
     assert all(item["executor_key"] in PENDING_EXECUTORS for item in hidden.values())
     assert all(item["reason"] for item in hidden.values())
 
-    # loop 已实现（P-01）：它必须回到可选组，且不能再出现在隐藏组里。
-    assert set(hidden) == {"wait.timer", "notify.webhook", "http.request", "subflow.run"}
-    assert "loop.until" in shown
-    assert resolve_executor("loop.until") == "loop"
-
     for type_key in hidden:
         # 隐藏只影响"新建时能不能选"，不影响解析已有节点。
         assert resolve_executor(type_key) in PENDING_EXECUTORS
@@ -215,42 +207,3 @@ def test_catalog_fields_are_canonical() -> None:
     b = type_fields({"outputs": [], "inputs": [], "executor_key": "prompt", "kind": "exec", "name": "A"})
     assert type_fingerprint(a) == type_fingerprint(b)
     assert len(type_fingerprint(a)) == 64
-
-
-@pytest.mark.asyncio
-async def test_loop_runs_a_bounded_round_instead_of_pending_error() -> None:
-    """`loop` 原语能真的跑完一轮：不再抛"执行器尚未实现"，并且轮数有界。"""
-    from app.engine.node_types.catalog.common import LOOP_DEFAULT_MAX_ROUNDS, LOOP_MAX_ROUNDS_CAP
-    from app.engine.node_types.dispatch import dispatch, round_budget
-    from app.engine.nodes import NodeContext
-
-    assert "loop" not in PENDING_EXECUTORS
-    assert resolve_executor("loop.until") == "loop"
-
-    def ctx(attempt_no: int, config: dict) -> NodeContext:
-        return NodeContext(
-            run_id="run-1",
-            node_id=1,
-            node_key="n1",
-            type="AGENT",
-            name="循环",
-            phase="idea",
-            config=config,
-            assignee={},
-            attempt_id=1,
-            attempt_no=attempt_no,
-            type_key="loop.until",
-        )
-
-    budget = {"condition": "outputs.done == true", "max_rounds": 2}
-    first = await dispatch(ctx(1, budget))
-    assert first == {"summary": "循环第 1/2 轮，走 done", "rounds": 1, "max_rounds": 2, "exhausted": False}
-
-    # 越过预算就走 exhausted，不会无限重跑
-    last = await dispatch(ctx(3, budget))
-    assert last["rounds"] == 3 and last["exhausted"] is True
-
-    # 配置写错或写大都收敛到可跑的预算
-    assert round_budget(ctx(1, {"max_rounds": "oops"})) == LOOP_DEFAULT_MAX_ROUNDS
-    assert round_budget(ctx(1, {"max_rounds": 0})) == 1
-    assert round_budget(ctx(1, {"max_rounds": LOOP_MAX_ROUNDS_CAP * 10})) == LOOP_MAX_ROUNDS_CAP

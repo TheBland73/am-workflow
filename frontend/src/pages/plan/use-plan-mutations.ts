@@ -13,7 +13,6 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { ApiError } from "../../api/client";
 import type { NodeType, PlanEdgeKind } from "../../api/types";
 import type { Point } from "../../ui/mac/graph/plan-canvas";
 import { PlanKeys, invalidate } from "./query-keys";
@@ -85,8 +84,7 @@ export function usePlanMutations({
   });
 
   /* 图上新建一条连线：走编译边接口（带 kind）。RunPage 复用画布时只给 deps，
-     但这里的目标是节点级编排，node:N1 → N1 的转换在页面的 connectNodes / onLinkResult
-     里统一做。乐观上图也在那边：先塞缓存再落库，失败由调用点回滚这一条。 */
+     但这里的目标是节点级编排，node:N1 → N1 的转换在页面的 connectNodes 里统一做。 */
   const connectEdge = useMutation({
     mutationFn: (edge: { from: string; to: string; kind: PlanEdgeKind }) =>
       api.addPlanEdge(planId, { from_node: edge.from, to_node: edge.to, kind: edge.kind }),
@@ -96,14 +94,7 @@ export function usePlanMutations({
       refreshAll();
       scheduleValidate();
     },
-    /* 409 = 同向线已经存在（乐观那条正好撞上后端的真实数据），400 = 端点不存在 /
-       成环之类的校验失败。这两类错误的 detail 已经写清了原因，要原样落到提示条上，
-       别换成一句笼统的「连线失败」——用户得知道该删哪根线、还是先补节点。 */
-    onError: (error: Error, edge) => {
-      const status = (error as Partial<ApiError>).status;
-      const head = `${edge.from} → ${edge.to} 连线失败`;
-      notify("bad", status ? `${head}（${status}）：${error.message}` : `${head}：${error.message}`);
-    },
+    onError: (error: Error) => notify("bad", error.message),
   });
 
   /* 换节点类型就是换 PATCH 的 type_key：后端会重算默认角色，
@@ -209,6 +200,3 @@ export function usePlanMutations({
 }
 
 export type PlanMutations = ReturnType<typeof usePlanMutations>;
-
-/** 11 个写操作的类型：PlanBody 取 mutate/isPending，PlanPage 只取它需要的几个。 */
-export type PlanActions = ReturnType<typeof usePlanMutations>;

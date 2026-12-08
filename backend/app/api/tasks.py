@@ -26,7 +26,7 @@ from app.api.schemas import TaskIn, TaskPatch
 from app.db.base import session_scope
 from app.db.models import Run, Task
 from app.engine.doc_lines import DocPatchError
-from app.engine.doc_read import TaskDocSnapshot, read_task_doc, task_rows
+from app.engine.doc_read import TaskDocSnapshot, read_task_doc
 from app.engine.doc_store import (
     AddDep,
     AddTask,
@@ -40,7 +40,7 @@ from app.engine.doc_store import (
 from app.engine.doc_store_file import DocConflictError, DocPatchResult, DocStoreError, FileDocStore
 from app.engine.events import emit
 from app.engine.graph import GraphError, compute_waves
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 
 router = APIRouter(tags=["tasks"])
 doc_logger = logging.getLogger("am-workflow.docstore")
@@ -58,18 +58,13 @@ def _task_dict(t: Task) -> dict:
 
 
 def _rewave(s, run_id: str) -> None:
-    """重算波次：**依赖按文档优先的视图算**，``wave`` 列仍然只写库（文档装不下它）。
-
-    写序是「先文档、后库」：文档刚改了依赖、库行还是旧值的那一瞬间，按库算波次会把
-    并行排成串行（或反过来），而读侧随后看到的是文档的依赖图。
-    """
     rows = s.query(Task).filter(Task.run_id == run_id).all()
     if not rows:
         return
-    deps_map = {str(row["task_uid"]): list(row["deps"]) for row in task_rows(run_id, rows)}
+    deps_map = {r.task_uid: list(r.deps_json or []) for r in rows}
     waves = compute_waves(deps_map)
     for row in rows:
-        row.wave = waves.get(row.task_uid, row.wave)
+        row.wave = waves[row.task_uid]
 
 
 def _doc_index(snapshot: TaskDocSnapshot, task_uid: str) -> int | None:
@@ -220,24 +215,11 @@ def _delete_ops(snapshot: TaskDocSnapshot, task_uid: str) -> list[DocOp]:
     return [] if index is None else [DeleteTask(index)]
 
 
-def _row_dict(row: dict) -> dict:
-    """把 `doc_read.task_rows` 拍平的行还原成端点返回体（键集合与 `_task_dict` 一致）。"""
-    return {
-        "task_uid": row.get("task_uid", ""), "title": row.get("title", ""),
-        "deps": list(row.get("deps") or []), "design_section": row.get("design_section"),
-        "test_cases": list(row.get("test_cases") or []),
-        "assignee": row.get("assignee") or {}, "wave": row.get("wave", 0),
-        "status": row.get("status", ""),
-    }
-
-
 @router.get("/runs/{run_id}/tasks")
 def list_tasks(run_id: str) -> dict:
-    # 读侧文档优先：文档有的行整行信文档，文档缺失（legacy run）或某行没有时回落库行。
     with session_scope() as s:
         rows = s.query(Task).filter(Task.run_id == run_id).order_by(Task.wave, Task.id).all()
-        merged = task_rows(run_id, rows)
-    return {"items": [_row_dict(row) for row in merged]}
+        return {"items": [_task_dict(t) for t in rows]}
 
 
 @router.post("/runs/{run_id}/tasks", status_code=201)

@@ -14,7 +14,8 @@
 
 **只读**：这里只查库、不写库。运行的 ``definition_hash`` 在 ``create_run`` 时已经落库，
 这里优先沿用它，没有才按图体现算一个——两者对同一份定义应当相等，
-不等说明运行创建后有东西被改过，此时以图为准继续导出，不在导出时抛异常。
+不等说明运行创建后有东西被改过，这种不一致由 ``tools/doc_drift.py`` 那一类只读比对去报，
+不在导出时抛异常。
 
 节点 uid 用 ``Node.node_key``：运行期一切引用（``deps_json``、``Gate.node_key``、
 ``NodeAttempt``、``Manifest``）都用它，换成别的编号会让声明失去可对账性。
@@ -27,7 +28,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.db.models import Node, PlanEdge, Run
-from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, content_hash, validate_spec
+from app.engine.graph_spec import DEFAULT_TEMPLATE_KEY, content_hash
 
 __all__ = [
     "DEFAULT_EDGE_KIND",
@@ -91,7 +92,7 @@ def build_run_spec(
     }
     return {
         "run_id": run_id,
-        "graph": validate_spec(graph),
+        "graph": graph,
         "params": dict(run.config_json or {}),
         "budget_tokens": run.budget_tokens or None,
     }

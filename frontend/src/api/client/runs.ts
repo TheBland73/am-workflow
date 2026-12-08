@@ -41,15 +41,6 @@ export const runsApi = {
       }),
     }),
   getRun: (runId: string) => request<Snapshot>(`/runs/${runId}`),
-
-  /* 运行 → 计划的交接（ADR-0014）：把这次运行的任务分解变成一张可编辑、可提交的计划。 */
-  planFromRun: (runId: string) =>
-    request<{
-      id: string;
-      status: string;
-      validation?: { status?: string; errors?: { code: string; message: string }[] };
-    }>(`/runs/${runId}/plan`, { method: "POST" }),
-
   metrics: (runId: string) => request<RunMetrics>(`/runs/${runId}/metrics`),
   runReview: (runId: string) => request<RunReview>(`/runs/${runId}/review`),
   reworkReview: (runId: string, taskUids: string[], feedback?: string) =>
@@ -66,7 +57,7 @@ export const runsApi = {
     request<{ id: string; status: string }>(`/runs/${runId}/resume`, { method: "POST" }),
 
   history: (runId: string, since = 0) =>
-    request<{ items: StreamEvent[] }>(`/streams/run/${runId}/history?since=${since}`),
+    request<{ items: StreamEvent[] }>(`/runs/${runId}/events/history?since=${since}`),
 
   decideGate: (
     gateId: number,

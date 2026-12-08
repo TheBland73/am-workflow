@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from app.engine import nodes as runners_mod
+from app.engine import runners as runners_mod
 from app.engine.roles.spec import RoleContext, RoleResult
 
 _ROLE_FALLBACK: dict[str, tuple[str, ...]] = {

@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run, Workflow, new_run_id
-from app.engine import nodes as runners_mod
+from app.engine import orchestrator as orch_mod
 from app.engine.events import emit, load_events, reset_seq_cache
-from app.engine.flow import Orchestrator
-from app.engine.nodes import NodeFailure
+from app.engine.orchestrator import Orchestrator
+from app.engine.runners import NodeFailure
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 
@@ -74,7 +74,7 @@ def test_node_concurrency_is_capped(monkeypatch) -> None:
         state["active"] -= 1
         return {"ok": True}
 
-    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     assert state["peak"] == 2
@@ -94,7 +94,7 @@ def test_node_timeout_escalates_to_human_gate(monkeypatch) -> None:
         await asyncio.sleep(5)
         return {"ok": True}
 
-    monkeypatch.setattr(runners_mod, "execute_node", fake_execute)
+    monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
     node = _node(run_id, "slow")
@@ -120,7 +120,7 @@ def test_retry_backoff_and_scheduled_event(monkeypatch) -> None:
             raise NodeFailure("第一次失败")
         return {"ok": True}
 
-    monkeypatch.setattr(runners_mod, "execute_node", flaky)
+    monkeypatch.setattr(orch_mod, "execute_node", flaky)
     monkeypatch.setattr(settings, "retry_base_s", 0.05)
     monkeypatch.setattr(settings, "retry_max_s", 0.2)
     asyncio.run(Orchestrator()._loop(run_id))
@@ -153,7 +153,7 @@ def test_cancelled_attempt_is_recorded(monkeypatch) -> None:
     async def hang(_ctx):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(runners_mod, "execute_node", hang)
+    monkeypatch.setattr(orch_mod, "execute_node", hang)
 
     async def scenario() -> None:
         orch = Orchestrator()

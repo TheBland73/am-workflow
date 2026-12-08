@@ -4,7 +4,6 @@ import { api } from "../../api/client";
 import type { Gate } from "../../api/types";
 import { Btn, Chip, KV } from "./kit";
 import { checkpointLabel, decidedByLabel, isSameFamilyDecision, SAME_FAMILY_HINT } from "./meeting-labels";
-import { isGateConflict } from "../../pages/group/shared";
 
 /**
  * 会议内确认点的作答卡。
@@ -80,15 +79,13 @@ function instructionText(gate: Gate, questions: number, proposed: number, option
 }
 
 export function CheckpointCard({
-  gate, onDone, onEditRoster, onResync,
+  gate, onDone, onEditRoster,
 }: {
   gate: Gate;
   /** 判定完成后重取快照：门状态、会议状态都可能变。 */
   onDone: () => void;
   /** 名单类确认点的「改名单」：组会页给的是跳运行页，不在这里重做名单编辑。 */
   onEditRoster?: () => void;
-  /** 判定失败（非 409）时催一次重取：卡上的门可能已经被别处处理过，让陈旧卡有机会消失。 */
-  onResync?: () => void;
 }) {
   const payload = (gate.payload ?? {}) as Row;
   const questions = useMemo(() => asStrings(payload.questions), [payload.questions]);
@@ -119,15 +116,9 @@ export function CheckpointCard({
       setFeedback("");
       onDone();
     } catch (exc) {
-      if (isGateConflict(exc)) {
-        // 409 ＝ 这扇门已经被处理过：不是错误，重取一次让卡自己消失
-        setError(null);
-        onDone();
-        return;
-      }
       setError((exc as Error).message);
-      // 其它失败也催一次重取：卡上的门可能已经过期，刷新后才有正确答案
-      onResync?.();
+      // 门可能已被别处处理：刷新快照，避免同一张过期卡片反复报错。
+      onDone();
     } finally {
       setBusy(false);
     }

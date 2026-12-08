@@ -8,7 +8,6 @@ import type { Gate, Node, Snapshot } from "../../api/types";
 import { Icon } from "../../ui/mac/icons";
 import { Dot } from "../../ui/mac/kit";
 import { CheckpointCard } from "../../ui/mac/checkpoint-card";
-import { gateCardKind } from "../group/shared";
 import { GateCard } from "./gate-card";
 import { nodeTone } from "./format";
 
@@ -26,15 +25,12 @@ export function SideRail(p: {
   onRefresh: () => void;
 }) {
   const { openGate, snapshot, held, doneCount, nodes, phaseCells, closedPhases, setClosedPhases, numbered, openNode, onRefresh } = p;
-  /** 历史门 kind 为空但其实是会议升级门：靠节点类型兜底，别让它掉回工件卡。 */
-  const openKind = gateCardKind(openGate);
   return (
     <>
-          {openGate && openKind ? (
+          {openGate?.kind ? (
             <CheckpointCard
-              gate={{ ...openGate, kind: openKind }}
+              gate={openGate}
               onDone={onRefresh}
-              onResync={onRefresh}
             />
           ) : (
             <GateCard

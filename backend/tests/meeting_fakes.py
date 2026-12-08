@@ -31,14 +31,14 @@ def install(monkeypatch, replies: dict, calls: list | None = None):
         return SimpleNamespace(content=content, usage=Usage(100, 50, 60), steps=1,
                                stopped_by="final")
 
-    monkeypatch.setattr(calls_module, "run_chat", fake_run_agent)
+    monkeypatch.setattr(calls_module, "run_agent", fake_run_agent)
     monkeypatch.setattr(calls_module, "_model_for", lambda participant: MODEL)
     try:
         from app.engine import judge as judge_module
     except ModuleNotFoundError:                 # 判定模块还没实现时（任务初期）忽略
         judge_module = None
     if judge_module is not None:
-        monkeypatch.setattr(judge_module, "run_chat", fake_run_agent)
+        monkeypatch.setattr(judge_module, "run_agent", fake_run_agent)
 
 
 def drive(run_id: str, node_id: int, answer, *, idea: str = "") -> dict:
@@ -50,7 +50,7 @@ def drive(run_id: str, node_id: int, answer, *, idea: str = "") -> dict:
     from app.db.base import session_scope
     from app.db.models import Node
     from app.engine.gates import decide_gate
-    from app.engine.nodes import NodeContext
+    from app.engine.runners import NodeContext
     from app.meeting.runner import run_meeting
 
     def context() -> NodeContext:

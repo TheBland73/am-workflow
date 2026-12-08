@@ -1,20 +1,15 @@
 """角色发言：拼装上下文 → 调模型 → 落盘 → 推事件。
 
 会议里的每一次模型调用都走 speak()。上下文按 冻结 → 追加 → 尾部 排好交给装配器，
-调用标识追加在最后。模型调用走 `agent_engine.run_chat`（单步、无工具），从而沿用它的
+调用标识追加在最后。模型调用复用工具循环 run_agent（单步、无工具），从而沿用它的
 流式输出、用量记账与预算扣减。
 
 一次调用发出去的内容，顺序固定（详设 §7.7、§10.1）：
 系统提示（全体共用）→ 会议章程（全体相同）→ 角色人设 → 账本快照（本轮不变）→
 本轮的逐字发言（只追加）→ 尾部指令。前面的段在两次调用之间逐字节不变，前缀缓存才能命中。
-
-实现按「结构化解剖 / 模型解析 / 过程可见性 / 续写 / 上下文压缩」拆到同目录的
-`calls_output.py`、`calls_models.py`、`calls_progress.py`、`calls_continuation.py`、
-`calls_context.py`，本文件仍是唯一出口：调用方 `from app.meeting.calls import X` 一行都不用改。
 """
 from __future__ import annotations
 
-# ruff: noqa: F401  本模块是 calls 的对外面：下面既有自用导入，也有为重导出保留的导入
 import asyncio
 import hashlib
 import time
@@ -31,54 +26,265 @@ from app.conversation.compact import (
 )
 from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
-from app.engine.agent_engine import run_chat
-from app.engine.continuation import (
-    CONTINUE_INSTRUCTION,
-    MAX_CONTINUATIONS,
-    TAIL_CHARS,
-    looks_truncated,
-    stitch,
-)
+from app.engine.agent_loop import _extract_json, run_agent
 from app.engine.events import emit
-from app.engine.nodes import NodeFailureError
+from app.engine.runners import NodeFailureError
 from app.engine.usage import BudgetExceededError
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
 from app.llm.pool import ProviderError, pool
-from app.llm.types import Message, Usage
+from app.llm.types import Message
 from app.meeting import store
 from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
 from app.meeting.session import MeetingSession
 
-from .calls_context import (
-    _SUMMARIZER,
-    _TAIL_RESERVE,
-    _assembled,
-    _covered_len,
-    _fit,
-    _prefix_hash,
-    _stored_compaction,
-    _summarize_exchanges,
-)
-from .calls_continuation import (
-    _CONTINUATION_TAIL,
-    _continued_output,
-    _looks_truncated,
-    _merge_continuation,
-)
-from .calls_models import _model_for, meeting_input_budget
-from .calls_output import (
-    JSON_REPAIR_INSTRUCTION,
-    CallOutputError,
-    Validator,
-    _repair_prompt,
-    parse_structured,
-)
-from .calls_progress import (
-    THINK_HEARTBEAT_S,
-    _phase,
-    _record_error_turn,
-    _thinking,
-)
+Validator = Callable[[dict], list[str]]
+
+
+class CallOutputError(RuntimeError):
+    """模型的输出不符合要求的结构。
+
+    unparsable 为真表示连 JSON 都没解析出来（可以按格式重发一次补救）；
+    为假表示 JSON 合法但内容不合要求（属于协议层判断，交给上层处理）。
+    """
+
+    def __init__(self, message: str, *, unparsable: bool = False) -> None:
+        super().__init__(message)
+        self.unparsable = unparsable
+
+
+JSON_REPAIR_INSTRUCTION = (
+    "你上一次的输出不是符合要求的 JSON。请只重新输出一个 JSON 对象："
+    "不要解释、不要 Markdown 围栏、不要任何前后缀文字，字段与示例完全一致。")
+
+
+def parse_structured(content: str, validator: Validator | None = None) -> dict:
+    data = _extract_json(strip_outer_fence(content))
+    if data is None:
+        raise CallOutputError("模型没有返回合法的 JSON 对象", unparsable=True)
+    issues = validator(data) if validator else []
+    if issues:
+        raise CallOutputError("；".join(issues))
+    return data
+
+
+def meeting_input_budget(mtg: MeetingSession, default: int = 32_000) -> int:
+    """这场会议里最小的可用输入预算：章程按它截，保证每个参会者都装得下同一份章程。"""
+    budgets: list[int] = []
+    for participant in mtg.participants():
+        try:
+            model = _model_for(participant)
+        except NodeFailureError:
+            continue
+        budgets.append(ContextBudget(model.context_window, model.max_output_tokens).input_budget)
+    return min(budgets) if budgets else default
+
+
+def _model_for(participant: dict):
+    """先取参会者绑定的模型，再取角色默认模型，再退到主持人的模型。"""
+    model = None
+    if participant.get("model_id"):
+        try:
+            model = pool.load_model(int(participant["model_id"]))
+        except ProviderError:
+            model = None
+    if model is None and participant.get("role_key"):
+        model = pool.pick_role_model(participant["role_key"])
+    if model is None:
+        model = pool.pick_role_model("facilitator")
+    if model is None:
+        raise NodeFailureError(
+            "尚未配置可用模型：请先在「设置 → 供应商」添加供应商与模型并测试连接", fatal=True)
+    return model
+
+
+def _phase(mtg: MeetingSession) -> str:
+    return store.get_meeting(mtg.meeting_id)["phase"]
+
+
+_TAIL_RESERVE = 300          # 尾部指令很短，压缩判断时按固定值预留
+_SUMMARIZER = "你是会议记录员，负责把较早的发言压成摘要。"
+
+
+async def _summarize_exchanges(mtg: MeetingSession, model, text: str) -> str:
+    """把较早的逐字发言压成摘要。也走工具循环并带调用标识，Mock 与测试替身按标识路由。"""
+    input_budget = ContextBudget(model.context_window, model.max_output_tokens).input_budget
+    prompt = (
+        f"{_SUMMARIZER}\n\n"
+        "把下面这些会议发言压成一段摘要。保留：已经确定的结论及其理由、还没解决的问题、"
+        "谁坚持什么。不要加入原文没有的信息。只输出摘要正文，不要标题。\n\n"
+        f"{truncate_to_tokens(text, int(input_budget * 0.6))}\n\n{call_tag('summarize')}")
+    result = await run_agent(
+        run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
+        system_prompt=BASE_SYSTEM_PROMPT, user_prompt=prompt, toolbox=None,
+        max_steps=1, temperature=0.2, quiet=True,
+        token_extra={"meeting_id": mtg.meeting_id})
+    summary = strip_outer_fence(result.content).strip()
+    if not summary:
+        # 空摘要会顶掉滚动摘要里此前的内容（与 A3 的 make_summarizer 同一口径）
+        raise RuntimeError("摘要模型返回了空正文")
+    return summary
+
+
+def _prefix_hash(append: list[Segment]) -> str:
+    """已压进摘要的那一段追加内容的指纹：内容或顺序变了，旧摘要就不能再用。"""
+    digest = hashlib.sha256()
+    for segment in append:
+        digest.update(segment.role.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(segment.text.encode("utf-8"))
+        digest.update(b"\x01")
+    return digest.hexdigest()
+
+
+def _stored_compaction(mtg: MeetingSession) -> dict | None:
+    """这一轮存下的压缩结果；轮次不对、内容缺失或形状不对都当没有。"""
+    stored = mtg.state().get("compaction")
+    if not isinstance(stored, dict):
+        return None
+    try:
+        round_no = int(stored.get("round") or 0)
+    except (TypeError, ValueError):
+        return None
+    if round_no != mtg.meeting_round():
+        return None
+    if not isinstance(stored.get("covered_len"), int) or not stored.get("summary"):
+        return None
+    return stored
+
+
+def _covered_len(append: list[Segment], stored: dict | None) -> int | None:
+    """存下的摘要覆盖了 append 的前多少条；前缀对不上就不复用。"""
+    if stored is None:
+        return None
+    covered = stored["covered_len"]
+    if covered <= 0 or covered > len(append):
+        return None
+    if _prefix_hash(append[:covered]) != stored.get("prefix_hash"):
+        return None
+    return covered
+
+
+def _assembled(segments: list[Segment], summary: str, kept: list[Segment],
+               previous: list[Segment]) -> list[Segment]:
+    """把冻结段、一条摘要、未覆盖的追加段与上一版方案拼成这次的视图。"""
+    return ([s for s in segments if s.kind == "frozen"]
+            + [Segment("append", SUMMARY_PREFIX + summary, name="交锋摘要")]
+            + list(kept) + previous)
+
+
+async def _fit(mtg: MeetingSession, model, segments: list[Segment],
+               input_budget: int, tail_reserve: int = _TAIL_RESERVE) -> list[Segment]:
+    """追加区占到压缩阈值时，把其中较早的发言压成一条摘要。只改这次发出的视图，不改纪要。
+
+    压缩只动追加区：冻结区（章程、人设、账本快照）是前缀缓存命中的部分，本轮内逐字节不变。
+    摘要按"会议 + 轮次"存进会议状态：同一轮的并行发言与后续发言直接复用，不重复摘要。
+    摘要失败时按原视图继续——压缩只是优化，不该让一次发言作废；预算耗尽是例外。
+    tail_reserve 是这次调用尾部指令的估算占用，由调用方按实际指令文本给出。
+    """
+    try:
+        policy = policy_for_run(mtg.run_id)
+    except Exception:
+        policy = DEFAULT_POLICY
+    # 上一版方案不能压缩也不能截短：修订必须在看到全文的前提下进行（与 C2 的预算口径一致）
+    previous = [s for s in segments if s.name == "上一版方案"]
+    append = [s for s in segments if s.kind == "append" and s.name != "上一版方案"]
+    fixed = estimate_tokens(BASE_SYSTEM_PROMPT) + sum(
+        estimate_tokens(s.text) for s in segments if s.kind == "frozen")
+    fixed += sum(estimate_tokens(s.text) for s in previous)
+    threshold = policy.compact_at * input_budget
+    size = fixed + sum(estimate_tokens(s.text) for s in append) + tail_reserve
+    if size < threshold:
+        return segments
+    # 并行发言会同时进来：串行进出，后来者读到刚存下的摘要就直接复用
+    async with mtg.compaction_lock():
+        stored = _stored_compaction(mtg)
+        covered = _covered_len(append, stored)
+        if covered:
+            base = [Message(role="system", content="系统"),
+                    Message(role="user", content=SUMMARY_PREFIX + stored["summary"])]
+            base += [Message(role=s.role, content=s.text) for s in append[covered:]]
+            if fixed + estimate_messages(base) + tail_reserve < threshold:
+                # 摘要 + 尚未覆盖的发言已经装得下：不再调摘要
+                return _assembled(segments, stored["summary"], append[covered:], previous)
+        else:
+            base = [Message(role="system", content="系统")]
+            base += [Message(role=s.role, content=s.text) for s in append]
+        stats = CompactionStats()
+        # 分块大小跟着摘要模型的实际预算走：块比摘要器能吃的还大时，
+        # 摘要器入口的兜底截断会把块尾内容砍掉，而 covered_len 仍声称已覆盖
+        summarizer_budget = ContextBudget(model.context_window,
+                                          model.max_output_tokens).input_budget
+        chunk_tokens = max(256, int(summarizer_budget * 0.6) - 512)
+
+        async def report_progress(index: int, total: int | None) -> None:
+            done = f"/{total}" if total else ""
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "info", "message": f"压缩上下文：第 {index}{done} 块"})
+
+        try:
+            compacted, before, after = await compact_messages(
+                base, summarize=lambda text: _summarize_exchanges(mtg, model, text),
+                input_budget=max(1, input_budget - fixed - tail_reserve), policy=policy,
+                chunk_tokens=chunk_tokens,
+                stats=stats, on_progress=report_progress)
+        except BudgetExceededError:
+            raise
+        except Exception as exc:
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "warn", "message": f"会议上下文压缩失败，按原内容继续：{exc}"[:300]})
+            return segments
+        if compacted is base:
+            # 没有可压的内容（例如保留条数已经覆盖全部追加段）
+            if covered:
+                return _assembled(segments, stored["summary"], append[covered:], previous)
+            return segments
+        new_covered = (covered or 0) + stats.cut - (1 if covered else 0)
+        summary = (summary_of(compacted) or "")[len(SUMMARY_PREFIX):]
+        kept_source = append[new_covered:]
+        kept = []
+        for offset, message in enumerate(compacted[2:]):
+            name = kept_source[offset].name if offset < len(kept_source) else "较早发言"
+            kept.append(Segment("append", message.content, role=message.role, name=name))
+        mtg.set_state(compaction={
+            "round": mtg.meeting_round(), "covered_len": new_covered,
+            "prefix_hash": _prefix_hash(append[:new_covered]), "summary": summary})
+        try:
+            await record_compaction(
+                run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
+                scope="meeting", summary=summary, before_tokens=before + fixed,
+                after_tokens=after + fixed, calls=stats.calls,
+                summarized_tokens=stats.summarized_tokens)
+        except Exception as exc:
+            # 留痕失败不该让这次发言作废：摘要已经进状态，下一次调用照常复用
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "warn", "message": f"压缩留痕失败（摘要照用）：{exc}"[:300]})
+        # 摘要段不参与常规缩段：它是视图里早期内容的唯一载体，被静默截短就是内容丢失
+        return ([s for s in segments if s.kind == "frozen"]
+                + [Segment("append", SUMMARY_PREFIX + summary, name="交锋摘要",
+                           shrinkable=False)]
+                + kept + previous)
+
+
+THINK_HEARTBEAT_S = 2.0
+
+
+async def _thinking(mtg: MeetingSession, participant: dict, *, kind: str,
+                    turn_kind: str, since: float) -> None:
+    """模型在想的时候每两秒报一次心跳：前端据此显示「谁、哪一步、已经想了几秒」。"""
+    base = {
+        "meeting_id": mtg.meeting_id, "speaker": participant["display_name"],
+        "speaker_id": participant["id"], "call": kind, "turn_kind": turn_kind,
+        "phase": _phase(mtg), "round": int(mtg.round_no() or 1),
+    }
+    try:
+        while True:
+            await asyncio.sleep(THINK_HEARTBEAT_S)
+            await emit(mtg.run_id, "meeting_thinking", mtg.node_id, {
+                **base, "elapsed_s": round(time.monotonic() - since, 1)})
+    except asyncio.CancelledError:
+        return
+    except Exception:            # 心跳失败不该拖累这通发言
+        return
 
 
 async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind: str,
@@ -87,11 +293,7 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
                 structured: Validator | None = None, decision_point_id: int | None = None,
                 temperature: float = 0.4, turn_round: int | None = None,
                 drain: bool = True) -> dict:
-    """让一个参会者发言一次。
-
-    返回 {"turn_id", "content", "data", "truncated", "stop_reason", "output_tokens",
-    "continuations"}：前三个是原有契约；后四个记录「这次有没有写完」，供上层决定是否
-    重发或提示（自由文本被长度上限腰斩时会自动续写，最多 MAX_CONTINUATIONS 轮）。
+    """让一个参会者发言一次。返回 {"turn_id", "content", "data"}。
 
     发出去的上下文依次是：共用的系统提示 → 会议章程（所有角色相同，由协议经 charter 传入）→
     这个角色的人设 → segments（账本快照与本轮的逐字发言）→ 尾部的指令与调用标识。
@@ -128,20 +330,14 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
     heartbeat = asyncio.create_task(
         _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
     try:
-        result = await run_chat(
+        result = await run_agent(
             run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
             system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
             temperature=temperature, quiet=True,
             token_extra={"meeting_id": mtg.meeting_id},
             extra_messages=built.messages[1:])
-    except BaseException as exc:
+    except BaseException:
         heartbeat.cancel()
-        await asyncio.gather(heartbeat, return_exceptions=True)
-        if isinstance(exc, ProviderError):
-            # 供应商这通电话没打通：留下一条可见的错误发言，再按节点失败上抛。
-            # 不这么做的话，页面除了「正在思考」什么也看不到，节点却已经在重试或失速。
-            await _record_error_turn(mtg, speaker_name, kind=kind, model=model, error=exc)
-            raise NodeFailureError(str(exc)) from exc
         raise
     heartbeat.cancel()
     await asyncio.gather(heartbeat, return_exceptions=True)
@@ -149,85 +345,57 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
         # 思考型模型可能把输出额度全花在推理上：空正文不算说完，一行都不落，
         # 让节点级重试重新发言。不留空壳，前端也就永远看不到空气泡。
         raise CallOutputError("模型返回了空正文（可能把输出额度用在了推理上）")
-    content = result.content
-    stop_reason = str(getattr(result, "stop_reason", "") or "")
-    usage = Usage(input_tokens=result.usage.input_tokens,
-                  output_tokens=result.usage.output_tokens,
-                  cached_tokens=result.usage.cached_tokens)
-    continuations = 0
-    truncated = False
-    if structured is None:
-        # 自由文本（整篇方案、长篇发言）被腰斩时供应商不会报错：接着要，别把半篇当全文
-        content, usage, stop_reason, continuations, truncated = await _continued_output(
-            mtg, participant, kind=kind, turn_kind=turn_kind, model=model, built=built,
-            result=result, cap=cap, temperature=temperature)
-    if structured:
-        data = None
-        for attempt in (1, 2):
-            try:
-                data = parse_structured(result.content, structured)
-                break
-            except CallOutputError as problem:
-                if attempt == 2:
-                    raise
-                # 不合要求只重发这一句：节点级重试会把整场会议（前面所有轮次）推倒重来，
-                # 代价是分钟级。JSON 都没解析出来要重发；JSON 合法但语义错的同样要重发——
-                # 后者多半是模型没看到示例（例如「格式同上」指向的示例已被上下文过滤），
-                # 补发时把这一步要求的写法原文带上，它才改得动。
-                await emit(mtg.run_id, "node_log", mtg.node_id, {
-                    "level": "warn",
-                    "message": (f"【{speaker_name}】的输出不合要求（{problem}），"
-                                "已要求按格式重发一次")[:300]})
-                started = time.monotonic()
-                heartbeat = asyncio.create_task(
-                    _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
-                try:
-                    result = await run_chat(
-                        run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
-                        model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
-                        toolbox=None, max_steps=1, temperature=temperature, quiet=True,
-                        token_extra={"meeting_id": mtg.meeting_id, "repair": True},
-                        extra_messages=[
-                            *built.messages[1:],
-                            Message(role="assistant", content=result.content[-4000:]),
-                            Message(role="user",
-                                    content=_repair_prompt(instruction, problem)),
-                        ])
-                except BaseException as failure:
-                    heartbeat.cancel()
-                    await asyncio.gather(heartbeat, return_exceptions=True)
-                    if isinstance(failure, ProviderError):
-                        await _record_error_turn(mtg, speaker_name, kind=kind, model=model,
-                                                 error=failure)
-                        raise NodeFailureError(str(failure)) from failure
-                    raise
-                heartbeat.cancel()
-                await asyncio.gather(heartbeat, return_exceptions=True)
-                if not result.content.strip():
-                    raise CallOutputError("按格式重发时模型返回了空正文") from problem
-                # 补发后的解析同样在 try 里：解析器这次再抛，按补发失败处理，
-                # 而不是让异常从 try 外面穿出去
-        # 结构化路径只认最终那次结果（补发成功就用补发的内容与用量），告警也按它判
-        content, usage = result.content, result.usage
-        stop_reason = str(getattr(result, "stop_reason", "") or "")
-        truncated = _looks_truncated(result, cap)
-    else:
-        data = None
-    if truncated:
-        # 续写也写不完：正文照样落盘，但必须让人知道它不完整，而不是静默当成写完
-        message = (f"【{speaker_name}】的输出被截断（finish_reason="
-                   f"{stop_reason or 'unknown'}，累计输出 {usage.output_tokens} token，"
-                   f"续写 {continuations} 次）；本次发言可能不完整，"
-                   "请调大模型的最大输出后重试这一步")
+    if result.usage.output_tokens >= cap:
+        # 自由文本（如建设方案）被截断时供应商不会报错：只提示，由人决定是否调大上限
+        message = (f"【{speaker_name}】的输出达到单次上限（{cap} token），可能被截断；"
+                   f"需要更长的输出，请在模型设置里调大最大输出")
         await emit(mtg.run_id, "node_log", mtg.node_id,
                    {"level": "warn", "message": message[:300]})
+    if structured:
+        try:
+            data = parse_structured(result.content, structured)
+        except CallOutputError as exc:
+            if not exc.unparsable:
+                raise
+            # 连 JSON 都没解析出来：只重发这一句。节点级重试会把整场会议
+            # （前面所有轮次）推倒重来，代价是分钟级；补一次「按格式重发」通常就够。
+            await emit(mtg.run_id, "node_log", mtg.node_id, {
+                "level": "warn",
+                "message": f"【{speaker_name}】的输出不合要求（{exc}），已要求按格式重发一次"[:300]})
+            started = time.monotonic()
+            heartbeat = asyncio.create_task(
+                _thinking(mtg, participant, kind=kind, turn_kind=turn_kind, since=started))
+            try:
+                result = await run_agent(
+                    run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id,
+                    model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
+                    toolbox=None, max_steps=1, temperature=temperature, quiet=True,
+                    token_extra={"meeting_id": mtg.meeting_id, "repair": True},
+                    extra_messages=[
+                        *built.messages[1:],
+                        Message(role="assistant", content=result.content[-4000:]),
+                        Message(
+                            role="user",
+                            content=f"{JSON_REPAIR_INSTRUCTION}\n上一次的问题：{exc}",
+                        ),
+                    ])
+            except BaseException:
+                heartbeat.cancel()
+                raise
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+            if not result.content.strip():
+                raise CallOutputError("按格式重发时模型返回了空正文") from exc
+            data = parse_structured(result.content, structured)
+    else:
+        data = None
     # 正文与用量同一次落盘：发言行一出现就是完整的，前端按 since_seq 增量拉取不会先拿到空行。
     turn_id = store.add_turn(
         mtg.meeting_id, round=turn_round or mtg.round_no(), phase=_phase(mtg),
         speaker_id=speaker_id, speaker_name=speaker_name, kind=turn_kind,
-        decision_point_id=decision_point_id, content=content, structured=data,
-        tokens_in=usage.input_tokens, tokens_out=usage.output_tokens,
-        cached_tokens=usage.cached_tokens, model_id=model.id)
+        decision_point_id=decision_point_id, content=result.content, structured=data,
+        tokens_in=result.usage.input_tokens, tokens_out=result.usage.output_tokens,
+        cached_tokens=result.usage.cached_tokens, model_id=model.id)
     await emit(mtg.run_id, "meeting_turn_started", mtg.node_id, {
         "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
         "speaker_id": speaker_id, "kind": turn_kind, "decision_point_id": decision_point_id,
@@ -235,14 +403,12 @@ async def speak(mtg: MeetingSession, participant: dict, *, kind: str, turn_kind:
         "call": kind})
     await emit(mtg.run_id, "meeting_turn_finished", mtg.node_id, {
         "meeting_id": mtg.meeting_id, "turn_id": turn_id, "speaker": speaker_name,
-        "kind": turn_kind, "tokens_in": usage.input_tokens,
-        "tokens_out": usage.output_tokens, "cached_tokens": usage.cached_tokens,
-        "summary": content[:200]})
+        "kind": turn_kind, "tokens_in": result.usage.input_tokens,
+        "tokens_out": result.usage.output_tokens, "cached_tokens": result.usage.cached_tokens,
+        "summary": result.content[:200]})
     await emit(mtg.run_id, "node_log", mtg.node_id,
-               {"level": "info", "message": f"【{speaker_name}】{content[:200]}"})
-    return {"turn_id": turn_id, "content": content, "data": data, "truncated": truncated,
-            "stop_reason": stop_reason, "output_tokens": usage.output_tokens,
-            "continuations": continuations}
+               {"level": "info", "message": f"【{speaker_name}】{result.content[:200]}"})
+    return {"turn_id": turn_id, "content": result.content, "data": data}
 
 
 async def reuse_or_speak(mtg: MeetingSession, key: str, *, require_data: bool = False,

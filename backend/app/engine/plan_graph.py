@@ -5,19 +5,7 @@
 也是以后把图编译交给 ``GraphSpec`` 的落点。
 
 调用关系：``plan_compile.compile_plan()`` 负责读库、调这里算、再把结果写回库。
-
-一条硬规矩：**图里每个节点都必须是「从节点类型里挑出来的」**。节点的身份由
-``type_key`` 决定，标题就是类型名（开发 / 校验 / 复核 / 验收门 / 开始 / 结束），
-任务只是挂在节点下的负载。所以这里不再按「设计章节」造节点，也不再有只为好看而存
-在的汇聚节点——节点数与边数都必须能在运行期一一对上。
-
-编排形状（唯一一种，N = 开发节点数）：
-
-    Start ─并行→ Dev_1..N ─交付→ QA ─校验→ Guard ─裁决→ Gate ─通过→ End
-                  ↑                  │                     │
-                  └──── 返工 ────────┘                     └── 驳回 ─→ QA
-
-边数恒为 ``3N + 4``：并行 N、交付 N、返工 N、校验 1、裁决 1、通过 1、驳回 1。
+这里只做三件事：推导车道 → 装配编排边 → 排坐标。
 """
 from __future__ import annotations
 
@@ -36,32 +24,13 @@ FORWARD_KINDS = frozenset({"flow", "parallel", "join"})
 # rework/reject 是真正的回退边，排版必须忽略，不然判定节点会跑到人审后面。
 LAYOUT_KINDS = FORWARD_KINDS | {"approve"}
 
-# 四个业务类型 + 两个端点：节点类型就是节点身份，标题取这里的类型名
-DEV_TYPE = "exec.dev"
-DEV_NAME = "开发"
-STAGE_TYPE = "judge.sqa"
-STAGE_NAME = "校验"
-GUARD_TYPE = "judge.senior"
-GUARD_NAME = "复核"
-GATE_TYPE = "human.gate"
-GATE_NAME = "验收门"
-START_SPEC = ("entry.start", "开始")
-END_SPEC = ("entry.end", "结束")
-STAGE_SPEC = (STAGE_TYPE, STAGE_NAME)
-GUARD_SPEC = (GUARD_TYPE, GUARD_NAME)
-GATE_SPEC = (GATE_TYPE, GATE_NAME)
-#: 开发节点怎么分组：``type`` 一类型一节点（默认，任务全挂一个开发节点），
-#: ``section`` 按设计章节拆成多条并行车道。
-GROUP_BY = ("type", "section")
-#: 骨架节点：这些类型全图各一个；其余类型都是挂在骨架上的业务节点
-FRAME_TYPE_KEYS = frozenset(
-    [START_SPEC[0], STAGE_TYPE, GUARD_TYPE, GATE_TYPE, END_SPEC[0]]
-)
-# 兼容旧名（compile 与旧调用方还在引）
-NON_LANE_TYPE_KEYS = FRAME_TYPE_KEYS
-LANE_TYPE = DEV_TYPE
+LANE_TYPE = "exec.dev"
 LANE_ROLE = "dev_implementer"
-LANE_QA_TYPE = STAGE_TYPE
+# 每条车道配一个独立 QA 门：异构模型防御要求不同 QA 节点绑不同底层模型。
+# 用 judge.sqa（SQA Reviewer，rubric 判据，模型评审），而不是 judge.gate
+# （Command Gate，exit_code 判据，只跑一条命令）——车道 QA 要看的是实现是否
+# 满足验收，不是某个命令退出码。
+LANE_QA_TYPE = "judge.sqa"
 LANE_QA_SUFFIX = "· QA Gate"
 MAX_NAME = 60
 
@@ -69,10 +38,17 @@ MAX_NAME = 60
 COLUMN_WIDTH = 220
 ROW_HEIGHT = 96
 
-# 旧的自动生成节点名：重编译时按这些特征识别并退休（用户自己起的名字不在此列）
-_LEGACY_NAMES = frozenset(
-    {"Start", "End", "Merge", "Spec Integrity Guard", "Acceptance Gate"}
+# 骨架节点：Start 第一个建，保证新计划里它就是 N1
+START_SPEC = ("entry.start", "Start")
+TAIL_SPEC = (
+    ("control.merger", "Merge"),
+    ("judge.senior", "Spec Integrity Guard"),
+    ("human.gate", "Acceptance Gate"),
+    ("entry.end", "End"),
 )
+FRAME_TYPE_KEYS = frozenset([START_SPEC[0], *(type_key for type_key, _name in TAIL_SPEC)])
+# 车道判定只看这两类以外的节点：骨架节点与车道 QA 门都不能被当成车道
+NON_LANE_TYPE_KEYS = FRAME_TYPE_KEYS | {LANE_QA_TYPE}
 
 # (from, to, kind, label, condition)
 Edge = tuple[str, str, str, str, str]
@@ -137,12 +113,6 @@ class PlannedGraph:
     assignments: dict[int, str] = field(default_factory=dict)
     positions: dict[str, tuple[float, float]] = field(default_factory=dict)
     lanes: list[str] = field(default_factory=list)
-    #: 结构重排后不再属于这张图的旧节点（编译时若空则删）
-    retire: list[str] = field(default_factory=list)
-    #: 规范名：把「模块划分（ui 行）」这类旧标题改回类型名
-    renames: dict[str, str] = field(default_factory=dict)
-    #: 本图真正的业务节点（开发/校验/复核/验收门的 uid）——运行期按它建运行节点
-    stages: list[str] = field(default_factory=list)
 
     @property
     def all_edges(self) -> list[Edge]:
@@ -159,28 +129,25 @@ def plan_graph(
     edges: list[EdgeState] | None = None,
     *,
     layout: bool = True,
-    group_by: str = "type",
 ) -> PlannedGraph:
-    """按「开始 → 开发 → 校验 → 复核 → 验收 → 结束」装配整张图。
+    """按「扇出 → 车道自检 → 汇合 → 交叉判定 → 人审 → 结束」装配整张图。
 
-    只补不改：已有节点一律复用，用户的坐标不动，手加的边全部保留；
-    只有结构重排后确实不属于本图的旧骨架节点会被列进 ``retire``。
+    只补不改：已有节点一律复用，用户的坐标不动，手加的边全部保留。
     """
-    if group_by not in GROUP_BY:
-        raise PlanGraphError(f"unsupported group_by: {group_by}")
     existing_edges = list(edges or [])
     builder = _Builder(list(nodes))
     start = builder.frame(*START_SPEC)
-    devs = builder.devs(tasks, group_by)
-    stage = builder.frame(*STAGE_SPEC)
-    guard = builder.frame(*GUARD_SPEC)
-    gate = builder.frame(*GATE_SPEC)
-    end = builder.frame(*END_SPEC)
+    lanes = builder.lanes(tasks)
+    merge = builder.frame(*TAIL_SPEC[0])
+    judge = builder.frame(*TAIL_SPEC[1])
+    gate = builder.frame(*TAIL_SPEC[2])
+    end = builder.frame(*TAIL_SPEC[3])
+    # QA 门在骨架之后建：否则会被当普通车道收进去
+    qa_nodes = builder.lane_qa_nodes(lanes)
 
-    managed = _shape(
-        start.uid, [dev.uid for dev in devs], stage.uid, guard.uid, gate.uid, end.uid
-    )
-    managed_keys = {(a, b, kind) for a, b, kind, _label, _cond in managed}
+    tail = (merge.uid, judge.uid, gate.uid, end.uid)
+    managed = _shape(start.uid, lanes, qa_nodes, tail)
+    managed_keys = {(from_node, to_node, kind) for from_node, to_node, kind, _l, _c in managed}
     manual = [
         edge
         for edge in existing_edges
@@ -190,17 +157,13 @@ def plan_graph(
     # 校验放在写库之前：适配层拿到异常就回滚，不会留半张图
     _validate_edges([*managed, *(edge.as_tuple() for edge in manual)])
 
-    keep = {start.uid, stage.uid, guard.uid, gate.uid, end.uid, *(dev.uid for dev in devs)}
     planned = PlannedGraph(
         nodes=builder.all_nodes(),
         new_nodes=builder.created,
         managed=managed,
         manual=manual,
         assignments=builder.assignments,
-        lanes=[dev.uid for dev in devs],
-        retire=_retire(builder.nodes, keep, _sections(tasks)),
-        renames=builder.renames,
-        stages=[*(dev.uid for dev in devs), stage.uid, guard.uid, gate.uid],
+        lanes=[node.uid for node in lanes],
     )
     if layout:
         planned.positions = _layout(builder.all_nodes(), planned.all_edges)
@@ -217,7 +180,6 @@ class _Builder:
         self.nodes = nodes
         self.created: list[NewNode] = []
         self.assignments: dict[int, str] = {}
-        self.renames: dict[str, str] = {}
         self._used = {
             int(match.group(1)) for node in nodes if (match := _UID_NUMBER.match(node.uid or ""))
         }
@@ -230,121 +192,105 @@ class _Builder:
         self._used.add(index)
         return f"N{index}"
 
-    def add(self, *, name: str, type_key: str, role_key: str | None = None) -> NodeState:
+    def add(
+        self,
+        *,
+        name: str,
+        type_key: str,
+        role_key: str | None = None,
+    ) -> NodeState:
         uid = self._next_uid()
         node = NodeState(uid=uid, type_key=type_key, name=name, role_key=role_key)
         self.nodes.append(node)
-        self.created.append(NewNode(uid=uid, name=name, type_key=type_key, role_key=role_key))
+        self.created.append(
+            NewNode(uid=uid, name=name, type_key=type_key, role_key=role_key)
+        )
         return node
 
     def frame(self, type_key: str, name: str) -> NodeState:
-        """骨架节点按类型复用：同类节点只认第一个，标题改回类型名。"""
+        """骨架节点按类型复用：同类节点只认第一个。"""
         for node in self.nodes:
             if node.type_key == type_key:
-                self._want_name(node, name)
                 return node
         return self.add(name=name, type_key=type_key)
-
-    def _want_name(self, node: NodeState, name: str) -> None:
-        """骨架节点：旧图里的英文名改回类型名（用户自己起过的名字不动）。"""
-        current = clean_name(node.name, "")
-        if current == name:
-            return
-        if not current or current in _LEGACY_NAMES or current.endswith(LANE_QA_SUFFIX):
-            self.renames[node.uid] = name
-
-    def _want_dev_name(self, node: NodeState, name: str) -> None:
-        """开发节点：任何「按章节命名」的旧标题都改回类型名。"""
-        current = clean_name(node.name, "")
-        if current != name and not current.startswith(DEV_NAME):
-            self.renames[node.uid] = name
 
     def all_nodes(self) -> list[NodeState]:
         return list(self.nodes)
 
-    # -- 开发节点 --------------------------------------------------
-    def devs(self, tasks: list[TaskState], group_by: str) -> list[NodeState]:
-        """按分组粒度造开发节点：一类型一节点，或一设计章节一条并行车道。"""
-        frame_uids = {node.uid for node in self.nodes if node.type_key in FRAME_TYPE_KEYS}
+    # -- 车道 ------------------------------------------------------
+    def lanes(self, tasks: list[TaskState]) -> list[NodeState]:
+        """推导车道：一个设计章节一条车道，任务已绑节点就复用那个节点。"""
+        frame_uids = {node.uid for node in self.nodes if node.type_key in NON_LANE_TYPE_KEYS}
         by_uid = {node.uid: node for node in self.nodes}
-        candidates = [
-            node for node in self.nodes if node.type_key == DEV_TYPE and node.uid not in frame_uids
-        ]
-        bound: dict[str, list[TaskState]] = OrderedDict()
+        lanes: list[NodeState] = []
+        seen: set[str] = set()
+
+        def add(node: NodeState) -> None:
+            if node.uid in frame_uids or node.uid in seen:
+                return
+            seen.add(node.uid)
+            lanes.append(node)
+
+        # 1) 任务已经指向节点：直接复用，不再造同名节点
         for task in tasks:
-            uid = task.node_uid or ""
-            if uid and uid in by_uid and by_uid[uid].type_key == DEV_TYPE:
-                bound.setdefault(uid, []).append(task)
-
-        groups = _groups(tasks, group_by)
-        used: set[str] = set()
-        devs: list[NodeState] = []
-        for key, members in groups.items():
-            node = self._pick_dev(key, members, candidates, bound, used, group_by, len(groups))
-            used.add(node.uid)
-            if node not in devs:
-                devs.append(node)
-            for task in members:
-                if task.node_uid != node.uid:
-                    self.assignments[task.index] = node.uid
-        if not groups:
-            # 没有任务也要有一个开发节点：图的结构不能因为空计划而缺一段
-            node = self._pick_dev("", [], candidates, bound, used, "type", 1)
-            devs.append(node)
-        return devs
-
-    def _pick_dev(
-        self,
-        key: str,
-        members: list[TaskState],
-        candidates: list[NodeState],
-        bound: dict[str, list[TaskState]],
-        used: set[str],
-        group_by: str,
-        total: int,
-    ) -> NodeState:
-        name = _dev_name(key, total)
-        # 1) 任务已经绑在这个类型节点上：直接复用，并统一标题
-        for task in members:
-            node = next((c for c in candidates if c.uid == task.node_uid), None)
+            node = by_uid.get(task.node_uid or "")
             if node is not None:
-                self._want_dev_name(node, name)
-                return node
-        # 2) 同期同名节点（重编译时不会越编越多）
-        for node in candidates:
-            if node.uid in used:
+                add(node)
+
+        by_name: dict[str, NodeState] = {}
+        for node in self.nodes:
+            key = clean_name(node.name, "")
+            if not key or node.uid in frame_uids or node.uid in seen or key in by_name:
                 continue
-            if clean_name(node.name, "") == name:
-                return node
-        # 3) 一类型一节点：剩下的单个空类型节点直接接管
-        if group_by == "type":
-            for node in candidates:
-                if node.uid not in used and not bound.get(node.uid):
-                    self._want_dev_name(node, name)
-                    return node
-        return self.add(name=name, type_key=DEV_TYPE, role_key=_type_role(DEV_TYPE))
+            by_name[key] = node
+        # 已经有任务指过的车道也按名字登记：同章节的散任务要并进同一条车道
+        lane_by_name: dict[str, NodeState] = {}
+        for node in lanes:
+            lane_by_name.setdefault(clean_name(node.name, ""), node)
+
+        # 2) 还没归属的任务按章节聚合（保持文档顺序），同名节点优先复用
+        groups: OrderedDict[str, list[TaskState]] = OrderedDict()
+        for task in tasks:
+            if task.node_uid and task.node_uid in by_uid:
+                continue
+            groups.setdefault(clean_name(task.design_section, ""), []).append(task)
+        for section, members in groups.items():
+            name = _lane_name(section)
+            node = by_name.get(name) or lane_by_name.get(name)
+            if node is None:
+                node = self.add(
+                    name=name, type_key=LANE_TYPE, role_key=_lane_role(LANE_TYPE)
+                )
+            add(node)
+            lane_by_name.setdefault(name, node)
+            # 回填归属：下次编译按 node_uid 复用，不会越编越多
+            for task in members:
+                self.assignments[task.index] = node.uid
+
+        # 3) 剩下的既有节点也接进图，避免画布上出现悬空节点
+        for node in list(self.nodes):
+            add(node)
+        return lanes
+
+    def lane_qa_nodes(self, lanes: list[NodeState]) -> list[NodeState]:
+        """每条车道配一个独立 QA 门，按名字复用——重编译不会越编越多。"""
+        by_name = {node.name: node for node in self.nodes if node.type_key == LANE_QA_TYPE}
+        qa_nodes: list[NodeState] = []
+        for lane in lanes:
+            name = _qa_name(lane)
+            node = by_name.get(name)
+            if node is None:
+                node = self.add(
+                    name=name,
+                    type_key=LANE_QA_TYPE,
+                    role_key=role_catalog.role_for_type_key(LANE_QA_TYPE),
+                )
+                by_name[name] = node
+            qa_nodes.append(node)
+        return qa_nodes
 
 
-def _groups(tasks: list[TaskState], group_by: str) -> OrderedDict[str, list[TaskState]]:
-    """按粒度分组：``type`` 全并一组，``section`` 一章一组（保持文档顺序）。"""
-    groups: OrderedDict[str, list[TaskState]] = OrderedDict()
-    if group_by == "type":
-        if tasks:
-            groups[""] = list(tasks)
-        return groups
-    for task in tasks:
-        groups.setdefault(clean_name(task.design_section, ""), []).append(task)
-    return groups
-
-
-def _dev_name(section: str, total: int) -> str:
-    """只有一个开发节点时标题就是类型名；拆成多条车道时带上章节。"""
-    if total <= 1 or not section:
-        return DEV_NAME
-    return f"{DEV_NAME} · {section}"[:MAX_NAME].strip()
-
-
-def _type_role(type_key: str) -> str | None:
+def _lane_role(type_key: str) -> str:
     # 角色目录里没有 dev_implementer，落回 exec.dev 的默认角色 dev，保证流程能解析角色
     spec = role_catalog.get_role(LANE_ROLE)
     if spec is not None:
@@ -352,54 +298,39 @@ def _type_role(type_key: str) -> str | None:
     return role_catalog.role_for_type_key(type_key)
 
 
-def _sections(tasks: list[TaskState]) -> set[str]:
-    """设计章节名集合：上一版编译器拿它当节点标题，正是旧车道节点的指纹。"""
-    return {clean_name(task.design_section, "") for task in tasks if clean_name(task.design_section, "")}
+def _lane_name(section: str | None) -> str:
+    text = clean_name(section, "Unassigned")[:MAX_NAME].strip()
+    return text or "Unassigned"
 
 
-def _retire(nodes: list[NodeState], keep: set[str], sections: set[str]) -> list[str]:
-    """重编译时退休旧骨架：上一版按章节造的 QA 门、Merge 汇聚点、旧车道节点。
-
-    「旧车道节点」认两种指纹：标题以「开发 · 」开头，或标题恰好等于某个设计章节名
-    （上一版编译器直接拿章节文本当节点名）。用户自己起名的节点两条都不沾，不会被退回。
-    """
-    retired: list[str] = []
-    for node in nodes:
-        if node.uid in keep:
-            continue
-        name = clean_name(node.name, "")
-        legacy = (
-            node.type_key in (STAGE_TYPE, "control.merger")
-            or name in _LEGACY_NAMES
-            or name.endswith(LANE_QA_SUFFIX)
-            or name.startswith(f"{DEV_NAME} · ")
-            or name in sections
-        )
-        if legacy:
-            retired.append(node.uid)
-    return retired
+def _qa_name(lane: NodeState) -> str:
+    base = clean_name(lane.name, "Lane")[: MAX_NAME - len(LANE_QA_SUFFIX)]
+    return f"{base}{LANE_QA_SUFFIX}".strip()
 
 
 def _shape(
     start: str,
-    devs: list[str],
-    stage: str,
-    guard: str,
-    gate: str,
-    end: str,
+    lanes: list[NodeState],
+    qa_nodes: list[NodeState],
+    tail: tuple[str, str, str, str],
 ) -> list[Edge]:
-    """唯一一种编排形状；每条边都有运行期含义，没有装饰边。"""
+    """固定的编排形状：扇出 → 各车道自检 → 汇合 → 交叉判定 → 人审 → 结束，外加回退与驳回。"""
+    merge, judge, gate, end = tail
     shape: list[Edge] = []
-    for dev in devs:
-        shape.append((start, dev, "parallel", "并行", ""))
-    for dev in devs:
-        shape.append((dev, stage, "flow", "交付", ""))
-    shape.append((stage, guard, "flow", "校验", ""))
-    shape.append((guard, gate, "flow", "裁决", ""))
-    shape.append((gate, end, "approve", "通过", "gate == approved"))
-    shape.append((gate, stage, "reject", "驳回", "gate == rejected"))
-    for dev in devs:
-        shape.append((stage, dev, "rework", "返工", "verdict == block"))
+    for lane in lanes:
+        shape.append((start, lane.uid, "parallel", "FAN-OUT", ""))
+    for lane, qa in zip(lanes, qa_nodes, strict=True):
+        shape.append((lane.uid, qa.uid, "flow", "REVIEW", ""))
+    for qa in qa_nodes:
+        shape.append((qa.uid, merge, "join", "JOIN", ""))
+    shape.append((merge, judge, "flow", "LOGIC", ""))
+    shape.append((judge, gate, "flow", "LOGIC", ""))
+    shape.append((gate, end, "approve", "APPROVE", "gate == approved"))
+    for lane, qa in zip(lanes, qa_nodes, strict=True):
+        shape.append((qa.uid, lane.uid, "rework", "REWORK", "verdict == block"))
+    for lane in lanes:
+        shape.append((judge, lane.uid, "rework", "REWORK", "verdict == block"))
+    shape.append((gate, judge, "reject", "REJECT", "gate == rejected"))
     return shape
 
 
@@ -506,16 +437,9 @@ def _layout(nodes: list[NodeState], edges: list[Edge]) -> dict[str, tuple[float,
 # ``node_layer`` 目前只在适配层用；保留导入方便本模块与旧代码共用 clean_name 语义
 __all__ = [
     "COLUMN_WIDTH",
-    "DEV_NAME",
-    "DEV_TYPE",
     "EDGE_KINDS",
     "FORWARD_KINDS",
     "FRAME_TYPE_KEYS",
-    "GATE_SPEC",
-    "GATE_TYPE",
-    "GROUP_BY",
-    "GUARD_SPEC",
-    "GUARD_TYPE",
     "LANE_QA_SUFFIX",
     "LANE_QA_TYPE",
     "LANE_ROLE",
@@ -524,9 +448,8 @@ __all__ = [
     "MAX_NAME",
     "NON_LANE_TYPE_KEYS",
     "ROW_HEIGHT",
-    "STAGE_SPEC",
-    "STAGE_TYPE",
     "START_SPEC",
+    "TAIL_SPEC",
     "Edge",
     "EdgeState",
     "NewNode",

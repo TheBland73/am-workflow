@@ -10,8 +10,8 @@ from app.api.schemas import GateDecision
 from app.db.base import session_scope
 from app.db.models import Gate, Node
 from app.engine.events import emit
-from app.engine.gates import GateConflict, GateError, get_gate
-from app.engine.flow import orchestrator
+from app.engine.gates import GateError, get_gate
+from app.engine.orchestrator import orchestrator
 from app.engine.run_status import set_run_status
 
 router = APIRouter(tags=["gates"])
@@ -28,10 +28,6 @@ async def _decide(gate_id: int, action: str, payload: GateDecision) -> dict:
             artifact_kind=payload.artifact_kind, artifact_body=payload.artifact_body,
             data=payload.data,
         )
-    except GateConflict as exc:
-        # 重复点击/并发决定：409 带上门现在的样子，前端刷卡片而不是弹失败
-        raise HTTPException(409, {"message": str(exc), "gate": exc.gate,
-                                  "already_decided": True}) from exc
     except GateError as exc:
         raise HTTPException(400, str(exc)) from exc
     except ValueError as exc:
@@ -74,10 +70,7 @@ async def reject_gate(gate_id: int, payload: GateDecision) -> dict:
 
 # ---------------- 交给模型判 ----------------
 async def _delegate_checkpoint(gate: dict) -> None:
-    """会议内的确认点：不调裁决模型，按仅兜底等级下的做法落一个决定。
-
-    带类型的三类各有其义；空类型的门是历史遗留的「失败转人工门」，代点＝接受现状。
-    """
+    """会议内的确认点：不调裁决模型，按仅兜底等级下的做法落一个决定。"""
     kind = str(gate.get("kind") or "")
     decision: dict = {"action": "approve", "decided_by": "user-delegated"}
     data: dict = {}
@@ -87,9 +80,8 @@ async def _delegate_checkpoint(gate: dict) -> None:
     elif kind == "consensus":
         decision["option"] = "delegate"       # 授权主持人裁决
         data["option"] = "delegate"
-    else:
-        # escalation / 空：接受现状（空 kind 的历史门就是失败转人工门）
-        decision["option"] = "accept"
+    elif kind == "escalation":
+        decision["option"] = "accept"         # 接受现状
         data["option"] = "accept"
     with session_scope() as s:
         row = s.get(Gate, gate["id"])
@@ -134,8 +126,8 @@ async def delegate_gate(gate_id: int) -> dict:
         node = s.get(Node, gate["node_id"])
         node_type = node.type if node is not None else ""
     if node_type == "MEETING":
-        # 会议节点一律由程序代点：带类型的按类型落决定；不带类型的历史门就是
-        # 失败转人工门，代点＝接受现状（option=accept）后重试该节点。
+        if not gate["kind"]:
+            raise HTTPException(400, "会议节点的这个确认点不能交给模型判定，请人工处理")
         await _delegate_checkpoint(gate)
         orchestrator.kick(gate["run_id"])
         return {"delegated": True, "gate_id": gate_id, "to": "program"}

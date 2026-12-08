@@ -1,47 +1,49 @@
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-
-import PlanPage from "./pages/PlanPage";
+import { Navigate, useLocation } from "react-router-dom";
+import RunsPage from "./pages/RunsPage";
 import RunPage from "./pages/RunPage";
-import { PanelHost } from "./pages/panels/host";
-import { Shell } from "./ui/mac/Shell";
+import RunRedirect from "./pages/RunRedirect";
+import GroupListPage from "./pages/GroupListPage";
+import GroupCreatePage from "./pages/GroupCreatePage";
+import GroupPage from "./pages/GroupPage";
+import PlansPage from "./pages/PlansPage";
+import PlanPage from "./pages/PlanPage";
+import ProvidersPage from "./pages/ProvidersPage";
+import TemplatesPage from "./pages/TemplatesPage";
+import { NodeTypesPage } from "./pages/NodeTypesPage";
+import AnalyticsPage from "./pages/AnalyticsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { CrumbProvider } from "./ui/mac/crumbs";
-import { legacyPanelPath } from "./ui/mac/panel-route";
 
 /**
- * 收敛后的两个主面（P3-3 前端收敛，2026-12）：
+ * 每个页面自带外壳（Shell + PageHeader），所以这里按路径直接返回页面，
+ * 不再套一层 <Routes>：一层嵌套会让页面拿不到 useParams，也没必要多一次重渲染。
  *
- * - **画布**：`/` 与 `/plans/:planId` —— 编排、运行叠加层、以及所有面板都长在这里；
- * - **检查器**：`/runs/:runId` —— 只有没有编排图的模板直跑才停在这儿，
- *   有计划的一律折回画布（`RunPage` 里那段 `<Navigate>`，原来在 `pages/RunRedirect.tsx`）。
+ * 面包屑的 Provider 必须挂在页面**之上**：页面自己要 useContext 注册细节段，
+ * 如果 Provider 放在 Shell 里（页面下方），页面就读不到它了。
  *
- * 其余能力（编排列表 / 运行记录 / 组会 / 角色 / 供应商 / 节点类型 / 统计 / 存储目录）
- * 都是画布上的面板：地址是 `?panel=<key>`，由 `pages/panels/host.tsx` 渲染。
- * 旧地址仍然可用，但只是**兼容入口**（`LegacyPath` 一次性折成对应的 `?panel=`）。
- *
- * 外壳（Shell）上移到这一层：以前每个页面各自包一份 `<Shell>`，13 份外壳就有 13 个
- * 侧栏实例；现在全局只有一份，页面只画内容。
- *
- * 面包屑的 Provider 必须挂在页面**之上**：页面自己要 useContext 注册细节段。
+ * 组会占工作台首屏：`/group`（列表）、`/group/new`（四步向导）、`/group/:runId`（详情）、
+ * `/group/:runId/:stage`（详情里的某一段子界面，一次只画一段）。
+ * `/group/new` 必须排在 `:runId` 之前，否则会被当成一个 run_id。
+ * `/meetings` 与组会列表同构，已合并进 `/group`，旧路由不再保留。
  */
-
-/** 没被上面两条主面接住的路径：折成面板（或回画布），并且不留在历史里。 */
-function LegacyPath() {
-  const { pathname } = useLocation();
-  return <Navigate to={legacyPanelPath(pathname)} replace />;
+function page(path: string) {
+  if (path === "/runs") return <RunsPage />;
+  if (/^\/runs\/[^/]+$/.test(path)) return <RunRedirect />;
+  if (path === "/group") return <GroupListPage />;
+  if (path === "/group/new") return <GroupCreatePage />;
+  if (/^\/group\/[^/]+(\/[a-z]+)?$/.test(path)) return <GroupPage />;
+  if (path === "/plans") return <PlansPage />;
+  if (/^\/plans\/[^/]+$/.test(path)) return <PlanPage />;
+  if (path === "/providers") return <ProvidersPage />;
+  if (path === "/templates") return <TemplatesPage />;
+  if (path === "/node-types") return <NodeTypesPage />;
+  if (path === "/analytics") return <AnalyticsPage />;
+  if (path === "/settings") return <SettingsPage />;
+  return <Navigate to="/plans" replace />;
 }
 
 export default function App() {
-  return (
-    <CrumbProvider>
-      <Shell>
-        <Routes>
-          <Route path="/" element={<PlanPage />} />
-          <Route path="/plans/:planId" element={<PlanPage />} />
-          <Route path="/runs/:runId" element={<RunPage />} />
-          <Route path="*" element={<LegacyPath />} />
-        </Routes>
-        <PanelHost />
-      </Shell>
-    </CrumbProvider>
-  );
+  const { pathname } = useLocation();
+  const path = pathname.replace(/\/+$/, "") || "/";
+  return <CrumbProvider>{page(path)}</CrumbProvider>;
 }

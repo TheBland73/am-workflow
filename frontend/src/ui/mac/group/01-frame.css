@@ -73,34 +73,6 @@
   word-break: break-word;
 }
 
-/* 标题下只留一行落盘目录：点一下在资源管理器里打开，长路径单行省略 */
-.gp-dir {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: min(560px, 100%);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--mc-label-3);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.gp-dir code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11px;
-}
-
-.gp-dir:hover {
-  color: var(--mc-accent);
-}
-
 /* ============================ 姝ｆ枃 / Markdown ============================ */
 
 .gp-md {

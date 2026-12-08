@@ -4,38 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.engine import state_keys
-
 from .common import field, port
-
-# 状态契约（P0-3 S3）：角色执行器返回的「证据包」字段（见 `engine/roles/runtime.py`
-# 的 `_evidence_payload`）。这些键逐个进 `node_finished` 事件，前端与排查都靠它们，
-# 所以必须声明；`verdict/route/restore_to/blocking/targets` 与编排器的回落分支同名。
-ROLE_WRITES: list[str] = [
-    state_keys.result(key)
-    for key in (
-        "role",
-        "role_name",
-        "family",
-        "criteria",
-        "delegates",
-        "node_key",
-        "attempt",
-        "created_at",
-        "verdict",
-        "route",
-        "restore_to",
-        "blocking",
-        "targets",
-        "evidence",
-        "metrics",
-        "details",
-        "slots",
-        "mount_issues",
-        "tasks",
-        "fingerprints",
-    )
-]
 
 
 def _role_type(
@@ -71,12 +40,6 @@ def _role_type(
         "description": description,
         "inputs": inputs or [port("in", "上游输入")],
         "outputs": outputs or [port("out", "结论与证据")],
-        "reads": [],
-        "writes": ROLE_WRITES,
-        # 角色层的结论走 `verdict`/`route`，取值由角色注册表决定（pass/block/rework…
-        # 也可能是目标节点 uid），是**开放词汇**：`["*"]` 表示「有路由，但不逐个列举」。
-        # 空列表的含义是另一件事——声明了空集就必须一个路由都不打（`gate.human` 就是这样）。
-        "routes": ["*"],
         "config": config_fields,
         "ui": {"group": group, "icon": icon, "color": color},
     }

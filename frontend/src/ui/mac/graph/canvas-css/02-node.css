@@ -9,29 +9,20 @@
   position: absolute;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 5px;
-  padding: 8px 11px;
-  border-radius: 13px;
-  /* 平涂家族浅色：不做渐变，卡面色块要一整块，不能上浅下深 */
+  gap: 3px;
+  padding: 7px 10px 6px;
+  border-radius: 8px;
   background: var(--pc-fill);
-  text-align: center;
   box-shadow:
     0 0 0 1.25px var(--pc-accent),
-    0 1px 2px rgba(0, 0, 0, 0.05),
-    0 10px 18px -14px var(--pc-ring);
+    0 1px 2px rgba(0, 0, 0, 0.04);
   cursor: move;
   user-select: none;
   /* 端口与连线把手压在卡片外侧，不能被裁掉 */
   overflow: visible;
-  /* opacity 也走 120ms：连线态（is-crossed / is-traversed / is-link-source）
-     全靠它淡入淡出，放在基础规则里，别在状态类上重写 transition ——
-     那样会把 hover 的位移和描边过渡一起拆掉。 */
   transition:
     box-shadow 120ms var(--mc-ease),
-    transform 120ms var(--mc-ease),
-    opacity 120ms var(--mc-ease);
+    background 120ms var(--mc-ease);
 }
 
 .pc-node.is-ok { --pc-tone: var(--mc-ok); }
@@ -40,25 +31,23 @@
 .pc-node.is-bad { --pc-tone: var(--mc-danger); }
 .pc-node.is-stop { --pc-tone: var(--mc-stop); }
 
-/* 运行态：描边不动，外面套一圈同色淡晕 —— 扫一眼就知道哪张在跑，
-   不用再在卡里占一条 2px 的状态竖条 */
-.pc-node.is-run {
+.pc-node.is-run,
+.pc-node.is-wait,
+.pc-node.is-bad {
   box-shadow:
+    inset 2px 0 0 var(--pc-tone),
     0 0 0 1.25px var(--pc-accent),
-    0 0 0 4px rgba(0, 113, 227, 0.13),
-    0 1px 2px rgba(0, 0, 0, 0.05);
+    0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .pc-node:hover {
   outline: 1px solid var(--pc-ring);
   outline-offset: 2px;
-  transform: translateY(-1px);
 }
 
 /* 已选中的卡：悬停不再叠一层 1px 细线（那就是用户说的双线） */
 .pc-node.is-on:hover {
   outline: 2px solid var(--pc-accent);
-  transform: none;
 }
 
 /* 选中：只留一道 2px 外环。原来这里还有一层 1.25px 的内环，
@@ -77,65 +66,19 @@
     var(--mc-shadow-2);
 }
 
-/* 展开 + 选中 + 运行态：外环只管那一圈，状态交给右上角的点 */
+/* 展开 + 选中 + 运行态：状态细条和那一道环一起给，仍然只有一层轮廓 */
 .pc-node.is-on.is-run:has(.pc-node-tasks),
 .pc-node.is-on.is-wait:has(.pc-node-tasks),
 .pc-node.is-on.is-bad:has(.pc-node-tasks) {
   box-shadow:
+    inset 2px 0 0 var(--pc-tone),
     0 0 0 2px var(--pc-accent),
     var(--mc-shadow-2);
 }
 
-/* 旧的连线候选落点：比 is-crossed 弱一档，只在没有穿越信息时兜底 */
 .pc-node.is-target {
   outline: 2px dashed var(--pc-ring);
   outline-offset: 4px;
-}
-
-/* ── 连线态：谁在被拖、谁被线穿过 ───────────────────────────────────────
-   三个 overlay 类由 plan-canvas 汇总后传给节点卡（B 批）：拖拽中扫过的卡
-   = is-crossed，静态连线从卡身上穿过的 = is-traversed，这根线的起点
-   = is-link-source。三者可以同时出现，下面的顺序就是优先级。 */
-
-/* 被静态连线穿过：连线压着卡面时卡片让开一点，否则线骑在标题上看不清字。
-   先写这一档，拖拽中的 is-crossed 写在后面才能压过它。 */
-.pc-node.is-traversed {
-  opacity: 0.55;
-}
-
-/* 被拖线扫过 / 候选落点：整卡淡下去，让手和线成为画面里唯一的高对比物；
-   虚线外环说明「松手就落这儿」，比蓝点更早被看见 */
-.pc-node.is-crossed {
-  opacity: 0.45;
-  outline: 1.5px dashed var(--mc-accent);
-  outline-offset: 3px;
-}
-
-/* 悬停与选中永远比「被穿过」重要：正在看的那张卡不该是半透明的。
-   拖线过程中（.pc-canvas.is-linking）不恢复——此时光标必然压在被扫过的卡上，
-   一 hover 就恢复的话，那条「淡下去」的反馈等于没写。 */
-.pc-canvas:not(.is-linking) .pc-node.is-traversed:hover,
-.pc-node.is-traversed.is-on {
-  opacity: 1;
-}
-
-/* 起点：拖到哪儿它都不淡，端口亮一圈光晕表示「线从这儿出」 */
-.pc-node.is-link-source,
-.pc-node.is-link-source:hover {
-  opacity: 1;
-}
-
-/* 出口端口：按 data-role=out 标语义（只有 right 了），老 markup 只有 is-out；
-   两套都认，data-port 再把「具体哪条边」兜住 */
-.pc-node.is-link-source .pc-port.is-out,
-.pc-node.is-link-source .pc-port[data-port="right"],
-.pc-node.is-link-source .pc-handle[data-role="out"],
-.pc-node.is-link-source .pc-handle.is-out {
-  opacity: 1;
-  transform: scale(1.2);
-  box-shadow:
-    0 0 0 1.5px var(--mc-accent),
-    0 0 0 5px rgba(0, 113, 227, 0.18);
 }
 
 /* 展开：卡片向下生长（min-height 只是下限，内容多就自己长高），
@@ -153,26 +96,28 @@
     var(--mc-shadow-2);
 }
 
-/* 展开 + 运行态：卡片长高后仍只留一道 1.25px 描边 */
+/* 展开 + 运行态：左侧 2px 状态细条是内阴影，别被上面那层外阴影冲掉 */
 .pc-node.is-open.is-run:has(.pc-node-tasks),
 .pc-node.is-open.is-wait:has(.pc-node-tasks),
 .pc-node.is-open.is-bad:has(.pc-node-tasks) {
   box-shadow:
+    inset 2px 0 0 var(--pc-tone),
     0 0 0 1.25px var(--pc-accent),
     var(--mc-shadow-2);
 }
 
-/* 端口与把手一律按「真实卡片高度的中线」摆放（top: 50%）：展开后卡高由内容
-   决定，钉死在 72px 卡身的 36px 会让线头悬在半空，和路由按实测尺寸算出的
-   端点对不上。路由侧已改成取实测中点，这里只跟着走。 */
+/* 卡长高了，但连线端点在排版里仍按 92px 卡身的中线算（46 = NODE_H / 2）：
+   端口和把手钉在这个高度上，展开后线不会跟卡片脱开 */
+.pc-node.is-open .pc-port,
+.pc-node.is-open .pc-handle {
+  top: 46px;
+}
 
 
 .pc-node-top {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  width: 100%;
   min-width: 0;
 }
 
@@ -188,18 +133,26 @@
   color: var(--pc-accent);
 }
 
-/* 类型标签：中性灰 + 大写 + 宽字距。家族色已经由描边和图标说了两遍，
-   这里再染一次，一张卡上就有三处同色强调，反而吵 */
 .pc-node-tag {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: 100%;
-  /* 标签与图标作为一个整体居中，所以这里按内容宽度收缩，不吃满整行 */
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-align: center;
+  /* 类型标签用英文：小号大写 + 宽字距，和参考图上的 PASSNODE / VERIFYNODE 一致 */
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+  color: var(--pc-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-node-badge {
+  flex: none;
+  max-width: 46px;
+  font-family: var(--mc-font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
   color: var(--mc-label-3);
   white-space: nowrap;
   overflow: hidden;
@@ -213,50 +166,45 @@
   line-height: 14px;
   padding: 0 4px;
   border-radius: 5px;
-  color: var(--mc-label-2);
+  color: var(--pc-ink);
   background: rgba(255, 255, 255, 0.72);
   box-shadow: inset 0 0 0 0.5px var(--pc-accent);
 }
 
 .pc-node-title {
-  width: 100%;
-  font-size: 13.5px;
+  font-size: 12.5px;
   line-height: 1.3;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  text-align: center;
-  /* 标题用近黑：参考图里 VERIFYNODE / Start 的标题都是墨色，不是家族色 */
-  color: var(--mc-label);
+  color: var(--pc-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-/* 状态点：钉在右上角，只在有状态可说的时候出现 */
-.pc-node-state {
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--pc-tone);
+.pc-node-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--mc-label-3);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
-.pc-node-state.is-ok { background: var(--mc-ok); }
-.pc-node-state.is-run { background: var(--mc-accent); }
-.pc-node-state.is-bad { background: var(--mc-danger); }
-.pc-node-state.is-wait { background: var(--mc-warn); }
-.pc-node-state.is-stop { background: var(--mc-stop); }
+.pc-node-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-.pc-node-state.is-run::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+.pc-node-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--mc-accent);
-  animation: pc-run-ping 1.6s var(--mc-ease) infinite;
+  background: var(--pc-tone);
 }
 
 /* ── 卡内运行结果行 ───────────────────────────────────────────────────── */
@@ -269,10 +217,10 @@
   /* 间距全交给下面那条 padding-left：gap 会给「0 宽的 note」也留一份空档 */
   gap: 0;
   min-width: 0;
-  max-width: 100%;
   flex: none;
-  padding: 1px 5px;
-  border-radius: 5px;
+  margin-top: 1px;
+  padding: 0 3px;
+  border-radius: 4px;
   background: var(--pc-chip);
   color: var(--mc-label-2);
   /* 画布是 transform 缩放的：10px 是缩放前字号，再小就糊了 */
@@ -289,7 +237,30 @@
   padding-left: 6px;
 }
 
-/* 状态脉冲只留给右上角那颗点 */
+/* 状态点：running 脉冲，done 绿，failed 红，waiting_human 琥珀，skipped/pending 灰 */
+.pc-run-dot {
+  position: relative;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mc-idle);
+}
+.pc-run-dot.is-ok { background: var(--mc-ok); }
+.pc-run-dot.is-run { background: var(--mc-accent); }
+.pc-run-dot.is-bad { background: var(--mc-danger); }
+.pc-run-dot.is-wait { background: var(--mc-warn); }
+.pc-run-dot.is-skip { background: var(--mc-stop); }
+
+/* 脉冲只动 transform / opacity（合成层，不触发布局）；圆点本身不缩放 */
+.pc-run-dot.is-run::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--mc-accent);
+  animation: pc-run-ping 1.6s var(--mc-ease) infinite;
+}
 
 @keyframes pc-run-ping {
   from {
@@ -356,29 +327,23 @@
   color: var(--mc-label-3);
 }
 
-/* 侧边小端口：常驻，标示「这头接线」，拖拽把手另算。
-   3.5px 白心 + 1px 家族色环——只是标个位置，不该抢卡片的注意力 */
+/* 侧边小端口：常驻，标示「这头接线」，拖拽把手另算 */
 .pc-port {
   position: absolute;
   top: 50%;
-  width: 3.5px;
-  height: 3.5px;
-  margin-top: -1.75px;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 0 0 1px var(--pc-accent);
-  opacity: 0.7;
+  box-shadow: 0 0 0 1.25px var(--pc-accent);
+  opacity: 0.55;
   pointer-events: none;
   z-index: 1;
 }
 
-/* 端口按边定位：只有 left / right（上下不再起线，也就没有上/下的圆点）。
-   inline PORT_STYLE 优先，这里是等价兜底；老 markup 的 is-in / is-out 保留成左右别名。 */
-.pc-port.is-in,
-.pc-port[data-port="left"] { left: -1.75px; }
-
-.pc-port.is-out,
-.pc-port[data-port="right"] { right: -1.75px; left: auto; }
+.pc-port.is-in { left: -2.5px; }
+.pc-port.is-out { right: -2.5px; }
 
 .pc-node:hover .pc-port,
 .pc-node.is-on .pc-port {
@@ -389,9 +354,9 @@
 .pc-handle {
   position: absolute;
   top: 50%;
-  width: 12px;
-  height: 12px;
-  margin-top: -6px;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 0 0 1.5px var(--pc-accent);
@@ -401,25 +366,8 @@
   z-index: 2;
 }
 
-/* 手柄只有左右两条边（上下不可起线）：垂直居中，is-in / is-out 是左右旧别名。
-   inline HANDLE_STYLE 优先，这里兜住「没有 inline 时也不会全挤在右边」。 */
-.pc-handle.is-out,
-.pc-handle[data-port="right"] {
-  left: auto;
-  right: -6px;
-  top: 50%;
-  bottom: auto;
-  margin: -6px 0 0 0;
-}
-
-.pc-handle.is-in,
-.pc-handle[data-port="left"] {
-  right: auto;
-  left: -6px;
-  top: 50%;
-  bottom: auto;
-  margin: -6px 0 0 0;
-}
+.pc-handle.is-out { right: -5.5px; }
+.pc-handle.is-in { left: -5.5px; }
 
 .pc-handle:hover {
   transform: scale(1.25);

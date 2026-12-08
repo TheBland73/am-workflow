@@ -1,5 +1,4 @@
 /** 左侧进度栏：完成度 + 按阶段分组的一行式任务清单。 */
-import { useEffect, useRef } from "react";
 import { Empty } from "../../ui/mac/kit";
 import { Icon } from "../../ui/mac/icons";
 import { SplitHandle } from "../../ui/mac/split";
@@ -28,18 +27,6 @@ export function PlanRail({
   width, onResize, donePct, doneCount, taskCount, empty, columns,
   closedPhases, onTogglePhase, selectedUid, versionOf, onPick, onOpenVersions,
 }: PlanRailProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  /* 画布上点节点里挂的任务 → 左侧栏要把它滚到眼前：
-     用户点的是画布，视线在右边，左侧如果只是换了个高亮，等于没反应。 */
-  useEffect(() => {
-    if (!selectedUid) return;
-    const host = scrollRef.current;
-    if (!host) return;
-    const hit = host.querySelector<HTMLElement>(`[data-task-uid="${selectedUid}"]`);
-    hit?.scrollIntoView({ block: "nearest" });
-  }, [selectedUid, closedPhases]);
-
   return (
     <>
       <aside className="mc-plan-rail" style={{ width }}>
@@ -63,7 +50,7 @@ export function PlanRail({
             <Empty icon="file" title="还没有任务" hint="生成后按阶段列在这里。" />
           </div>
         ) : (
-          <div className="mc-plan-rail-scroll" ref={scrollRef}>
+          <div className="mc-plan-rail-scroll">
             {columns.map((column) => {
               const closed = closedPhases.includes(column.key);
               const phaseDone = column.tasks.filter((task) => task.tone === "ok").length;
@@ -111,7 +98,6 @@ export function PlanRail({
                           <button
                             key={task.uid}
                             type="button"
-                            data-task-uid={task.uid}
                             className={[
                               "mc-plan-rail-task",
                               on ? "is-on" : "",

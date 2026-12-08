@@ -80,12 +80,6 @@ class NodeAttempt(Base):
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
     # 可空：这一列是后来用 ALTER TABLE 补的，补列之前就存在的行是 NULL，读取处要兜底
     cached_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
-    # 节点检查点（P0-5）：{"workspace_digest","end_digest","changed","attempt_no","node_key"}。
-    # 同样是后补列，老行是 NULL，读取处兜底成空 dict（见 app/engine/checkpoint.py）。
-    checkpoint_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    # 最后一次调用的停止原因（stop / length ...）：P0-4 分段修订据此判断是否被输出上限截断。
-    # 同样是后补列，老行是 NULL，读取处兜底成空串。
-    finish_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -135,8 +129,6 @@ class Artifact(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by_node: Mapped[str | None] = mapped_column(String(80), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active")
-    #: 正文的完整 sha256（P0-2 / ADR-0008）；老行为 NULL，读取处按「未校验」处理。
-    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

@@ -113,12 +113,11 @@ def _seed_meeting(run_id: str) -> int:
 
 
 def test_records_sync_writes_files_once(client):
-    """记录落盘是纯后端行为：网页端不再有导出/读取接口，靠 sync_run 直接验。"""
     _seed_run("recs00000001", "给待办应用定范围")
     meeting_id = _seed_meeting("recs00000001")
 
-    records.sync_run("recs00000001", force=True)
-    names = {item["name"] for item in records.list_files("recs00000001")}
+    first = client.post("/api/group-meetings/recs00000001/records/export").json()
+    names = {item["name"] for item in first["records"]}
     assert {"README.md", "gates.md", "gates.json", f"meeting-{meeting_id}.md",
             f"meeting-{meeting_id}.jsonl"} <= names
 
@@ -129,6 +128,17 @@ def test_records_sync_writes_files_once(client):
 
     again = records.sync_run("recs00000001")
     assert again["changed"] == []       # 内容没变就不重写
+
+
+def test_read_record_guards_names(client):
+    _seed_run("recs00000002", "x")
+    client.post("/api/group-meetings/recs00000002/records/export")
+
+    ok = client.get("/api/group-meetings/recs00000002/records/README.md")
+    assert ok.status_code == 200 and ok.json()["content"].startswith("#")
+
+    assert client.get("/api/group-meetings/recs00000002/records/..%2Fdata%2Fam.db").status_code in (400, 404)
+    assert client.get("/api/group-meetings/recs00000002/records/nope.md").status_code == 404
 
 
 def test_migrate_uses_root_before_switch(tmp_path):

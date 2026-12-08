@@ -1,6 +1,9 @@
-"""只读视图：阶段、动态。事件流已收进统一入口 app/api/streams.py（ADR-0010）。"""
+"""只读视图：阶段、动态、事件流。"""
 
 from __future__ import annotations
+
+from fastapi import Request
+from fastapi.responses import StreamingResponse
 
 from app.db.base import session_scope
 from app.db.models import (
@@ -9,6 +12,7 @@ from app.db.models import (
     PlanSnapshot,
     PlanTask,
 )
+from app.engine.plan_bus import plan_bus, sse_format
 from app.engine.planner import (
     match_section,
     normalize_node_key,
@@ -280,3 +284,32 @@ def get_plan_activity(plan_id: str, limit: int = 50) -> dict:
             .all()
         )
         return _plan_activity(plan, snapshots)
+
+
+@router.get("/plans/{plan_id}/events")
+async def plan_events(plan_id: str, request: Request) -> StreamingResponse:
+    with session_scope() as s:
+        if s.get(Plan, plan_id) is None:
+            raise _error(404, "plan_not_found", "计划不存在")
+
+    async def generator():
+        yield ": connected\n\n"
+        try:
+            async for event in plan_bus.subscribe(plan_id):
+                if await request.is_disconnected():
+                    break
+                yield sse_format(event)
+                if event["type"] in {"plan_generated", "plan_failed"}:
+                    break
+        finally:
+            pass
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

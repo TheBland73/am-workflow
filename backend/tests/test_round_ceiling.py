@@ -9,8 +9,8 @@ from __future__ import annotations
 import pathlib
 
 from app.config import settings
-from app.engine.flow import failures as failures_mod
-from app.engine.flow.failures import _round_ceiling
+from app.engine.orchestrator import failures as failures_mod
+from app.engine.orchestrator.failures import _round_ceiling
 
 
 def test_ceiling_caps_configured_rounds(monkeypatch) -> None:

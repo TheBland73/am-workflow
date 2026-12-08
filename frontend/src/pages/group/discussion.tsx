@@ -37,7 +37,6 @@ export function DiscussionSection({
   onGatesDone,
   onEditRoster,
   onDecideGate,
-  onResync,
 }: {
   detail: GroupDetail;
   turns: GroupTurn[];
@@ -54,8 +53,6 @@ export function DiscussionSection({
   onGatesDone: () => void;
   onEditRoster: () => void;
   onDecideGate: GateDecide;
-  /** 门卡判定失败（非 409）时催一次重取：讨论段的陈旧的确认点也能自愈。 */
-  onResync?: () => void;
 }) {
   const participantList = useMemo(
     () => (detail.meeting?.participants ?? []).filter((item) => item.status !== "removed"),
@@ -140,13 +137,7 @@ export function DiscussionSection({
 
       {halted && detail.meeting ? <HaltBar gates={gates} onSelect={onSelectStage} /> : null}
 
-      <GateList
-        gates={discussGates}
-        onDone={onGatesDone}
-        onEditRoster={onEditRoster}
-        onDecide={onDecideGate}
-        onResync={onResync}
-      />
+      <GateList gates={discussGates} onDone={onGatesDone} onEditRoster={onEditRoster} onDecide={onDecideGate} />
     </section>
   );
 }

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { message } from "antd";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, subscribeRun } from "../api/client";
 import type {
   ArtifactRecord, Gate, Node, NodeDetail, RunMetrics, RunReview, Snapshot, StreamEvent,
 } from "../api/types";
+import { Shell } from "../ui/mac/Shell";
 import { useCrumbs } from "../ui/mac/crumbs";
 import { Btn, Divider, Dot, IconButton, KV, PageHeader, Tabs } from "../ui/mac/kit";
 import { MeetingPane } from "../ui/mac/meeting-pane";
@@ -166,22 +167,6 @@ export default function RunPage() {
       client.invalidateQueries({ queryKey: ["snapshot", runId] });
       client.invalidateQueries({ queryKey: ["metrics", runId] });
       client.invalidateQueries({ queryKey: ["review", runId] });
-    },
-    onError: (error: Error) => messageApi.error(error.message),
-  });
-
-  /* 运行 → 计划的交接（ADR-0014）：任务分解已经发生过一次，交给编排器之后到画布上改图和提交。 */
-  const handoff = useMutation({
-    mutationFn: () => api.planFromRun(runId),
-    onSuccess: (plan) => {
-      const errors = plan.validation?.errors ?? [];
-      if (errors.length) {
-        messageApi.warning(`计划已生成，有 ${errors.length} 处校验未通过，到画布上改`);
-      } else {
-        messageApi.success("已交给编排器");
-      }
-      client.invalidateQueries({ queryKey: ["plans"] });
-      navigate(`/plans/${plan.id}`);
     },
     onError: (error: Error) => messageApi.error(error.message),
   });
@@ -347,20 +332,20 @@ export default function RunPage() {
 
   if (snapshotQuery.isLoading) {
     return (
-      <>
+      <Shell>
         <PageHeader eyebrow={`运行 ${runId}`} title="读取运行…" sub="正在拉取快照" />
         <div className="mc-sec">
           {[0, 1, 2, 3, 4].map((row) => (
             <div key={row} className="mc-skel" style={{ height: 14, marginBottom: 10, width: `${92 - row * 9}%` }} />
           ))}
         </div>
-      </>
+      </Shell>
     );
   }
 
   if (snapshotQuery.isError || !snapshot) {
     return (
-      <>
+      <Shell>
         {holder}
         <PageHeader
           eyebrow={runId.toUpperCase()}
@@ -374,29 +359,20 @@ export default function RunPage() {
           </p>
           <Btn onClick={() => snapshotQuery.refetch()}>重试</Btn>
         </div>
-      </>
+      </Shell>
     );
   }
 
   const { run, stats } = snapshot;
-
-  // P3-3 前端收敛：编排产生的运行一律回到画布上看（运行界面＝编排界面的叠加层），
-  // 原先的 `pages/RunRedirect.tsx` 折进这里 —— 少一个顶层页面，行为不变。
-  // 只有没有 plan 的模板直跑才留在这个「检查器」面上。
-  if (run.plan_id) {
-    return <Navigate to={`/plans/${run.plan_id}?run=${run.id}`} replace />;
-  }
   const activeArtifacts = snapshot.artifacts.filter((item) => item.status === "active");
   const pendingKinds = ARTIFACT_KINDS.filter(
     (kind) => !activeArtifacts.some((item) => item.kind === kind),
   );
   const stoppable = run.status === "running" || run.status === "waiting_human";
-  // 任务分解已经发生过一次、还没生成过计划：这时才有「交给编排器」这个动作（ADR-0014）。
-  const canHandoff = !linkedPlan && snapshot.tasks.length > 0;
   const recentEvents = events.slice(-40).reverse();
 
   return (
-    <>
+    <Shell>
       {holder}
       <PageHeader
         eyebrow={run.id.toUpperCase()}
@@ -427,11 +403,6 @@ export default function RunPage() {
               }}
             />
             {stoppable ? <Btn onClick={stopRun}>停止运行</Btn> : null}
-            {canHandoff ? (
-              <Btn onClick={() => handoff.mutate()} disabled={handoff.isPending}>
-                {handoff.isPending ? "正在生成计划…" : "交给编排器"}
-              </Btn>
-            ) : null}
             {linkedPlan ? (
               <Btn onClick={() => navigate(`/plans/${linkedPlan.id}`)}>打开编排</Btn>
             ) : null}
@@ -569,7 +540,7 @@ export default function RunPage() {
       {logSheet ? <LogSheet events={events} setLogSheet={setLogSheet} /> : null}
 
       {reviewSheet ? <ReviewSheet review={review} setReviewSheet={setReviewSheet} /> : null}
-    </>
+    </Shell>
   );
 }
 

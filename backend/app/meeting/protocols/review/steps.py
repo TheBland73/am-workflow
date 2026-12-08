@@ -4,7 +4,7 @@
 from app.artifacts.store import latest_artifact
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.nodes import NodeFailureError
+from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.meeting import minutes, review_rules, store
 from app.meeting.calls import speak_many
@@ -77,13 +77,7 @@ class ReviewSteps:
             mtg.reset_builder()
 
 
-    async def _ensure_participants(self, mtg) -> None:
-        """建主席、作者、评审者与需求方代理。
-
-        评审者默认走席位降级链（`app.meeting.seats.resolve_seat`）：点名的角色能用就用，
-        不能继承讨论会的名册、再从角色库补齐、最后请主持人兼任；**人数不足不再让整个节点
-        fatal**，只有连一个人都凑不出来才报错。每次降级都落一条自动决策留痕。
-        """
+    def _ensure_participants(self, mtg) -> None:
         library = {row["role_key"]: row for row in role_library()}
         discussion = _discussion(mtg)
         base = store.list_participants(discussion["id"]) if discussion else []

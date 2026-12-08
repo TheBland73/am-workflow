@@ -77,20 +77,10 @@ def storage_root(refresh: bool = False) -> Path:
 
 
 def writable(path: Path) -> tuple[bool, str]:
-    """探针：能不能在这个目录里建文件。
-
-    刻意**不走** ``app.artifacts.writer``：这一步要在存储根可能还没定下来、数据库可能还没起来的
-    时候跑，写台账会把「能不能写盘」变成「能不能连库」。所以只用裸 fd——与写入层内部同一套 API，
-    但不进台账（探针本来也不是产物）。
-    """
     probe = path / ".am-write-probe"
     try:
         path.mkdir(parents=True, exist_ok=True)
-        handle = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-        try:
-            os.write(handle, b"ok")
-        finally:
-            os.close(handle)
+        probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         return True, ""
     except OSError as exc:

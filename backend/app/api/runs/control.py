@@ -13,7 +13,7 @@ from app.engine.events import (
     EVENT_RUN_RESUMED,
     emit,
 )
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 
 from .common import (
     router,

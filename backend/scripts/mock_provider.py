@@ -348,10 +348,8 @@ def _meeting_reply(kind: str, text: str) -> str:
     if kind == "review_points":
         return json.dumps({"focus": ["决策点与方案是否一致"]}, ensure_ascii=False)
     if kind == "review":
-        # `verdict` 必须显式给：评审侧的口径是「没写 pass 就算 block」（fail-closed），
-        # 少写这个字段会让整条链路在评审处原地打转。
-        return json.dumps({"verdict": "pass", "strengths": ["方案覆盖了主要决策点"],
-                           "issues": []}, ensure_ascii=False)
+        return json.dumps({"strengths": ["方案覆盖了主要决策点"], "issues": []},
+                          ensure_ascii=False)
     if kind == "review_delta":
         return json.dumps({"strengths": [], "issues": [], "resolved": []}, ensure_ascii=False)
     if kind == "review_merge":

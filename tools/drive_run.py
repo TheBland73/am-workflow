@@ -1,11 +1,8 @@
 # -*- coding: utf-8 -*-
-"""盯一条 run，把该人处理的门自动批掉（澄清答「按假设继续」，其余交给系统裁决）。
+"""盯一条组会 run，把该人处理的门自动批掉（澄清答「按假设继续」，其余直接通过）。
 
 用法:
-    .\\.venv\\Scripts\\python.exe tools\\drive_run.py <run_id> [--minutes 25] [--every 10]
-
-P2-2 之后没有「组会详情」接口：进度看 ``GET /runs/{run_id}``（节点状态 + 门列表），
-门的动作走 ``POST /gates/{id}/{approve,delegate}``。
+    .\\.venv\\Scripts\\python.exe tools\\drive_run.py <run_id> [--minutes 25]
 """
 from __future__ import annotations
 
@@ -18,58 +15,49 @@ import urllib.request
 
 BASE = "http://127.0.0.1:8099/api"
 
-TERMINAL_RUN_STATUS = ("finished", "failed", "stopped")
-
 
 def call(path: str, method: str = "GET", body: dict | None = None) -> dict:
-    data = None
-    headers = {}
-    if body is not None:
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+    data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        BASE + path, data=data, headers={"Content-Type": "application/json"}, method=method
+    )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")[:400]
-        return {"_error": exc.code, "_body": body}
-    except Exception as exc:
-        return {"_error": str(exc)}
+        return {"_error": exc.code, "_body": exc.read().decode("utf-8", "replace")}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("run_id")
     ap.add_argument("--minutes", type=int, default=25)
-    ap.add_argument("--every", type=int, default=10)
     args = ap.parse_args()
     run_id = args.run_id
     deadline = time.time() + args.minutes * 60
     seen: set[int] = set()
+    last_stage = None
     last_signature = None
 
     while time.time() < deadline:
-        detail = call(f"/runs/{run_id}")
+        detail = call(f"/group-meetings/{run_id}")
         if "_error" in detail:
             print("detail error", detail)
-            time.sleep(args.every)
+            time.sleep(10)
             continue
-        run = detail.get("run") or {}
-        nodes = detail.get("nodes") or []
+        stage = detail.get("stage")
         gates = detail.get("gates") or []
-        open_gates = [g for g in gates if g.get("status") in (None, "open")]
-        done = sum(1 for n in nodes if n.get("status") in {"done", "skipped"})
-        signature = (run.get("status"), done, len(open_gates))
+        open_gates = [g for g in gates if g.get("status") == "open"]
+        turns = detail.get("turns") or []
+        signature = (stage, len(turns), len(open_gates))
         stamp = time.strftime("%H:%M:%S")
         if signature != last_signature:
-            print(f"[{stamp}] status={run.get('status')} nodes={done}/{len(nodes)} "
-                  f"open={len(open_gates)} tokens={(detail.get('usage') or {}).get('total')}")
-            for node in nodes:
-                if node.get("status") not in ("pending", None):
-                    print(f"    {node.get('node_key', '?'):<12} {node.get('status', ''):<10} "
-                          f"phase={node.get('phase') or '-'}")
+            print(f"[{stamp}] stage={stage} turns={len(turns)} open={len(open_gates)}")
+            for node in detail.get("stages") or []:
+                if node.get("state") != "pending":
+                    print(f"    {node['key']:<12} {node['state']:<8} {node.get('label','')}")
             last_signature = signature
+            last_stage = stage
 
         for gate in open_gates:
             gid = gate.get("id")
@@ -78,19 +66,17 @@ def main() -> int:
                 continue
             seen.add(gid)
             if kind == "clarify":
-                res = call(f"/gates/{gid}/approve", "POST",
-                           {"feedback": "", "data": {"answers": []}, "decided_by": "user"})
+                res = call(f"/gates/{gid}/approve", "POST", {"feedback": "", "data": {"answers": []}, "decided_by": "user"})
             else:
-                res = call(f"/gates/{gid}/delegate", "POST", {})
+                res = call(f"/gates/{gid}/delegate", "POST")
                 if "_error" in res:
-                    res = call(f"/gates/{gid}/approve", "POST",
-                               {"feedback": "", "data": {}, "decided_by": "user"})
+                    res = call(f"/gates/{gid}/approve", "POST", {"feedback": "", "data": {}, "decided_by": "user"})
             print(f"[{stamp}] gate#{gid} kind={kind} -> {res}")
 
-        if run.get("status") in TERMINAL_RUN_STATUS:
-            print("run finished:", run.get("status"))
+        if detail.get("stage") in ("done",) or detail.get("run", {}).get("status") in ("finished", "failed"):
+            print("run finished:", detail.get("run", {}).get("status"), "stage", detail.get("stage"))
             break
-        time.sleep(args.every)
+        time.sleep(10)
     return 0
 
 

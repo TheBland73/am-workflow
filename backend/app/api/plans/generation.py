@@ -11,7 +11,7 @@ from app.db.models import (
     PlanTask,
     utcnow,
 )
-from app.engine import stream
+from app.engine.plan_bus import plan_bus
 from app.engine.plan_generation import generate_plan
 from app.engine.planner import (
     validate_plan,
@@ -80,17 +80,12 @@ async def cancel_plan(plan_id: str) -> dict:
             plan.status = "draft"
             plan.error = "已取消生成"
             plan.updated_at = utcnow()
-    await stream.append("plan", plan_id, "plan_failed", {"plan_id": plan_id, "error": "已取消"})
+    await plan_bus.publish(plan_id, "plan_failed", {"plan_id": plan_id, "error": "已取消"})
     return _load_plan(plan_id)
 
 
 @router.post("/plans/{plan_id}/validate")
-def validate_plan_endpoint(plan_id: str, *, min_tasks: int | None = None) -> dict:
-    """校验并产出快照。
-
-    `min_tasks` 只给「任务分解来自上游运行」的来源用（见 `engine/planner.validate_plan`），
-    HTTP 路由不暴露它——接口层的校验口径仍然只有一套。
-    """
+def validate_plan_endpoint(plan_id: str) -> dict:
     with session_scope() as s:
         plan = s.get(Plan, plan_id)
         if plan is None:
@@ -119,9 +114,7 @@ def validate_plan_endpoint(plan_id: str, *, min_tasks: int | None = None) -> dic
             }
             for row in rows
         ]
-        result = validate_plan(
-            raw_tasks, plan.design_text or "", min_tasks=min_tasks
-        )
+        result = validate_plan(raw_tasks, plan.design_text or "")
         last = (
             s.query(PlanSnapshot)
             .filter(PlanSnapshot.plan_id == plan_id)

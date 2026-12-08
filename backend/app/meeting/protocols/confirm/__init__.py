@@ -20,7 +20,7 @@ from collections.abc import Callable
 from app.artifacts.store import latest_artifact, parse_front_matter, read_artifact
 from app.conversation.builder import Segment
 from app.engine.events import emit
-from app.engine.nodes import NodeFailureError
+from app.engine.runners import NodeFailureError
 from app.engine.templates import role_library, role_suits_meeting, role_template
 from app.meeting import confirm_rules, minutes, render, review_rules, store
 from app.meeting.calls import meeting_input_budget, speak, speak_many
@@ -95,7 +95,8 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
 
     async def step_prepare(self, mtg):
         if _done(mtg, "prepare"):
-            return advance("expect")
+            state = mtg.state()
+            return advance("merge" if state.get("mechanical") else "expect")
         if not read_artifact(mtg.run_id, "requirement"):
             raise NodeFailureError("需求确认会议需要需求规格工件，但规格还没有产出", fatal=True)
         self._ensure_participants(mtg)
@@ -123,9 +124,7 @@ class ConfirmProtocol(ConfirmSteps, MeetingProtocol):
         await emit(mtg.run_id, "review_round_started", mtg.node_id, {
             "meeting_id": mtg.meeting_id, "round": flow, "protocol": "confirm",
             "incremental": flow > 1, "rounds_max": mtg.max_rounds()})
-        # 机械核对没通过也要照样做模型侧核对：只靠机械项判死会让"改对了但字面还命中"
-        # 的需求永远翻不了案（trace_check 事故里 confirm 连转 5 轮都栽在这上面）。
-        return advance("expect")
+        return advance("merge" if changes["mechanical"] else "expect")
 
     def _ensure_participants(self, mtg) -> None:
         existing = {(row["mode"], row["role_key"], row["display_name"])

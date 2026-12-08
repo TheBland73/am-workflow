@@ -26,7 +26,6 @@ from app.engine.planner import (
     find_cycle,
     normalize_node_key,
 )
-from app.graph import document as graph_doc
 
 from .common import (
     _error,
@@ -34,26 +33,22 @@ from .common import (
     router,
 )
 
-#: 这些状态的运行还在「用」这张计划：计划编辑不再影响它们（拓扑已定格），
-#: 但继续改图会让人误以为旧运行跟着变，所以一律要求 fork。
-_STRUCTURE_LOCK_RUN_STATUSES = ("running", "paused", "waiting_human")
+_STRUCTURE_LOCK_RUN_STATUS = "running"
 
 
 def _ensure_plan_structure_editable(s: Session, plan: Plan) -> None:
-    active = (
+    running = (
         s.query(Run)
-        .filter(Run.plan_id == plan.id, Run.status.in_(_STRUCTURE_LOCK_RUN_STATUSES))
-        .order_by(Run.created_at.desc())
+        .filter(Run.plan_id == plan.id, Run.status == _STRUCTURE_LOCK_RUN_STATUS)
         .first()
     )
-    if active is not None:
+    if running is not None:
         raise _error(
             409,
-            "fork_required",
-            "这条计划有未结束的运行，改图必须 fork",
-            "运行建起时拓扑已定格到 graph.snapshot.json，改计划不会改变在跑的那一条；"
-            "要换图请到运行页 fork 一条新运行。",
-            run_id=active.id,
+            "plan_running",
+            "运行中不能修改编排，请先暂停",
+            "到运行页暂停这次运行，改完图再继续；暂停只在节点边界生效。",
+            run_id=running.id,
         )
 
 
@@ -102,9 +97,7 @@ def patch_plan_node(plan_id: str, node_uid: str, payload: PlanNodePatch) -> dict
         node = plan_nodes.get_node(s, plan_id, node_uid)
         if node is None:
             raise _error(404, "node_not_found", "节点不存在")
-        node = plan_nodes.update_node(
-            s, plan, node_uid, payload.model_dump(exclude_unset=True)
-        )
+        node = plan_nodes.update_node(s, node, payload.model_dump(exclude_unset=True))
         s.flush()
         plan.status = "editing"
         tasks = plan_nodes.node_tasks(s, plan_id, node_uid)
@@ -274,24 +267,7 @@ def save_plan_layout(plan_id: str, payload: PlanLayout) -> dict:
         _ensure_plan_structure_editable(s, plan)
         if plan.status == "archived":
             raise _error(400, "plan_locked", "已归档的计划不能调整画布")
-        # 节点坐标是图的一部分（写在真相里，并记进 dragged：重排时用户的位置永远保留）；
-        # 任务坐标不在图里，继续留在 plans.layout_json。
-        node_uids = {node["uid"] for node in graph_doc.load_document(s, plan)["nodes"]}
-        node_points = {uid: pos for uid, pos in cleaned.items() if uid in node_uids}
-        if node_points:
-
-            def change(document: dict) -> None:
-                for uid, pos in node_points.items():
-                    document["layout"][uid] = [float(pos["x"]), float(pos["y"])]
-                dragged = {
-                    str(uid) for uid in (document["options"].get("dragged") or [])
-                }
-                document["options"]["dragged"] = sorted(dragged | set(node_points))
-
-            graph_doc.mutate_document(s, plan, change)
-        plan.layout_json = {
-            uid: pos for uid, pos in cleaned.items() if uid not in node_uids
-        }
+        plan.layout_json = cleaned
         plan.updated_at = utcnow()
     return {"plan_id": plan_id, "positions": cleaned}
 

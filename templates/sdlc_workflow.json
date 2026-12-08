@@ -251,6 +251,7 @@
   "nodes": [
     {
       "key": "idea",
+      "type": "PASS",
       "name": "想法录入",
       "phase": "idea",
       "deps": [],
@@ -259,6 +260,7 @@
     },
     {
       "key": "discuss",
+      "type": "MEETING",
       "name": "讨论会议",
       "phase": "discussion",
       "deps": [
@@ -276,6 +278,7 @@
     },
     {
       "key": "gate_proposal",
+      "type": "HUMAN_GATE",
       "name": "方案确认",
       "phase": "proposal",
       "deps": [
@@ -302,6 +305,7 @@
     },
     {
       "key": "review",
+      "type": "MEETING",
       "name": "评审会议",
       "phase": "review",
       "deps": [
@@ -322,6 +326,7 @@
     },
     {
       "key": "gate_review",
+      "type": "HUMAN_GATE",
       "name": "评审裁决",
       "phase": "review",
       "deps": [
@@ -338,6 +343,7 @@
     },
     {
       "key": "requirement",
+      "type": "AGENT",
       "name": "需求分析师",
       "phase": "requirement",
       "deps": [
@@ -358,6 +364,7 @@
     },
     {
       "key": "confirm",
+      "type": "MEETING",
       "name": "需求确认会议",
       "phase": "requirement",
       "deps": [
@@ -377,6 +384,7 @@
     },
     {
       "key": "gate_requirement",
+      "type": "HUMAN_GATE",
       "name": "需求确认",
       "phase": "requirement",
       "deps": [
@@ -393,6 +401,7 @@
     },
     {
       "key": "design",
+      "type": "AGENT",
       "name": "系统设计师",
       "phase": "design",
       "deps": [
@@ -407,12 +416,13 @@
           "requirement",
           "proposal"
         ],
-        "instruction": "基于已确认的需求规格与建设方案，输出可直接实施的设计规格（Markdown）。用编号章节组织，至少包含 `## 1 概述与目标`、`## 2 模块划分`、`## 3 数据与接口`、`## 4 关键流程`、`## 5 失败与回退`、`## 6 测试策略`、`## 7 需求映射`、`## 8 交付形态与运行方式`；每个章节写清模块边界、关键接口签名、数据结构、错误处理与可观测性；第 2 章用表格给出模块清单（一行一个模块，含职责与边界，可选壳标注「（可选壳）」）；第 6 章给每条测试用例编号（TC-01 起），供任务引用；第 7 节用表格把需求规格里的每条 EARS 需求映射到设计章节；第 8 章必须写明五件事：① 交付形态（桌面 UI / CLI / 本地 HTTP 三选一，并给出入口文件路径）；② 可直接复制执行的启动命令；③ 依赖与安装步骤；④ 数据目录与首次启动行为；⑤ 冒烟验收步骤（启动 → 新建 → 列表 → 完成 → 重启后数据仍在）。硬约束：第 2 章模块表中除明确标注为「可选壳」的模块外，每个模块都必须在第 8 章给出其入口或装配位置；交付形态不得写「待定」「不预设」。全文不少于 600 字。"
+        "instruction": "基于需求规格输出编号章节的设计规格。"
       },
       "type_key": "agent.task"
     },
     {
       "key": "gate_design",
+      "type": "HUMAN_GATE",
       "name": "设计审查",
       "phase": "design",
       "deps": [
@@ -427,6 +437,7 @@
     },
     {
       "key": "tasks",
+      "type": "AGENT",
       "name": "任务分解器",
       "phase": "tasks",
       "deps": [
@@ -440,12 +451,13 @@
         "inputs": [
           "design"
         ],
-        "instruction": "按设计规格第 2 章模块表与第 8 章交付形态逐项产出开发任务：模块清单中每一行至少对应一个任务，任务数量由模块数与验收点决定，不得少于模块数。每个任务占一行，严格使用格式 `- [ ] 任务标题 <!-- id: T1; deps: ; design-section: 2 模块划分（ui 行）; test-cases: TC-01; assignee: dev -->`：id 从 T1 递增且不重复；deps 用逗号分隔前置任务 id，无依赖留空；design-section 写设计的真实章节号与标题（模块任务写 `2 模块划分（模块名 行）`，入口/装配任务写 `8 交付形态与运行方式`）；test-cases 只引用设计第 6 章真实存在的用例编号；assignee 固定 dev。任务图里必须至少有一个入口/集成任务（桌面 UI、CLI 或本地 HTTP 装配），它的验收方式是一条可直接执行的命令。任务行下面各写 2-3 行，说明交付物与验收方式。正文不少于 300 字。"
+        "instruction": "把设计拆成 2-4 个可并行/可验证的开发任务。"
       },
       "type_key": "agent.task"
     },
     {
       "key": "taskgraph",
+      "type": "TASKGRAPH",
       "name": "任务图构建",
       "phase": "tasks",
       "deps": [
@@ -458,6 +470,7 @@
     },
     {
       "key": "gate_tasks",
+      "type": "HUMAN_GATE",
       "name": "任务图确认",
       "phase": "tasks",
       "deps": [
@@ -472,6 +485,7 @@
     },
     {
       "key": "expand_exec",
+      "type": "TASKGRAPH",
       "name": "展开执行图",
       "phase": "execution",
       "deps": [
@@ -484,6 +498,7 @@
     },
     {
       "key": "verify",
+      "type": "VERIFY",
       "name": "测试验证",
       "phase": "execution",
       "deps": [
@@ -498,6 +513,7 @@
     },
     {
       "key": "gate_accept",
+      "type": "HUMAN_GATE",
       "name": "验收确认",
       "phase": "execution",
       "deps": [
@@ -511,6 +527,7 @@
     },
     {
       "key": "delivery",
+      "type": "AGENT",
       "name": "集成交付",
       "phase": "delivery",
       "deps": [

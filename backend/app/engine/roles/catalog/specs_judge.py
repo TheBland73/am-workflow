@@ -68,7 +68,6 @@ JUDGE_SPECS: tuple[RoleSpec, ...] = (
         criteria="trace",
         task_slots=(SLOT_TRACE,),
         mount_policy="strict",
-        task_scope="run",
         evidence=("broken_links", "coverage"),
         stage="test",
         description="在出口侧核对需求、设计、任务、测试与代码之间的链是否闭合。",

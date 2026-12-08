@@ -148,229 +148,61 @@
 }
 
 /* ════════════════════════ 分段切换（步骤条 / 翻页 / 其余段） ════════════════════════
-   一次只摊一段，但「还有别的东西」必须一直看得见。
-   步骤条是「一把带放大镜的尺子」：当前段一张白卡，两侧各 1–2 段淡化预览，远端折成 chip。
-   四条通道各管一件事——颜色=状态，尺寸与表面=我在看哪一段，连接线=走到哪，小数字=欠几项。 */
+   一次只摊一段，但「还有别的东西」必须一直看得见：
+   步骤条上有状态点与待处理数，下面有「上一条 / 下一条」和其余段的标题行。
+   段数由 detail.stages 决定，段多时步骤条横向滚，不换行、不挤压。 */
 
 .gp-steps {
   position: sticky;
   top: -14px;
   z-index: 4;
   display: flex;
-  align-items: center;
-  gap: 0;
+  align-items: stretch;
+  gap: 6px;
   margin: 0 -2px 10px;
-  padding: 6px 2px 8px;
-  overflow: hidden;
+  padding: 10px 2px 8px;
+  overflow-x: auto;
   scrollbar-width: none;
   background: linear-gradient(
     to bottom,
-    var(--mc-rail-surface) 0%,
-    var(--mc-rail-surface) calc(100% - 8px),
-    transparent 100%
+    rgba(250, 250, 252, 0.96) 0%,
+    rgba(250, 250, 252, 0.96) calc(100% - 8px),
+    rgba(250, 250, 252, 0) 100%
   );
   backdrop-filter: blur(8px);
 }
 
 .gp-steps::-webkit-scrollbar { display: none; }
 
-/* 聚焦窗口：当前段 + 两侧预览，固定在正中；两侧各一条虚线接到折叠 chip，
-   让「还有 7 段在后面」是看得见的延长线，而不是漂在空白里的一小坨。 */
-.gp-steps-window {
-  flex: none;
-  display: flex;
-  align-items: center;
-}
-
-.gp-steps-side {
-  flex: 1 1 0;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.gp-steps-side.is-right { justify-content: flex-end; }
-
-/* 两侧虚线走到折叠 chip：线尾同样带箭头，方向 = 流程继续往那边走 */
-.gp-steps-fill {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 14px;
-  height: 1.5px;
-  margin-right: 8px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--mc-track-todo) 0 2px,
-    transparent 2px 7px
-  );
-}
-
-.gp-steps-fill::after {
-  content: "";
-  position: absolute;
-  right: -3px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-top: 1.2px solid var(--mc-track-arrow);
-  border-right: 1.2px solid var(--mc-track-arrow);
-  border-radius: 1px;
-  transform: translateY(-50%) rotate(45deg);
-}
-
-/* 段与段之间：一条线 + 一个箭头，方向就是流程方向（左 → 右）。
-   已走过 = 1.5px 深线深箭头；未走到 = 1px 浅线浅箭头；受阻 = 断口，没有箭头。 */
-.gp-steps-link {
-  position: relative;
-  flex: none;
-  width: 13px;
-  height: 1px;
-  margin-right: 8px;
-  background: var(--mc-track-todo);
-}
-
-.gp-steps-link::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: 50%;
-  width: 5px;
-  height: 5px;
-  border-top: 1.2px solid var(--mc-track-arrow);
-  border-right: 1.2px solid var(--mc-track-arrow);
-  border-radius: 1px;
-  transform: translateY(-50%) rotate(45deg);
-}
-
-.gp-steps-link.is-wide { width: 16px; }
-
-.gp-steps-link.is-walked {
-  height: 1.5px;
-  background: var(--mc-track-done);
-}
-
-.gp-steps-link.is-walked::after {
-  width: 6px;
-  height: 6px;
-  border-width: 2px;
-  border-color: var(--mc-track-arrow-walked);
-}
-
-/* 受阻后留 6px 缺口：路断在这一段，箭头也停住 */
-.gp-steps-link.is-cut {
-  height: 1.5px;
-  background: linear-gradient(90deg, var(--mc-track-done) 0 3px, transparent 3px);
-}
-
-.gp-steps-link.is-cut::after { display: none; }
-
-/* 折叠 chip：左右还有几段没展开，点了跳过去 */
-.gp-step-chip {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 36px;
-  margin: 0 2px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--mc-r-6);
-  background: transparent;
-  color: var(--mc-steps-ink-quiet);
-  font: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color 110ms ease, color 110ms ease;
-}
-
-.gp-step-chip:hover {
-  background: rgba(0, 0, 0, 0.05);
-  color: var(--mc-steps-ink);
-}
-
-/* 刻度：默认是透明背景的「尺子刻线」，只有聚焦段有表面 */
 .gp-step {
   position: relative;
-  flex: none;
+  flex: 1 1 0;
+  min-width: 96px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 8px;
+  gap: 7px;
+  padding: 7px 10px;
   border: 0;
   border-radius: var(--mc-r-10);
-  background: transparent;
-  color: var(--mc-steps-ink-quiet);
+  background: rgba(0, 0, 0, 0.035);
+  color: var(--mc-label-2);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
-  transition: background-color 110ms ease, color 110ms ease, box-shadow 140ms var(--mc-ease),
-    width 220ms var(--mc-ease);
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
-.gp-step:hover { background: rgba(0, 0, 0, 0.04); }
-.gp-step:active { background: rgba(0, 0, 0, 0.06); }
+.gp-step:hover { background: rgba(0, 0, 0, 0.06); color: var(--mc-label); }
 
-/* 聚焦：白卡 + 状态本色内环。外框颜色取状态本色，不再用蓝色兼表「选中」 */
-.gp-step.is-current {
-  width: 172px;
-  height: 44px;
-  gap: 10px;
-  padding: 0 12px 0 10px;
-  border-radius: var(--mc-r-12);
-  background: var(--mc-focus-surface);
-  box-shadow: var(--mc-shadow-2), inset 0 0 0 1.5px var(--mc-focus-hairline);
+.gp-step.is-active {
+  background: #fff;
+  color: var(--mc-label);
+  box-shadow: 0 0 0 1px var(--mc-accent), 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
-.gp-step.is-current.is-running {
-  box-shadow: var(--mc-shadow-2), inset 0 0 0 1.5px var(--mc-accent);
-}
-
-.gp-step.is-current.is-blocked {
-  box-shadow: var(--mc-shadow-2), inset 0 0 0 1.5px var(--mc-warn);
-}
-
-/* 「引擎在这」比「我在看这」多一条卡底蓝线，两条通道可以同时成立 */
-.gp-step.is-current.is-running::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--mc-accent);
-}
-
-/* 未聚焦的进行中：蓝实心 + 光晕 + 600 字重，靠非时间线索认出「引擎在这」 */
-.gp-step.is-running:not(.is-current) { box-shadow: 0 0 0 3px var(--mc-accent-soft); }
-
-/* 预览 ±2 与窄档：只留段标，文字移出画面但仍在无障碍树里 */
-.gp-step.is-point { width: 34px; padding: 0; justify-content: center; }
-
-.gp-step.is-point .gp-step-txt,
-.gp-steps[data-tier="points"] .gp-step:not(.is-current) .gp-step-txt {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.gp-steps[data-tier="points"] .gp-step:not(.is-current) {
-  width: 34px;
-  padding: 0;
-  justify-content: center;
-}
-
-.gp-steps[data-tier="min"] .gp-step:not(.is-current) { display: none; }
-
-/* 段标：四态各有一个形状，不靠颜色单独区分 */
+/* 状态点：未开始是空心，进行中是蓝点，完成打勾，受阻是橙色感叹号 */
 .gp-step-mark {
   position: relative;
   flex: none;
@@ -379,96 +211,48 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
+  background: rgba(0, 0, 0, 0.08);
   color: #fff;
 }
 
-.gp-step.is-current .gp-step-mark { width: 22px; height: 22px; }
+.gp-step.is-active .gp-step-mark { background: var(--mc-accent); }
+.gp-step.is-done .gp-step-mark { background: var(--mc-ok); }
+.gp-step.is-blocked .gp-step-mark { background: var(--mc-warn); }
 
-.gp-step.is-done .gp-step-mark { background: var(--mc-steps-ink); }
-.gp-step.is-running .gp-step-mark { background: var(--mc-accent); }
-.gp-step.is-blocked .gp-step-mark { background: var(--mc-warn); color: var(--mc-warn-ink); }
-
-.gp-step.is-pending .gp-step-mark {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--mc-pending-ring);
-}
-
-/* 进行中：环内一段白色圆弧在转；关掉动效后它仍是一个 90° 弧，形状还在 */
-.gp-step-arc {
-  width: 12px;
-  height: 12px;
+.gp-step-mark i {
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.38);
-  border-top-color: #fff;
-  border-right-color: #fff;
-  animation: gp-step-spin 1.6s linear infinite;
+  background: var(--mc-label-3);
 }
 
-.gp-step:not(.is-current) .gp-step-arc {
-  width: 9px;
-  height: 9px;
-  border-width: 1.5px;
-}
+.gp-step.is-active .gp-step-mark i { background: #fff; }
+.gp-step.is-blocked .gp-step-mark i { display: none; }
 
-@keyframes gp-step-spin {
-  to { transform: rotate(360deg); }
-}
-
-/* 文字：灰阶做成三级台阶（待办 5.1:1 / 已完成 ink / 受阻橙 ink / 当前白卡） */
-.gp-step-txt {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-/* 段名 + 待处理药丸同一行：药丸挂在段名末尾外侧 */
-.gp-step-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+/* 待处理数挂在状态点右上角：不用点开就知道哪一段还欠人 */
+.gp-step-count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--mc-warn);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px #fff;
 }
 
 .gp-step-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
-  color: var(--mc-steps-ink-quiet);
-}
-
-.gp-step.is-done .gp-step-label { color: var(--mc-steps-ink); }
-.gp-step.is-running .gp-step-label { color: var(--mc-steps-ink); font-weight: 600; }
-.gp-step.is-blocked .gp-step-label { color: var(--mc-warn-ink); font-weight: 600; }
-
-.gp-step.is-current .gp-step-label {
-  font-size: 13.5px;
-  line-height: 1.2;
-}
-
-.gp-step-sub {
-  font-size: 10.5px;
-  line-height: 1.2;
-  font-weight: 400;
-  color: var(--mc-label-3);
-  white-space: nowrap;
-}
-
-/* 待处理数：橙色药丸挂在文字末尾，和受阻的「橙圆 + 感叹号」同族不同形 */
-.gp-step-count {
-  flex: none;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--mc-warn);
-  color: var(--mc-badge-ink);
-  font-size: 10.5px;
   font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 /* 切段时面板淡入 + 上移 4px；只加在当前这一段上，切回来不重挂载 */
@@ -485,7 +269,6 @@
 .gp-pager {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   margin: 4px 0 12px;
 }
@@ -522,31 +305,100 @@
   background: #fff;
 }
 
-/* 窄窗口兜底：主逻辑走 data-tier 的容器档位，这里只兜翻页按钮 */
+.gp-pager-pos {
+  flex: 1;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 其余段：一行一条，点一下就换过去——内容收着，但一直报数 */
+.gp-others {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--mc-r-12);
+  background: rgba(0, 0, 0, 0.02);
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+}
+
+.gp-others-head {
+  font-size: 11.5px;
+  color: var(--mc-label-3);
+}
+
+.gp-other {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--mc-r-10);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--mc-sep);
+  color: var(--mc-label-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, box-shadow 120ms ease, color 120ms ease;
+}
+
+.gp-other:hover {
+  background: rgba(0, 113, 227, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(0, 113, 227, 0.28);
+  color: var(--mc-label);
+}
+
+.gp-other-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.gp-other.is-done .gp-other-mark { background: var(--mc-ok); }
+.gp-other.is-active .gp-other-mark { background: var(--mc-accent); }
+.gp-other.is-blocked .gp-other-mark { background: var(--mc-warn); }
+
+.gp-other-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--mc-label);
+}
+
+.gp-other-note {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--mc-label-3);
+}
+
 @media (max-width: 760px) {
+  .gp-steps { gap: 4px; }
+  .gp-step { min-width: 74px; padding: 6px 8px; }
+  .gp-step-label { font-size: 11.5px; }
   .gp-pager-btn { max-width: 40%; font-size: 11.5px; }
 }
 
-/* 减弱动效：入场位移与过渡全部去掉。
-   tokens.css 的全局降速（animation-duration: .01ms !important）会把「进行中」的旋转
-   一起压成静止——那条弧是全页唯一的进行中信号，不能丢。这里对它做窄范围例外：
-   只放开 duration 与循环次数（降到 2.4s 半速、压暗对比），位移、入场、过渡仍然禁用。 */
+/* 减弱动效：心跳停成静态轨道，面板直接出现，不做位移 */
 @media (prefers-reduced-motion: reduce) {
+  .gp-think-flow::before,
+  .gp-think-flow i,
   .gp-sec.is-shown {
     animation: none;
   }
 
-  .gp-think-arc,
-  .gp-step-arc {
-    animation-duration: 2.4s !important;
-    animation-iteration-count: infinite !important;
-    animation-timing-function: linear !important;
-    opacity: 0.72;
-  }
-
   .gp-step,
-  .gp-step-chip,
-  .gp-steps-link,
+  .gp-other,
   .gp-pager-btn,
   .gmn-fold {
     transition: none;
@@ -556,6 +408,7 @@
 /* 卡片也留出顶部滚动留白：滚到边界时标题不会被视口压住 */
 .gp-todo,
 .gp-think,
+.gp-others,
 .gp-room {
   scroll-margin-top: 72px;
 }

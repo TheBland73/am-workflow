@@ -92,30 +92,17 @@ def _validate_agenda(data: dict) -> list[str]:
     return issues
 
 
-_INDEX_ALIASES = ("index", "point", "point_id", "id", "key", "decision_point",
-                  "decision", "decision_id", "decision_index", "item", "topic",
-                  "决策点", "决策", "决策点编号", "议题", "编号")
+_INDEX_ALIASES = ("index", "point", "point_id", "id", "key", "decision_point", "决策点", "编号")
 
-# 表态等级可能落在这些字段上：模型常常把「level」写成 position/stance/attitude
-_LEVEL_TEXT_KEYS = ("level", "position", "stance", "attitude", "态度", "立场")
-
-_LEVEL_ALIASES = (*_LEVEL_TEXT_KEYS, "stance_level", "立场等级")
-
-# choice 可能写成 option/target：也都是「你支持的候选项」
-_CHOICE_ALIASES = ("choice", "option", "target", "选择", "候选")
+_LEVEL_ALIASES = ("level", "stance_level", "立场等级")
 
 _LEVEL_WORDS = {
     "1": 1, "同意": 1, "支持": 1, "赞成": 1, "agree": 1, "support": 1,
     "2": 2, "有保留": 2, "保留": 2, "有保留支持": 2, "reserve": 2, "concern": 2,
     "3": 3, "弃权": 3, "中立": 3, "abstain": 3,
-    "4": 4, "需要更多信息": 4, "需更多信息": 4, "更多信息": 4, "需要信息": 4, "缺信息": 4,
-    "need_info": 4, "need info": 4, "needs more info": 4, "need more info": 4,
-    "need more": 4, "needs more": 4,
+    "4": 4, "需要更多信息": 4, "需要信息": 4, "缺信息": 4, "need_info": 4, "need info": 4,
     "5": 5, "反对": 5, "object": 5, "oppose": 5,
 }
-
-# 报错时回引原文的关键字段：模型看到自己写的字段才改得动
-_ROW_KEYS = (*_INDEX_ALIASES, *_LEVEL_TEXT_KEYS, "reason", "choice", "options")
 
 
 def _coerce_level(value) -> int | None:
@@ -140,21 +127,6 @@ def _coerce_level(value) -> int | None:
             if text.startswith(key):
                 return _LEVEL_WORDS[key]
     return None
-
-
-def _row_hint(row: dict) -> str:
-    """一条表态的原文摘要：报错时把模型自己写过的字段回引出来，它才知道该改哪一条。"""
-    parts: list[str] = []
-    for key in _ROW_KEYS:
-        value = row.get(key)
-        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
-            continue
-        text = str(value).strip()
-        if text and f"{key}={text}" not in parts:
-            parts.append(f"{key}={text}")
-        if len(parts) >= 4:
-            break
-    return "，".join(parts)[:160] or "字段=" + ",".join(sorted(map(str, row)))[:60]
 
 
 def _normalize_stances(data: dict) -> None:
@@ -195,12 +167,6 @@ def _normalize_stances(data: dict) -> None:
             if level is not None:
                 row["level"] = level
                 break
-        if not str(row.get("choice") or "").strip():
-            for alias in _CHOICE_ALIASES:
-                value = row.get(alias)
-                if isinstance(value, str) and value.strip():
-                    row["choice"] = value.strip()
-                    break
 
 
 def _validate_stances(required: list[str] | None = None) -> Validator:
@@ -217,26 +183,20 @@ def _validate_stances(required: list[str] | None = None) -> Validator:
         issues: list[str] = []
         required_fields = {2: "顾虑", 3: "弃权的原因", 4: "缺什么信息", 5: "反对的理由和替代建议"}
         covered: set[str] = set()
-        for position, row in enumerate(rows, start=1):
+        for row in rows:
             if not isinstance(row, dict):
-                issues.append(f"stances 的第 {position} 条须是对象，现在是 {type(row).__name__}")
+                issues.append("stances 的每一项须是对象")
                 continue
             index = str(row.get("index") or "").strip()
             if not index:
-                issues.append(
-                    f"stances 的第 {position} 条缺 index（原文：{_row_hint(row)}）："
-                    "index 要写账本编号 D1/D2…，也可用 decision 字段")
+                issues.append("stances 的每一项须有 index")
                 continue
             covered.add(index)
             level = row.get("level")
             if isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= 5:
-                issues.append(
-                    f"第 {position} 条（index={index}）缺 level 或不是 1 到 5 的整数"
-                    f"（原文：{_row_hint(row)}）；level 也可写在 position/stance/attitude 上")
+                issues.append(f"{index}：level 须是 1 到 5 的整数")
             elif level >= 2 and not str(row.get("reason") or "").strip():
-                issues.append(
-                    f"第 {position} 条（index={index}）：{LEVEL_NAMES[level]}"
-                    f"必须写明{required_fields[level]}")
+                issues.append(f"{index}：{LEVEL_NAMES[level]}必须写明{required_fields[level]}")
         missing = [index for index in required_indexes if index not in covered]
         if missing:
             issues.append("缺少这些未了结决策点的表态：" + "、".join(missing))

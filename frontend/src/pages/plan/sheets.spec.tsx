@@ -98,7 +98,7 @@ function makeProps(over: Partial<PlanSheetsProps> = {}): PlanSheetsProps {
     nodeTypes: [],
     nodeTypesLoading: false,
     nodeTypesError: null,
-    roleNames: { byKey: new Map(), byType: new Map() },
+    switching: false,
     commitMode: "save",
     commitBudget: 500_000,
     commitReview: false,
@@ -113,7 +113,7 @@ function makeProps(over: Partial<PlanSheetsProps> = {}): PlanSheetsProps {
     onDelete: vi.fn(),
     onSave: vi.fn(),
     onCloseTask: vi.fn(),
-    onPickTask: vi.fn(),
+    onSwitchType: vi.fn(),
     onCommitMode: vi.fn(),
     onCommitBudget: vi.fn(),
     onCommitReview: vi.fn(),
@@ -263,4 +263,3 @@ describe("PlanSheets 装配", () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 });
-

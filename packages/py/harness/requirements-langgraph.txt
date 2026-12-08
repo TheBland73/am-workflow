@@ -1,10 +1,13 @@
-# LangGraphHarness 的依赖。P0-1 S3 起它是默认内核，同一份内容已并入
-# backend/requirements.txt；本文件保留给「只跑 packages/py/harness 测试」的场景。
+# LangGraphHarness 的可选依赖（不进 backend/requirements.txt）。
 #
+# 只有需要跑 `packages/py/harness/tests/test_langgraph_harness.py` 时才装：
 #   uv pip install -r packages/py/harness/requirements-langgraph.txt
 #   # 或 pip install -r packages/py/harness/requirements-langgraph.txt
+#
+# 为什么单独一个文件：backend 的运行时不需要它（默认 harness 仍是 legacy），
+# 而 contracts job 只装 contracts + harness 两个包、不该被第三方图框架拖慢。
 langgraph>=1.2,<2
-# 检查点落 SQLite（可选能力）：只有 LangGraphHarness(checkpoint_path=...) 才用。
-# 缺它时按需构造 AsyncSqliteSaver 会抛 HarnessError——P1-4 起没有旧内核可回落
-# （选不到内核就报错），所以它必须和 langgraph 一起装。
+# 检查点落 SQLite（可选）：只有 LangGraphHarness(checkpoint_path=...) 才用。
+# 缺它时构造期抛 HarnessError，run 级灰度（AM_HARNESS_ROLLOUT）会静默回落 legacy，
+# 所以 backend 运行时仍然不需要它。
 langgraph-checkpoint-sqlite>=3.1,<4

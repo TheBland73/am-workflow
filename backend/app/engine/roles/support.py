@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,7 +26,6 @@ from app.artifacts.store import (
     read_artifact,
     run_dir,
     workspace_dir,
-    writer,
 )
 from app.db.base import session_scope
 from app.db.models import Node, PlanNode, PlanTask, Run, Task
@@ -184,61 +183,15 @@ def node_status_map(run_id: str) -> dict[str, str]:
     return {str(row["node_key"]): str(row["status"]) for row in node_rows(run_id)}
 
 
-def _doc_columns(row: Any, merged: Mapping[str, Any], run_id: str) -> dict[str, Any]:
-    """把 ``doc_read`` 的合并行盖回 ``_columns`` 的键形状。
-
-    消费者（评审板、检查点、mounts…）按 ORM 列名取值（``deps_json`` /
-    ``test_cases_json`` / ``assignee_json``），所以只换**取值来源**、不动键名：
-    改键名得同步六个下游文件，那是另一单的事。文档里刚添加、库还没收编的行
-    没有 ORM 行可摊平，列骨架按 ``Task`` 的表结构补 ``None``。
-    """
-    if row is None:
-        data: dict[str, Any] = {column.name: None for column in Task.__table__.columns}
-        data["run_id"] = run_id
-    else:
-        data = _columns(row)
-    data.update(
-        {
-            "task_uid": merged["task_uid"],
-            "title": merged["title"],
-            "deps_json": list(merged["deps"]),
-            "design_section": merged["design_section"],
-            "test_cases_json": list(merged["test_cases"]),
-            "assignee_json": dict(merged["assignee"]),
-            "wave": merged["wave"],
-            "status": merged["status"],
-            "node_key": merged["node_key"],
-        }
-    )
-    return data
-
-
 def task_rows(run_id: str) -> list[dict]:
-    """任务行，**文档优先**：值取 ``task.md``，文档留空的列才回落库行。
-
-    读入口的事实源是文档（W4 第 3 步），只有库行的读点会拿「文档已改、库还没跟上」
-    的旧值做决策。库行只用来补执行态（``node_key`` 等）与文档还没收编的行。
-    """
     with session_scope() as s:
         rows = s.query(Task).filter(Task.run_id == run_id).order_by(Task.id).all()
-        by_uid = {str(row.task_uid): row for row in rows}
-        merged = doc_task_rows(run_id, rows)
-        return [
-            _doc_columns(by_uid.get(str(item["task_uid"])), item, run_id) for item in merged
-        ]
+        return [_columns(row) for row in rows]
 
 
 def task_row(run_id: str, task_uid: str) -> dict | None:
-    """单个任务行，同样是文档优先；文档和库都没有这一行才返回 ``None``。"""
     with session_scope() as s:
-        row = (
-            s.query(Task)
-            .filter(Task.run_id == run_id, Task.task_uid == task_uid)
-            .first()
-        )
-        for item in doc_task_rows(run_id, [row] if row is not None else []):
-            if str(item["task_uid"]) == str(task_uid):
-                return _doc_columns(row, item, run_id)
+        row = s.query(Task).filter(Task.run_id == run_id, Task.task_uid == task_uid).first()
         return _columns(row) if row is not None else None
 
 
@@ -293,8 +246,9 @@ def plan_node(plan_id: str, node_uid: str) -> dict | None:
 def save_evidence(run_id: str, name: str, payload: Any) -> str:
     """写一份证据文件，返回相对运行目录的路径。"""
     target = evidence_dir(run_id) / f"{_slug(name)}.json"
-    writer.put_text(target, json.dumps(payload, ensure_ascii=False, indent=2, default=str),
-                    run_id=run_id, kind="evidence", writer="support")
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+    )
     return target.relative_to(run_dir(run_id)).as_posix()
 
 
@@ -370,8 +324,9 @@ def save_checkpoint(run_id: str, label: str, snapshot: dict[str, Any],
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     suffix = f"-{_slug(node_key)}" if node_key else ""
     name = f"{stamp}-{_slug(label)}{suffix}.json"
-    writer.put_text(folder / name, json.dumps(snapshot, ensure_ascii=False, indent=2, default=str),
-                    run_id=run_id, kind="checkpoint", writer="support")
+    (folder / name).write_text(
+        json.dumps(snapshot, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+    )
     index_path = folder / "index.json"
     index: list[dict] = []
     if index_path.exists():
@@ -388,7 +343,7 @@ def save_checkpoint(run_id: str, label: str, snapshot: dict[str, Any],
             "fingerprint": snapshot.get("fingerprint"),
         }
     )
-    writer.put_json(index_path, index, run_id=run_id, kind="checkpoint_index", writer="support")
+    index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
     return f"evidence/checkpoints/{name}"
 
 
@@ -421,7 +376,7 @@ def _write_back(run_id: str, items: list[tuple[str, str]]) -> None:
     """事务提交后把状态补进 ``task.md``：读入口以文档为准，落后就是决策读假值。"""
     if not items:
         return
-    from app.engine.nodes.common import _write_status_back
+    from app.engine.runners.common import _write_status_back
 
     for task_uid, status in items:
         _write_status_back(run_id, task_uid, status)

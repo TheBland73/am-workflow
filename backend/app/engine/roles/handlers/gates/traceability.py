@@ -278,24 +278,6 @@ def _cases(value: Any) -> list[Any]:
     return []
 
 
-_FALSE_WORDS = frozenset({"", "0", "false", "no", "off", "none", "null"})
-
-
-def _as_bool(value: Any, default: bool = True) -> bool:
-    """配置布尔化：``rc.cfg`` 不做类型转换，字符串 "false" 用 bool() 会变成 True。
-
-    与 ``roles/handlers/control/values.py:25 _truthy`` 保持同一套假值，
-    只是这里需要显式默认值（配置缺省时按调用点语义决定）。
-    """
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value != 0
-    return str(value).strip().lower() not in _FALSE_WORDS
-
-
 async def traceability_check_handler(rc: RoleContext) -> RoleResult:
     """可追溯校验（criteria=trace，出口侧）：需求 ↔ 设计 ↔ 任务 ↔ 测试是否闭合。
 
@@ -322,7 +304,7 @@ async def traceability_check_handler(rc: RoleContext) -> RoleResult:
 
     task_text, _task_error = _read_artifact(rc.run_id, "task")
     rows = rc.tasks or support.task_rows(rc.run_id)
-    strict = _as_bool(rc.cfg("strict", True))
+    strict = bool(rc.cfg("strict", True))
 
     req_ids = _trace_ids(requirement, ("R",)).get("R", [])
     design_ids = set(_trace_ids(design, ("R",)).get("R", []))

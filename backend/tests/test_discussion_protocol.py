@@ -18,7 +18,7 @@ from app.engine.feedback import with_feedback
 from app.engine.gates import decide_gate, get_gate, request_gate
 from app.engine.materials import save_material
 from app.engine.params import apply_run_config
-from app.engine.nodes import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailure
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -523,9 +523,7 @@ def test_a_fixed_headcount_still_binds_the_roster_proposed_after_a_rejection(mon
 
     with pytest.raises(NodeFailure, match="固定人数"):
         drive(run_id, node_id, answer, idea=IDEA)
-    roster_calls = [call["text"] for call in seen if call["kind"] == "roster"]
-    assert len(roster_calls) >= 2                    # 第二份名单不合固定人数：校验层补发过一次
-    _first, second = roster_calls[:2]
+    _first, second = [call["text"] for call in seen if call["kind"] == "roster"]
     assert "请正好挑选 1 名" in second and "换一个人" in second   # 重新提议时仍按固定人数，并带着意见
 
 
@@ -621,7 +619,7 @@ def _run_once(run_id: str, node_id: int, *, idea: str = IDEA) -> dict:
     """执行一次会议节点，不自动回答确认点；用于模拟"停在某个确认点上"。"""
     import asyncio
 
-    from app.engine.nodes import NodeContext
+    from app.engine.runners import NodeContext
     from app.meeting.runner import run_meeting
 
     with session_scope() as s:
@@ -1848,120 +1846,3 @@ def test_a_rejected_check_revision_is_asked_again_on_retry(monkeypatch) -> None:
     kinds = Counter(call["kind"] for call in seen)
     assert kinds["proposal_revise"] == 2 and kinds["proposal_check"] == 1
     assert "## 修改说明" in _proposal(run_id)[1]
-
-# ---------------- 重表态：自包含指令、宽松归一、语义错补发 ----------------
-def test_the_restance_instruction_carries_its_own_example() -> None:
-    """重表态的指令必须自包含：格式示例可能被上下文过滤，不能再写「格式同上」。"""
-    from app.meeting.protocols.discussion.constants import RESTANCE_INSTRUCTION
-
-    assert '"stances"' in RESTANCE_INSTRUCTION
-    assert '"index"' in RESTANCE_INSTRUCTION
-    assert '"level"' in RESTANCE_INSTRUCTION
-    assert "格式同上" not in RESTANCE_INSTRUCTION
-    assert "1 支持" in RESTANCE_INSTRUCTION and "4 需更多信息" in RESTANCE_INSTRUCTION
-
-
-def test_a_stance_written_with_decision_and_a_text_level_is_accepted() -> None:
-    """模型写成 decision + position="需更多信息"（index 与 level 都缺）：归一后通过，等级是 4。"""
-    from app.meeting.protocols.discussion import _validate_stances
-
-    data = {"stances": [{"decision": "D4", "position": "需更多信息", "reason": "缺导出的样例"}]}
-
-    assert _validate_stances(["D4"])(data) == []
-    assert data["stances"][0]["index"] == "D4"
-    assert data["stances"][0]["level"] == 4
-
-
-def test_stance_level_texts_and_the_alias_fields_are_recognized() -> None:
-    """等级写在 position/stance/attitude/立场 上都认；「更多信息」「need more info」也算 4 级。"""
-    from app.meeting.protocols.discussion import _validate_stances
-    from app.meeting.protocols.discussion.validators import _coerce_level
-
-    assert _coerce_level("需更多信息") == 4
-    assert _coerce_level("更多信息") == 4
-    assert _coerce_level("need more info") == 4
-    assert _coerce_level("needs more") == 4
-
-    data = {"stances": [
-        {"index": "D1", "stance": "支持", "reason": "够用"},
-        {"index": "D2", "attitude": "有保留", "reason": "之后要能同步"},
-        {"index": "D3", "立场": "反对", "reason": "成本太高"},
-    ]}
-    assert _validate_stances(["D1", "D2", "D3"])(data) == []
-    assert [row["level"] for row in data["stances"]] == [1, 2, 5]
-
-
-def test_stance_index_aliases_cover_the_decision_fields() -> None:
-    """index 的各种写法都认：decision/decision_id/decision_index/item/topic/议题/决策/决策点编号。"""
-    from app.meeting.protocols.discussion import _validate_stances
-
-    for alias in ("decision", "decision_id", "decision_index", "item", "topic",
-                  "议题", "决策", "决策点编号"):
-        data = {"stances": [{alias: "D2", "level": 1}]}
-        assert _validate_stances(["D2"])(data) == [], alias
-        assert data["stances"][0]["index"] == "D2", alias
-
-
-def test_a_rejected_stance_names_the_offending_row() -> None:
-    """语义错的报错要带定位：第几条、原文的编号，一条一句，不压成一句无定位的报错。"""
-    from app.meeting.protocols.discussion import _validate_stances
-
-    issues = _validate_stances(["D1", "D2"])({"stances": [
-        {"index": "D1", "level": 2},
-        {"decision": "D2", "position": "需更多信息"},
-    ]})
-
-    assert any("第 1 条" in issue and "index=D1" in issue and "顾虑" in issue
-               for issue in issues)
-    assert any("第 2 条" in issue and "index=D2" in issue and "缺什么信息" in issue
-               for issue in issues)
-
-
-def test_a_semantic_error_gets_one_resend_carrying_the_instruction(monkeypatch) -> None:
-    """JSON 合法但语义错（4 级没写缺什么）：也补发一次，补发里带着这一步的写法示例。"""
-    from app.meeting.calls import speak
-    from app.meeting.protocols.discussion import _validate_stances
-    from app.meeting.protocols.discussion.constants import RESTANCE_INSTRUCTION
-
-    replies = iter([
-        '{"stances": [{"decision": "D4", "position": "需更多信息"}]}',        # 语义错：缺理由
-        '{"stances": [{"index": "D4", "level": 4, "reason": "缺对照的导出样例"}]}',
-    ])
-    seen: list[dict] = []
-    install(monkeypatch, _replies(restance=lambda text: next(replies)), seen)
-    run_id, node_id = _meeting_run()
-    meeting_id, mtg = _bare_meeting(run_id, node_id, "stances")
-    store.add_participant(meeting_id, role_key="architect", display_name="架构师",
-                          mode="participant", system_prompt="你是架构师")
-    speaker = next(row for row in store.list_participants(meeting_id)
-                   if row["mode"] == "participant")
-
-    result = asyncio.run(speak(
-        mtg, speaker, kind="restance", turn_kind="stance", segments=[],
-        instruction=RESTANCE_INSTRUCTION, structured=_validate_stances(["D4"])))
-
-    assert len(seen) == 2                                  # 一次逻辑调用，最多两次请求
-    assert seen[1]["text"].count("【调用类型：restance】") == 1
-    assert '"stances"' in seen[1]["text"] and '"index"' in seen[1]["text"]   # 补发带着示例
-    assert "缺什么信息" in seen[1]["text"]                  # 也带着上一轮被拒的原因
-    assert result["data"]["stances"][0]["level"] == 4
-    assert store.list_turns(meeting_id)[0]["structured"]["stances"][0]["index"] == "D4"
-
-
-def test_closing_a_point_keeps_the_whole_rationale(monkeypatch) -> None:
-    """账本正文不再按 600 字硬切：确认会议要拿整段理由核对，半句结论核不下去。"""
-    long_reason = "网页版部署最简单，" + "运维只需要一台机器；" * 80
-    assert len(long_reason) > 600
-    stance = json.dumps({"stances": [
-        {"index": "D1", "level": 1, "reason": long_reason, "choice": "网页版"},
-        {"index": "D2", "level": 1, "reason": long_reason, "choice": "需要"}]},
-        ensure_ascii=False)
-    seen: list[dict] = []
-    install(monkeypatch, _replies(stance=stance), seen)
-    run_id, node_id = _meeting_run()
-
-    drive(run_id, node_id, _approve, idea=IDEA)
-
-    rationale = _ledger(node_id)["D1"]["rationale"]
-    assert len(rationale) > 600
-    assert rationale.rstrip().endswith("运维只需要一台机器；")

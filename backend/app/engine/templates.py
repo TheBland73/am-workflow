@@ -8,14 +8,9 @@ from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Node, Workflow
 from app.engine.graph import compute_waves
-from app.engine.node_types import kinds
 from app.engine.roles.seed import ROLES
 
-WORKFLOW_FILES = {
-    "sdlc_v1": "sdlc_workflow.json",
-    "sdlc_v1_release": "sdlc_workflow_release.json",
-    "group_meeting": "group_meeting.json",
-}
+WORKFLOW_FILES = {"sdlc_v1": "sdlc_workflow.json", "group_meeting": "group_meeting.json"}
 
 # 参与「内置指纹」的字段：用户可通过 PATCH /agent-templates/{id} 编辑，
 # 变化即视为自定义。default_model_id 是本机模型绑定、created_at 是行元数据，
@@ -67,75 +62,8 @@ def legacy_template_fingerprint(row: AgentTemplate) -> str:
     return builtin_fingerprint(fields)
 
 
-#: 角色四席：参与讨论 / 参与评审 / 可任核对 / 可任质量。
-#: 既是 ``meta.seats`` 的键，也是 ``meta.meeting_roles`` 里由角色编辑页掌管的四个取值。
-SEAT_KEYS: tuple[str, ...] = ("discussion", "review", "checker", "quality")
-
-
-def meeting_roles_from_seats(seats: object, fallback: object = None) -> list[str]:
-    """四席勾选 → ``meta.meeting_roles``（派生规则的唯一真源）。
-
-    - ``seats`` 是字典：按 :data:`SEAT_KEYS` 顺序收起勾上的席位；四个都没勾就是 ``[]``
-      —— 空数组表示「哪类会都不适合」，与字段缺失（不受限）是两回事；
-    - ``seats`` 不是字典（升级前的旧角色、或字段被写坏）：原样返回 ``fallback`` 的副本，
-      不替用户新增任何限制。这就是「没有 seats 的角色行为完全不变」的落点。
-    """
-    if not isinstance(seats, dict):
-        return list(fallback) if isinstance(fallback, list) else []
-    return [seat for seat in SEAT_KEYS if seats.get(seat) is True]
-
-
-def seats_from_meeting_roles(meta: object) -> dict[str, bool]:
-    """``meta.meeting_roles`` → 四席勾选，供旧数据在界面上显示勾选状态。
-
-    只有这四个取值算席位，``chair`` / ``proxy`` / ``author`` 这类历史标记直接忽略。
-    没有 ``meeting_roles``（不受限）与空数组（哪类会都不适合）都得到四个 ``False``：
-    界面只表达「勾了哪几席」，是否受限仍由 ``meeting_roles`` 自己表达。
-    """
-    roles = meta.get("meeting_roles") if isinstance(meta, dict) else None
-    if not isinstance(roles, list):
-        return {seat: False for seat in SEAT_KEYS}
-    return {seat: seat in roles for seat in SEAT_KEYS}
-
-
-def seats_of(meta: object) -> dict[str, bool]:
-    """读口：永远给出四个布尔。有 ``seats`` 就用它（缺键按未勾选），没有就反向推导。"""
-    data = meta if isinstance(meta, dict) else {}
-    seats = data.get("seats")
-    if isinstance(seats, dict):
-        return {seat: seats.get(seat) is True for seat in SEAT_KEYS}
-    return seats_from_meeting_roles(data)
-
-
-def sync_meeting_roles(meta: dict) -> dict:
-    """把 ``meta.seats`` 派生进 ``meta.meeting_roles``，返回新字典（不改入参）。
-
-    - 没有 ``seats``（升级前的旧数据）：原样复制，一个字段都不动；
-    - 有 ``seats``：四个席位一律以 ``seats`` 为准，``chair`` / ``proxy`` 这类非席位
-      标记原样保留 —— 编辑一次角色不该把它们抹掉。
-
-    种子与 PATCH 两条写入路径都过这里，于是读的人（校验、协议、前端）都不用再分支。
-    """
-    result = dict(meta)
-    seats = result.get("seats")
-    if not isinstance(seats, dict):
-        return result
-    derived = meeting_roles_from_seats(seats)
-    legacy = result.get("meeting_roles")
-    extras = [
-        item for item in legacy
-        if item not in SEAT_KEYS and item not in derived
-    ] if isinstance(legacy, list) else []
-    result["meeting_roles"] = derived + extras
-    return result
-
-
 def role_fields(role: dict) -> dict:
-    """内置角色定义 → 落库字段；默认值与建新行时的取值保持一致。
-
-    种子里 ``seats`` 与 ``meeting_roles`` 都手写了一份，这里再同步一次：两边一旦写岔，
-    以 ``seats`` 为准落库，内置指纹也按派生后的 meta 算，不会因为种子手误漂移。
-    """
+    """内置角色定义 → 落库字段；默认值与建新行时的取值保持一致。"""
     return {
         "name": role["name"],
         "system_prompt": role["system_prompt"],
@@ -143,7 +71,7 @@ def role_fields(role: dict) -> dict:
         "memory_scope": role.get("memory_scope", "agent"),
         "max_steps": int(role.get("max_steps") or 3),
         "stop_condition": list(role.get("stop_condition") or []),
-        "meta_json": sync_meeting_roles(dict(role.get("meta") or {})),
+        "meta_json": dict(role.get("meta") or {}),
     }
 
 
@@ -324,19 +252,15 @@ def instantiate_nodes(run_id: str, definition: dict) -> int:
     waves = compute_waves(deps_map)
     with session_scope() as s:
         for index, item in enumerate(nodes_def):
-            # 类型只有一处来源：定义写类型键，kind 由 kinds 投影（P1-4）。
-            # 旧定义只写了旧 type 时才按兼容表反推键，补回 config 供执行侧解析。
-            key = str(item.get("type_key") or "").strip()
-            kind = kinds.kind_for(key, fallback=str(item.get("type") or ""))
+            # 节点对「类型」的引用落在 config 里：执行侧优先读 config.type_key，
+            # 旧模板没写就回落到 LEGACY 兼容表 —— 迁移期两种写法都能跑。
             config = dict(item.get("config") or {})
-            if not key:
-                key = kinds.key_for(kind)
-            if key:
-                config.setdefault("type_key", key)
+            if item.get("type_key"):
+                config.setdefault("type_key", item["type_key"])
             s.add(Node(
                 run_id=run_id,
                 node_key=item["key"],
-                type=kind,
+                type=item["type"],
                 name=item.get("name", item["key"]),
                 phase=item.get("phase", ""),
                 status="pending",

@@ -18,8 +18,8 @@ from app.api import (
     agent_templates,
     analytics,
     artifacts,
-    changelog,
     gates,
+    group_meetings,
     meetings,
     memories,
     model_entries,
@@ -29,7 +29,6 @@ from app.api import (
     providers,
     roles,
     runs,
-    streams,
     tasks,
     team,
     workflows,
@@ -37,9 +36,8 @@ from app.api import (
 from app.api import storage as storage_api
 from app.config import settings
 from app.db.base import init_db
-from app.engine.kernel_entry import install as install_kernel
 from app.engine.node_types import seed_builtin_types
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 from app.engine.templates import seed_defaults
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -56,8 +54,6 @@ async def lifespan(app: FastAPI):
         "节点类型：新增 %d / 升级 %d / 保留 %d",
         planted["created"], planted["updated"], planted["kept"],
     )
-    # 启动就把唯一内核装好：缺依赖在启动期炸，而不是第一个节点跑起来才发现。
-    log.info("执行内核：%s", install_kernel())
     await orchestrator.recover()
     log.info("AM-Workflow 已就绪：data=%s runs=%s", settings.data_dir, settings.runs_dir)
     yield
@@ -86,8 +82,8 @@ async def cache_headers(request, call_next):
 
 API_PREFIX = "/api"
 for module in (providers, model_entries, agent_templates, runs, artifacts, gates,
-               tasks, nodes, memories, plans, meetings, node_types, changelog,
-               workflows, roles, team, analytics, storage_api, streams):
+               group_meetings, tasks, nodes, memories, plans, meetings, node_types,
+               workflows, roles, team, analytics, storage_api):
     app.include_router(module.router, prefix=API_PREFIX)
 
 
@@ -135,4 +131,3 @@ else:
             "api": "/api",
             "docs": "/docs",
         }
-

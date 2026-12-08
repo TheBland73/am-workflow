@@ -29,10 +29,10 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 
 | 原则 | 含义 | 代码位置 |
 | --- | --- | --- |
-| **引擎拥有控制流** | 调度、并发、超时、重试、门禁、恢复都由代码决定，模型不参与流程决策 | [`engine/flow.py`](backend/app/engine/flow.py) |
+| **引擎拥有控制流** | 调度、并发、超时、重试、门禁、恢复都由代码决定，模型不参与流程决策 | [`engine/orchestrator.py`](backend/app/engine/orchestrator.py) |
 | **模型只是节点** | 角色 = 提示词 + 工具集 + 步数上限；换模型不改流程 | [`engine/roles/seed.py`](backend/app/engine/roles/seed.py) · [`models/pool.py`](backend/app/llm/pool.py) |
 | **人工审批是一等公民** | 门挂起不占协程、进程重启后门原样保留、驳回必须带目标节点与反馈 | [`engine/gates.py`](backend/app/engine/gates.py) |
-| **完成由证据判定** | 工件结构校验、命令退出码、评审结论；模型调用 `finish` 只是「声明」，不是「完成」 | [`engine/validate.py`](backend/app/engine/validate.py) · [`engine/nodes.py`](backend/app/engine/nodes.py) |
+| **完成由证据判定** | 工件结构校验、命令退出码、评审结论；模型调用 `finish` 只是「声明」，不是「完成」 | [`engine/validate.py`](backend/app/engine/validate.py) · [`engine/runners.py`](backend/app/engine/runners.py) |
 
 ### 十秒了解
 
@@ -54,7 +54,7 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 | 固定 SDLC 模板 | 稳定 | 8 阶段 / 18 节点 / 5 道人工门 / 8 类工件 |
 | 人工门 | 稳定 | 通过 · 驳回（反馈 + 目标节点 + 级联重置）· 编辑后通过 |
 | 工件链 | 稳定 | YAML front-matter、版本递增、active/superseded/approved 状态机 |
-| 事件流 | 稳定 | 单一入口 `GET /streams/{subject}/{id}`（subject = run / plan）；`Last-Event-ID` / `since` 补发 + 15s 心跳帧 + 终态主动关闭 |
+| 事件流 | 稳定 | SSE + `Last-Event-ID` 补发 + 15s 心跳帧 + 终态主动关闭 |
 | 前端控制台 | 稳定 | 运行列表 / 运行详情（含会议页签）/ 编排工作台（含团队配置面板） / 数据统计 / 节点类型 / 供应商 / 角色模板（Vite + React 18） |
 | 会议（run 内节点） | 可用 | discussion / review / confirm 三协议 + 议点账本 + 人工插话 + 确认点 delegate + 会议纪要 |
 | 编排工作台 | 可用 | 生成（实时字数不截断）→ 校验 → 编辑 → 画布拖拽 / 节点卡展开任务 → 提交运行，支持快照回滚与 30 步撤销 |
@@ -128,7 +128,7 @@ AM-Workflow 是一个**网页端多智能体软件研发工作流平台**。它�
 
 ### 8. 可观测性
 
-- SSE 事件流：先落盘再广播（run 写 `events(run_id, seq)`、plan 写 `streams/plan-<id>.jsonl`），两侧共用 `engine/stream.py` 的一个信封与一个入口；`node_token` 只走内存，落库的是摘要块 `node_token_summary`。
+- SSE 事件流：状态迁移先写事件（`events(run_id, seq)` 唯一），再广播；`node_token` 只走内存，不落库。
 - `GET /runs/{id}/metrics`：wall time、节点状态计数、attempt 次数 / 重试 / 忙碌时长 / P95、token 用量与估算成本、人工门等待、逐节点明细、评审指标。
 - 运行详情页的 STATE 面板直接展示重试、P95 与门等待，用于定位慢节点与卡点。
 - **数据统计页（`/analytics`）**：按 7 / 30 / 90 天窗口聚合运行量、成功率、耗时、Token 与费用；六个接口共用同一个 `days`，卡片、趋势、分布、列表口径一致。成功率只算 `finished`，失败不计入平均耗时；费用只按「模型单价 × 实际 token」累计，没配单价就显示「暂无」而不是 0 元。
@@ -214,8 +214,8 @@ flowchart LR
 | 层 | 职责 | 关键文件 |
 | --- | --- | --- |
 | 接入层 | REST + SSE + 前端静态托管 + SPA 深链接回退 | [`app/main.py`](backend/app/main.py) · [`app/api/`](backend/app/api) |
-| 编排层 | 调度循环、并发闸门、重试与超时、门禁、恢复、指标 | [`engine/flow.py`](backend/app/engine/flow.py) · [`engine/gates.py`](backend/app/engine/gates.py) |
-| 执行层 | 节点类型分发、上下文装配、工具执行、工件读写、评审 | [`engine/nodes.py`](backend/app/engine/nodes.py) · [`engine/context.py`](backend/app/engine/context.py) · [`tools/registry.py`](backend/app/toolkit/registry.py) |
+| 编排层 | 调度循环、并发闸门、重试与超时、门禁、恢复、指标 | [`engine/orchestrator.py`](backend/app/engine/orchestrator.py) · [`engine/gates.py`](backend/app/engine/gates.py) |
+| 执行层 | 节点类型分发、上下文装配、工具执行、工件读写、评审 | [`engine/runners.py`](backend/app/engine/runners.py) · [`engine/context.py`](backend/app/engine/context.py) · [`tools/registry.py`](backend/app/toolkit/registry.py) |
 | 模型层 | 协议适配、并发限流、模型发现与连通性测试、密钥解密 | [`models/pool.py`](backend/app/llm/pool.py) · [`models/providers/`](backend/app/llm/providers) |
 | 持久层 | 29 张表（运行 / 节点 / attempt / 事件 / 工件 / 门 / 任务 / 计划 / 快照 / 记忆 / 会议 5 张 / 会话 2 张 / 供应商 / 模型 / 角色 / 消息 / 工作流） | [`db/models.py`](backend/app/db/models.py) · [`db/base.py`](backend/app/db/base.py) |
 | 会议层 | Run DAG 内的节点执行器：三种协议、议点账本、确认点、人工插话、会话压缩 | [`meeting/runner.py`](backend/app/meeting/runner.py) · [`meeting/protocols/`](backend/app/meeting/protocols) · [`conversation/compact.py`](backend/app/conversation/compact.py) |
@@ -500,12 +500,12 @@ set AM_PORT=8375 && AM-Workflow.bat
 | 模型 | `GET/POST /models` · `PATCH/DELETE /models/{id}` |
 | 角色模板 | `GET /agent-templates` · `PATCH /agent-templates/{id}` |
 | 运行 | `POST/GET /runs` · `GET /runs/{id}` · `POST /runs/{id}/stop` · `GET /runs/{id}/metrics` · `GET /runs/{id}/review` · `POST /runs/{id}/review/rework` |
-| 事件 | `GET /streams/{subject}/{id}`（SSE，subject = `run` / `plan`）· `GET /streams/{subject}/{id}/history` · `GET /events/{id}` |
+| 事件 | `GET /runs/{id}/events`（SSE）· `GET /runs/{id}/events/history` · `GET /events/{id}` |
 | 工件 | `GET /runs/{id}/artifacts` · `GET/PATCH /runs/{id}/artifacts/{kind}` |
 | 人工门 | `GET /gates` · `GET /gates/{id}` · `POST /gates/{id}/approve` · `POST /gates/{id}/reject` |
 | 任务 / 节点 | `GET/POST /runs/{id}/tasks` · `PATCH/DELETE /runs/{id}/tasks/{uid}` · `GET /nodes/{id}` · `POST /nodes/{id}/retry` · `POST /nodes/{id}/reset` · `POST /nodes/{id}/skip` · `POST /nodes/{id}/feedback` |
 | 记忆 | `GET /memories` · `PATCH /memories/{id}` |
-| 编排 | `POST/GET /plans` · `GET /plans/{id}` · `GET /plans/{id}/phases` · `GET /plans/{id}/activity` · `POST /plans/{id}/generate` · `POST /plans/{id}/validate` · `POST /plans/{id}/commit` · `POST /plans/{id}/cancel` · `POST /plans/{id}/archive` · `PATCH /plans/{id}/layout` · `POST/DELETE /plans/{id}/deps` · `GET/POST /plans/{id}/edges` · `DELETE /plans/{id}/edges?from=&to=&kind=` · `POST /plans/{id}/compile` · `GET /plans/{id}/snapshots` · `POST /plans/{id}/restore/{version}` · `POST /plans/{id}/tasks` · `PATCH/DELETE /plans/{id}/tasks/{uid}` |
+| 编排 | `POST/GET /plans` · `GET /plans/{id}` · `GET /plans/{id}/phases` · `GET /plans/{id}/activity` · `POST /plans/{id}/generate` · `GET /plans/{id}/events`（SSE）· `POST /plans/{id}/validate` · `POST /plans/{id}/commit` · `POST /plans/{id}/cancel` · `POST /plans/{id}/archive` · `PATCH /plans/{id}/layout` · `POST/DELETE /plans/{id}/deps` · `GET/POST /plans/{id}/edges` · `DELETE /plans/{id}/edges?from=&to=&kind=` · `POST /plans/{id}/compile` · `GET /plans/{id}/snapshots` · `POST /plans/{id}/restore/{version}` · `POST /plans/{id}/tasks` · `PATCH/DELETE /plans/{id}/tasks/{uid}` |
 | 团队配置 | `GET /team/plan/{plan_id}`（按计划取/建） · `GET/POST /team/configs` · `GET/PATCH/DELETE /team/configs/{id}` · `GET /team/candidates` · `POST /team/configs/{id}/instantiate` · `PUT /team/configs/{id}/assignments` · `PUT /team/configs/{id}/family-defaults` · `POST /team/configs/{id}/copy-from` · `DELETE /team/configs/{id}/assignments/{aid}` · `GET /team/configs/{id}/heterogeneity` · `GET /team/summaries` · `POST /team/configs/{id}/apply` |
 | 会议 | `GET /runs/{id}/meetings` · `GET /runs/{id}/meetings/{mid}` · `GET /runs/{id}/meetings/{mid}/turns?since_seq=&limit=` · `PUT /runs/{id}/meetings/{mid}/participants` · `PATCH /runs/{id}/meetings/{mid}/decision-points/{pid}` · `PATCH /runs/{id}/meetings/{mid}/issues/{iid}` · `GET /runs/{id}/meetings/{mid}/minutes` · `POST /runs/{id}/meetings/{mid}/intervene` · `POST /gates/{id}/delegate` |
 | 数据统计 | `GET /analytics/overview?days=7\|30\|90` · `GET /analytics/trends` · `GET /analytics/status-distribution` · `GET /analytics/usage` · `GET /analytics/recent-runs?days=&limit=&status=` · `GET /analytics/failed-runs?days=&limit=` |
@@ -513,7 +513,7 @@ set AM_PORT=8375 && AM-Workflow.bat
 | 角色 | `GET /roles` · `GET /roles/{role_key}` · `GET/PATCH /runs/{run_id}/roles/{node_key}` · `GET /plans/{plan_id}/roles/{node_uid}` |
 | 工作流 | `GET /workflows` · `GET/PUT /workflows/{template_key}` · `POST /workflows/{template_key}/validate` |
 
-SSE 约定：一个信封 `{seq, type, node_id, ts, payload}`，run 与 plan 同形；响应带 `id: <seq>` 与 `event: <type>`，断线重连带 `Last-Event-ID`（或 `?since=`）先补发历史再订阅实时队列；`seq` 为空的实时帧（`node_token`）**不带 `id:` 行**，否则浏览器会把它当游标；服务端每 15s 发注释帧保活，终态事件后主动关闭。
+SSE 约定：响应带 `id: <seq>` 与 `event: <type>`；断线重连带 `Last-Event-ID` 先补发历史再订阅实时队列；服务端每 15s 发注释帧保活，终态事件后主动关闭。
 
 ---
 
@@ -541,9 +541,8 @@ am-workflow/
 │   │   │   ├── node_types/          节点类型注册表、执行原语分发、参数 Schema
 │   │   │   ├── roles/               角色契约、目录（55 角色）、挂载校验、运行时、处理器
 │   │   │   ├── team.py              团队配置：实例化策略、异构体检、运行期落地
-│   │   │   ├── events.py            run 主体事件落盘（seq 缓存 + 摘要块）
-│   │   │   ├── stream.py            统一事件流（信封 / 游标 / 回放 / 扇出）
-│   │   │   ├── chat.py              单步模型调用：流式、用量、落会话
+│   │   │   ├── events.py            事件总线（seq 缓存 + SSE 格式）
+│   │   │   ├── agent_loop.py        模型 ↔ 工具循环、JSON 协议降级
 │   │   │   ├── context.py           提示词装配、平台规则、输出约束
 │   │   │   └── validate.py          工件结构校验（证据判定的第一道闸）
 │   │   ├── models/                  类型、加密、预算估算、Provider 适配器与模型池

@@ -1,12 +1,12 @@
 """单一写者（W4 第 2 步）的守卫测试：文档只在提交时出生，之后只准走 patch。
 
 守七件事：
-1. ``FileDocStore`` 的落点就是 ``artifacts/task.md``——和 ``read_artifact``/``doc_read``
+1. ``FileDocStore`` 的落点就是 ``artifacts/task.md``——和 ``read_artifact``/``doc_drift``
    读的是同一个目录，``records/`` 不再使用；
 2. 乐观锁：``expected_hash`` 不匹配抛 ``DocConflictError``，文件字节一个都不变；
 3. 文档写失败不让接口 500、也不改库状态（提交照常成功）；
 4. DocStore 写出来的正文能被 ``read_artifact(run_id, "task")`` 读到（索引行补上了）；
-5. 单向派生：写出来的文档逐字节等于 PlanTask 的一次渲染（不靠比对维持一致）；
+5. 往返：写出来的文档与 PlanTask 比对 0 漂移，不报"没有解析到任务行"；
 6. 幂等：第二次渲染不覆盖、不产生重复任务行；
 7. 渲染清洗：标题里的保留字符不会把元信息解析歪。
 """
@@ -22,6 +22,7 @@ from app.artifacts.store import read_artifact
 from app.db.base import session_scope
 from app.db.models import PlanTask, Task
 from app.engine import plan_commit
+from app.engine.doc_drift import compare_run
 from app.engine.doc_render import render_task_doc
 from app.engine.doc_store import parse_tasks
 from app.engine.doc_store_file import DocConflictError, DocStoreError, FileDocStore
@@ -124,10 +125,7 @@ def _plan_rows(plan_id: str) -> list[dict]:
             {
                 "task_uid": row.task_uid,
                 "title": row.title,
-                "deps": list(row.deps_json or []),
-                "design_section": row.design_section,
-                "acceptance": list(row.acceptance_json or []),
-                "role_key": row.role_key,
+                "acceptance_json": row.acceptance_json,
                 "node_uid": row.node_uid,
                 "order_index": row.order_index,
             }
@@ -215,8 +213,8 @@ def test_committed_doc_is_readable_via_read_artifact(monkeypatch) -> None:
         assert [item["task_uid"] for item in parsed] == [f"T{index + 1}" for index in range(TASK_COUNT)]
 
 
-def test_committed_doc_is_exactly_one_render_of_plan_rows(monkeypatch) -> None:
-    """⑤ 单向派生：文档就是 PlanTask 的一次渲染，不靠比对维持两边一致。"""
+def test_committed_doc_round_trips_against_plan_rows(monkeypatch) -> None:
+    """⑤ 往返：文档 ↔ PlanTask 0 漂移，不再出现"没有解析到任务行"。"""
     from app.api import plans as plans_api
 
     monkeypatch.setattr(plans_api.orchestrator, "start", lambda run_id: None)
@@ -225,15 +223,22 @@ def test_committed_doc_is_exactly_one_render_of_plan_rows(monkeypatch) -> None:
         run_id = _commit(client, plan_id)["run_id"]
 
         doc_text = read_artifact(run_id, "task") or ""
-        plan_rows = _plan_rows(plan_id)
+        report = compare_run(run_id, doc_text, plan_tasks=_plan_rows(plan_id), plan_id=plan_id)
 
-    assert doc_text == render_task_doc(plan_rows)
-
-    parsed = parse_tasks(doc_text)
-    assert [item["task_uid"] for item in parsed] == [f"T{index + 1}" for index in range(TASK_COUNT)]
-    assert [item["title"] for item in parsed] == TASK_TITLES
-    assert [item["deps"] for item in parsed] == [row["deps"] for row in plan_rows]
-    assert [item["design_section"] for item in parsed] == [row["design_section"] for row in plan_rows]
+        assert report.counts["doc"] == TASK_COUNT
+        assert report.counts["plan"] == TASK_COUNT
+        assert report.doc_only_ids == []
+        assert report.db_only_ids == []
+        assert report.categories() == {
+            "id_doc_only": 0,
+            "id_db_only": 0,
+            "renamed": 0,
+            "acceptance": 0,
+            "order": 0,
+            "node_binding": 0,
+            "duplicates": 0,
+        }
+        assert not any("没有解析到任务行" in note for note in report.notes)
 
 
 def test_second_materialize_keeps_doc_and_task_rows(monkeypatch) -> None:

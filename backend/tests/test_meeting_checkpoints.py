@@ -11,8 +11,8 @@ from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, Run, Workflow
 from app.engine.feedback import with_feedback
 from app.engine.gates import GateError, decide_gate, get_gate, request_gate
-from app.engine.flow import orchestrator
-from app.engine.nodes import NodeContext
+from app.engine.orchestrator import orchestrator
+from app.engine.runners import NodeContext
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -249,7 +249,7 @@ def test_auto_retry_feedback_has_its_own_kind(monkeypatch) -> None:
     async def no_emit(*args, **kwargs) -> None:
         return None
 
-    monkeypatch.setattr("app.engine.flow.emit", no_emit)
+    monkeypatch.setattr("app.engine.orchestrator.emit", no_emit)
     node = {"id": 1, "node_key": "discuss", "type": "MEETING", "name": "讨论会议",
             "phase": "", "config": {"feedback_kind": "reject", "feedback_seq": 3},
             "assignee": {}, "max_attempts": 3}
@@ -271,7 +271,7 @@ def test_escalation_clears_stale_feedback_kind(monkeypatch) -> None:
     async def no_emit(*args, **kwargs) -> None:
         return None
 
-    monkeypatch.setattr("app.engine.flow.emit", no_emit)
+    monkeypatch.setattr("app.engine.orchestrator.emit", no_emit)
     _, nodes = orchestrator._load(run_id)
     node = next(n for n in nodes if n["id"] == node_id)
     asyncio.run(orchestrator._handle_failure(run_id, node, 0, 1, "连续失败", True))

@@ -16,9 +16,7 @@ import re
 
 from sqlalchemy.orm import Session
 
-from app.db.models import Plan, PlanNode, PlanTask
-from app.graph import document as graph_doc
-from app.graph.document import GraphDocError
+from app.db.models import PlanNode, PlanTask
 
 # 行为节点的六种 key → 注册表里的默认类型
 NODE_TYPE_BY_KEY = {
@@ -57,26 +55,13 @@ def default_type_for(tasks: list[PlanTask]) -> str:
     return NODE_TYPE_BY_KEY.get(best, "agent.task")
 
 
-def next_node_uid(session: Session, plan: Plan | str) -> str:
-    """下一个可用编号（``N1``、``N2``…）。编号只在一份计划内唯一。"""
-    plan_row = _plan(session, plan)
-    return _next_uid(graph_doc.load_document(session, plan_row))
-
-
-def _plan(session: Session, plan: Plan | str) -> Plan:
-    """写点接受「计划对象或计划 id」：老调用方（API、用例）不必为了 id 先查一次。"""
-    if isinstance(plan, Plan):
-        return plan
-    row = session.get(Plan, str(plan))
-    if row is None:
-        raise GraphDocError(f"计划不存在：{plan}")
-    return row
-
-
-def _next_uid(document: dict) -> str:
-    used: set[int] = set()
-    for node in document["nodes"]:
-        match = re.fullmatch(r"N(\d+)", str(node.get("uid") or ""))
+def next_node_uid(session: Session, plan_id: str) -> str:
+    rows = (
+        session.query(PlanNode.node_uid).filter(PlanNode.plan_id == plan_id).all()
+    )
+    used = set()
+    for (uid,) in rows:
+        match = re.fullmatch(r"N(\d+)", uid or "")
         if match:
             used.add(int(match.group(1)))
     index = 1
@@ -85,77 +70,49 @@ def _next_uid(document: dict) -> str:
     return f"N{index}"
 
 
-def _node_row(session: Session, plan_id: str, node_uid: str) -> PlanNode:
-    row = (
-        session.query(PlanNode)
-        .filter(PlanNode.plan_id == plan_id, PlanNode.node_uid == node_uid)
-        .one_or_none()
-    )
-    if row is None:
-        raise GraphDocError(f"节点不存在：{node_uid}")
-    return row
-
-
-def _plan_nodes(session: Session, plan_id: str) -> list[PlanNode]:
-    return (
-        session.query(PlanNode)
-        .filter(PlanNode.plan_id == plan_id)
-        .order_by(PlanNode.order_index, PlanNode.id)
-        .all()
-    )
-
-
-def ensure_nodes(session: Session, plan: Plan | str) -> list[PlanNode]:
+def ensure_nodes(session: Session, plan_id: str) -> list[PlanNode]:
     """保证每份计划都有节点层；老计划按设计章节建节点并回填任务。
 
     幂等：已有节点就只补「还没有归属」的任务（按章节找同名节点，找不到就新建）。
-    新建走 ``mutate_document``——节点是图的一部分，写它必须经过唯一写入口。
     """
-    plan_row = _plan(session, plan)
-    plan_id = plan_row.id
     tasks = session.query(PlanTask).filter(PlanTask.plan_id == plan_id).all()
     if not tasks:
-        # 计划还没生成任务时，编译出来的骨架节点照样要能被读到：
-        # 画布靠 GET /nodes 渲染，返回空数组等于让人看不见整张图。
-        return _plan_nodes(session, plan_id)
+        return []
 
-    document = graph_doc.load_document(session, plan_row)
-    by_name = {str(node["name"]): node for node in document["nodes"]}
+    nodes = session.query(PlanNode).filter(PlanNode.plan_id == plan_id).all()
+    by_name = {node.name: node for node in nodes}
 
     # 按章节分组（None 归「未分组」），保持文档里的出现顺序
     groups: dict[str, list[PlanTask]] = {}
     for task in tasks:
         groups.setdefault(task.design_section or "", []).append(task)
 
-    born = False
-    order = len(document["nodes"])
+    order = len(nodes)
     for section, members in groups.items():
-        # 整章任务都已经挂在某个节点上（按类型成图时是同一个「开发」节点）：
-        # 这一章就不能再补一个同名节点，否则每读一次会多出一批没人用的空节点。
-        if all(task.node_uid for task in members):
-            continue
         name = clean_name(section, "未分组")
         node = by_name.get(name)
         if node is None:
-            node = {
-                "uid": _next_uid(document),
-                "name": name,
-                "type_key": default_type_for(members),
-                "role_key": "",
-                "description": "",
-                "order_index": order,
-            }
-            document["nodes"].append(node)
+            node = PlanNode(
+                plan_id=plan_id,
+                node_uid=next_node_uid(session, plan_id),
+                name=name,
+                type_key=default_type_for(members),
+                order_index=order,
+            )
+            session.add(node)
+            session.flush()
             by_name[name] = node
-            born = True
             order += 1
         for task in members:
             if not task.node_uid:
-                task.node_uid = str(node["uid"])
-    if born:
-        graph_doc.save_document(session, plan_row, document)
+                task.node_uid = node.node_uid
     session.flush()
-    return _plan_nodes(session, plan_id)
+    return (
+        session.query(PlanNode)
+        .filter(PlanNode.plan_id == plan_id)
+        .order_by(PlanNode.order_index, PlanNode.id)
+        .all()
+    )
 
 
 def role_of(node: PlanNode) -> str:
@@ -207,7 +164,7 @@ def list_with_tasks(session: Session, plan_id: str) -> list[dict]:
 
 def create_node(
     session: Session,
-    plan: Plan | str,
+    plan_id: str,
     *,
     name: str | None = None,
     type_key: str | None = None,
@@ -216,28 +173,21 @@ def create_node(
     x: float | None = None,
     y: float | None = None,
 ) -> PlanNode:
-    """加一个节点：改真相，物化投影，再把物化出来的那一行交回去。"""
-    plan_row = _plan(session, plan)
-    created: dict[str, str] = {}
-
-    def change(document: dict) -> None:
-        uid = _next_uid(document)
-        created["uid"] = uid
-        document["nodes"].append(
-            {
-                "uid": uid,
-                "name": clean_name(name, f"节点 {len(document['nodes']) + 1}"),
-                "type_key": type_key or "agent.task",
-                "role_key": normalize_role(role_key) or "",
-                "description": (description or "").strip(),
-                "order_index": len(document["nodes"]),
-            }
-        )
-        if x is not None and y is not None:
-            document["layout"][uid] = [float(x), float(y)]
-
-    graph_doc.mutate_document(session, plan_row, change)
-    return _node_row(session, plan_row.id, created["uid"])
+    count = session.query(PlanNode).filter(PlanNode.plan_id == plan_id).count()
+    node = PlanNode(
+        plan_id=plan_id,
+        node_uid=next_node_uid(session, plan_id),
+        name=clean_name(name, f"节点 {count + 1}"),
+        type_key=type_key or "agent.task",
+        role_key=normalize_role(role_key),
+        description=(description or "").strip(),
+        order_index=count,
+        x=x,
+        y=y,
+    )
+    session.add(node)
+    session.flush()
+    return node
 
 
 def normalize_role(value: str | None) -> str | None:
@@ -251,41 +201,24 @@ def normalize_role(value: str | None) -> str | None:
     return spec.role_key if spec is not None else None
 
 
-def update_node(
-    session: Session, plan: Plan | str, node: PlanNode | str, changes: dict
-) -> PlanNode:
-    """改节点：同样只改真相。``node`` 可以是行，也可以是 ``node_uid``。"""
-    plan_row = _plan(session, plan)
-    uid = node.node_uid if isinstance(node, PlanNode) else str(node)
-
-    def change(document: dict) -> None:
-        target = next(
-            (item for item in document["nodes"] if item["uid"] == uid), None
-        )
-        if target is None:
-            raise GraphDocError(f"节点不存在：{uid}")
-        if "name" in changes and changes["name"] is not None:
-            target["name"] = clean_name(changes["name"], target["name"])
-        if changes.get("type_key"):
-            target["type_key"] = str(changes["type_key"])
-        if "role_key" in changes:
-            # 显式传空串 = 回到「跟随类型默认」，而不是存一个空角色。
-            target["role_key"] = normalize_role(changes["role_key"]) or ""
-        if "description" in changes and changes["description"] is not None:
-            target["description"] = str(changes["description"]).strip()
-        if changes.get("order_index") is not None:
-            target["order_index"] = int(changes["order_index"])
-        if "x" in changes or "y" in changes:
-            point = list(document["layout"].get(uid) or [0.0, 0.0])
-            point[0] = changes.get("x", point[0])
-            point[1] = changes.get("y", point[1])
-            if point[0] is None or point[1] is None:
-                document["layout"].pop(uid, None)
-            else:
-                document["layout"][uid] = [float(point[0]), float(point[1])]
-
-    graph_doc.mutate_document(session, plan_row, change)
-    return _node_row(session, plan_row.id, uid)
+def update_node(session: Session, node: PlanNode, changes: dict) -> PlanNode:
+    if "name" in changes and changes["name"] is not None:
+        node.name = clean_name(changes["name"], node.name)
+    if changes.get("type_key"):
+        node.type_key = changes["type_key"]
+    if "role_key" in changes:
+        # 显式传空串 = 回到「跟随类型默认」，而不是存一个空角色。
+        node.role_key = normalize_role(changes["role_key"])
+    if "description" in changes and changes["description"] is not None:
+        node.description = str(changes["description"]).strip()
+    if changes.get("order_index") is not None:
+        node.order_index = int(changes["order_index"])
+    if "x" in changes:
+        node.x = changes["x"]
+    if "y" in changes:
+        node.y = changes["y"]
+    session.flush()
+    return node
 
 
 def node_tasks(session: Session, plan_id: str, node_uid: str) -> list[PlanTask]:

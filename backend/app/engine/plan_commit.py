@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,14 +29,11 @@ from app.db.models import (
     new_run_id,
     utcnow,
 )
-from app.engine import changelog
-from app.engine import snapshot as snapshot_engine
 from app.engine import team as team_engine
 from app.engine.doc_render import render_task_doc
 from app.engine.doc_store_file import FileDocStore
 from app.engine.graph import compute_waves
-from app.engine.node_types import kinds
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 from app.engine.planner import (
     match_section,
     normalize_node_key,
@@ -46,30 +42,6 @@ from app.engine.versioning import definition_hash
 
 #: 文档层的日志口。写不出来只在这里留痕，不往上抛。
 doc_logger = logging.getLogger("am-workflow.docstore")
-
-
-#: 设计正文里的入口路径：``todo_app/__main__.py``、``main.py``、``__main__.py`` 这类写法。
-#: 这是「最低保障」而不是推断器 —— 只做字面提取，识别技术栈、猜启动命令的事不在这里做。
-_ENTRY_PATH_RE = re.compile(r"[A-Za-z0-9_.\-/\\]{1,200}\.py")
-_ENTRY_BASENAMES = {"main.py", "__main__.py"}
-
-
-def _infer_entry_point(text: str) -> str | None:
-    """从设计正文里取第一个可运行入口路径；没有就返回 None。
-
-    ``smoke`` 不自动推断：同一份入口在 Flask / FastAPI / CLI 下的启动方式完全不同，
-    硬猜只会制造假失败，留给模板或 API 显式覆盖（verify 节点支持 entry / smoke 两个键）。
-    """
-    if not text:
-        return None
-    for match in _ENTRY_PATH_RE.finditer(text):
-        value = match.group(0).replace("\\", "/")
-        if value.rsplit("/", 1)[-1] not in _ENTRY_BASENAMES:
-            continue
-        if value.startswith("./"):
-            value = value[2:]
-        return value
-    return None
 
 
 class PlanCommitError(Exception):
@@ -316,23 +288,23 @@ def commit_plan(
                 dev_keys: list[str] = []
                 for index, row in enumerate(rows):
                     key = f"dev_{row.task_uid}"
-                    dev_type = "agent.task"
                     dev_keys.append(key)
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key=key,
-                            type=kinds.kind_for(dev_type),
+                            type="AGENT",
                             name=f"开发 {row.task_uid} {row.title}",
                             phase="execution",
                             status="pending",
                             assignee_json={"role_key": row.role_key},
                             deps_json=[f"dev_{dep}" for dep in (row.deps_json or [])],
-                            config_json=kinds.with_key({
+                            config_json={
                                 "task_uid": row.task_uid,
                                 "task_title": row.title,
                                 "design_section": row.design_section,
                                 "behaviour": node_key_of(row.task_uid),
+      "type_key": "agent.task",
                                 # 计划节点的 uid：运行期按 node_uid 精确匹配团队分配，
                                 # 而不是按角色/家族模糊蹭到别人的模型与资源。
                                 "node_uid": row.node_uid,
@@ -346,7 +318,7 @@ def commit_plan(
                                 "description": row.description,
                                 "effort": row.effort,
                                 "priority": row.priority,
-                            }, dev_type),
+                            },
                             max_attempts=3,
                             order_index=index,
                             wave=waves.get(row.task_uid, 1),
@@ -356,26 +328,19 @@ def commit_plan(
                 accept_deps: list[str] = list(dev_keys)
                 if dev_keys:
                     nodes_created += 1
-                    # verify：单测退出码之外，再带上「入口存在 / 冒烟启动」两级校验的配置。
-                    # 入口只做最低保障提取（设计正文里出现 main.py / __main__.py 才写），
-                    # 提取不到就不写这个键（不写 None）；smoke 由模板 / API 显式覆盖。
-                    verify_type = "verify.command"
-                    verify_config: dict[str, Any] = kinds.with_key({
-                        "command": 'python -m unittest discover -s . -p "test_*.py"',
-                    }, verify_type)
-                    inferred_entry = _infer_entry_point(design_text)
-                    if inferred_entry:
-                        verify_config["entry"] = inferred_entry
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key="verify",
-                            type=kinds.kind_for(verify_type),
+                            type="VERIFY",
                             name="验证测试",
                             phase="execution",
                             status="pending",
                             deps_json=dev_keys,
-                            config_json=verify_config,
+                            config_json={
+                                "type_key": "verify.command",
+      "command": 'python -m unittest discover -s . -p "test_*.py"'
+                            },
                             max_attempts=2,
                             order_index=len(rows),
                             wave=base_wave + 1,
@@ -388,25 +353,25 @@ def commit_plan(
                 if dev_keys and review:
                     review_key = "review"
                     review_gate = True
-                    review_type = "agent.review"
                     nodes_created += 1
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key="review",
-                            type=kinds.kind_for(review_type),
+                            type="REVIEW",
                             name="代码评审",
                             phase="execution",
                             status="pending",
                             deps_json=["verify"],
-                            config_json=kinds.with_key({
-                                "task_uids": [row.task_uid for row in rows],
+                            config_json={
+                                "type_key": "agent.review",
+      "task_uids": [row.task_uid for row in rows],
                                 "max_rounds": 2,
                                 "round": 1,
                                 "artifact": "review",
                                 "kind": "plan_review",
                                 "timeout_s": 600,
-                            }, review_type),
+                            },
                             max_attempts=2,
                             order_index=len(rows) + 1,
                             wave=base_wave + 2,
@@ -417,54 +382,26 @@ def commit_plan(
                 # 验收门：计划 Run 不再「verify 通过即结束」，保留最后一次人工确认。
                 if dev_keys and accept_gate:
                     accept_gate_created = True
-                    gate_type = "gate.human"
                     nodes_created += 1
                     s.add(
                         Node(
                             run_id=run_id,
                             node_key="gate_accept",
-                            type=kinds.kind_for(gate_type),
+                            type="HUMAN_GATE",
                             name="验收确认",
                             phase="execution",
                             status="pending",
                             deps_json=accept_deps,
-                            config_json=kinds.with_key({
-                                "title": "验收确认",
+                            config_json={
+                                "type_key": "gate.human",
+      "title": "验收确认",
                                 "description": "确认评审报告、验证结果与交付物后再结束运行。",
                                 "artifact": review_key or "design",
                                 "kind": "accept",
-                            }, gate_type),
+                            },
                             max_attempts=1,
                             order_index=len(rows) + 2,
                             wave=base_wave + 3,
-                        )
-                    )
-                # 交付节点：计划运行也要以「交付物」收尾（与模板 sdlc_v1 的 delivery 同义）。
-                # 没有它，运行在验收门就结束，workspace 里只有代码，链路上少了最后一份
-                # 可读的交付说明（changelog 会把工件链、验证证据与成本摘要汇到一起）。
-                if dev_keys:
-                    nodes_created += 1
-                    delivery_type = "agent.task"
-                    s.add(
-                        Node(
-                            run_id=run_id,
-                            node_key="delivery",
-                            type=kinds.kind_for(delivery_type),
-                            name="集成交付",
-                            phase="delivery",
-                            status="pending",
-                            deps_json=["gate_accept"] if accept_gate_created else list(accept_deps),
-                            # 文档类 agent 节点必须带 assignee.role（dispatch 拿它当产出人），
-                            # 与模板 sdlc_v1 的 delivery 节点保持一致。
-                            assignee_json={"role": "delivery"},
-                            config_json=kinds.with_key({
-                                "artifact": "changelog",
-                                "inputs": ["proposal", "requirement", "design", "task"],
-                                "instruction": "汇总工件链与验证证据，产出 changelog。",
-                            }, delivery_type),
-                            max_attempts=2,
-                            order_index=len(rows) + 3,
-                            wave=base_wave + 4,
                         )
                     )
                 # 运行启动即固化团队配置：模型与资源写进节点快照，
@@ -473,29 +410,10 @@ def commit_plan(
                 plan_team = team_engine.team_for_plan(s, plan_id)
                 if plan_team is not None:
                     team_engine.apply(s, plan_team, plan_id=plan_id, run_id=run_id)
-                # ADR-0011：新运行一律定格。计划提交建出来的运行同样只写一次快照，
-                # 否则调度会一直走「没有快照就回落读 nodes 行」的兼容路径——那条路
-                # 让运行期拓扑仍可被行表改写，等于把唯一真相又交回给行。
-                snapshot_engine.freeze(s, run_id, template_key=workflow.template_key)
                 plan.status = "committed"
                 plan.run_id = run_id
                 plan.updated_at = utcnow()
                 created_run = True
-                # 提交是编排 → 运行的转折点：日志里要能看出这次运行是从哪版计划、
-                # 多少个任务、几个波次折出来的，后面排查「图上 N 个节点为什么只跑了 M 个」全靠它。
-                changelog.record(
-                    s,
-                    kind="run",
-                    action="committed",
-                    title=f"从计划 {plan_id} 建运行：{len(rows)} 个任务 / {len(phase_order)} 个阶段",
-                    run_id=run_id,
-                    plan_id=plan_id,
-                    detail=(
-                        f"快照 v{published.version}；波次 {base_wave + 3} 层；"
-                        f"评审门 {'开' if review else '关'}、验收门 {'开' if accept_gate else '关'}"
-                    ),
-                    actor="plan.commit",
-                )
         run_id = plan.run_id or run_id
     if created_run and run_id:
         write_artifact(
@@ -518,4 +436,3 @@ def commit_plan(
         review_gate=review_gate,
         accept_gate=accept_gate_created,
     )
-

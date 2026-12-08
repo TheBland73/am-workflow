@@ -11,7 +11,8 @@ from dataclasses import dataclass, field  # noqa: F401 - 拆分前模块命名�
 
 from app.db.base import session_scope
 from app.db.models import Plan, PlanSnapshot, PlanTask, PlanTaskVersion
-from app.engine import stream, task_versions
+from app.engine import task_versions
+from app.engine.plan_bus import plan_bus
 from app.engine.plan_compile import compile_plan
 from app.engine.planner import (  # noqa: F401 - task_bounds 仅重导出
     extract_sections,
@@ -196,7 +197,7 @@ async def generate_plan(plan_id: str) -> None:
         }
     # 任务与快照已落库：顺手把节点图编译出来，画布一打开就是并行的
     _compile_graph(plan_id)
-    await stream.append("plan", plan_id, "plan_generated", payload)
+    await plan_bus.publish(plan_id, "plan_generated", payload)
 
 
 def _compile_graph(plan_id: str) -> None:

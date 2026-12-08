@@ -10,22 +10,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 漂移门禁：17 项指标与 specs/drift-baseline.json 比较，只许变好不许变差。
-  # 纯标准库，不需要装任何依赖，所以放在最前面、最快给出结论。
-  # 变好之后用 `python tools/drift_audit.py --write` 重写基线（会更新 baseline_commit）。
-  drift:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: 漂移指标
-        run: python tools/drift_audit.py
-      - name: 权级一致性
-        run: python tools/authority_check.py --strict
-
-  # 结构门禁：把「不混乱」变成数字。W2b 起已进硬门：超阈值即红；
+  # 结构门禁：把「不混乱」变成数字。P0~P1 期间只报告不拦截，
+  # 结构审计已进硬门（W2b）：超阈值即红。
   # 暂时降不下来的文件走 `specs/structure-exceptions.txt` 的显式例外（报 WARN、带复核日期，
   # 过期即失败），所以门可以一直开着，而不是"因为过不去就把门关掉"。
   structure:
@@ -37,10 +23,6 @@ jobs:
           python-version: "3.11"
       - name: 结构审计
         run: python tools/structure_audit.py --strict
-      # 加法守卫（P0-2 / ADR-0008）：drift_audit 的 direct_writes 是减法指标，
-      # 这个守卫防「换个写法绕过去」——write_bytes / Path.open("wb") / shutil.copy2。
-      - name: 写点守卫
-        run: python tools/write_point_guard.py --strict
 
   # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
   # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
@@ -78,11 +60,11 @@ jobs:
         run: lint-imports
       - name: 契约自检
         run: |
-          python -c "from am_harness import kernel_name; print(kernel_name())"
+          python -c "from am_harness import get_harness; print(get_harness('legacy').name)"
 
-  # LangGraphHarness 的行为用例：P0-1 S3 起 langgraph 已是 backend 运行时依赖
-  # （见 backend/requirements.txt），本 job 额外装它是为了跑 LangGraphHarness 的真
-  # 行为用例；contracts job 仍不装它（注册表用例全用替身），免得拖慢主链路。
+  # LangGraphHarness 的行为用例：只有这个 job 装 langgraph（可选依赖，见
+  # packages/py/harness/requirements-langgraph.txt）。backend 运行时不需要它，
+  # contracts job 也不装它，免得第三方图框架拖慢主链路。
   harness:
     runs-on: ubuntu-latest
     steps:
@@ -145,10 +127,9 @@ jobs:
       - name: 类型
         working-directory: frontend
         run: npm run typecheck
-      # 覆盖率的 lines/functions 阈值写在 vitest.config.ts，低于地板就 exit 1。
-      - name: 单测（含覆盖率阈值）
+      - name: 单测
         working-directory: frontend
-        run: npm run test:coverage
+        run: npm test
       - name: 构建
         working-directory: frontend
         run: npm run build

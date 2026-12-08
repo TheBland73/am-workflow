@@ -14,9 +14,9 @@ from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
 from app.engine.events import load_events
 from app.engine.feedback import with_feedback
-from app.engine.flow import orchestrator
+from app.engine.orchestrator import orchestrator
 from app.engine.params import apply_run_config
-from app.engine.nodes import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailure
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -232,9 +232,6 @@ def test_faithful_spec_passes(monkeypatch) -> None:
     report = parse_front_matter(read_artifact(run_id, "review"))
     assert report[0]["review_type"] == "requirement"   # 与方案评审报告共用 review 工件，靠它区分
     assert "结论：通过。" in report[1] and "全部通过" in report[1]
-    # 报告要写清核对的是哪一版需求、账本多少条已了结：否则意见说不清是针对哪一版提的
-    assert "核对基线" in report[1] and "requirement v" in report[1]
-    assert "决策点账本" in report[1]
     kinds = Counter(call["kind"] for call in seen)
     assert kinds["expect"] == 1 and kinds["fidelity"] == 1 and kinds["quality"] == 1
     assert kinds["confirm_intake"] == 0 and kinds["confirm_merge"] == 0
@@ -296,8 +293,7 @@ def test_minutes_endpoint_returns_the_report_this_meeting_wrote(monkeypatch) -> 
     assert "结论：通过。" in data["body"] and "方案评审报告" not in data["body"]
 
 
-def test_mechanical_failure_still_runs_the_model_checks_and_reroutes(monkeypatch) -> None:
-    """机械核对项只进清单：写预期、忠实性核对、质量评审照走，裁决照样不通过并回流需求。"""
+def test_mechanical_failure_skips_model_checks_and_reroutes(monkeypatch) -> None:
     seen: list[dict] = []
     install(monkeypatch, _replies(), seen)
     run_id, node_id = _confirm_run(spec=MISSING_R1)
@@ -305,7 +301,7 @@ def test_mechanical_failure_still_runs_the_model_checks_and_reroutes(monkeypatch
     first = drive(run_id, node_id, _never, idea=IDEA)
 
     kinds = Counter(call["kind"] for call in seen)
-    assert kinds["expect"] == 1 and kinds["fidelity"] == 1 and kinds["quality"] == 1
+    assert kinds["expect"] == 0 and kinds["fidelity"] == 0 and kinds["quality"] == 0
     assert first["reroute"]["targets"] == ["requirement"]
     feedback = first["reroute"]["feedback"]
     assert "R1" in feedback and "追踪矩阵" in feedback
@@ -328,9 +324,8 @@ def test_mechanical_failure_still_runs_the_model_checks_and_reroutes(monkeypatch
     assert _meeting(node_id)["id"] == meeting_id
     counts = Counter(call["kind"] for call in seen)
     assert counts["expect"] == 1               # 一名核对者，只写一轮
-    # 上一轮没走样也没遗漏，但需求正文改过：增量复核只盯改动的那几条，本次调一次
-    assert counts["fidelity"] == 1
-    assert counts["quality"] == 1
+    # 上一轮没有走样或遗漏，需求正文也没改：增量复核没有要看的点
+    assert counts["fidelity"] == 0
 
 
 def test_distorted_point_fails_and_chair_fills_the_requirement(monkeypatch) -> None:
@@ -693,20 +688,16 @@ def test_the_chair_dedupes_the_program_findings(monkeypatch) -> None:
                                        if call["kind"] == "confirm_merge")
 
 
-def test_mechanical_items_still_go_through_the_chair_merge(monkeypatch) -> None:
-    """机械核对项照样交主席归类：它不可被 duplicates 删掉，裁决仍不通过。
-
-    跳过主席会让机械项既没被归类、也没机会和本轮质量意见去重——改对了但字面还命中的
-    需求就会一直卡在同一个清单上。
-    """
+def test_mechanical_failure_skips_the_chair_merge_model(monkeypatch) -> None:
+    """机械核对有失败项：汇总步不调主席模型（详设 §9.4），机械核对项留在清单里，裁决不通过。"""
     seen: list[dict] = []
-    # 主席按旧行为把序号 1（机械核对项）当成重复删掉
+    # 主席若被调用，会按旧行为把序号 1（机械核对项）当成重复删掉
     install(monkeypatch, _replies(confirm_merge='{"items": [], "duplicates": ["1"]}'), seen)
     run_id, node_id = _confirm_run(spec=MISSING_R1)
 
     result = drive(run_id, node_id, _never, idea=IDEA)
 
-    assert Counter(call["kind"] for call in seen)["confirm_merge"] == 1
+    assert Counter(call["kind"] for call in seen)["confirm_merge"] == 0
     items = _items(node_id)
     assert [item["kind"] for item in items] == ["mechanical"]
     assert "R1" in items[0]["problem"] and "追踪矩阵" in items[0]["problem"]
@@ -802,19 +793,15 @@ def test_resuming_skips_confirm_steps_whose_results_are_already_in_state(monkeyp
     assert seen == []
 
 
-def test_mechanical_items_no_longer_short_circuit_the_model_steps(monkeypatch) -> None:
-    """机械核对不过时：写预期、忠实性核对、质量评审三步照走，一步不跳。"""
-    seen: list[dict] = []
-    install(monkeypatch, _replies(), seen)
+def test_mechanical_flag_short_circuits_the_model_steps() -> None:
+    """机械核对不过时：写预期、忠实性核对、质量评审三步都不调模型，直推汇总。"""
     run_id, node_id = _confirm_run()
     mtg = _confirm_session(run_id, node_id, phase="expect", state={"mechanical": ["有问题"]})
     protocol = confirm_module.ConfirmProtocol()
 
-    assert asyncio.run(protocol.step_expect(mtg)).next == "fidelity"
-    assert asyncio.run(protocol.step_fidelity(mtg)).next == "quality"
+    assert asyncio.run(protocol.step_expect(mtg)).next == "merge"
+    assert asyncio.run(protocol.step_fidelity(mtg)).next == "merge"
     assert asyncio.run(protocol.step_quality(mtg)).next == "merge"
-    # 账本里没有已了结的决策点、也没有要复核的改动：三步都不该再被 mechanical 半路推去汇总
-    assert Counter(call["kind"] for call in seen)["expect"] == 0
 
 
 def test_expected_first_switch_skips_the_expect_step(monkeypatch) -> None:

@@ -13,20 +13,8 @@ from app.db.models import (
     PlanTask,
 )
 from app.engine import task_versions
-from app.graph import document as graph_doc
 
 router = APIRouter(tags=["plans"])
-
-
-def _layout_view(session, plan: Plan) -> dict:
-    """画布坐标：任务坐标在 ``plans.layout_json``，节点坐标在图的真相里（P0-4 S3）。
-
-    两处合起来才是前端看到的那一张坐标表；合成动作放在读侧，写侧各写各的入口。
-    """
-    view = dict(plan.layout_json or {})
-    for uid, point in graph_doc.load_document(session, plan)["layout"].items():
-        view[uid] = {"x": point[0], "y": point[1]}
-    return view
 
 
 def _iso(value) -> str | None:
@@ -134,7 +122,7 @@ def _load_plan(plan_id: str) -> dict:
                 "model_name": model_name,
                 "sections": list(plan.sections_json or []),
                 "budget_tokens": settings.default_budget_tokens,
-                "layout": _layout_view(s, plan),
+                "layout": dict(plan.layout_json or {}),
                 # 发布态：这一版被冻结成运行时的版本号与指纹；未发布为 None
                 "published_version": published.version if published else None,
                 "published_at": _iso(published.published_at) if published else None,

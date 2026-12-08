@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.db.base import session_scope
@@ -12,7 +13,6 @@ from app.db.models import (
     PlanEdge,
 )
 from app.engine import plan_compile
-from app.graph import document as graph_doc
 
 from .common import (
     _error,
@@ -39,8 +39,6 @@ class PlanEdgeCreate(BaseModel):
 class PlanCompileBody(BaseModel):
     force: bool = False
     layout: bool = True
-    # 开发节点的切分口径：type = 一个「开发」节点挂全部任务；section = 每个设计章节一个开发节点
-    group_by: str | None = None
 
 
 def _edge_dict(edge: PlanEdge) -> dict:
@@ -86,15 +84,11 @@ def _ensure_compilable(s: Session, plan: Plan) -> None:
 
 
 def _graph_error(exc: ValueError) -> HTTPException:
-    # 编译期的「口径不认识」要能让前端区分出来：重试同样参数没意义，得换口径。
-    code = getattr(exc, "code", "") or "graph_invalid"
-    if code != "invalid_group_by":
-        code = "graph_invalid"
     return _error(
         400,
-        code,
+        "graph_invalid",
         str(exc),
-        "Pick group_by=type or section, or fix the offending edge and try again.",
+        "Fix the offending edge and try again.",
     )
 
 
@@ -142,15 +136,15 @@ def create_plan_edge(plan_id: str, payload: PlanEdgeCreate) -> dict:
                 400, exc.code, str(exc), "Check the node ids and the edge kind."
             ) from exc
 
-        existing = next(
-            (
-                edge
-                for edge in graph_doc.load_document(s, plan)["edges"]
-                if edge["from"] == payload.from_node
-                and edge["to"] == payload.to_node
-                and edge["kind"] == kind
-            ),
-            None,
+        existing = (
+            s.query(PlanEdge)
+            .filter(
+                PlanEdge.plan_id == plan_id,
+                PlanEdge.from_node == payload.from_node,
+                PlanEdge.to_node == payload.to_node,
+                PlanEdge.kind == kind,
+            )
+            .first()
         )
         if existing is not None:
             raise _error(
@@ -159,36 +153,24 @@ def create_plan_edge(plan_id: str, payload: PlanEdgeCreate) -> dict:
                 "This edge already exists",
                 "Patch the existing edge instead of adding a duplicate.",
             )
-
-        def change(document: dict) -> None:
-            order_index = max(
-                (int(edge["order_index"]) for edge in document["edges"]), default=0
-            )
-            document["edges"].append(
-                {
-                    "from": payload.from_node,
-                    "to": payload.to_node,
-                    "kind": kind,
-                    "label": (payload.label or "").strip(),
-                    "condition": (payload.condition or "").strip(),
-                    "managed": False,
-                    "order_index": order_index + 1,
-                }
-            )
-
-        graph_doc.mutate_document(s, plan, change)
-        plan.status = "editing"
-        row = (
-            s.query(PlanEdge)
-            .filter(
-                PlanEdge.plan_id == plan_id,
-                PlanEdge.from_node == payload.from_node,
-                PlanEdge.to_node == payload.to_node,
-                PlanEdge.kind == kind,
-            )
-            .one()
+        order_index = (
+            s.query(func.max(PlanEdge.order_index))
+            .filter(PlanEdge.plan_id == plan_id)
+            .scalar()
         )
-        return _edge_dict(row)
+        edge = PlanEdge(
+            plan_id=plan_id,
+            from_node=payload.from_node,
+            to_node=payload.to_node,
+            kind=kind,
+            label=(payload.label or "").strip(),
+            condition=(payload.condition or "").strip(),
+            order_index=(order_index or 0) + 1,
+        )
+        s.add(edge)
+        s.flush()
+        plan.status = "editing"
+        return _edge_dict(edge)
 
 
 @router.delete("/plans/{plan_id}/edges")
@@ -204,21 +186,14 @@ def delete_plan_edge(
         if plan is None:
             raise _error(404, "plan_not_found", "Plan not found")
         _ensure_graph_editable(s, plan)
-
-        def change(document: dict) -> None:
-            document["edges"] = [
-                edge
-                for edge in document["edges"]
-                if not (
-                    edge["from"] == from_
-                    and edge["to"] == to
-                    and (not kind or edge["kind"] == kind)
-                )
-            ]
-
-        before = len(graph_doc.load_document(s, plan)["edges"])
-        graph_doc.mutate_document(s, plan, change)
-        removed = before - len(graph_doc.load_document(s, plan)["edges"])
+        query = s.query(PlanEdge).filter(
+            PlanEdge.plan_id == plan_id,
+            PlanEdge.from_node == from_,
+            PlanEdge.to_node == to,
+        )
+        if kind:
+            query = query.filter(PlanEdge.kind == kind)
+        removed = query.delete(synchronize_session=False)
         s.flush()
         plan.status = "editing"
         return {"removed": removed}
@@ -226,11 +201,7 @@ def delete_plan_edge(
 
 @router.post("/plans/{plan_id}/compile")
 def compile_plan_graph(plan_id: str, payload: PlanCompileBody | None = None) -> dict:
-    """按节点类型编译成唯一形状：开发 =并行=> 校验 =校验=> 复核 =裁决=> 验收门 =通过=> 结束。
-
-    校验节点驳回打回验收门，验收门驳回打回校验；``group_by="section"`` 时按设计章节
-    拆成多个开发节点，默认 ``type`` 让整张图只有一个「开发」节点。
-    """
+    """把设计章节编译成并行图：扇出 → 汇合 → 判定 → 人审 → 结束。"""
     body = payload or PlanCompileBody()
     with session_scope() as s:
         plan = s.get(Plan, plan_id)
@@ -239,11 +210,7 @@ def compile_plan_graph(plan_id: str, payload: PlanCompileBody | None = None) -> 
         _ensure_compilable(s, plan)
         try:
             return plan_compile.compile_plan(
-                s,
-                plan,
-                force=body.force,
-                layout=body.layout,
-                group_by=body.group_by,
+                s, plan, force=body.force, layout=body.layout
             )
         except ValueError as exc:
             raise _graph_error(exc) from exc

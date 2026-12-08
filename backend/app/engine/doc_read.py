@@ -23,12 +23,8 @@ from typing import Any
 from app.artifacts.store import parse_front_matter
 from app.engine.doc_store import content_hash, parse_tasks
 from app.engine.doc_store_file import DocStoreError, FileDocStore
-from app.engine.tasks import TASK_LINE
 
-__all__ = ["TaskDocSnapshot", "read_task_doc", "role_of", "task_note", "task_rows"]
-
-#: 任务行下方缩进正文的读取上限：交付物整段通常 300～600 字，超长多半是贴了代码。
-_NOTE_MAX_CHARS = 1500
+__all__ = ["TaskDocSnapshot", "read_task_doc", "role_of", "task_rows"]
 
 #: 文档与库对齐后由文档说话的列，顺序与 ``render_task_line`` 的 meta 一致。
 DOC_COLUMNS = (
@@ -64,55 +60,6 @@ def read_task_doc(run_id: str) -> TaskDocSnapshot:
         tasks=tuple(parse_tasks(body)),
         content_hash=content_hash(raw),
     )
-
-
-def task_note(run_id: str, task_uid: str) -> str:
-    """任务行下方紧跟的缩进正文（规划期写进文档的「交付物：…」）。
-
-    任务行的 meta 只装得下八列，交付物这类长文本落在行下面的缩进块里；
-    ``parse_tasks`` 只认任务行本身，所以读侧想拿这段只能按行取。块在遇到第一条
-    非缩进的非空行时结束（下一个任务行、标题、正文都算边界）；取不到返回空串，
-    调用方按"文档没写"处理，不要拿它当执行态。
-    """
-    uid = str(task_uid or "").strip()
-    if not uid:
-        return ""
-    snapshot = read_task_doc(run_id)
-    if not snapshot.exists or not snapshot.body:
-        return ""
-    lines = snapshot.body.splitlines()
-    block: list[str] = []
-    for index, line in enumerate(lines):
-        if not _is_task_line(line, uid):
-            continue
-        for follow in lines[index + 1:]:
-            if not follow.strip():
-                block.append("")
-                continue
-            if not follow[:1].isspace():
-                break
-            block.append(follow)
-        break
-    return _dedent(block).strip()[:_NOTE_MAX_CHARS].strip()
-
-
-def _is_task_line(line: str, uid: str) -> bool:
-    """这一行是不是 ``id`` 等于 ``uid`` 的任务行（行定位只认 ``parse_tasks`` 的同一正则）。"""
-    match = TASK_LINE.match(line)
-    if match is None:
-        return False
-    for part in match.group("meta").split(";"):
-        key, _, value = part.partition(":")
-        if key.strip().lower() == "id" and value.strip() == uid:
-            return True
-    return False
-
-
-def _dedent(block: list[str]) -> str:
-    """去掉缩进块的公共前缀，空行保持为空行（Markdown 的列表续行靠它分层）。"""
-    widths = [len(line) - len(line.lstrip()) for line in block if line.strip()]
-    width = min(widths) if widths else 0
-    return "\n".join(line[width:] if len(line) >= width else line for line in block)
 
 
 def role_of(assignee: Mapping[str, Any] | None) -> str:
@@ -172,9 +119,7 @@ def _merge(task: Mapping[str, Any], db: Mapping[str, Any] | None) -> dict[str, A
     row["title"] = str(task.get("title") or row["title"])
     row["deps"] = _list(task.get("deps"))
     row["design_section"] = task.get("design_section") or row["design_section"]
-    # 文档留空（`test-cases: `）表示"这一行没说"，不是"这条任务没有验收用例"：
-    # 否则一次 patch 把列写空就会静默丢掉库里已有的 TC 编号，而 dev 简报与验证都靠它。
-    row["test_cases"] = _list(task.get("test_cases")) or row["test_cases"]
+    row["test_cases"] = _list(task.get("test_cases"))
     role = str(task.get("assignee") or "").strip()
     if role:
         current = dict(row["assignee"])

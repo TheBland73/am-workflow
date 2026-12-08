@@ -9,12 +9,13 @@ Harness = 「把一张已经编译好的图跑完」的能力。
 
 实现进度
 --------
-- ``LangGraphHarness``：唯一实现，装配点 ``backend/app/engine/kernel_entry.py``；旧内核包装（``LegacyHarness``）已在 P1-4 删除
+- ``LegacyHarness``   ：包装 ``app.engine.runners.execute_node``，行为与现在逐字等价
+- ``LangGraphHarness``：P5 阶段接入，见 ``docs/adr/0002-harness-boundary.md``
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
@@ -24,16 +25,12 @@ __all__ = [
     "GraphSpec",
     "Harness",
     "HarnessError",
-    "HarnessEvent",
-    "HarnessResult",
     "NodeInvocation",
     "NodeResult",
     "NodeStatus",
     "ReasonCode",
     "RecoveryReport",
     "RunSpec",
-    "TaskHarness",
-    "TaskSpec",
 ]
 
 
@@ -73,7 +70,7 @@ class HarnessError(RuntimeError):
 class NodeInvocation:
     """一次节点执行的全部输入。
 
-    字段与 ``app.engine.nodes.NodeContext`` 一一对应，
+    字段与 ``app.engine.runners.NodeContext`` 一一对应，
     适配层只做字段搬运，不做语义转换——这样它才可能逐字等价。
     """
 
@@ -99,11 +96,6 @@ class NodeResult:
 
     正文永远落在 artifacts/ 与文档里；harness 的返回值里出现大段文本，
     等于把 checkpoint 变成数据库，这是必须避免的。
-
-    ``payload`` 是**不透明透传位**：放「结论之外、内核不认识」的后端分叉数据——
-    评审 ``verdict``、返工 ``reroute``、``restore_to``、门的 ``suspended``/``checkpoint``，
-    以及 ``artifact`` 记录本身（它比 ``artifact_kind`` 多整条版本链，压成字符串就丢了）。
-    内核只搬运不解释；折回 dict 时 payload 优先、契约字段只做兜底，搬运因此可逆。
     """
 
     status: NodeStatus
@@ -115,8 +107,6 @@ class NodeResult:
     elapsed_s: float = 0.0
     reason_code: ReasonCode | None = None
     error: str | None = None
-    #: 不透明透传位，内容由后端定义，内核不得解释（见类文档）。
-    payload: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,79 +182,4 @@ class Harness(Protocol):
 
     async def recover(self, run_id: str | None = None) -> RecoveryReport:
         """作废未回执 attempt、把节点退回 pending、恢复待决门。幂等。"""
-        ...
-
-
-# ---------------------------------------------------------------------------
-# 外部 harness 契约（P1-5）：把「agent 怎么干活」交给外部 CLI
-#
-# 上面那组是**图执行内核**的契约（谁编译图、谁管 checkpoint）。
-# 这一组是**任务执行者**的契约（谁真的去改文件）：窄到只剩「发任务、收结果」。
-# 两者刻意分开——合在一起就会有人把 agent 循环塞回 harness 包（红线 5）。
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class TaskSpec:
-    """发给外部 agent 的一份任务书。
-
-    刻意只有最小集：``prompt`` 要做什么、``cwd`` 在哪做、``allowed_tools`` 许用哪些工具、
-    ``timeout_s`` 最多多久、``env`` 追加环境变量、``expect`` 期望产物的自然语言描述
-    （只进提示词，不做机器校验）。图、节点、门、状态 key 一律不进这里。
-    """
-
-    prompt: str
-    cwd: str
-    allowed_tools: tuple[str, ...] = ()
-    timeout_s: float = 900.0
-    env: Mapping[str, str] = field(default_factory=dict)
-    expect: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class HarnessEvent:
-    """外部 agent 事件流的一行，已归一化。
-
-    ``kind`` 是适配器定义的稳定词表：``session`` / ``turn`` / ``message`` /
-    ``tool_call`` / ``tool_result`` / ``log`` / ``error``。``raw`` 保留原始行，
-    便于对账；正文只在 ``payload`` 里。
-    """
-
-    kind: str
-    payload: Mapping[str, Any] = field(default_factory=dict)
-    raw: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class HarnessResult:
-    """外部 agent 干完一件活的收据。
-
-    ``changed_files`` 是相对 ``TaskSpec.cwd`` 的路径元组，由适配器比对目录快照得出；
-    ``usage`` 放 token/费用这类供应商口径的数字，缺就留空——不要编。
-    ``reason`` 只在 ``ok=False`` 时有意义：``cancelled`` / ``timeout`` /
-    ``failed`` / ``missing_cli``。
-    """
-
-    ok: bool
-    changed_files: tuple[str, ...] = ()
-    summary: str = ""
-    usage: Mapping[str, Any] = field(default_factory=dict)
-    raw_log_path: str = ""
-    reason: str = ""
-
-
-@runtime_checkable
-class TaskHarness(Protocol):
-    """外部 harness 适配器的唯一接口。
-
-    实现只允许做三件事：起子进程、把事件流解析成 ``HarnessEvent``、取消与超时。
-    提示词编排、工具实现、DB 访问都不在这里（红线 5）。
-    """
-
-    name: str
-
-    async def run(
-        self, spec: TaskSpec, on_event: Callable[[HarnessEvent], None] | None = None
-    ) -> HarnessResult:
-        """执行一份任务，返回收据；事件流逐行通过 ``on_event`` 交给调用方。"""
         ...

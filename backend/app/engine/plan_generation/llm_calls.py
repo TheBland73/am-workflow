@@ -6,9 +6,8 @@ from dataclasses import dataclass, field
 
 from app.db.base import session_scope
 from app.db.models import Plan
-from app.engine import stream
+from app.engine.plan_bus import plan_bus
 from app.llm.pool import pool
-from app.llm.stop import LENGTH_STOPS, is_length_stop
 from app.llm.types import GenParams, Message, ProviderError
 
 from .errors import _AbortedError
@@ -40,10 +39,15 @@ class _CallResult:
         return _is_length_stop(self.finish_reason)
 
 
-# 旧名保留：包门面（plan_generation/__init__）与既有测试仍按这两个名字再导出，
-# 判定本身已经挪到 app.llm.stop —— 会议发言要复用同一份，不能再各留一份集合。
-_LENGTH_STOPS = LENGTH_STOPS
-_is_length_stop = is_length_stop
+# 三家协议对「输出被拦腰截断」的说法不一样：OpenAI 说 length、Anthropic 说 max_tokens、
+# Gemini 说 MAX_TOKENS，还有的网关写 token_limit / max_output_tokens。
+# 只认 "length" 会让非 OpenAI 供应商的截断完全不可见，续写一次都不会触发。
+_LENGTH_STOPS = {"length", "max_tokens", "max_output_tokens", "token_limit",
+                 "model_length", "max_content"}
+
+
+def _is_length_stop(reason: str) -> bool:
+    return str(reason or "").strip().lower().replace("-", "_") in _LENGTH_STOPS
 
 
 def _estimate_input_tokens(messages: list[Message]) -> int:
@@ -115,7 +119,8 @@ async def _stream_call(plan_id: str, adapter, model, messages: list[Message],
                 raise _AbortedError(plan_id)
             if event.kind == "text_delta" and event.text:
                 result.text += event.text
-                await stream.append("plan", plan_id, "plan_token", {"text": event.text, "token": event.text}
+                await plan_bus.publish(
+                    plan_id, "plan_token", {"text": event.text, "token": event.text}
                 )
             elif event.kind == "reasoning_delta" and event.text:
                 result.reasoning += event.text
@@ -241,7 +246,8 @@ async def _complete_text(plan_id: str, adapter, model,
     rounds = 0
     while result.truncated and result.text and rounds < _CONTINUATION_ROUNDS:
         rounds += 1
-        await stream.append("plan", plan_id, "plan_token",
+        await plan_bus.publish(
+            plan_id, "plan_token",
             {"text": f"\n[输出被截断，正在续写第 {rounds} 段]\n"},
         )
         budgets = _output_budgets(model, messages)

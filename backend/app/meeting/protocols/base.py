@@ -127,12 +127,12 @@ def get_protocol(name: str) -> MeetingProtocol:
         try:
             importlib.import_module(f"app.meeting.protocols.{name}")
         except ModuleNotFoundError as exc:
-            from app.engine.nodes import NodeFailureError
+            from app.engine.runners import NodeFailureError
 
             raise NodeFailureError(f"会议协议 {name} 还没有实现", fatal=True) from exc
         cls = _PROTOCOLS.get(name)
     if cls is None:
-        from app.engine.nodes import NodeFailureError  # 延迟导入：协议基类不在导入期牵动引擎
+        from app.engine.runners import NodeFailureError  # 延迟导入：协议基类不在导入期牵动引擎
 
         raise NodeFailureError(f"未知的会议协议：{name}", fatal=True)
     return cls()

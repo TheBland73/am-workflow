@@ -6,7 +6,7 @@ import asyncio
 from app.db.base import init_db, session_scope
 from app.db.models import Node, Run, Workflow
 from app.engine.events import load_events
-from app.engine.nodes import NodeContext
+from app.engine.runners import NodeContext
 from app.engine.templates import seed_defaults
 from app.meeting import store
 from app.meeting.session import MeetingSession

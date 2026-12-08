@@ -1,4 +1,4 @@
-"""编排结构编辑锁：运行中锁图、暂停也要 fork、运行结束放行，只读接口不受影响。"""
+"""编排结构编辑锁：运行中锁图、暂停放行、运行结束放行，只读接口不受影响。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,8 +12,7 @@ from app.main import app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DESIGN = (BACKEND_DIR / "tests" / "fixtures" / "designs" / "chat-product.md").read_text(encoding="utf-8")
-# ADR-0011：拓扑在建 Run 时就定格到 `graph.snapshot.json`，所以暂停不等于"这张图还能改"。
-LOCK_MESSAGE = "这条计划有未结束的运行，改图必须 fork"
+LOCK_MESSAGE = "运行中不能修改编排，请先暂停"
 
 TASK_TITLES = [
     "梳理目标与范围", "建立会话模型", "实现检索与知识库", "实现界面与交互",
@@ -97,7 +96,7 @@ def _task_title(plan_id: str, task_uid: str) -> str:
 
 
 def _prepare(monkeypatch) -> TestClient:
-    from app.engine.flow import orchestrator
+    from app.engine.orchestrator import orchestrator
 
     monkeypatch.setattr(orchestrator, "start", lambda run_id: None)
     return TestClient(app)
@@ -115,7 +114,7 @@ def test_structure_writes_are_rejected_while_running(monkeypatch) -> None:
 
         patched = client.patch(f"/api/plans/{plan_id}/tasks/T1", json={"title": "改个标题"})
         assert patched.status_code == 409, patched.text
-        assert patched.json()["detail"]["code"] == "fork_required"
+        assert patched.json()["detail"]["code"] == "plan_running"
         assert patched.json()["detail"]["message"] == LOCK_MESSAGE
         assert _task_title(plan_id, "T1") == TASK_TITLES[0]
 
@@ -145,8 +144,7 @@ def test_structure_writes_are_rejected_while_running(monkeypatch) -> None:
         assert client.get(f"/api/plans/{plan_id}/snapshots").status_code == 200
 
 
-def test_paused_run_also_requires_fork(monkeypatch) -> None:
-    """暂停不解除锁：那次运行仍按旧拓扑跑，改图只能 fork（ADR-0011）。"""
+def test_paused_run_allows_structure_writes(monkeypatch) -> None:
     with _prepare(monkeypatch) as client:
         plan_id = _create_plan(client)
         seed_tasks(plan_id)
@@ -157,18 +155,18 @@ def test_paused_run_also_requires_fork(monkeypatch) -> None:
         ).status_code == 409
 
         _set_run_status(run_id, "paused")
-        paused = client.patch(f"/api/plans/{plan_id}/tasks/T1", json={"title": "暂停后改的标题"})
-        assert paused.status_code == 409, paused.text
-        assert paused.json()["detail"]["code"] == "fork_required"
-        assert _task_title(plan_id, "T1") == TASK_TITLES[0]
+        patched = client.patch(f"/api/plans/{plan_id}/tasks/T1", json={"title": "暂停后改的标题"})
+        assert patched.status_code == 200, patched.text
+        assert patched.json()["title"] == "暂停后改的标题"
+        assert _task_title(plan_id, "T1") == "暂停后改的标题"
 
         node = client.post(
             f"/api/plans/{plan_id}/nodes", json={"name": "实现位", "type_key": "agent.task"}
         )
-        assert node.status_code == 409, node.text
+        assert node.status_code == 201, node.text
         assert client.patch(
             f"/api/plans/{plan_id}/layout", json={"positions": {"T1": {"x": 10, "y": 20}}}
-        ).status_code == 409
+        ).status_code == 200
 
 
 def test_finished_run_allows_structure_writes(monkeypatch) -> None:
