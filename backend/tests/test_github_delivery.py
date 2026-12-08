@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -61,8 +60,10 @@ def test_publish_runs_the_expected_steps(monkeypatch: pytest.MonkeyPatch, tmp_pa
     )
     monkeypatch.setattr(
         gd, "create_release",
-        lambda repo, *, tag, target_commitish, name, body, token_value: calls.append(f"release:{tag}@{target_commitish}")
-        or {"id": 3, "url": "r", "tag": tag, "created": True},
+        lambda repo, *, tag, target_commitish, name, body, token_value: (
+            calls.append(f"release:{tag}@{target_commitish}")
+            or {"id": 3, "url": "r", "tag": tag, "created": True}
+        ),
     )
     monkeypatch.setattr(
         gd, "upload_asset",

@@ -7,7 +7,7 @@ from typing import Any
 
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import _condense, _contains, _first_artifact, _read_artifact, _unique
+from .evidence_io import _condense, _contains, _first_artifact, _read_artifact, _unique
 
 # ==================== 2. verify：结构与验收校验 ====================
 

@@ -33,7 +33,8 @@ from .meeting_defaults import (
     router,
 )
 
-PURGE_BLOCKED = ("pending", "ready", "running")
+# 非终态 run 需要先让调度器撒手；终态 finished/failed/stopped 不会再有写入循环。
+PURGE_BLOCKED = ("created", "running", "paused", "waiting_human")
 
 
 def _purge_run(s, run_id: str) -> dict[str, int]:

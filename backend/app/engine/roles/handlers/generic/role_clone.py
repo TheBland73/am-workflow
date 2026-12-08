@@ -1,4 +1,4 @@
-"""角色兜底、克隆与文档小工具。"""
+"""角色模板选择、节点克隆与失败封装。"""
 
 from __future__ import annotations
 

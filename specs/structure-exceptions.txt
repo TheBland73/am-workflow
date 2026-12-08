@@ -11,4 +11,4 @@
 #
 # 当前阈值（pyproject.toml 的 [tool.amworkflow.structure]）：max_file_lines = 600
 
-frontend/src/pages/PlanPage.tsx | 999 | 剩余体量是装配 JSX + 30 多个 query/mutation/state 的挂接；派生计算全部在 pages/plan/derive.ts（纯函数、有 derive.spec.ts），块级 JSX 在 pages/plan/*.tsx，五个抽屉由 pages/plan/sheets.tsx 统一装配，handlers/mutations/查询键分别在 use-plan-handlers.ts、use-plan-mutations.ts、query-keys.ts，页面上只剩 state 与回调接线 | 2027-03-01
+frontend/src/pages/PlanPage.tsx | 999 | 实测 999 行（2026-12-08），与上限相等、零松弛；剩余体量是装配 JSX + 30 多个 query/mutation/state 的挂接；派生计算全部在 pages/plan/derive.ts（纯函数、有 derive.spec.ts），块级 JSX 在 pages/plan/*.tsx，五个抽屉由 pages/plan/sheets.tsx 统一装配，handlers/mutations/查询键分别在 use-plan-handlers.ts、use-plan-mutations.ts、query-keys.ts，页面上只剩 state 与回调接线；再拆一档之前不得调高上限 | 2027-03-01

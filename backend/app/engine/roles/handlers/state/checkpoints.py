@@ -7,7 +7,7 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleError, RoleResult
 
-from .common import (
+from .role_failures import (
     PRE_RESTORE_PREFIX,
     _as_list,
     _dedupe,

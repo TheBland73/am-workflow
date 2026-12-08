@@ -8,13 +8,13 @@ from app.engine import runners as runners_mod
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .decomposition import (
+    _resolve_task_uid,
+)
+from .role_clone import (
     _SUCCESS_EXIT,
     _clone,
     _failure,
-)
-from .decomposition import (
-    _resolve_task_uid,
 )
 
 

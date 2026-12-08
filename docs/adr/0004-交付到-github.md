@@ -24,7 +24,7 @@
 8. **工作区可在建 run 时播种**：`config.delivery.repo_url` 存在时，`run_create` 用 `seed_workspace()` 把仓库 `--depth 1` 克隆进 run workspace，agent 在真实代码上改。
 9. **失败即致命**：交付失败（token 缺失、非 GitHub 主机、工作区为空、PR 403、release 资产读不到）一律 `NodeFailureError(fatal=True)`，让这次运行在 `delivery` 处停下并留下原因，而不是产出一份「已完成」的 changelog。
 
-## 为什么不选
+## 被否掉的方案
 
 - **让模型执行 git 命令**：工具执行不属于模型职责，且无法保证 token 不进日志。
 - **直推 `main`**：破坏「分支 + PR」的人工 review 面，也无法在一个运行失败后干净回滚。

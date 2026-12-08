@@ -6,7 +6,7 @@ from typing import Any
 
 from app.engine.roles.spec import RoleContext, RoleError
 
-from .common import (
+from .issue_normalize import (
     _issues_from,
     _node_copy,
     _text,

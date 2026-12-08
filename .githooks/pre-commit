@@ -1,0 +1,14 @@
+#!/bin/sh
+# 分支命名与提交前缀门禁：口径见 docs/refs/naming.md 第 4 节与 docs/guides/03 §6。
+# g6 同时检查当前分支名与 COMMIT_EDITMSG 首行；detached HEAD 只跳过分支名。
+root="$(git rev-parse --show-toplevel)" || exit 1
+if [ -x "$root/.venv/Scripts/python.exe" ]; then
+    python="$root/.venv/Scripts/python.exe"
+elif [ -x "$root/.venv/bin/python" ]; then
+    python="$root/.venv/bin/python"
+else
+    python=python3
+fi
+
+msg_file="$(git rev-parse --git-path COMMIT_EDITMSG)"
+exec "$python" -X utf8 "$root/tools/convention_check.py" --only g6 --commit-message "$msg_file"

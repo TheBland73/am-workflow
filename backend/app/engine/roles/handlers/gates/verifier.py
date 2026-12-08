@@ -8,7 +8,7 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import _int_cfg, _tail
+from .evidence_io import _int_cfg, _tail
 
 # ==================== 5. verifier：独立验证 ====================
 

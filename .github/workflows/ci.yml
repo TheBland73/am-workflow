@@ -159,3 +159,16 @@ jobs:
         run: python tools/css_prefix_guard.py --strict
       - name: 文档漂移（只报告）
         run: python tools/doc_drift.py --limit 20 || true
+
+  # 分支命名门禁：口径见 docs/refs/naming.md 第 4 节。
+  # 只在 pull_request 上跑——push 到 main 不需要检查，head_ref 就是源分支名。
+  branch-name:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 分支命名
+        run: python tools/branch_name_check.py "$GITHUB_HEAD_REF"

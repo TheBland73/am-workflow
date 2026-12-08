@@ -1,4 +1,4 @@
-"""同包共用：常量、日志旁路、工件读取、断言匹配与编号抽取。"""
+"""同包共用：日志旁路、工件读取与截断、断言匹配与编号抽取。"""
 
 from __future__ import annotations
 
@@ -27,9 +27,6 @@ _SKIP_DIRS = {
     ".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build",
     ".pytest_cache", ".mypy_cache", ".ruff_cache",
 }
-
-# 严重度排序：审计与护栏都按这个阶梯分流，避免各处各写一套高低判断。
-_SEVERITY_RANK = {"minor": 1, "major": 2, "blocker": 3}
 
 
 # ==================== 通用工具 ====================

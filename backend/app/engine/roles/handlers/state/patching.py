@@ -7,7 +7,7 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .role_failures import (
     NODE_PATCH_STATUSES,
     TASK_PATCH_STATUSES,
     _fail,

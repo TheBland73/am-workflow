@@ -26,6 +26,7 @@ NodeFailure = NodeFailureError
 
 @dataclass
 class NodeContext:
+    """一次节点执行的上下文；与 RoleContext 互斥——node 管输入，role 管判据。"""
     run_id: str
     node_id: int
     node_key: str

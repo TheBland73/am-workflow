@@ -7,7 +7,7 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import _int_cfg, _log, _tail
+from .evidence_io import _int_cfg, _log, _tail
 
 # ==================== 1. gate：命令门禁 ====================
 

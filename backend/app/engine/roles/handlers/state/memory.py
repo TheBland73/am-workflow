@@ -5,7 +5,7 @@ from __future__ import annotations
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .role_failures import (
     _as_list,
     _dedupe,
     _fail,

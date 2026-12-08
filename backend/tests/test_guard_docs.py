@@ -53,3 +53,81 @@ def test_fixed_reference_passes(tmp_path: Path) -> None:
     )
     proc = run_guard(tmp_path, "--strict")
     assert proc.returncode == 0, proc.stdout
+
+
+def test_anchor_symbol_must_appear_near_line(tmp_path: Path) -> None:
+    write(tmp_path, "backend/app/engine/foo.py", "def alpha():\n    return 1\n")
+    write(
+        tmp_path,
+        "docs/x.md",
+        "状态：现行 ｜ 校准基线：e54055f\n\n# X\n\n看 `backend/app/engine/foo.py:1~beta`。\n",
+    )
+    proc = run_guard(tmp_path, "--strict", "--anchor")
+    assert proc.returncode == 1
+    assert "锚点不符" in proc.stdout
+
+
+def test_anchor_symbol_passes_and_other_dirs_are_ignored(tmp_path: Path) -> None:
+    write(tmp_path, "backend/app/engine/foo.py", "def alpha():\n    return 1\n")
+    write(tmp_path, "backend/app/config.py", "VALUE = 1\n")
+    write(
+        tmp_path,
+        "docs/x.md",
+        "状态：现行 ｜ 校准基线：e54055f\n\n# X\n\n"
+        "看 `backend/app/engine/foo.py:1~alpha` 与 `backend/app/config.py:1~missing`。\n",
+    )
+    proc = run_guard(tmp_path, "--strict", "--anchor")
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_all_requires_at_least_one_reference(tmp_path: Path) -> None:
+    write(tmp_path, "docs/empty.md", "状态：现行 ｜ 校准基线：e54055f\n\n# 空文档\n\n没有引用。\n")
+    proc = run_guard(tmp_path, "--strict", "--all")
+    assert proc.returncode == 1
+    assert "无引用" in proc.stdout
+
+
+def test_all_includes_specs_readme(tmp_path: Path) -> None:
+    write(tmp_path, "backend/app/main.py", "x = 1\n")
+    write(
+        tmp_path,
+        "docs/x.md",
+        "状态：现行 ｜ 校准基线：e54055f\n\n# X\n\n看 `backend/app/main.py:1`。\n",
+    )
+    write(
+        tmp_path,
+        "specs/README.md",
+        "状态：现行 ｜ 校准基线：e54055f\n\n# specs\n\n看 `backend/app/main.py:1`。\n",
+    )
+    proc = run_guard(tmp_path, "--strict", "--all")
+    assert proc.returncode == 0, proc.stdout
+    assert "文档 2 份" in proc.stdout
+
+
+def write_naming_fixture(root: Path, documented: str) -> None:
+    write(
+        root,
+        "pyproject.toml",
+        '[tool.amworkflow.structure]\n'
+        'forbid_dir_names = ["common", "utils", "shared", "misc", "helpers"]\n',
+    )
+    write(
+        root,
+        "docs/refs/naming.md",
+        "状态：现行 ｜ 校准基线：e54055f\n\n# 命名\n\n"
+        f"```naming-dirs\n{documented}```\n",
+    )
+
+
+def test_cross_naming_reports_same_source(tmp_path: Path) -> None:
+    write_naming_fixture(tmp_path, "common\nhelpers\nmisc\nshared\nutils\n")
+    proc = run_guard(tmp_path, "--strict", "--cross", "naming")
+    assert proc.returncode == 0, proc.stdout
+    assert "黑名单同源 5/5" in proc.stdout
+
+
+def test_cross_naming_detects_drift(tmp_path: Path) -> None:
+    write_naming_fixture(tmp_path, "common\nhelpers\nmisc\nmisc2\nshared\nutils\n")
+    proc = run_guard(tmp_path, "--strict", "--cross", "naming")
+    assert proc.returncode == 1
+    assert "黑名单不同源" in proc.stdout

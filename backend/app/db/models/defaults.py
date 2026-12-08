@@ -1,4 +1,4 @@
-"""两个模块级小工具：时间戳与 run 的短 id。"""
+"""列默认值工厂：时间戳与 run 的短 id。"""
 
 from __future__ import annotations
 

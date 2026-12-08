@@ -7,7 +7,7 @@ from app.engine.roles.spec import RoleContext, RoleResult
 from .calls import (
     _call_review,
 )
-from .common import (
+from .issue_normalize import (
     _SEVERITY_ORDER,
     _as_int,
     _by_severity,

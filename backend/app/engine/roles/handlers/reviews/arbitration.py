@@ -9,7 +9,7 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .issue_normalize import (
     _STANCE_CN,
     _fail,
     _refs,

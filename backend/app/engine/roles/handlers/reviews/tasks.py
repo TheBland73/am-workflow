@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .common import (
+from .issue_normalize import (
     _text,
 )
 

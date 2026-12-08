@@ -37,7 +37,7 @@ from .points import (
 from .stage import (
     DONE_STATUSES,
     GATE_REJECTED,
-    RUNNING_STATUSES,
+    NODE_RUNNING_STATUSES,
     STAGES,
     _current_meeting,
     _gate_status_of,
@@ -161,7 +161,7 @@ def _stage_entries(stage: str, nodes: dict[str, dict], gate_status: dict[str, st
             state = "blocked"
         elif node_state in DONE_STATUSES:
             state = "done"
-        elif node_state in RUNNING_STATUSES or key == stage:
+        elif node_state in NODE_RUNNING_STATUSES or key == stage:
             state = "active"
         else:
             state = "pending"

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from app.engine.node_types.catalog.common import PENDING_EXECUTORS
+from app.engine.node_types.catalog.spec_builders import PENDING_EXECUTORS
 from app.engine.node_types.registry import NodeTypeError, resolve_executor
 
 Handler = Callable[..., Awaitable[dict]]
