@@ -94,10 +94,11 @@ def load_thresholds() -> dict:
 
 
 def walk(root: Path):
+    """遍历 root 下的文件；只按 root 相对路径判跳过，祖先目录名不参与。"""
     if not root.is_dir():
         return
     for path in root.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.parts):
+        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
             continue
         yield path
 
