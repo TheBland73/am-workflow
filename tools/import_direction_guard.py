@@ -242,13 +242,22 @@ def scan_rule(rule: Rule) -> tuple[list[Finding], int]:
     return findings, len(files)
 
 
+def configure_root(root: Path) -> None:
+    """把模块级 ROOT / PACKAGE_ROOT 指向指定仓库根。"""
+    global ROOT, PACKAGE_ROOT  # noqa: PLW0603 - 守卫自测需要把模块级根换到 tmp 目录
+    ROOT = root.resolve()
+    PACKAGE_ROOT = ROOT / "backend"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="模块级导入方向守卫（规则见文件顶部 RULES）",
         epilog="退出码：0 = 通过；1 = 有失败 / --strict 下有警告。",
     )
     parser.add_argument("--strict", action="store_true", help="警告也按失败处理")
+    parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
+    configure_root(args.root)
 
     print("== 导入方向守卫 ==")
 

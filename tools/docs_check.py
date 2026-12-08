@@ -228,10 +228,19 @@ def scan(path: Path) -> tuple[list[str], int]:
     return problems, checked
 
 
+def configure_root(root: Path) -> None:
+    """把模块级 ROOT 指向指定仓库根，并清空按文件名建的索引缓存。"""
+    global ROOT  # noqa: PLW0603 - 守卫自测需要把模块级根换到 tmp 目录
+    ROOT = root.resolve()
+    _BY_NAME.clear()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验 docs/ 里的 路径:行号 引用")
     parser.add_argument("--strict", action="store_true", help="有问题时以退出码 1 结束")
+    parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
+    configure_root(args.root)
 
     docs = iter_docs()
     if not docs:

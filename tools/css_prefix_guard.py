@@ -107,6 +107,13 @@ def examples(names: set[str], limit: int = 3) -> str:
     return shown
 
 
+def configure_root(root: Path) -> None:
+    """把模块级 ROOT / CSS_ROOT 指向指定仓库根。"""
+    global ROOT, CSS_ROOT  # noqa: PLW0603 - 守卫自测需要把模块级根换到 tmp 目录
+    ROOT = root.resolve()
+    CSS_ROOT = ROOT / "frontend" / "src"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="CSS 类名前缀守卫（扫描 frontend/src/**/*.css）",
@@ -115,7 +122,9 @@ def main() -> int:
     parser.add_argument(
         "--strict", action="store_true", help="出现白名单外前缀时 exit 1"
     )
+    parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
+    configure_root(args.root)
 
     total, with_classes, prefixes, outside = scan()
     if total == 0:

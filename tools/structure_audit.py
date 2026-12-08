@@ -4,6 +4,7 @@
 用法：
     python tools/structure_audit.py            # 报告模式，永远 exit 0
     python tools/structure_audit.py --strict   # 门禁模式，超阈值 exit 1
+    python tools/structure_audit.py --root DIR # 审计另一个仓库根（守卫自测用）
 
 阈值来自 pyproject.toml 的 [tool.amworkflow.structure]，不要在代码里写死。
 """
@@ -24,7 +25,44 @@ SKIP_DIRS = {
     "_bak", "_archive",
     ".pytest-tmp", ".work", ".tmp", "pytest-of-PL-um", ".mypy_cache", ".ruff_cache",
 }
-CODE_ROOTS = [ROOT / "backend" / "app", ROOT / "frontend" / "src", ROOT / "packages"]
+# 命名检查比体量检查看得更远：`tools/`、`specs/` 和仓库根都在命名治理范围内。
+SCOPE_ROOTS = ("backend", "frontend/src", "packages", "tools", "specs")
+# 体量检查只看代码三个根，和改造前保持一致，避免一次动两个变量。
+SIZE_ROOTS = ("backend/app", "frontend/src", "packages")
+NAME_SKIP = {".git", ".venv", "node_modules", "__pycache__", "dist", "_bak", "_archive"}
+
+# 在 pyproject.toml 的 forbid_dir_names 之外追加的禁名。
+# 细则与理由见 docs/refs/naming.md；这里是运行时唯一真相。
+EXTRA_BANNED = frozenset({
+    "temp", "tmp", "new", "old", "old2", "final", "final2",
+    "bak", "backup", "test1", "test2", "other", "misc2",
+})
+
+# 既有且合法的「共享层」文件：前端页面按域拆分后的既有结构，不属于 S3/S4 的后端
+# 改名批次。新增文件不得再取这些名字；后续命名批次若要收敛，先删这里的对应行。
+LEGACY_ALLOWED = {
+    "frontend/src/pages/group/shared.ts": "组会详情页域内共享层",
+    "frontend/src/pages/node-types/shared.ts": "节点类型页域内共享层",
+    "frontend/src/pages/templates/shared.ts": "模板页域内共享层",
+}
+
+# 已跟踪但尚未改名的违规模块：显式列出，报 WARN 而不是 FAIL，保证门禁在改名批次
+# 落地前仍然可合并。S3/S4 每改一个就删一行；这张表只许缩短，不许新增。
+PENDING_RENAMES = frozenset({
+    "backend/app/api/analytics/common.py",
+    "backend/app/api/group_meetings/common.py",
+    "backend/app/api/plans/common.py",
+    "backend/app/api/runs/common.py",
+    "backend/app/db/models/_helpers.py",
+    "backend/app/engine/node_types/catalog/common.py",
+    "backend/app/engine/node_types/catalog/helpers.py",
+    "backend/app/engine/roles/handlers/gates/common.py",
+    "backend/app/engine/roles/handlers/generic/common.py",
+    "backend/app/engine/roles/handlers/reviews/common.py",
+    "backend/app/engine/roles/handlers/state/common.py",
+    "backend/app/engine/runners/common.py",
+    "backend/app/engine/team/common.py",
+})
 
 
 @dataclass
@@ -32,6 +70,12 @@ class Finding:
     level: str  # FAIL | WARN
     rule: str
     detail: str
+
+
+def configure_root(root: Path) -> None:
+    """把模块级 ROOT 指向指定仓库根；默认就是脚本所在仓库。"""
+    global ROOT  # noqa: PLW0603 - 守卫自测需要把模块级根换到 tmp 目录
+    ROOT = root.resolve()
 
 
 def load_thresholds() -> dict:
@@ -66,6 +110,26 @@ def count_lines(path: Path) -> int:
         return 0
 
 
+def tracked_paths() -> list[Path]:
+    """命名检查的对象：git 跟踪的文件。
+
+    用 `git ls-files` 而不是 `rglob`，是为了天然跳过 `.venv`、`node_modules` 和运行期
+    产物；守卫自测会拿一个非 git 的 tmp 目录当根，这时退回文件系统遍历。
+    """
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--", *SCOPE_ROOTS],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+    if out.returncode == 0:
+        return [ROOT / rel for rel in out.stdout.split("\0") if rel]
+    return [
+        path
+        for base in SCOPE_ROOTS
+        for path in walk(ROOT / base)
+        if path.is_file()
+    ]
+
+
 def tracked_top_level() -> set[str]:
     """哪些顶层目录里有 git 跟踪的文件。
 
@@ -90,9 +154,10 @@ def check_top_level(th: dict) -> list[Finding]:
         and (not tracked or p.name in tracked)
     )
     limit = th["max_top_level_dirs"]
+    names = ", ".join(dirs)
     if len(dirs) <= limit:
-        return [Finding("PASS", "top-level", f"{len(dirs)} 个目录（上限 {limit}）：{', '.join(dirs)}")]
-    return [Finding("FAIL", "top-level", f"{len(dirs)} 个目录 > 上限 {limit}：{', '.join(dirs)}")]
+        return [Finding("PASS", "top-level", f"{len(dirs)} 个目录（上限 {limit}）：{names}")]
+    return [Finding("FAIL", "top-level", f"{len(dirs)} 个目录 > 上限 {limit}：{names}")]
 
 
 def load_exceptions() -> dict[str, dict]:
@@ -125,73 +190,107 @@ def check_big_files(th: dict) -> list[Finding]:
     out: list[Finding] = []
     exceptions = load_exceptions()
     today = datetime.date.today().isoformat()
-    for base in CODE_ROOTS:
+    for base in (ROOT / rel for rel in SIZE_ROOTS):
         for path in walk(base):
             if path.suffix not in {".py", ".ts", ".tsx", ".css", ".mjs"}:
                 continue
             lines = count_lines(path)
             rel = path.relative_to(ROOT).as_posix()
             if path.stat().st_size > th["max_file_bytes"]:
-                out.append(Finding("WARN", "file-bytes", f"{rel}  {path.stat().st_size // 1024} KB"))
+                kb = path.stat().st_size // 1024
+                out.append(Finding("WARN", "file-bytes", f"{rel}  {kb} KB"))
             if lines <= th["max_file_lines"]:
                 continue
             exc = exceptions.get(rel)
             if exc is None:
                 out.append(Finding("FAIL", "file-lines", f"{rel}  {lines} 行"))
             elif exc["review_by"] < today:
-                out.append(
-                    Finding(
-                        "FAIL",
-                        "exception-expired",
-                        f"{rel}  {lines} 行，例外已于 {exc['review_by']} 过期（理由：{exc['reason']}）",
-                    )
+                detail = (
+                    f"{rel}  {lines} 行，例外已于 {exc['review_by']} 过期"
+                    f"（理由：{exc['reason']}）"
                 )
+                out.append(Finding("FAIL", "exception-expired", detail))
             elif lines > exc["limit"]:
-                out.append(
-                    Finding(
-                        "FAIL",
-                        "exception-overflow",
-                        f"{rel}  {lines} 行 > 例外上限 {exc['limit']}（理由：{exc['reason']}）",
-                    )
+                detail = (
+                    f"{rel}  {lines} 行 > 例外上限 {exc['limit']}"
+                    f"（理由：{exc['reason']}）"
                 )
+                out.append(Finding("FAIL", "exception-overflow", detail))
             else:
-                out.append(
-                    Finding(
-                        "WARN",
-                        "exception",
-                        f"{rel}  {lines} 行（例外，上限 {exc['limit']}，{exc['review_by']} 前复核）",
-                    )
+                detail = (
+                    f"{rel}  {lines} 行（例外，上限 {exc['limit']}，"
+                    f"{exc['review_by']} 前复核）"
                 )
-    if not any(f.level == "FAIL" for f in out):
-        if not any(f.rule in {"exception", "file-bytes"} for f in out):
-            out.append(Finding("PASS", "file-lines", f"无文件超过 {th['max_file_lines']} 行"))
+                out.append(Finding("WARN", "exception", detail))
+    flagged = any(f.level == "FAIL" for f in out)
+    quiet = not any(f.rule in {"exception", "file-bytes"} for f in out)
+    if not flagged and quiet:
+        out.append(Finding("PASS", "file-lines", f"无文件超过 {th['max_file_lines']} 行"))
     return out
 
 
-def check_forbidden_dirs(th: dict) -> list[Finding]:
-    names = set(th["forbid_dir_names"])
-    hits = [
-        p.relative_to(ROOT).as_posix()
-        for base in [ROOT / "backend" / "app", ROOT / "frontend" / "src", ROOT / "packages"]
-        for p in walk(base)
-        if p.is_dir() and p.name.lower() in names
-    ]
-    if not hits:
-        return [Finding("PASS", "forbidden-dirs", "无 common/utils/shared 之类垃圾桶目录")]
-    return [Finding("WARN", "forbidden-dirs", "垃圾桶目录：" + ", ".join(hits))]
+def is_repo_root() -> bool:
+    """ROOT 是否正好是本仓库的 git 根；守卫自测的 tmp 目录不是。"""
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"],
+        capture_output=True, text=True, check=False,
+    )
+    if out.returncode != 0 or not out.stdout.strip():
+        return False
+    return Path(out.stdout.strip()).resolve() == ROOT.resolve()
+
+
+def check_forbidden_names(th: dict) -> list[Finding]:
+    """目录名与文件名都按禁名表判；命中即 FAIL，待改名清单里的旧路径降为 WARN。"""
+    banned = {n.lower() for n in th["forbid_dir_names"]} | EXTRA_BANNED
+    # 两张清单只描述「本仓库已跟踪的旧账」；对 tmp 根（守卫自测）一律按 FAIL 判。
+    known = is_repo_root()
+    fails: list[Finding] = []
+    pending: list[Finding] = []
+    for path in tracked_paths():
+        parts_rel = path.relative_to(ROOT).parts
+        if set(parts_rel) & NAME_SKIP:
+            continue
+        # 目录段直接比；文件名去前导下划线后比（`_helpers.py` 按 helpers 算）。
+        segments = [seg.lower() for seg in parts_rel[:-1]]
+        segments.append(path.stem.lower().strip("_"))
+        word = next((seg for seg in segments if seg in banned), None)
+        if word is None:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        if known and rel in PENDING_RENAMES:
+            detail = f"{rel}（待改名，命中 {word}）"
+            pending.append(Finding("WARN", "forbidden-name-pending", detail))
+        elif known and rel in LEGACY_ALLOWED:
+            detail = f"{rel}（既有共享层，命中 {word}：{LEGACY_ALLOWED[rel]}）"
+            pending.append(Finding("WARN", "forbidden-name-legacy", detail))
+        else:
+            detail = f"{rel}（文件名或目录名命中 {word}）"
+            fails.append(Finding("FAIL", "forbidden-name", detail))
+    out = fails + pending
+    if not out:
+        detail = "无 common/utils/shared/misc/helpers 等零信息量命名"
+        return [Finding("PASS", "forbidden-name", detail)]
+    return out
 
 
 def check_utils(th: dict) -> list[Finding]:
-    out = []
-    for base in CODE_ROOTS:
-        for path in walk(base):
-            stem = path.stem.lower()
-            if path.suffix == ".py" and ("util" in stem or "helper" in stem):
-                lines = count_lines(path)
-                if lines > th["max_utils_lines"]:
-                    out.append(
-                        Finding("WARN", "utils-lines", f"{path.relative_to(ROOT).as_posix()}  {lines} 行")
-                    )
+    """只做行数预算；命名命中的判定已经交给 `check_forbidden_names`（D1）。"""
+    banned = {n.lower() for n in th["forbid_dir_names"]} | EXTRA_BANNED
+    out: list[Finding] = []
+    size_prefixes = tuple(f"{rel}/" for rel in SIZE_ROOTS)
+    for path in tracked_paths():
+        rel = path.relative_to(ROOT).as_posix()
+        if path.suffix != ".py" or not rel.startswith(size_prefixes):
+            continue
+        stem = path.stem.lower()
+        if "util" not in stem and "helper" not in stem:
+            continue
+        if stem.strip("_") in banned:
+            continue  # 已经由 forbidden-name 判过，不重复报
+        lines = count_lines(path)
+        if lines > th["max_utils_lines"]:
+            out.append(Finding("WARN", "utils-lines", f"{rel}  {lines} 行"))
     return out or [Finding("PASS", "utils-lines", "无膨胀的 util/helper 模块")]
 
 
@@ -211,11 +310,13 @@ def inventory() -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="AM-Workflow 结构审计")
     parser.add_argument("--strict", action="store_true", help="超阈值时以退出码 1 结束")
+    parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
+    configure_root(args.root)
 
     th = load_thresholds()
     findings: list[Finding] = []
-    for check in (check_top_level, check_big_files, check_forbidden_dirs, check_utils):
+    for check in (check_top_level, check_big_files, check_forbidden_names, check_utils):
         findings.extend(check(th))
 
     print("== 结构审计 ==")
