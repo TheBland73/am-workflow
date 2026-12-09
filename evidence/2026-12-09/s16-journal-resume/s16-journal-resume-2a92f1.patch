@@ -1,0 +1,1052 @@
+diff --git a/backend/app/config.py b/backend/app/config.py
+index a874200..2335293 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -81,6 +81,10 @@ class Settings:
+         self.toolset_v2 = os.environ.get("AM_TOOLSET_V2", "0") != "0"
+         self.exec_guard = os.environ.get("AM_EXEC_GUARD", "0") != "0"
+         self.proc_kill_tree = os.environ.get("AM_PROC_KILL_TREE", "1") != "0"
++        # S16 灰度（03 R4/R5）：条目级 journal 与读 journal 续跑。
++        # 两个都默认关；关掉逐字退回旧的 _save_message 与「重扫三态补门」。
++        self.journal_v2 = os.environ.get("AM_JOURNAL_V2", "0") != "0"
++        self.resume_from_journal = os.environ.get("AM_RESUME_FROM_JOURNAL", "0") != "0"
+ 
+     def max_attempts_for(self, node_type: str, configured: int) -> int:
+         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""
+diff --git a/backend/app/db/base.py b/backend/app/db/base.py
+index 93da9fe..1caf7cd 100644
+--- a/backend/app/db/base.py
++++ b/backend/app/db/base.py
+@@ -185,6 +185,15 @@ def _ensure_columns() -> None:
+             "decision_id": "INTEGER",
+             "requested_actions": "JSON",
+         },
++        # S16 条目级 journal（03 R4）：5 列。默认值让旧库老行照常可读；
++        # 唯一索引是部分索引（item_key <> ''），默认关的旧写入路径不会被空键卡住。
++        "messages": {
++            "item_key": "VARCHAR(120) NOT NULL DEFAULT ''",
++            "kind": "VARCHAR(40) NOT NULL DEFAULT 'assistant_text'",
++            "status": "VARCHAR(20) NOT NULL DEFAULT 'ok'",
++            "seq": "INTEGER NOT NULL DEFAULT 0",
++            "superseded_by_attempt_id": "INTEGER",
++        },
+     }
+     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
+     existing_by_table = {
+@@ -201,6 +210,27 @@ def _ensure_columns() -> None:
+             for name, ddl in columns.items():
+                 if name not in existing:
+                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
++        # S16 journal 索引：先把历史行回填成唯一 item_key，再建部分唯一索引。
++        # 回填可重跑；对已经是 journal 写法的行（item_key 非空）不动。
++        if "messages" in existing_by_table:
++            conn.execute(
++                text(
++                    "UPDATE messages SET item_key = 'm' || id "
++                    "WHERE item_key IS NULL OR item_key = ''"
++                )
++            )
++            conn.execute(
++                text(
++                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_messages_item "
++                    "ON messages(node_id, attempt_id, item_key) WHERE item_key <> ''"
++                )
++            )
++            conn.execute(
++                text(
++                    "CREATE INDEX IF NOT EXISTS ix_messages_node_seq "
++                    "ON messages(node_id, item_key, seq)"
++                )
++            )
+         dropped_legacy_group_tables = _drop_legacy_group_tables(
+             conn, tables, existing_by_table
+         )
+diff --git a/backend/app/db/models/runs.py b/backend/app/db/models/runs.py
+index 9e17885..f175462 100644
+--- a/backend/app/db/models/runs.py
++++ b/backend/app/db/models/runs.py
+@@ -13,6 +13,7 @@ from sqlalchemy import (
+     String,
+     Text,
+     UniqueConstraint,
++    text,
+ )
+ from sqlalchemy.orm import Mapped, mapped_column
+ 
+@@ -190,8 +191,47 @@ class GateDecision(Base):
+     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+ 
+ 
++# 条目级 journal（S16 · 03 R4）：kind 封闭 13 种，status 封闭 7 种。
++# 两个集合只活在消息条目域，不进 Run / Plan / Node 三个状态机。
++JOURNAL_KINDS = (
++    "system", "user", "assistant_text", "assistant_tool_calls",
++    "tool_result", "tool_error", "retry_notice", "step_limit_notice",
++    "compaction_summary", "compaction_marker", "finish", "usage", "evidence_ref",
++)
++JOURNAL_STATUSES = (
++    "pending", "running", "ok", "error", "superseded", "abandoned", "skipped",
++)
++# 迁移矩阵：from -> 允许的 to。三个终态（superseded/abandoned/skipped）不再迁出；
++# 原地不动（from == to）永远允许。只有 ok 可被续跑重放。
++JOURNAL_TRANSITIONS: dict[str, frozenset[str]] = {
++    "pending": frozenset({"running", "abandoned", "skipped"}),
++    "running": frozenset({"ok", "error", "abandoned"}),
++    "ok": frozenset({"superseded"}),
++    "error": frozenset({"superseded", "abandoned"}),
++    "superseded": frozenset(),
++    "abandoned": frozenset(),
++    "skipped": frozenset(),
++}
++
++
++def journal_can_transition(source: str, target: str) -> bool:
++    """条目状态能否从 source 迁到 target；未知状态一律拒绝。"""
++    if source == target:
++        return source in JOURNAL_STATUSES
++    return target in JOURNAL_TRANSITIONS.get(source, frozenset())
++
++
+ class Message(Base):
+     __tablename__ = "messages"
++    __table_args__ = (
++        # 唯一索引只约束 journal 写入的条目（item_key 非空）。默认关时 _save_message
++        # 仍走原语义、新列留默认值（item_key=''），不能因为历史多条空键互撞。
++        Index(
++            "ux_messages_item", "node_id", "attempt_id", "item_key",
++            unique=True, sqlite_where=text("item_key <> ''"),
++        ),
++        Index("ix_messages_node_seq", "node_id", "item_key", "seq"),
++    )
+ 
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+     node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"), index=True)
+@@ -200,4 +240,14 @@ class Message(Base):
+     )
+     role: Mapped[str] = mapped_column(String(30))
+     content_json: Mapped[dict] = mapped_column(JSON, default=dict)
++    # S16 条目级 journal。旧库由 db/base.py 的 _ensure_columns() 补列并回填
++    # item_key='m'||id，新列在老行上取默认值。
++    item_key: Mapped[str] = mapped_column(String(120), default="", server_default="")
++    kind: Mapped[str] = mapped_column(
++        String(40), default="assistant_text", server_default="assistant_text")
++    status: Mapped[str] = mapped_column(String(20), default="ok", server_default="ok")
++    seq: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
++    # 旧库补的是普通 INTEGER 列（SQLite 不能 ALTER 加外键），新库带外键。
++    superseded_by_attempt_id: Mapped[int | None] = mapped_column(
++        ForeignKey("node_attempts.id", ondelete="SET NULL"), nullable=True)
+     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+diff --git a/backend/app/engine/agent_loop.py b/backend/app/engine/agent_loop.py
+index 76d2f42..2af0b2a 100644
+--- a/backend/app/engine/agent_loop.py
++++ b/backend/app/engine/agent_loop.py
+@@ -1,10 +1,15 @@
+ """Agent 循环：流式输出 → 工具调用 → 观测 → 再推理（设计规格 §5.2）。"""
+ from __future__ import annotations
+ 
++import hashlib
+ import json
++import logging
+ import re
+ from dataclasses import dataclass
+ 
++from sqlalchemy import func
++from sqlalchemy.dialects.sqlite import insert as sqlite_insert
++
+ from app.config import settings
+ from app.conversation.compact import CompactionStats, make_summarizer, maybe_compact, summary_of
+ from app.conversation.policy import DEFAULT_POLICY, policy_for_run
+@@ -19,6 +24,7 @@ from app.llm.types import GenParams, Message, Usage
+ from app.toolkit.registry import Toolbox, ToolOutcome
+ 
+ _COMPACT_COOLDOWN_STEPS = 3      # 压完仍在触发线之上时，隔几步再试，不每一步都重压
++log = logging.getLogger("am-workflow.agent_loop")
+ 
+ 
+ class AgentExceededError(RuntimeError):
+@@ -37,23 +43,77 @@ class AgentResult:
+     stopped_by: str
+ 
+ 
++def _item_key(step: int, kind: str, tool_call_id: str | None, content: str) -> str:
++    """确定性条目键：同一步骤的同一次工具调用必然落到同一个键上。"""
++    tail = tool_call_id or hashlib.sha1((content or "").encode("utf-8")).hexdigest()[:8]
++    return f"{max(0, int(step))}:{kind}:{tail}"
++
++
++def _kind_for(role: str, tool_calls: list | None) -> str:
++    if role == "tool":
++        return "tool_result"
++    if role == "assistant":
++        return "assistant_tool_calls" if tool_calls else "assistant_text"
++    return role if role in ("system", "user") else "assistant_text"
++
++
+ def _save_message(node_id: int, attempt_id: int, role: str, content: str,
+-                  tool_calls: list | None = None, tool_call_id: str | None = None) -> None:
++                  tool_calls: list | None = None, tool_call_id: str | None = None,
++                  *, step: int = 0, kind: str | None = None,
++                  name: str | None = None) -> None:
++    """落一条消息。journal 开关打开时额外写 item_key / kind / seq 并按键去重。
++
++    默认关时保持旧语义：新列走库默认值（item_key 为空），不产生额外查询。
++    """
++    content_json = {
++        "content": content,
++        "tool_calls": tool_calls or [],
++        "tool_call_id": tool_call_id,
++    }
++    if settings.journal_v2 and name is not None:
++        content_json["name"] = name
++    if not settings.journal_v2:
++        with session_scope() as s:
++            s.add(MessageRow(node_id=node_id, attempt_id=attempt_id, role=role,
++                             content_json=content_json))
++        return
++    resolved = kind or _kind_for(role, tool_calls)
++    item_key = _item_key(step, resolved, tool_call_id, content)
+     with session_scope() as s:
+-        s.add(
+-            MessageRow(
+-                node_id=node_id,
+-                attempt_id=attempt_id,
+-                role=role,
+-                content_json={
+-                    "content": content,
+-                    "tool_calls": tool_calls or [],
+-                    "tool_call_id": tool_call_id,
+-                },
++        last = (
++            s.query(func.max(MessageRow.seq))
++            .filter(MessageRow.attempt_id == attempt_id)
++            .scalar() or 0
++        )
++        s.execute(
++            sqlite_insert(MessageRow)
++            .values(
++                node_id=node_id, attempt_id=attempt_id, role=role,
++                content_json=content_json, item_key=item_key, kind=resolved,
++                status="ok", seq=int(last) + 1,
+             )
++            .on_conflict_do_nothing()
+         )
+ 
+ 
++def _load_resume(node_id: int, attempt_id: int):
++    """读续跑上下文；开关关、没有可续跑条目或读失败时返回 None（按全新开始）。"""
++    if not (settings.journal_v2 and settings.resume_from_journal):
++        return None
++    try:
++        from app.engine.orchestrator.resume import load_resume_context
++
++        return load_resume_context(node_id, attempt_id)
++    except Exception as exc:       # 续跑是优化，读 journal 失败不该让节点作废
++        log.warning("读取 journal 续跑上下文失败（按全新开始）：%s", exc)
++        return None
++
++
++def _resume_notice(resume) -> str:
++    return (f"从第 {resume.resumed_from_step} 步续跑：前 {len(resume.messages)} 条记录"
++            "已从 journal 重放；已完成的步骤不要重做。")
++
++
+ def _brief(value, limit: int = 600) -> str:
+     text = json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
+     return text if len(text) <= limit else text[:limit] + "…"
+@@ -98,12 +158,23 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
+         )
+ 
+     schemas = toolbox.schemas() if toolbox else None
++    # 会议调用方给了现成消息列表（冻结区由它管理），不掺 journal 重放。
++    resume = _load_resume(node_id, attempt_id) if extra_messages is None else None
+     messages = [Message(role="system", content=system_prompt)]
+-    messages += extra_messages if extra_messages is not None else [
+-        Message(role="user", content=user_prompt)]
++    if extra_messages is not None:
++        messages += extra_messages
++    else:
++        messages.append(Message(role="user", content=user_prompt))
++        if resume is not None:
++            messages += resume.messages
++            notice = _resume_notice(resume)
++            messages.append(Message(role="user", content=notice))
++            _save_message(node_id, attempt_id, "user", notice,
++                          step=resume.next_step, kind="retry_notice")
++    start_step = resume.next_step if resume is not None else 1
+     total = Usage()
+     cooldown_until = 0
+-    for step in range(1, max_steps + 1):
++    for step in range(start_step, max_steps + 1):
+         budget = ContextBudget(model.context_window, model.max_output_tokens)
+         params = GenParams(
+             model=model.model_name,
+@@ -184,10 +255,14 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
+                         "message": "tokens in/out = "
+                                   f"{usage.input_tokens}/{usage.output_tokens}"})
+         _save_message(node_id, attempt_id, "assistant", message.content,
+-                      [{"id": c.id, "name": c.name, "args": c.args} for c in message.tool_calls])
++                      [{"id": c.id, "name": c.name, "args": c.args} for c in message.tool_calls],
++                      step=step)
+         messages.append(message)
+ 
+         if not message.tool_calls:
++            if settings.journal_v2:
++                _save_message(node_id, attempt_id, "assistant", message.content,
++                              step=step, kind="finish")
+             return AgentResult(content=message.content, usage=total, steps=step,
+                                stopped_by="final")
+ 
+@@ -203,9 +278,13 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
+             tool_message = Message(role="tool", content=outcome.output,
+                                    tool_call_id=call.id, name=call.name)
+             messages.append(tool_message)
+-            _save_message(node_id, attempt_id, "tool", outcome.output, tool_call_id=call.id)
++            _save_message(node_id, attempt_id, "tool", outcome.output,
++                          tool_call_id=call.id, step=step, name=call.name)
+             if outcome.finished:
+                 summary = outcome.output
++                if settings.journal_v2:
++                    _save_message(node_id, attempt_id, "assistant", summary,
++                                  step=step, kind="finish")
+                 return AgentResult(content=summary, usage=total, steps=step,
+                                    stopped_by="finish")
+     # 步数耗尽：不再作废整个节点，强制收尾一次（关闭工具），把已有工作作为总结返回。
+@@ -236,6 +315,9 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
+     await emit(run_id, "node_log", node_id, {
+         "level": "warn",
+         "message": f"达到最大步数 {max_steps}，已强制收尾并记录总结"})
++    if settings.journal_v2:
++        _save_message(node_id, attempt_id, "assistant", final.content,
++                      step=max_steps + 1, kind="finish")
+     return AgentResult(content=final.content, usage=total, steps=max_steps + 1,
+                        stopped_by="finish")
+ 
+@@ -250,13 +332,21 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
+         '或 {"final": "<最终答案/总结>"}\n'
+         f"可用工具：{', '.join(t['name'] for t in toolbox.schemas())}"
+     )
++    resume = _load_resume(node_id, attempt_id)
+     messages = [
+         Message(role="system", content=system_prompt + protocol),
+         Message(role="user", content=user_prompt),
+     ]
++    if resume is not None:
++        messages += resume.messages
++        notice = _resume_notice(resume)
++        messages.append(Message(role="user", content=notice))
++        _save_message(node_id, attempt_id, "user", notice,
++                      step=resume.next_step, kind="retry_notice")
++    start_step = resume.next_step if resume is not None else 1
+     adapter = pool.adapter_for(model)
+     total = Usage()
+-    for step in range(1, max_steps + 1):
++    for step in range(start_step, max_steps + 1):
+         params = GenParams(model=model.model_name, temperature=temperature,
+                            max_tokens=min(4096, model.max_output_tokens or 4096))
+         reply = await adapter.chat(messages, None, params)
+@@ -268,13 +358,16 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
+         total.output_tokens += step_usage.output_tokens
+         add_attempt_usage(attempt_id, step_usage, model_id=model.id)
+         consume_run_budget(run_id, step_usage)
+-        _save_message(node_id, attempt_id, "assistant", reply.content)
++        _save_message(node_id, attempt_id, "assistant", reply.content, step=step)
+         messages.append(reply)
+         data = _extract_json(reply.content)
+         if data is None:
+             messages.append(Message(role="user", content="格式错误：请只输出一个合法 JSON 对象。"))
+             continue
+         if "final" in data:
++            if settings.journal_v2:
++                _save_message(node_id, attempt_id, "assistant", str(data["final"]),
++                              step=step, kind="finish")
+             return AgentResult(content=str(data["final"]), usage=total, steps=step,
+                                stopped_by="final")
+         name = str(data.get("tool") or "")
+@@ -284,6 +377,9 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
+             Message(role="user", content=f"工具 {name} 的结果：\n{outcome.output}")
+         )
+         if outcome.finished:
++            if settings.journal_v2:
++                _save_message(node_id, attempt_id, "assistant", outcome.output,
++                              step=step, kind="finish")
+             return AgentResult(content=outcome.output, usage=total, steps=step,
+                                stopped_by="finish")
+     raise AgentExceededError(f"超过最大步数 {max_steps}（JSON 协议）")
+diff --git a/backend/app/engine/orchestrator/recovery.py b/backend/app/engine/orchestrator/recovery.py
+index 5a54c60..cfd4185 100644
+--- a/backend/app/engine/orchestrator/recovery.py
++++ b/backend/app/engine/orchestrator/recovery.py
+@@ -10,6 +10,7 @@ from app.db.base import session_scope
+ from app.db.models import Gate, Node, NodeAttempt, Run
+ 
+ from .base import _now
++from .resume import plan_recovery_resume, resume_enabled
+ from .runtime import emit
+ 
+ log = logging.getLogger("am-workflow.recovery")
+@@ -39,6 +40,7 @@ class RecoveryMixin:
+                 self._deferred = True
+                 continue
+             reset = 0
++            resume_points = []
+             with session_scope() as s:
+                 for row in (
+                     s.query(NodeAttempt)
+@@ -46,6 +48,12 @@ class RecoveryMixin:
+                     .filter(Node.run_id == run_id, NodeAttempt.status == "running")
+                     .all()
+                 ):
++                    # 续跑开关打开时，先读 journal 算出断点（未完成条目置 abandoned），
++                    # 再把 attempt 判死；新 attempt 由调度器按 attempt_no+1 创建。
++                    if resume_enabled():
++                        point = plan_recovery_resume(s, row)
++                        if point is not None:
++                            resume_points.append(point)
+                     row.status = "failed"
+                     row.error = "进程重启，未回执的 attempt 作废"
+                     row.finished_at = _now()
+@@ -57,6 +65,15 @@ class RecoveryMixin:
+             if reset or status == "running":
+                 await emit(run_id, "run_recovered", None,
+                            {"reset_nodes": reset, "status": status})
++            # 断点续跑事件在「重建上下文」前发出：载荷是恢复流程算出的断点摘要。
++            # 真正的消息重放发生在 run_agent 拿到新 attempt 之后（见 resume.py）。
++            for point in resume_points:
++                await emit(run_id, "run_resumed", point.node_id, {
++                    "resumed_from_step": point.resumed_from_step,
++                    "replayed_items": point.replayed_items,
++                    "dropped_items": point.dropped_items,
++                    "attempt_no": point.attempt_no,
++                })
+             if status == "waiting_human":
+                 with session_scope() as s:
+                     open_gate = (
+diff --git a/backend/app/engine/orchestrator/resume.py b/backend/app/engine/orchestrator/resume.py
+new file mode 100644
+index 0000000..97269fd
+--- /dev/null
++++ b/backend/app/engine/orchestrator/resume.py
+@@ -0,0 +1,201 @@
++"""中断续跑：读条目级 journal 重建上下文（03 R5）。
++
++两条入口：
++
++* ``plan_recovery_resume()`` 由 ``recover()`` 在把 running attempt 判死前调用，
++  计算断点并把该 attempt 里未完成的条目置 ``abandoned``；
++* ``load_resume_context()`` 由 ``run_agent()`` 在新 attempt 开始时调用，
++  把上一 attempt 的 ``ok`` 条目重放成模型消息，从断点后的下一步继续。
++
++只有 ``ok`` 可重放；``finish`` 是节点完成声明，出现即不续跑。副作用不在重放范围：
++重放只重建对话历史，工具调用本身不会再次执行。
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++
++from app.config import settings
++from app.db.base import session_scope
++from app.db.models import Message as MessageRow
++from app.db.models import NodeAttempt
++from app.llm.types import Message, ToolCall
++
++# 能还原成模型消息的 kind；finish / usage / retry_notice 等只作账本，不进上下文。
++REPLAYABLE_KINDS = frozenset({
++    "system", "user", "assistant_text", "assistant_tool_calls", "tool_result", "tool_error",
++})
++_TOOL_KINDS = frozenset({"tool_result", "tool_error"})
++
++
++def resume_enabled() -> bool:
++    """续跑要同时打开 journal 与续跑开关。"""
++    return bool(settings.journal_v2 and settings.resume_from_journal)
++
++
++def step_of(row: MessageRow) -> int:
++    """从 item_key 的 ``{step}:{kind}:...`` 前缀取步骤号；老行回填的 ``m<id>`` 记 0。"""
++    head = str(row.item_key or "").split(":", 1)[0]
++    try:
++        return max(0, int(head))
++    except (TypeError, ValueError):
++        return 0
++
++
++def _call_ids(row: MessageRow) -> list[str]:
++    data = row.content_json or {}
++    return [
++        str(call.get("id") or "")
++        for call in (data.get("tool_calls") or [])
++        if isinstance(call, dict) and call.get("id")
++    ]
++
++
++def replayable_prefix(rows: list[MessageRow]) -> list[MessageRow]:
++    """取可重放前缀：工具调用批缺少结果时，整批及其后条目都不重放。
++
++    模型协议要求每个 assistant tool_call 紧跟对应的 tool 消息。进程若在工具执行到一半
++    时崩溃，journal 里会留下不完整批次；把它之后的条目接进上下文会让模型请求直接 400，
++    所以在这里截断，让该步重做。
++    """
++    selected = [row for row in rows if (row.kind or "assistant_text") in REPLAYABLE_KINDS]
++    result: list[MessageRow] = []
++    index = 0
++    while index < len(selected):
++        row = selected[index]
++        if (row.kind or "") == "assistant_tool_calls":
++            expected = set(_call_ids(row))
++            cursor = index + 1
++            answered: set[str] = set()
++            while cursor < len(selected) and (selected[cursor].kind or "") in _TOOL_KINDS:
++                data = selected[cursor].content_json or {}
++                answered.add(str(data.get("tool_call_id") or ""))
++                cursor += 1
++            if expected - answered:
++                break
++            result.append(row)
++            result.extend(selected[index + 1:cursor])
++            index = cursor
++            continue
++        result.append(row)
++        index += 1
++    return result
++
++
++@dataclass(frozen=True)
++class ResumeContext:
++    """新 attempt 要重放的历史与断点。"""
++
++    messages: list[Message]
++    resumed_from_step: int
++    next_step: int
++    source_attempt_no: int
++
++
++@dataclass(frozen=True)
++class RecoveryResume:
++    """恢复流程算出的续跑摘要，用于发 ``run_resumed`` 事件。"""
++
++    node_id: int
++    attempt_no: int
++    resumed_from_step: int
++    replayed_items: int
++    dropped_items: int
++
++
++def _row_to_message(row: MessageRow) -> Message:
++    data = row.content_json or {}
++    text = str(data.get("content") or "")
++    kind = row.kind or "assistant_text"
++    if kind in ("tool_result", "tool_error"):
++        return Message(role="tool", content=text,
++                       tool_call_id=data.get("tool_call_id"),
++                       name=data.get("name"))
++    if kind == "assistant_tool_calls":
++        calls = [
++            ToolCall(id=str(call.get("id") or ""), name=str(call.get("name") or ""),
++                     args=dict(call.get("args") or {}))
++            for call in (data.get("tool_calls") or [])
++            if isinstance(call, dict)
++        ]
++        return Message(role="assistant", content=text, tool_calls=calls)
++    role = row.role if row.role in ("system", "user", "assistant") else "assistant"
++    return Message(role=role, content=text)
++
++
++def plan_recovery_resume(s, attempt: NodeAttempt) -> RecoveryResume | None:
++    """在调用方的事务里读 attempt 的 journal，返回断点并丢弃未完成条目。
++
++    ``s`` 是已打开的 Session：调用方（``recover()``）还会在同一次事务里把
++    attempt 判死，这里不自己开事务，避免嵌套写。
++    """
++    rows = (
++        s.query(MessageRow)
++        .filter(MessageRow.attempt_id == attempt.id)
++        .order_by(MessageRow.seq.asc(), MessageRow.id.asc())
++        .all()
++    )
++    ok = [row for row in rows if (row.status or "ok") == "ok"]
++    # 已声明完成（或没有任何完成条目）的 attempt 不续跑。
++    if not ok or any((row.kind or "") == "finish" for row in ok):
++        return None
++    replay = replayable_prefix(ok)
++    if not replay:
++        return None
++    dropped = 0
++    for row in rows:
++        if (row.status or "ok") in ("pending", "running"):
++            row.status = "abandoned"
++            dropped += 1
++    return RecoveryResume(
++        node_id=attempt.node_id,
++        attempt_no=int(attempt.attempt_no) + 1,
++        resumed_from_step=max(step_of(row) for row in replay),
++        replayed_items=len(replay),
++        dropped_items=dropped,
++    )
++
++
++def load_resume_context(node_id: int, attempt_id: int) -> ResumeContext | None:
++    """给新 attempt 取上一失败 attempt 的 ``ok`` 条目；不满足续跑条件返回 None。"""
++    if not resume_enabled():
++        return None
++    with session_scope() as s:
++        current = s.get(NodeAttempt, attempt_id)
++        if current is None:
++            return None
++        previous = (
++            s.query(NodeAttempt)
++            .filter(NodeAttempt.node_id == node_id,
++                    NodeAttempt.attempt_no < current.attempt_no)
++            .order_by(NodeAttempt.attempt_no.desc())
++            .first()
++        )
++        # 只从「进程重启判死」的 attempt 续跑；正常 done 的 attempt 不复用。
++        if previous is None or previous.status != "failed":
++            return None
++        already = (
++            s.query(MessageRow.id)
++            .filter(MessageRow.attempt_id == attempt_id, MessageRow.status == "ok")
++            .first()
++        )
++        if already is not None:      # 本次 attempt 已经写过 journal，避免二次重放
++            return None
++        rows = (
++            s.query(MessageRow)
++            .filter(MessageRow.attempt_id == previous.id, MessageRow.status == "ok")
++            .order_by(MessageRow.seq.asc(), MessageRow.id.asc())
++            .all()
++        )
++        finished = any((row.kind or "") == "finish" for row in rows)
++        replay = replayable_prefix(rows)
++        source_attempt_no = int(previous.attempt_no)
++    if finished or not replay:
++        return None
++    last_step = max(step_of(row) for row in replay)
++    return ResumeContext(
++        messages=[_row_to_message(row) for row in replay],
++        resumed_from_step=last_step,
++        next_step=last_step + 1,
++        source_attempt_no=source_attempt_no,
++    )
+diff --git a/backend/tests/test_journal_items.py b/backend/tests/test_journal_items.py
+new file mode 100644
+index 0000000..f9aac7b
+--- /dev/null
++++ b/backend/tests/test_journal_items.py
+@@ -0,0 +1,137 @@
++"""条目级 journal（03 R4）：确定性条目键、kind 映射、状态矩阵与默认关的旧语义。"""
++from __future__ import annotations
++
++from types import SimpleNamespace
++
++from sqlalchemy import text
++
++from app.config import settings
++from app.db.base import init_db, session_scope
++from app.db.models import Message, Node, NodeAttempt, Run, Workflow
++from app.db.models.runs import (
++    JOURNAL_KINDS,
++    JOURNAL_STATUSES,
++    journal_can_transition,
++)
++from app.engine.agent_loop import _item_key, _save_message
++from app.engine.templates import seed_defaults
++
++
++def _setup(run_id: str) -> tuple[int, int]:
++    init_db()
++    seed_defaults()
++    with session_scope() as s:
++        workflow_id = s.query(Workflow).filter(Workflow.template_key == "sdlc_v1").one().id
++        s.add(Run(id=run_id, workflow_id=workflow_id, status="running",
++                  budget_tokens=10_000_000))
++        s.flush()
++        node = Node(node_key="dev_j", type="AGENT", name="dev", run_id=run_id,
++                    status="running")
++        s.add(node)
++        s.flush()
++        attempt = NodeAttempt(node_id=node.id, attempt_no=1, status="running")
++        s.add(attempt)
++        s.flush()
++        return node.id, attempt.id
++
++
++def _rows(attempt_id: int) -> list[SimpleNamespace]:
++    with session_scope() as s:
++        rows = (
++            s.query(Message)
++            .filter(Message.attempt_id == attempt_id)
++            .order_by(Message.seq.asc(), Message.id.asc())
++            .all()
++        )
++        return [
++            SimpleNamespace(item_key=row.item_key, kind=row.kind, status=row.status,
++                            seq=row.seq, content_json=dict(row.content_json or {}))
++            for row in rows
++        ]
++
++
++def test_journal_kind_and_status_sets_are_closed() -> None:
++    assert len(JOURNAL_KINDS) == 13
++    assert len(set(JOURNAL_KINDS)) == 13
++    assert len(JOURNAL_STATUSES) == 7
++    assert len(set(JOURNAL_STATUSES)) == 7
++
++
++def test_status_transition_matrix_rejects_terminal_escape() -> None:
++    assert journal_can_transition("pending", "running")
++    assert journal_can_transition("pending", "abandoned")
++    assert journal_can_transition("running", "ok")
++    assert journal_can_transition("error", "superseded")
++    assert journal_can_transition("ok", "superseded")
++    # 只有 ok 能走向 superseded；三个终态不再迁出。
++    assert not journal_can_transition("ok", "running")
++    assert not journal_can_transition("superseded", "ok")
++    assert not journal_can_transition("abandoned", "running")
++    assert not journal_can_transition("skipped", "ok")
++    assert not journal_can_transition("unknown", "ok")
++    # 原地不动永远允许。
++    assert journal_can_transition("running", "running")
++
++
++def test_item_key_is_stable_and_keeps_tool_calls_apart() -> None:
++    assert _item_key(3, "tool_result", "call-1", "输出") == \
++        _item_key(3, "tool_result", "call-1", "另一段输出")
++    assert _item_key(3, "tool_result", "call-1", "") != \
++        _item_key(3, "tool_result", "call-2", "")
++    assert _item_key(2, "assistant_text", None, "同一段") == \
++        _item_key(2, "assistant_text", None, "同一段")
++
++
++def test_same_item_key_is_written_once(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    node_id, attempt_id = _setup("journal-a")
++
++    for _ in range(3):
++        _save_message(node_id, attempt_id, "assistant", "完成", step=1)
++
++    rows = _rows(attempt_id)
++    assert len(rows) == 1
++    assert rows[0].item_key == _item_key(1, "assistant_text", None, "完成")
++    assert (rows[0].kind, rows[0].status, rows[0].seq) == ("assistant_text", "ok", 1)
++
++
++def test_journal_records_kind_seq_and_tool_identity(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    node_id, attempt_id = _setup("journal-b")
++
++    _save_message(node_id, attempt_id, "assistant", "",
++                  [{"id": "c1", "name": "read_file", "args": {"path": "a.txt"}}], step=1)
++    _save_message(node_id, attempt_id, "tool", "内容", tool_call_id="c1",
++                  step=1, name="read_file")
++    _save_message(node_id, attempt_id, "assistant", "总结", step=2, kind="finish")
++
++    rows = _rows(attempt_id)
++    assert [(r.kind, r.seq) for r in rows] == [
++        ("assistant_tool_calls", 1), ("tool_result", 2), ("finish", 3)]
++    assert rows[1].content_json["name"] == "read_file"
++    assert rows[1].content_json["tool_call_id"] == "c1"
++
++
++def test_journal_off_keeps_legacy_write_semantics(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", False)
++    node_id, attempt_id = _setup("journal-c")
++
++    _save_message(node_id, attempt_id, "assistant", "完成", step=1)
++    _save_message(node_id, attempt_id, "assistant", "完成", step=1)
++
++    rows = _rows(attempt_id)
++    assert len(rows) == 2
++    assert [(r.item_key, r.kind, r.status, r.seq) for r in rows] == [
++        ("", "assistant_text", "ok", 0), ("", "assistant_text", "ok", 0)]
++
++
++def test_journal_indexes_exist_after_init() -> None:
++    init_db()
++    with session_scope() as s:
++        names = {
++            row[0]
++            for row in s.execute(text(
++                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='messages'"
++            ))
++        }
++    assert {"ux_messages_item", "ix_messages_node_seq"} <= names
+diff --git a/backend/tests/test_resume_journal.py b/backend/tests/test_resume_journal.py
+new file mode 100644
+index 0000000..e4f9749
+--- /dev/null
++++ b/backend/tests/test_resume_journal.py
+@@ -0,0 +1,231 @@
++"""中断续跑（03 R5）：恢复流程算断点、新 attempt 重放 ok 条目并跳过已完成步骤。"""
++from __future__ import annotations
++
++import asyncio
++from types import SimpleNamespace
++
++from app.config import settings
++from app.db.base import init_db, session_scope
++from app.db.models import Message, Node, NodeAttempt, Run, Workflow
++from app.engine import agent_loop
++from app.engine.agent_loop import run_agent
++from app.engine.events import load_events
++from app.engine.orchestrator import Orchestrator, orchestrator
++from app.engine.orchestrator.resume import load_resume_context
++from app.engine.templates import seed_defaults
++from app.llm.types import Message as LlmMessage
++from app.llm.types import ToolCall, Usage
++
++_MODEL = dict(model_name="m", display_name="M", context_window=1200,
++              max_output_tokens=256, cap_tools=True, id=None)
++
++
++def _run(run_id: str) -> tuple[int, int]:
++    """建一个运行、一个 running 节点与它的第 1 次 attempt。"""
++    init_db()
++    seed_defaults()
++    with session_scope() as s:
++        workflow_id = s.query(Workflow).filter(Workflow.template_key == "sdlc_v1").one().id
++        s.add(Run(id=run_id, workflow_id=workflow_id, status="running",
++                  budget_tokens=10_000_000))
++        s.flush()
++        node = Node(node_key="collect", type="AGENT", name="collect", run_id=run_id,
++                    status="running", order_index=0)
++        s.add(node)
++        s.flush()
++        attempt = NodeAttempt(node_id=node.id, attempt_no=1, status="running")
++        s.add(attempt)
++        s.flush()
++        return node.id, attempt.id
++
++
++def _attempt(node_id: int, attempt_no: int, status: str) -> int:
++    with session_scope() as s:
++        row = NodeAttempt(node_id=node_id, attempt_no=attempt_no, status=status)
++        s.add(row)
++        s.flush()
++        return row.id
++
++
++def _item(node_id: int, attempt_id: int, step: int, kind: str, seq: int, *,
++          status: str = "ok", role: str = "assistant", content: str = "",
++          tool_calls: list | None = None, tool_call_id: str | None = None,
++          name: str | None = None) -> None:
++    with session_scope() as s:
++        s.add(Message(
++            node_id=node_id, attempt_id=attempt_id, role=role,
++            content_json={"content": content, "tool_calls": tool_calls or [],
++                          "tool_call_id": tool_call_id, "name": name},
++            item_key=f"{step}:{kind}:{seq}", kind=kind, status=status, seq=seq,
++        ))
++
++
++def _items(attempt_id: int) -> list[SimpleNamespace]:
++    with session_scope() as s:
++        rows = (
++            s.query(Message)
++            .filter(Message.attempt_id == attempt_id)
++            .order_by(Message.seq.asc(), Message.id.asc())
++            .all()
++        )
++        return [
++            SimpleNamespace(kind=row.kind, status=row.status, seq=row.seq,
++                            content_json=dict(row.content_json or {}))
++            for row in rows
++        ]
++
++
++def _partial_history(node_id: int, attempt_id: int) -> None:
++    """第 1 步调了一次工具、第 2 步写正文；第 2 步的工具结果还没回执。"""
++    _item(node_id, attempt_id, 1, "assistant_tool_calls", 1,
++          content="", tool_calls=[{"id": "c1", "name": "read_file",
++                                   "args": {"path": "a.txt"}}])
++    _item(node_id, attempt_id, 1, "tool_result", 2, role="tool", content="内容",
++          tool_call_id="c1", name="read_file")
++    _item(node_id, attempt_id, 2, "assistant_text", 3, content="继续")
++    _item(node_id, attempt_id, 2, "tool_result", 4, role="tool", status="running",
++          tool_call_id="c2", name="read_file")
++
++
++def test_recover_emits_run_resumed_and_abandons_open_items(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", True)
++    node_id, attempt_id = _run("resume-a")
++    _partial_history(node_id, attempt_id)
++    started: list[str] = []
++    monkeypatch.setattr(orchestrator, "start", started.append)
++
++    asyncio.run(Orchestrator.recover(orchestrator))
++
++    with session_scope() as s:
++        assert s.get(NodeAttempt, attempt_id).status == "failed"
++        assert s.get(Node, node_id).status == "pending"
++    rows = _items(attempt_id)
++    assert [row.status for row in rows] == ["ok", "ok", "ok", "abandoned"]
++    events = [e for e in load_events("resume-a") if e["type"] == "run_resumed"]
++    assert [e["payload"] for e in events] == [{
++        "resumed_from_step": 2, "replayed_items": 3,
++        "dropped_items": 1, "attempt_no": 2,
++    }]
++    assert "resume-a" in started
++
++
++def test_finished_journal_is_never_resumed(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", True)
++    node_id, attempt_id = _run("resume-b")
++    _item(node_id, attempt_id, 1, "assistant_text", 1, content="完成")
++    _item(node_id, attempt_id, 1, "finish", 2, content="总结")
++    monkeypatch.setattr(orchestrator, "start", lambda run_id: None)
++
++    asyncio.run(Orchestrator.recover(orchestrator))
++
++    assert [e for e in load_events("resume-b") if e["type"] == "run_resumed"] == []
++    with session_scope() as s:
++        assert s.get(NodeAttempt, attempt_id).status == "failed"
++
++
++def test_load_resume_context_replays_only_ok_items(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", True)
++    node_id, source = _run("resume-c")
++    _partial_history(node_id, source)
++    with session_scope() as s:
++        s.get(NodeAttempt, source).status = "failed"
++    current = _attempt(node_id, 2, "running")
++
++    ctx = load_resume_context(node_id, current)
++
++    assert ctx is not None
++    assert (ctx.resumed_from_step, ctx.next_step, ctx.source_attempt_no) == (2, 3, 1)
++    assert [m.role for m in ctx.messages] == ["assistant", "tool", "assistant"]
++    assert ctx.messages[0].tool_calls == [ToolCall(id="c1", name="read_file",
++                                                   args={"path": "a.txt"})]
++    assert (ctx.messages[1].tool_call_id, ctx.messages[1].name) == ("c1", "read_file")
++
++
++def test_incomplete_tool_batch_is_not_replayed(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", True)
++    node_id, source = _run("resume-g")
++    _item(node_id, source, 1, "assistant_tool_calls", 1,
++          tool_calls=[{"id": "c1", "name": "read_file", "args": {}},
++                      {"id": "c2", "name": "write_file", "args": {}}])
++    _item(node_id, source, 1, "tool_result", 2, role="tool", content="内容",
++          tool_call_id="c1", name="read_file")
++    with session_scope() as s:
++        s.get(NodeAttempt, source).status = "failed"
++    current = _attempt(node_id, 2, "running")
++
++    # c2 没有结果：接进上下文会违反工具协议，整批不重放。
++    assert load_resume_context(node_id, current) is None
++
++
++def test_resume_context_needs_failed_previous_attempt(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", True)
++    node_id, source = _run("resume-d")
++    _partial_history(node_id, source)
++    current = _attempt(node_id, 2, "running")
++
++    # 上一次是正常 done（不是进程重启判死）时不复用它的历史。
++    assert load_resume_context(node_id, current) is None
++    monkeypatch.setattr(settings, "resume_from_journal", False)
++    with session_scope() as s:
++        s.get(NodeAttempt, source).status = "failed"
++    assert load_resume_context(node_id, current) is None
++
++
++def _install_fake_stream(monkeypatch, seen: list[list[LlmMessage]]) -> None:
++    async def fake_stream(model, messages, schemas, params, *, run_id, node_id,
++                          token_extra=None):
++        seen.append(list(messages))
++        return LlmMessage(role="assistant", content="完成"), Usage(
++            input_tokens=10, output_tokens=5, cached_tokens=3)
++
++    monkeypatch.setattr(agent_loop, "_call_stream", fake_stream)
++
++
++def test_run_agent_continues_after_last_journal_step(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", True)
++    node_id, source = _run("resume-e")
++    _partial_history(node_id, source)
++    with session_scope() as s:
++        s.get(NodeAttempt, source).status = "failed"
++    current = _attempt(node_id, 2, "running")
++    seen: list[list[LlmMessage]] = []
++    _install_fake_stream(monkeypatch, seen)
++
++    result = asyncio.run(run_agent(
++        run_id="resume-e", node_id=node_id, attempt_id=current,
++        model=SimpleNamespace(**_MODEL), system_prompt="系统", user_prompt="继续做",
++        toolbox=None, max_steps=6, quiet=True))
++
++    assert result.steps == 3                   # 第 1、2 步已完成，从第 3 步开始
++    assert [m.role for m in seen[0]] == [
++        "system", "user", "assistant", "tool", "assistant", "user"]
++    assert seen[0][2].tool_calls[0].id == "c1"
++    assert "从第 2 步续跑" in seen[0][-1].content
++    assert [(row.kind, row.status) for row in _items(current)] == [
++        ("retry_notice", "ok"), ("assistant_text", "ok"), ("finish", "ok")]
++
++
++def test_run_agent_without_resume_switch_starts_at_step_one(monkeypatch) -> None:
++    monkeypatch.setattr(settings, "journal_v2", True)
++    monkeypatch.setattr(settings, "resume_from_journal", False)
++    node_id, source = _run("resume-f")
++    _partial_history(node_id, source)
++    with session_scope() as s:
++        s.get(NodeAttempt, source).status = "failed"
++    current = _attempt(node_id, 2, "running")
++    seen: list[list[LlmMessage]] = []
++    _install_fake_stream(monkeypatch, seen)
++
++    result = asyncio.run(run_agent(
++        run_id="resume-f", node_id=node_id, attempt_id=current,
++        model=SimpleNamespace(**_MODEL), system_prompt="系统", user_prompt="从头来",
++        toolbox=None, max_steps=6, quiet=True))
++
++    assert result.steps == 1
++    assert [m.role for m in seen[0]] == ["system", "user"]
+diff --git "a/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md" "b/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
+index a4a9edb..d464ee7 100644
+--- "a/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
++++ "b/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
+@@ -90,7 +90,17 @@
+ 
+ - 心跳：每个 attempt 起一个 `_heartbeat(attempt_id)` 任务（`engine/orchestrator/scheduling.py:156`），间隔 `max(1.0, settings.heartbeat_s)`，默认 15 秒（`config.py:41`，`AM_HEARTBEAT_S`），只更新 `NodeAttempt.heartbeat_at`（`engine/orchestrator/persistence.py:76-86`）。
+ - 僵尸判定：`attempt_stale_s` 默认 120 秒（`config.py:42`，`AM_ATTEMPT_STALE_S`），但它的唯一消费点是只读指标 `GET /runs/{id}` 里的 `stale_attempts` 统计（`backend/app/api/runs/metrics.py:135-140`），**不参与调度决策**。
+-- 真正回收发生在 `recover()`（`engine/orchestrator/recovery.py:15-60`）：把重启前仍为 `running` 的 attempt 一律标 `failed`、error 写死为「进程重启，未回执的 attempt 作废」，对应节点退回 `pending`（`:25-36`），然后重新 `start()`。
++- 真正回收发生在 `recover()`（`engine/orchestrator/recovery.py`）：把重启前仍为 `running` 的 attempt 一律标 `failed`、error 写死为「进程重启，未回执的 attempt 作废」，对应节点退回 `pending`，然后重新 `start()`。续跑开关打开时，判死前先读该 attempt 的 journal 算出断点（见下节）。
++
++### 条目级 journal 与续跑
++
++`messages` 表在 `node_id / attempt_id / role / content_json` 之外补 5 列（`db/models/runs.py`）：`item_key`、`kind`、`status`、`seq`、`superseded_by_attempt_id`。旧库由 `db/base.py` 的 `_ensure_columns()` 补列，并把历史行回填成 `item_key='m'||id`。
++
++- `item_key` 是确定性串 `{step}:{kind}:{tool_call_id|hash(content)[:8]}`，同一 attempt 重放同一步骤不会产生第二条；唯一索引 `ux_messages_item` 只约束 `item_key <> ''` 的行，默认关的旧写入路径（空键）不受影响。
++- `kind` 封闭 13 种、`status` 封闭 7 种，二者只活在消息条目域，不进 Run / Plan / Node 状态机。迁移矩阵在 `db/models/runs.py` 的 `JOURNAL_TRANSITIONS`：只有 `ok` 可被续跑重放，`superseded / abandoned / skipped` 是终态。
++- 写入点在 `engine/agent_loop.py` 的 `_save_message()`；开关 `AM_JOURNAL_V2` 默认 `0`，关掉时仍走原语义、新列取默认值。
++- 续跑由 `engine/orchestrator/resume.py` 承担。`recover()` 在 `AM_RESUME_FROM_JOURNAL=1` 时调用 `plan_recovery_resume()`：把未完成条目置 `abandoned`，把仍为 `ok` 且没有 `finish` 的 attempt 记为断点，并发出 `run_resumed`（载荷 `resumed_from_step / replayed_items / dropped_items / attempt_no`）。新 attempt 开始时 `run_agent()` 调 `load_resume_context()`，按 `seq` 重放上一 failed attempt 的 `ok` 条目，从最后一步之后继续。
++- 重放只重建对话上下文，**不重放工具副作用**；`finish` 出现即视为节点已完成，不再续跑。两个开关都默认关，关掉逐字退回「重扫三态补门」。
+ 
+ ## 三、节点执行契约
+ 
+diff --git a/evidence/bundle.json b/evidence/bundle.json
+index 933a7e9..a1fc022 100644
+--- a/evidence/bundle.json
++++ b/evidence/bundle.json
+@@ -1,6 +1,6 @@
+ {
+   "schema_version": 1,
+-  "updated_at": "2026-12-09T13:43:18+08:00",
++  "updated_at": "2026-12-09T15:30:22+08:00",
+   "records": [
+     {
+       "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
+diff --git a/specs/test-baseline.txt b/specs/test-baseline.txt
+index 600fe59..7c22107 100644
+--- a/specs/test-baseline.txt
++++ b/specs/test-baseline.txt
+@@ -1 +1 @@
+-1248
++1262

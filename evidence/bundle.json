@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-09T13:43:18+08:00",
+  "updated_at": "2026-12-09T15:33:29+08:00",
   "records": [
     {
       "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
@@ -55,6 +55,12 @@
       "root_sha256": "05c7568a4e6e2d7e36ecf9af08c4d9cb959e7b3c6dadb803fed6110a7fcd2854",
       "bundle_sha256": "3b14821f96a7ef5afe5dca50ef43a2f9bc6a5fd686e747f799e7265d6d7865b8",
       "verified_at": "2026-12-09T13:43:18+08:00"
+    },
+    {
+      "dir": "2026-12-09/s16-journal-resume",
+      "root_sha256": "d1242400a54bb3b1074fdfc34f6bb20cc06d94b70ba3a2e5372fdc2c14588fca",
+      "bundle_sha256": "81e743853fdbb5800dfca0606686d8d747c5212f9eaaac44f9e83b97208010e5",
+      "verified_at": "2026-12-09T15:33:29+08:00"
     }
   ]
 }

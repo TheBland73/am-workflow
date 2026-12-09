@@ -185,6 +185,15 @@ def _ensure_columns() -> None:
             "decision_id": "INTEGER",
             "requested_actions": "JSON",
         },
+        # S16 条目级 journal（03 R4）：5 列。默认值让旧库老行照常可读；
+        # 唯一索引是部分索引（item_key <> ''），默认关的旧写入路径不会被空键卡住。
+        "messages": {
+            "item_key": "VARCHAR(120) NOT NULL DEFAULT ''",
+            "kind": "VARCHAR(40) NOT NULL DEFAULT 'assistant_text'",
+            "status": "VARCHAR(20) NOT NULL DEFAULT 'ok'",
+            "seq": "INTEGER NOT NULL DEFAULT 0",
+            "superseded_by_attempt_id": "INTEGER",
+        },
     }
     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
     existing_by_table = {
@@ -201,6 +210,27 @@ def _ensure_columns() -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+        # S16 journal 索引：先把历史行回填成唯一 item_key，再建部分唯一索引。
+        # 回填可重跑；对已经是 journal 写法的行（item_key 非空）不动。
+        if "messages" in existing_by_table:
+            conn.execute(
+                text(
+                    "UPDATE messages SET item_key = 'm' || id "
+                    "WHERE item_key IS NULL OR item_key = ''"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_messages_item "
+                    "ON messages(node_id, attempt_id, item_key) WHERE item_key <> ''"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_messages_node_seq "
+                    "ON messages(node_id, item_key, seq)"
+                )
+            )
         dropped_legacy_group_tables = _drop_legacy_group_tables(
             conn, tables, existing_by_table
         )

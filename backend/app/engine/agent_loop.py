@@ -1,9 +1,14 @@
 """Agent 循环：流式输出 → 工具调用 → 观测 → 再推理（设计规格 §5.2）。"""
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import re
 from dataclasses import dataclass
+
+from sqlalchemy import func
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.config import settings
 from app.conversation.compact import CompactionStats, make_summarizer, maybe_compact, summary_of
@@ -19,6 +24,7 @@ from app.llm.types import GenParams, Message, Usage
 from app.toolkit.registry import Toolbox, ToolOutcome
 
 _COMPACT_COOLDOWN_STEPS = 3      # 压完仍在触发线之上时，隔几步再试，不每一步都重压
+log = logging.getLogger("am-workflow.agent_loop")
 
 
 class AgentExceededError(RuntimeError):
@@ -37,21 +43,75 @@ class AgentResult:
     stopped_by: str
 
 
+def _item_key(step: int, kind: str, tool_call_id: str | None, content: str) -> str:
+    """确定性条目键：同一步骤的同一次工具调用必然落到同一个键上。"""
+    tail = tool_call_id or hashlib.sha1((content or "").encode("utf-8")).hexdigest()[:8]
+    return f"{max(0, int(step))}:{kind}:{tail}"
+
+
+def _kind_for(role: str, tool_calls: list | None) -> str:
+    if role == "tool":
+        return "tool_result"
+    if role == "assistant":
+        return "assistant_tool_calls" if tool_calls else "assistant_text"
+    return role if role in ("system", "user") else "assistant_text"
+
+
 def _save_message(node_id: int, attempt_id: int, role: str, content: str,
-                  tool_calls: list | None = None, tool_call_id: str | None = None) -> None:
+                  tool_calls: list | None = None, tool_call_id: str | None = None,
+                  *, step: int = 0, kind: str | None = None,
+                  name: str | None = None) -> None:
+    """落一条消息。journal 开关打开时额外写 item_key / kind / seq 并按键去重。
+
+    默认关时保持旧语义：新列走库默认值（item_key 为空），不产生额外查询。
+    """
+    content_json = {
+        "content": content,
+        "tool_calls": tool_calls or [],
+        "tool_call_id": tool_call_id,
+    }
+    if settings.journal_v2 and name is not None:
+        content_json["name"] = name
+    if not settings.journal_v2:
+        with session_scope() as s:
+            s.add(MessageRow(node_id=node_id, attempt_id=attempt_id, role=role,
+                             content_json=content_json))
+        return
+    resolved = kind or _kind_for(role, tool_calls)
+    item_key = _item_key(step, resolved, tool_call_id, content)
     with session_scope() as s:
-        s.add(
-            MessageRow(
-                node_id=node_id,
-                attempt_id=attempt_id,
-                role=role,
-                content_json={
-                    "content": content,
-                    "tool_calls": tool_calls or [],
-                    "tool_call_id": tool_call_id,
-                },
-            )
+        last = (
+            s.query(func.max(MessageRow.seq))
+            .filter(MessageRow.attempt_id == attempt_id)
+            .scalar() or 0
         )
+        s.execute(
+            sqlite_insert(MessageRow)
+            .values(
+                node_id=node_id, attempt_id=attempt_id, role=role,
+                content_json=content_json, item_key=item_key, kind=resolved,
+                status="ok", seq=int(last) + 1,
+            )
+            .on_conflict_do_nothing()
+        )
+
+
+def _load_resume(node_id: int, attempt_id: int):
+    """读续跑上下文；开关关、没有可续跑条目或读失败时返回 None（按全新开始）。"""
+    if not (settings.journal_v2 and settings.resume_from_journal):
+        return None
+    try:
+        from app.engine.orchestrator.resume import load_resume_context
+
+        return load_resume_context(node_id, attempt_id)
+    except Exception as exc:       # 续跑是优化，读 journal 失败不该让节点作废
+        log.warning("读取 journal 续跑上下文失败（按全新开始）：%s", exc)
+        return None
+
+
+def _resume_notice(resume) -> str:
+    return (f"从第 {resume.resumed_from_step} 步续跑：前 {len(resume.messages)} 条记录"
+            "已从 journal 重放；已完成的步骤不要重做。")
 
 
 def _brief(value, limit: int = 600) -> str:
@@ -98,12 +158,23 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
         )
 
     schemas = toolbox.schemas() if toolbox else None
+    # 会议调用方给了现成消息列表（冻结区由它管理），不掺 journal 重放。
+    resume = _load_resume(node_id, attempt_id) if extra_messages is None else None
     messages = [Message(role="system", content=system_prompt)]
-    messages += extra_messages if extra_messages is not None else [
-        Message(role="user", content=user_prompt)]
+    if extra_messages is not None:
+        messages += extra_messages
+    else:
+        messages.append(Message(role="user", content=user_prompt))
+        if resume is not None:
+            messages += resume.messages
+            notice = _resume_notice(resume)
+            messages.append(Message(role="user", content=notice))
+            _save_message(node_id, attempt_id, "user", notice,
+                          step=resume.next_step, kind="retry_notice")
+    start_step = resume.next_step if resume is not None else 1
     total = Usage()
     cooldown_until = 0
-    for step in range(1, max_steps + 1):
+    for step in range(start_step, max_steps + 1):
         budget = ContextBudget(model.context_window, model.max_output_tokens)
         params = GenParams(
             model=model.model_name,
@@ -184,10 +255,14 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                         "message": "tokens in/out = "
                                   f"{usage.input_tokens}/{usage.output_tokens}"})
         _save_message(node_id, attempt_id, "assistant", message.content,
-                      [{"id": c.id, "name": c.name, "args": c.args} for c in message.tool_calls])
+                      [{"id": c.id, "name": c.name, "args": c.args} for c in message.tool_calls],
+                      step=step)
         messages.append(message)
 
         if not message.tool_calls:
+            if settings.journal_v2:
+                _save_message(node_id, attempt_id, "assistant", message.content,
+                              step=step, kind="finish")
             return AgentResult(content=message.content, usage=total, steps=step,
                                stopped_by="final")
 
@@ -203,9 +278,13 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
             tool_message = Message(role="tool", content=outcome.output,
                                    tool_call_id=call.id, name=call.name)
             messages.append(tool_message)
-            _save_message(node_id, attempt_id, "tool", outcome.output, tool_call_id=call.id)
+            _save_message(node_id, attempt_id, "tool", outcome.output,
+                          tool_call_id=call.id, step=step, name=call.name)
             if outcome.finished:
                 summary = outcome.output
+                if settings.journal_v2:
+                    _save_message(node_id, attempt_id, "assistant", summary,
+                                  step=step, kind="finish")
                 return AgentResult(content=summary, usage=total, steps=step,
                                    stopped_by="finish")
     # 步数耗尽：不再作废整个节点，强制收尾一次（关闭工具），把已有工作作为总结返回。
@@ -236,6 +315,9 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
     await emit(run_id, "node_log", node_id, {
         "level": "warn",
         "message": f"达到最大步数 {max_steps}，已强制收尾并记录总结"})
+    if settings.journal_v2:
+        _save_message(node_id, attempt_id, "assistant", final.content,
+                      step=max_steps + 1, kind="finish")
     return AgentResult(content=final.content, usage=total, steps=max_steps + 1,
                        stopped_by="finish")
 
@@ -250,13 +332,21 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
         '或 {"final": "<最终答案/总结>"}\n'
         f"可用工具：{', '.join(t['name'] for t in toolbox.schemas())}"
     )
+    resume = _load_resume(node_id, attempt_id)
     messages = [
         Message(role="system", content=system_prompt + protocol),
         Message(role="user", content=user_prompt),
     ]
+    if resume is not None:
+        messages += resume.messages
+        notice = _resume_notice(resume)
+        messages.append(Message(role="user", content=notice))
+        _save_message(node_id, attempt_id, "user", notice,
+                      step=resume.next_step, kind="retry_notice")
+    start_step = resume.next_step if resume is not None else 1
     adapter = pool.adapter_for(model)
     total = Usage()
-    for step in range(1, max_steps + 1):
+    for step in range(start_step, max_steps + 1):
         params = GenParams(model=model.model_name, temperature=temperature,
                            max_tokens=min(4096, model.max_output_tokens or 4096))
         reply = await adapter.chat(messages, None, params)
@@ -268,13 +358,16 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
         total.output_tokens += step_usage.output_tokens
         add_attempt_usage(attempt_id, step_usage, model_id=model.id)
         consume_run_budget(run_id, step_usage)
-        _save_message(node_id, attempt_id, "assistant", reply.content)
+        _save_message(node_id, attempt_id, "assistant", reply.content, step=step)
         messages.append(reply)
         data = _extract_json(reply.content)
         if data is None:
             messages.append(Message(role="user", content="格式错误：请只输出一个合法 JSON 对象。"))
             continue
         if "final" in data:
+            if settings.journal_v2:
+                _save_message(node_id, attempt_id, "assistant", str(data["final"]),
+                              step=step, kind="finish")
             return AgentResult(content=str(data["final"]), usage=total, steps=step,
                                stopped_by="final")
         name = str(data.get("tool") or "")
@@ -284,6 +377,9 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
             Message(role="user", content=f"工具 {name} 的结果：\n{outcome.output}")
         )
         if outcome.finished:
+            if settings.journal_v2:
+                _save_message(node_id, attempt_id, "assistant", outcome.output,
+                              step=step, kind="finish")
             return AgentResult(content=outcome.output, usage=total, steps=step,
                                stopped_by="finish")
     raise AgentExceededError(f"超过最大步数 {max_steps}（JSON 协议）")

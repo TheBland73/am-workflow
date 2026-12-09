@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -190,8 +191,47 @@ class GateDecision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# 条目级 journal（S16 · 03 R4）：kind 封闭 13 种，status 封闭 7 种。
+# 两个集合只活在消息条目域，不进 Run / Plan / Node 三个状态机。
+JOURNAL_KINDS = (
+    "system", "user", "assistant_text", "assistant_tool_calls",
+    "tool_result", "tool_error", "retry_notice", "step_limit_notice",
+    "compaction_summary", "compaction_marker", "finish", "usage", "evidence_ref",
+)
+JOURNAL_STATUSES = (
+    "pending", "running", "ok", "error", "superseded", "abandoned", "skipped",
+)
+# 迁移矩阵：from -> 允许的 to。三个终态（superseded/abandoned/skipped）不再迁出；
+# 原地不动（from == to）永远允许。只有 ok 可被续跑重放。
+JOURNAL_TRANSITIONS: dict[str, frozenset[str]] = {
+    "pending": frozenset({"running", "abandoned", "skipped"}),
+    "running": frozenset({"ok", "error", "abandoned"}),
+    "ok": frozenset({"superseded"}),
+    "error": frozenset({"superseded", "abandoned"}),
+    "superseded": frozenset(),
+    "abandoned": frozenset(),
+    "skipped": frozenset(),
+}
+
+
+def journal_can_transition(source: str, target: str) -> bool:
+    """条目状态能否从 source 迁到 target；未知状态一律拒绝。"""
+    if source == target:
+        return source in JOURNAL_STATUSES
+    return target in JOURNAL_TRANSITIONS.get(source, frozenset())
+
+
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (
+        # 唯一索引只约束 journal 写入的条目（item_key 非空）。默认关时 _save_message
+        # 仍走原语义、新列留默认值（item_key=''），不能因为历史多条空键互撞。
+        Index(
+            "ux_messages_item", "node_id", "attempt_id", "item_key",
+            unique=True, sqlite_where=text("item_key <> ''"),
+        ),
+        Index("ix_messages_node_seq", "node_id", "item_key", "seq"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"), index=True)
@@ -200,4 +240,14 @@ class Message(Base):
     )
     role: Mapped[str] = mapped_column(String(30))
     content_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    # S16 条目级 journal。旧库由 db/base.py 的 _ensure_columns() 补列并回填
+    # item_key='m'||id，新列在老行上取默认值。
+    item_key: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    kind: Mapped[str] = mapped_column(
+        String(40), default="assistant_text", server_default="assistant_text")
+    status: Mapped[str] = mapped_column(String(20), default="ok", server_default="ok")
+    seq: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 旧库补的是普通 INTEGER 列（SQLite 不能 ALTER 加外键），新库带外键。
+    superseded_by_attempt_id: Mapped[int | None] = mapped_column(
+        ForeignKey("node_attempts.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

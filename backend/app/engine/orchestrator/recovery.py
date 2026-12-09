@@ -10,6 +10,7 @@ from app.db.base import session_scope
 from app.db.models import Gate, Node, NodeAttempt, Run
 
 from .base import _now
+from .resume import plan_recovery_resume, resume_enabled
 from .runtime import emit
 
 log = logging.getLogger("am-workflow.recovery")
@@ -39,6 +40,7 @@ class RecoveryMixin:
                 self._deferred = True
                 continue
             reset = 0
+            resume_points = []
             with session_scope() as s:
                 for row in (
                     s.query(NodeAttempt)
@@ -46,6 +48,12 @@ class RecoveryMixin:
                     .filter(Node.run_id == run_id, NodeAttempt.status == "running")
                     .all()
                 ):
+                    # 续跑开关打开时，先读 journal 算出断点（未完成条目置 abandoned），
+                    # 再把 attempt 判死；新 attempt 由调度器按 attempt_no+1 创建。
+                    if resume_enabled():
+                        point = plan_recovery_resume(s, row)
+                        if point is not None:
+                            resume_points.append(point)
                     row.status = "failed"
                     row.error = "进程重启，未回执的 attempt 作废"
                     row.finished_at = _now()
@@ -57,6 +65,15 @@ class RecoveryMixin:
             if reset or status == "running":
                 await emit(run_id, "run_recovered", None,
                            {"reset_nodes": reset, "status": status})
+            # 断点续跑事件在「重建上下文」前发出：载荷是恢复流程算出的断点摘要。
+            # 真正的消息重放发生在 run_agent 拿到新 attempt 之后（见 resume.py）。
+            for point in resume_points:
+                await emit(run_id, "run_resumed", point.node_id, {
+                    "resumed_from_step": point.resumed_from_step,
+                    "replayed_items": point.replayed_items,
+                    "dropped_items": point.dropped_items,
+                    "attempt_no": point.attempt_no,
+                })
             if status == "waiting_human":
                 with session_scope() as s:
                     open_gate = (

@@ -81,6 +81,10 @@ class Settings:
         self.toolset_v2 = os.environ.get("AM_TOOLSET_V2", "0") != "0"
         self.exec_guard = os.environ.get("AM_EXEC_GUARD", "0") != "0"
         self.proc_kill_tree = os.environ.get("AM_PROC_KILL_TREE", "1") != "0"
+        # S16 灰度（03 R4/R5）：条目级 journal 与读 journal 续跑。
+        # 两个都默认关；关掉逐字退回旧的 _save_message 与「重扫三态补门」。
+        self.journal_v2 = os.environ.get("AM_JOURNAL_V2", "0") != "0"
+        self.resume_from_journal = os.environ.get("AM_RESUME_FROM_JOURNAL", "0") != "0"
 
     def max_attempts_for(self, node_type: str, configured: int) -> int:
         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""

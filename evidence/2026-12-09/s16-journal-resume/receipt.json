@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s16-journal-resume",
+  "created_at": "2026-12-09T15:33:29+08:00",
+  "git": {
+    "commit": "735aaa6",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "../.venv/Scripts/python.exe",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 390720
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ../.venv/Scripts/python.exe -m pytest -q",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "ca7c9fd6374574ea9ace4bf342925a1f885b86136ccb70a740d4901e526a4d3c",
+      "bytes": 597
+    },
+    {
+      "path": "s16-journal-resume-2a92f1.patch",
+      "role": "patch",
+      "sha256": "2a92f19b837b391960c1d91982c11081d880a8e13eaa3517ac708b6bad2cacb9",
+      "bytes": 48621
+    }
+  ],
+  "root_sha256": "3917fdfcb49dce52b5c95b1b654eab27af1012b4d17260abd0b759ed6b29053b"
+}
