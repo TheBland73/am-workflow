@@ -1,0 +1,1699 @@
+diff --git a/backend/app/api/model_entries.py b/backend/app/api/model_entries.py
+index 6a4ebf8..071ad40 100644
+--- a/backend/app/api/model_entries.py
++++ b/backend/app/api/model_entries.py
+@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
+ from app.api.schemas import ModelIn, ModelPatch
+ from app.db.base import session_scope
+ from app.db.models import ModelEntry, ProviderConfig
++from app.llm.routing import RouteNotAllowedError, guard_route
+ 
+ router = APIRouter(tags=["models"])
+ 
+@@ -15,6 +16,7 @@ def _serialize(row: ModelEntry) -> dict:
+         "id": row.id,
+         "provider_id": row.provider_id,
+         "model_name": row.model_name,
++        "kind": row.kind or "http",
+         "display_name": row.display_name or row.model_name,
+         "context_window": row.context_window,
+         "max_output_tokens": row.max_output_tokens,
+@@ -43,6 +45,10 @@ def create_model(payload: ModelIn) -> dict:
+         provider = s.get(ProviderConfig, payload.provider_id)
+         if provider is None:
+             raise HTTPException(400, "供应商不存在")
++        try:
++            guard_route(provider.protocol, payload.model_name, kind=payload.kind)
++        except RouteNotAllowedError as exc:
++            raise HTTPException(403, detail=exc.detail()) from exc
+         row = ModelEntry(**payload.model_dump())
+         s.add(row)
+         s.flush()
+diff --git a/backend/app/api/providers.py b/backend/app/api/providers.py
+index 0031f53..8cdf57e 100644
+--- a/backend/app/api/providers.py
++++ b/backend/app/api/providers.py
+@@ -10,6 +10,7 @@ from app.db.models import ModelEntry, ProviderConfig
+ from app.llm.crypto import decrypt_key, encrypt_key, mask_key
+ from app.llm.pool import pool
+ from app.llm.providers.presets import PRESETS
++from app.llm.routing import RouteNotAllowedError
+ from app.llm.types import ProviderError
+ 
+ router = APIRouter(tags=["providers"])
+@@ -186,6 +187,8 @@ async def test_provider(provider_id: int, model_id: int | None = None) -> dict:
+     try:
+         result = await pool.test_connection(provider_id, model_id)
+         return result
++    except RouteNotAllowedError as exc:
++        raise HTTPException(403, detail=exc.detail()) from exc
+     except ProviderError as exc:
+         raise HTTPException(400, str(exc)) from exc
+     except Exception as exc:  # 网络等异常也转成可读信息
+diff --git a/backend/app/api/runs/crud.py b/backend/app/api/runs/crud.py
+index 14c1309..7ac3ac1 100644
+--- a/backend/app/api/runs/crud.py
++++ b/backend/app/api/runs/crud.py
+@@ -102,7 +102,8 @@ def get_run(run_id: str) -> dict:
+         )
+         usage = (
+             s.query(func.coalesce(func.sum(NodeAttempt.tokens_in), 0),
+-                     func.coalesce(func.sum(NodeAttempt.tokens_out), 0))
++                     func.coalesce(func.sum(NodeAttempt.tokens_out), 0),
++                     func.coalesce(func.sum(NodeAttempt.usd), 0.0))
+             .join(Node, Node.id == NodeAttempt.node_id)
+             .filter(Node.run_id == run_id)
+             .one()
+@@ -136,6 +137,7 @@ def get_run(run_id: str) -> dict:
+             for item in definition.get("phases", [])
+         ]
+         tokens_in, tokens_out = int(usage[0] or 0), int(usage[1] or 0)
++        used_usd = round(float(usage[2] or 0.0), 6)
+         remaining = int(run.budget_tokens or 0)
+         snapshot = {
+             "run": {
+@@ -155,6 +157,8 @@ def get_run(run_id: str) -> dict:
+                 "total": tokens_in + tokens_out,
+                 "remaining": max(0, remaining),
+                 "budget": tokens_in + tokens_out + max(0, remaining),
++                "used_usd": used_usd,
++                "budget_usd": round(float(run.budget_usd or 0.0), 6),
+             },
+             "stats": {
+                 "events": int(event_stats[0] or 0),
+diff --git a/backend/app/api/runs/run_payload.py b/backend/app/api/runs/run_payload.py
+index 41ccc48..699e7ab 100644
+--- a/backend/app/api/runs/run_payload.py
++++ b/backend/app/api/runs/run_payload.py
+@@ -29,7 +29,7 @@ def _run_dict(run: Run) -> dict:
+         "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
+         "current_phase": run.current_phase, "idea": run.idea_text,
+         "created_at": _iso(run.created_at), "finished_at": _iso(run.finished_at),
+-        "budget_tokens": run.budget_tokens, "error": run.error,
++        "budget_tokens": run.budget_tokens, "budget_usd": run.budget_usd, "error": run.error,
+         # 编排来源：三列全空 = 非编排产生的运行（模板直跑 / 历史 legacy）
+         "plan_id": run.plan_id, "plan_version": run.plan_version,
+         "definition_hash": run.definition_hash,
+diff --git a/backend/app/api/schemas.py b/backend/app/api/schemas.py
+index f874f24..b3cd256 100644
+--- a/backend/app/api/schemas.py
++++ b/backend/app/api/schemas.py
+@@ -1,6 +1,8 @@
+ """请求/响应模型（设计规格 §5.5）。"""
+ from __future__ import annotations
+ 
++from typing import Literal
++
+ from pydantic import BaseModel, Field
+ 
+ 
+@@ -40,6 +42,7 @@ class ProviderPatch(BaseModel):
+ class ModelIn(BaseModel):
+     provider_id: int
+     model_name: str = Field(min_length=1, max_length=160)
++    kind: Literal["http", "cli"] = "http"
+     display_name: str = ""
+     context_window: int = 32768
+     max_output_tokens: int = 4096
+@@ -53,6 +56,7 @@ class ModelIn(BaseModel):
+ 
+ class ModelPatch(BaseModel):
+     model_name: str | None = None
++    kind: Literal["http", "cli"] | None = None
+     display_name: str | None = None
+     context_window: int | None = None
+     max_output_tokens: int | None = None
+diff --git a/backend/app/config.py b/backend/app/config.py
+index f02b627..1366ce6 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -88,6 +88,33 @@ class Settings:
+         # S17（02 C6）：写隔离默认开。dev 类节点不能写 backend/tests/**、specs/**、
+         # evidence/**；ops / docs 类角色由 Toolbox 构造时显式豁免，不靠改这个开关。
+         self.write_isolation = os.environ.get("AM_WRITE_ISOLATION", "1") != "0"
++        # S18（03 R7/R8/R9）：CLI 路由、模型白名单、美元预算轨。
++        # CLI 位默认开（模型条目的 kind=cli 才走 CLI，HTTP 模型行为不变）；
++        # AM_CLI_ROUTES=0 时所有 cli 模型退回所属供应商的 HTTP 协议。
++        self.cli_routes = os.environ.get("AM_CLI_ROUTES", "1") != "0"
++        # 白名单默认放行三条既有演示路由；strict=0 只登记不拦截，真实联调再置 1。
++        self.model_allowlist = frozenset(
++            item.strip()
++            for item in os.environ.get(
++                "AM_MODEL_ALLOWLIST",
++                "openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code",
++            ).split(",")
++            if item.strip()
++        )
++        self.model_allowlist_strict = (
++            os.environ.get("AM_MODEL_ALLOWLIST_STRICT", "0") != "0")
++        # 美元预算轨总开关默认关；0 = 只记 token，不因美元超限开门。
++        self.budget_usd_enabled = os.environ.get("AM_BUDGET_USD", "0") != "0"
++        # 新 run 的美元预算上限；0 = 不限（等价现状）。
++        self.default_budget_usd = float(os.environ.get("AM_DEFAULT_BUDGET_USD", "0"))
++
++        # S19（03 R10/R11）：worktree 隔离与单实例/随机端口的后端侧开关。
++        # worktree 默认关；开启且没配 delivery.repo_url 时，从本仓 HEAD 开一棵
++        # 每 run 独立的 detached worktree。AM_WORKTREE_PUSH=1 才允许从 worktree 直接 push。
++        self.worktree_isolation = os.environ.get("AM_WORKTREE_ISOLATION", "0") != "0"
++        self.worktree_push = os.environ.get("AM_WORKTREE_PUSH", "0") != "0"
++        # 回收 TTL：run 终态 + 干净 + 超过这个小时数，`am prune` 才会删。
++        self.worktree_ttl_hours = float(os.environ.get("AM_WORKTREE_TTL_HOURS", "24"))
+ 
+     def max_attempts_for(self, node_type: str, configured: int) -> int:
+         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""
+diff --git a/backend/app/db/base.py b/backend/app/db/base.py
+index 1caf7cd..e22cbd8 100644
+--- a/backend/app/db/base.py
++++ b/backend/app/db/base.py
+@@ -119,7 +119,8 @@ def _ensure_columns() -> None:
+     tables = set(inspector.get_table_names())
+     additions: dict[str, dict[str, str]] = {
+         "agent_templates": {"builtin_hash": "VARCHAR(64)", "meta_json": "JSON"},
+-        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER"},
++        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER",
++                          "usd": "REAL DEFAULT 0"},
+         "plans": {"layout_json": "JSON"},
+         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
+         "plan_nodes": {"role_key": "VARCHAR(32)", "description": "TEXT"},
+@@ -163,6 +164,8 @@ def _ensure_columns() -> None:
+             "config_json": "JSON",
+             # S14：运行代次。回滚后 +1，让旧门决策的 target_hash 失效。
+             "epoch": "INTEGER DEFAULT 0",
++            # S18（03 R9）：美元预算上限；0 = 不限。
++            "budget_usd": "REAL DEFAULT 0",
+         },
+         # 计划级模型分配：默认模型 + 族默认（judge/exec/plan）分层继承，节点覆盖走 pinned。
+         "team_configs": {
+@@ -194,6 +197,8 @@ def _ensure_columns() -> None:
+             "seq": "INTEGER NOT NULL DEFAULT 0",
+             "superseded_by_attempt_id": "INTEGER",
+         },
++        # S18（03 R7）：模型接入位。老模型一律按 http 处理。
++        "model_entries": {"kind": "VARCHAR(10) NOT NULL DEFAULT 'http'"},
+     }
+     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
+     existing_by_table = {
+diff --git a/backend/app/db/models/providers.py b/backend/app/db/models/providers.py
+index 162a00c..45bfcbe 100644
+--- a/backend/app/db/models/providers.py
++++ b/backend/app/db/models/providers.py
+@@ -45,6 +45,8 @@ class ModelEntry(Base):
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+     provider_id: Mapped[int] = mapped_column(ForeignKey("provider_configs.id", ondelete="CASCADE"))
+     model_name: Mapped[str] = mapped_column(String(160))
++    # S18（03 R7）：模型接入位。http = 走供应商协议适配器；cli = 起本地 CLI 进程。
++    kind: Mapped[str] = mapped_column(String(10), default="http")
+     display_name: Mapped[str] = mapped_column(String(160), default="")
+     context_window: Mapped[int] = mapped_column(Integer, default=32768)
+     max_output_tokens: Mapped[int] = mapped_column(Integer, default=4096)
+diff --git a/backend/app/db/models/runs.py b/backend/app/db/models/runs.py
+index f175462..182b60e 100644
+--- a/backend/app/db/models/runs.py
++++ b/backend/app/db/models/runs.py
+@@ -7,6 +7,7 @@ from datetime import datetime
+ from sqlalchemy import (
+     JSON,
+     DateTime,
++    Float,
+     ForeignKey,
+     Index,
+     Integer,
+@@ -32,6 +33,8 @@ class Run(Base):
+     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+     budget_tokens: Mapped[int] = mapped_column(Integer, default=0)
++    # S18（03 R9）：美元预算上限；0 = 不限。实际花费逐 attempt 累加在 node_attempts.usd。
++    budget_usd: Mapped[float] = mapped_column(Float, default=0.0)
+     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+     # 编排来源：非编排产生的运行（模板直跑 / 历史 legacy）三列全空。
+     # 这里不加 ForeignKey：plans.run_id 已经指向 runs.id，双向约束会在 create_all 时成环。
+@@ -84,6 +87,8 @@ class NodeAttempt(Base):
+     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+     # 可空：这一列是后来用 ALTER TABLE 补的，补列之前就存在的行是 NULL，读取处要兜底
+     cached_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
++    # S18（03 R9）：本次尝试的美元成本（按模型单价 × token 累加）；旧行由补列得到 NULL。
++    usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=0.0)
+     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+ 
+ 
+diff --git a/backend/app/engine/gate_actions.py b/backend/app/engine/gate_actions.py
+index 932f900..5601fc3 100644
+--- a/backend/app/engine/gate_actions.py
++++ b/backend/app/engine/gate_actions.py
+@@ -106,6 +106,9 @@ def requested_actions_for(*, gate_kind: str | None, node_config: dict | None) ->
+       VERIFY / REVIEW 严格门额外允许 accept_risk。
+     """
+     config = dict(node_config or {})
++    if gate_kind == "budget_extension":
++        # 预算扩展门：通过 = 追加额度后重试本节点；拒绝/中止 = 收口这次运行。
++        return ["approve", "reject", "abort"]
+     if gate_kind:
+         return ["approve", "reject", "delegate"]
+     if config.get("escalation"):
+diff --git a/backend/app/engine/gates.py b/backend/app/engine/gates.py
+index f1e15fd..1f7f630 100644
+--- a/backend/app/engine/gates.py
++++ b/backend/app/engine/gates.py
+@@ -227,28 +227,34 @@ def gate_payload(s, gate: Gate) -> dict:
+     }
+ 
+ 
+-def request_gate(run_id: str, node_id: int, feedback: str | None = None) -> dict:
++def request_gate(run_id: str, node_id: int, feedback: str | None = None, *,
++                 kind: str | None = None, payload: dict | None = None,
++                 requested_actions: list[str] | None = None) -> dict:
+     """给节点开门；同一节点同时只保留一扇 open 门。
+ 
+-    同一个节点反复失败时（尤其 verify 这种会连续重试的节点），每轮都新开一扇门会让前端
+-    看到一串内容相同的「确认点」。这里改成复用：已有 open 门就把新的失败原因写回去，
+-    没有才新建。返回值仍是同一份 payload，调用方无需区分。
++    已有 open 门就复用并把新原因写回，没有才新建；S18 的 `budget_extension` 门也走这里。
+     """
+     with session_scope() as s:
+         node = s.get(Node, node_id)
+         if node is None or node.run_id != run_id:
+             raise GateError("节点不存在")
+-        gate = (
+-            s.query(Gate)
+-            .filter(Gate.run_id == run_id, Gate.node_id == node_id, Gate.status == "open")
+-            .order_by(Gate.id.desc())
+-            .first()
+-        )
++        gate = (s.query(Gate)
++                .filter(Gate.run_id == run_id, Gate.node_id == node_id, Gate.status == "open")
++                .order_by(Gate.id.desc()).first())
+         if gate is None:
+-            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback)
++            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback,
++                        kind=kind, payload_json=dict(payload or {}),
++                        requested_actions=list(requested_actions or []))
+             s.add(gate)
+-        elif feedback and feedback != gate.feedback:
+-            gate.feedback = feedback
++        else:
++            if feedback and feedback != gate.feedback:
++                gate.feedback = feedback
++            if kind and not gate.kind:
++                gate.kind = kind
++            if payload:
++                gate.payload_json = {**dict(gate.payload_json or {}), **payload}
++            if requested_actions:
++                gate.requested_actions = list(requested_actions)
+         # 每次开门/复用都登记当前被审对象哈希：门打开之后工件再被改，判定时按 stale 拦下。
+         gate_ledger.bind_gate(s, gate, node)
+         node.status = "waiting_human"
+diff --git a/backend/app/engine/github_delivery.py b/backend/app/engine/github_delivery.py
+index 6f65eec..bc844e5 100644
+--- a/backend/app/engine/github_delivery.py
++++ b/backend/app/engine/github_delivery.py
+@@ -25,6 +25,8 @@ import zipfile
+ from dataclasses import dataclass
+ from pathlib import Path
+ 
++from app.config import settings
++
+ API_ROOT = "https://api.github.com"
+ TOKEN_ENV = "GITHUB_PAT"
+ BOT_NAME = "am-agent"
+@@ -200,10 +202,32 @@ def commit_all(workspace: Path, message: str) -> str:
+     return _git(["rev-parse", "HEAD"], workspace).strip()
+ 
+ 
++def _worktree_auth_env(token_value: str) -> dict[str, str]:
++    """从 worktree push 时的单次凭据注入：只进本次 git 进程环境，不落盘、不进 argv。"""
++    raw = base64.b64encode(f"x-access-token:{token_value}".encode()).decode()
++    return {
++        "GIT_CONFIG_COUNT": "1",
++        "GIT_CONFIG_KEY_0": "http.extraheader",
++        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {raw}",
++    }
++
++
+ def push_branch(workspace: Path, repo: Repo, branch: str, *, token_value: str) -> None:
+-    # extraheader 在这台机器的 git 上会被 credential manager 覆盖（实测 push 报
+-    # 「Invalid username or token」），改成把 token 放进 push 的 URL 里——
+-    # 只影响这一次 push 的 argv，不写进 .git/config；报错信息里会把 token 抹掉。
++    # 默认路径：extraheader 在这台机器的 git 上会被 credential manager 覆盖（实测 push
++    # 报「Invalid username or token」），所以把 token 放进 push 的 URL 里——只影响这一次
++    # push 的 argv，不写进 .git/config；报错信息里会把 token 抹掉。
++    # AM_WORKTREE_PUSH=1 时改走 GIT_CONFIG_* 环境注入：worktree 共用主仓 .git/config，
++    # 绝不能把 token 写进去；环境变量只活在本次子进程。
++    if getattr(settings, "worktree_push", False):
++        try:
++            _git(
++                ["push", "--quiet", "--force", repo.https, f"HEAD:refs/heads/{branch}"],
++                workspace,
++                env=_worktree_auth_env(token_value),
++            )
++        except DeliveryError as exc:
++            raise DeliveryError(str(exc).replace(token_value, "***")) from exc
++        return
+     auth_url = repo.https.replace("https://", f"https://x-access-token:{token_value}@", 1)
+     try:
+         _git(
+diff --git a/backend/app/engine/orchestrator/gates.py b/backend/app/engine/orchestrator/gates.py
+index be436ae..5d943ed 100644
+--- a/backend/app/engine/orchestrator/gates.py
++++ b/backend/app/engine/orchestrator/gates.py
+@@ -21,6 +21,14 @@ def _normalize_reason(text: str | None) -> str:
+     return " ".join(str(text or "").split())
+ 
+ 
++def _positive_float(value) -> float:
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return 0.0
++    return number if number > 0 else 0.0
++
++
+ def _decided_no_later_than(decided_at, since) -> bool:
+     """门是否在人要求重跑的那一刻（含同一秒）之前就已经裁决。"""
+     if since is None or decided_at is None:
+@@ -286,6 +294,7 @@ class GateMixin:
+             gate_kind = gate_row.kind if gate_row is not None else None
+             gate_meeting = gate_row.meeting_id if gate_row is not None else None
+             gate_node = gate_row.node_id if gate_row is not None else None
++            gate_payload_json = dict(gate_row.payload_json or {}) if gate_row is not None else {}
+         try:
+             result = _decide_gate(
+                 gate_id=gate_id, action=action, feedback=feedback,
+@@ -309,6 +318,11 @@ class GateMixin:
+             result["skipped_nodes"] = await self._skip_route_nodes(
+                 result["run_id"], route_spec, route)
+         await emit(result["run_id"], "gate_decided", None, result)
++        if gate_kind == "budget_extension":
++            await self._settle_budget_extension(
++                run_id=result["run_id"], gate_id=gate_id, node_id=gate_node,
++                action=action, data=data or {}, payload=gate_payload_json,
++            )
+         if gate_meeting is not None:
+             # 会议内确认点的人工决定：与委托、程序、模型四类判定者统一推 checkpoint_decided
+             await emit(result["run_id"], "checkpoint_decided", gate_node, {
+@@ -326,6 +340,71 @@ class GateMixin:
+         self.kick(result["run_id"])
+         return result
+ 
++    async def _open_budget_extension(self, run_id: str, node: dict, attempt_id: int,
++                                     exc) -> dict:
++        """美元预算超限：落失败收据 + 开 `budget_extension` 门，run 停在 waiting_human。"""
++        from app.engine.gates import request_gate
++
++        message = str(exc)
++        self._fail_attempt(attempt_id, message, reason_code="budget_usd")
++        self._update_node(
++            node["id"], status="waiting_human",
++            extra={"escalation": True, "escalation_reason": message,
++                   "budget_usd_exhausted": True},
++        )
++        gate = request_gate(
++            run_id, node["id"], feedback=message,
++            kind="budget_extension",
++            payload={**dict(getattr(exc, "payload", {}) or {}),
++                     "title": "美元预算扩展",
++                     "description": ("本次运行的美元预算已耗尽。批准后按建议额度追加并重试本节点；"
++                                     "拒绝或中止则收口本次运行。")},
++            requested_actions=["approve", "reject", "abort"],
++        )
++        await emit(run_id, "gate_requested", node["id"], gate)
++        await emit(run_id, "node_log", node["id"], {
++            "level": "warn", "message": message[:300]})
++        return gate
++
++    async def _settle_budget_extension(self, *, run_id: str, gate_id: int, node_id: int | None,
++                                       action: str, data: dict, payload: dict) -> None:
++        """预算扩展门裁决：approve 追加额度并重试，reject/abort 收口为 failed。"""
++        if action in ("approve", "edit_and_approve"):
++            extra = (_positive_float((data or {}).get("requested_extra"))
++                     or _positive_float(payload.get("requested_extra")))
++            with session_scope() as s:
++                run = s.get(Run, run_id)
++                if run is None:
++                    return
++                if extra > 0:
++                    run.budget_usd = float(run.budget_usd or 0) + extra
++                budget_usd = float(run.budget_usd or 0)
++            await emit(run_id, "budget_extended", node_id, {
++                **payload, "gate_id": gate_id, "requested_extra": extra,
++                "budget_usd": round(budget_usd, 6),
++            })
++            return
++        if action not in ("reject", "abort"):
++            return
++        reason = "美元预算未获追加，运行收口"
++        node = None
++        with session_scope() as s:
++            node = s.get(Node, node_id) if node_id is not None else None
++            if node is not None:
++                node.status = "failed"
++                config = dict(node.config_json or {})
++                for key in ("escalation", "escalation_reason", "retry_at", "feedback_kind"):
++                    config.pop(key, None)
++                config["budget_usd_exhausted"] = True
++                node.config_json = config
++        self._set_run(run_id, status="failed", error=reason)
++        await emit(run_id, "node_failed", node_id, {
++            "node_key": node.node_key if node is not None else "",
++            "error": reason, "will_retry": False, "fatal": True,
++            "reason_code": "budget_usd",
++        })
++        await emit(run_id, "run_error", None, {"error": reason})
++
+     def _route_spec(self, gate_id: int, route: str) -> dict:
+         """通过时选择去向：必须在落决定之前校验，未知的去向让门保持开着。"""
+         with session_scope() as s:
+diff --git a/backend/app/engine/orchestrator/scheduling.py b/backend/app/engine/orchestrator/scheduling.py
+index c40cac8..780a3b5 100644
+--- a/backend/app/engine/orchestrator/scheduling.py
++++ b/backend/app/engine/orchestrator/scheduling.py
+@@ -13,7 +13,7 @@ from app.db.models import Run
+ from app.engine import harness_adapter, judge
+ from app.engine.roles import catalog as role_catalog
+ from app.engine.runners import NodeContext, classify_failure
+-from app.engine.usage import BudgetExceededError
++from app.engine.usage import BudgetExceededError, BudgetExtensionRequiredError
+ 
+ from .base import TERMINAL, _now
+ from .runtime import emit, execute_node, pause_poll_s
+@@ -213,6 +213,10 @@ class SchedulingMixin:
+                 f"节点执行超时（{timeout:g}s，可用节点 config.timeout_s 覆盖）", False,
+             )
+             return
++        except BudgetExtensionRequiredError as exc:
++            # 美元预算超限不是失败：开门让人决定追加额度，run 停在 waiting_human。
++            await self._open_budget_extension(run_id, node, attempt_id, exc)
++            return
+         except Exception as exc:
+             message, fatal = classify_failure(exc)
+             await self._handle_failure(
+diff --git a/backend/app/engine/plan_commit.py b/backend/app/engine/plan_commit.py
+index a01f4bc..da9abe1 100644
+--- a/backend/app/engine/plan_commit.py
++++ b/backend/app/engine/plan_commit.py
+@@ -283,6 +283,7 @@ def commit_plan(
+                         f"（{len(rows)} 个任务 / {len(phase_order)} 个阶段）"
+                     ),
+                     budget_tokens=budget,
++                    budget_usd=settings.default_budget_usd,
+                     plan_id=plan_id,
+                     plan_version=published.version,
+                     definition_hash=digest,
+diff --git a/backend/app/engine/run_create.py b/backend/app/engine/run_create.py
+index c2949b1..bc03448 100644
+--- a/backend/app/engine/run_create.py
++++ b/backend/app/engine/run_create.py
+@@ -27,7 +27,7 @@ from app.artifacts.store import write_artifact
+ from app.config import settings
+ from app.db.base import session_scope
+ from app.db.models import Run, Workflow, new_run_id
+-from app.engine import github_delivery
++from app.engine import github_delivery, worktree
+ from app.engine.events import emit
+ from app.engine.materials import check_materials, free_material_name
+ from app.engine.orchestrator import orchestrator
+@@ -46,17 +46,28 @@ class RunCreateError(Exception):
+ 
+ 
+ def _seed_workspace(run_id: str, run_config: dict[str, Any]) -> None:
+-    """配置了 delivery.repo_url 就从目标仓库克隆，交付节点才能把提交推回去。"""
++    """按开关选择工作区来源：delivery 克隆 > worktree 隔离 > 空目录（旧行为）。
++
++    - 配了 `delivery.repo_url`：仍克隆目标仓（worktree 共用主仓 `.git`，塞 token 会污染
++      全局凭据，所以不改这条路径）；
++    - `AM_WORKTREE_ISOLATION=1` 且没配仓库：从本仓 HEAD 开一棵 detached worktree；
++    - 都没开：保持旧行为，`workspace_dir()` 首次访问时建空目录。
++    """
+     cfg = (run_config or {}).get("delivery") or {}
+-    if not isinstance(cfg, dict):
+-        return
+-    repo_url = str(cfg.get("repo_url") or os.environ.get("AM_DELIVERY_REPO") or "").strip()
+-    if not repo_url:
++    repo_url = ""
++    if isinstance(cfg, dict):
++        repo_url = str(cfg.get("repo_url") or os.environ.get("AM_DELIVERY_REPO") or "").strip()
++    if repo_url:
++        try:
++            github_delivery.seed_workspace(storage.workspace_dir(run_id), repo_url)
++        except github_delivery.DeliveryError as exc:
++            raise RunCreateError("delivery", f"仓库播种失败：{exc}") from exc
+         return
+-    try:
+-        github_delivery.seed_workspace(storage.workspace_dir(run_id), repo_url)
+-    except github_delivery.DeliveryError as exc:
+-        raise RunCreateError("delivery", f"仓库播种失败：{exc}") from exc
++    if settings.worktree_isolation:
++        try:
++            worktree.create_worktree(run_id)
++        except worktree.WorktreeError as exc:
++            raise RunCreateError("worktree", f"worktree 创建失败：{exc}") from exc
+ 
+ 
+ async def create_run(
+@@ -98,6 +109,7 @@ async def create_run(
+             raise RunCreateError("template", "工作流模板尚未初始化")
+         s.add(Run(id=run_id, workflow_id=wf.id, status="created", idea_text=idea,
+                   budget_tokens=budget_tokens or settings.default_budget_tokens,
++                  budget_usd=settings.default_budget_usd,
+                   config_json=run_config))
+     try:
+         instantiate_nodes(run_id, definition)
+diff --git a/backend/app/engine/usage.py b/backend/app/engine/usage.py
+index f55e733..5dce410 100644
+--- a/backend/app/engine/usage.py
++++ b/backend/app/engine/usage.py
+@@ -1,10 +1,17 @@
+-"""Token 计量与 run 级预算（设计规格 §5.2）。"""
++"""Token 与美元计量、run 级双轨预算（S18 · 03 R9 / 设计规格 §5.2）。
++
++token 轨保持原硬行为：耗尽抛 `BudgetExceededError`（run failed，人调大预算再跑）。
++美元轨默认关（`AM_BUDGET_USD=0`）；开启且 `runs.budget_usd > 0` 时超限抛
++`BudgetExtensionRequiredError`，由调度器开 `budget_extension` 门转人工，而不是直接失败。
++CLI adapter 的估算用量（`Usage.estimated`）只进报表，不参与美元硬门。
++"""
+ from __future__ import annotations
+ 
+ from sqlalchemy import func
+ 
++from app.config import settings
+ from app.db.base import session_scope
+-from app.db.models import Node, NodeAttempt, Run
++from app.db.models import ModelEntry, Node, NodeAttempt, Run
+ from app.llm.types import Usage
+ 
+ 
+@@ -16,44 +23,107 @@ class BudgetExceededError(RuntimeError):
+ BudgetExceeded = BudgetExceededError
+ 
+ 
++class BudgetExtensionRequiredError(BudgetExceededError):
++    """美元预算超限：调度器据此开 `budget_extension` 门，payload 供前端展示。"""
++
++    code = "E_BUDGET_USD_EXCEEDED"
++
++    def __init__(self, payload: dict) -> None:
++        self.payload = payload
++        super().__init__(
++            f"美元预算已耗尽（used {payload.get('used_usd', 0):.6f} / "
++            f"limit {payload.get('limit_usd', 0):.6f} USD）"
++        )
++
++
++def _usd_for(usage: Usage, price_in: float, price_out: float) -> float:
++    """与 analytics.cost 同口径：单价按每百万 token。估算用量不计美元。"""
++    if usage.estimated:
++        return 0.0
++    return (usage.input_tokens / 1_000_000 * price_in
++            + usage.output_tokens / 1_000_000 * price_out)
++
++
+ def add_attempt_usage(attempt_id: int, usage: Usage, *, model_id: int | None = None) -> None:
+-    """累加 attempt 的 token，并记录实际使用的模型（用于成本归集）。"""
++    """累加 attempt 的 token 与美元，并记录实际使用的模型（用于成本归集）。"""
+     with session_scope() as s:
+         attempt = s.get(NodeAttempt, attempt_id)
+         if attempt:
+             attempt.tokens_in += usage.input_tokens
+             attempt.tokens_out += usage.output_tokens
+             attempt.cached_tokens = int(attempt.cached_tokens or 0) + usage.cached_tokens
++            effective_model_id = model_id if model_id is not None else attempt.model_id
+             if model_id is not None:
+                 attempt.model_id = model_id
++            model = s.get(ModelEntry, effective_model_id) if effective_model_id else None
++            usd = 0.0
++            if model is not None:
++                usd = _usd_for(usage, float(model.price_in or 0), float(model.price_out or 0))
++            attempt.usd = float(attempt.usd or 0) + usd
++
++
++def _used_tokens(s, run_id: str) -> int:
++    return int(
++        s.query(
++            func.coalesce(func.sum(NodeAttempt.tokens_in) + func.sum(NodeAttempt.tokens_out), 0)
++        )
++        .join(Node, Node.id == NodeAttempt.node_id)
++        .filter(Node.run_id == run_id)
++        .scalar()
++        or 0
++    )
++
++
++def _used_usd(s, run_id: str) -> float:
++    return float(
++        s.query(func.coalesce(func.sum(NodeAttempt.usd), 0.0))
++        .join(Node, Node.id == NodeAttempt.node_id)
++        .filter(Node.run_id == run_id)
++        .scalar()
++        or 0.0
++    )
+ 
+ 
+ def consume_run_budget(run_id: str, usage: Usage) -> int:
+-    """从预算扣减，返回剩余；预算耗尽时抛 BudgetExceededError（转人工）。"""
++    """从预算扣减，返回剩余 token。
++
++    token 耗尽抛 `BudgetExceededError`；美元轨开启且超限时抛
++    `BudgetExtensionRequiredError`（它是前者的子类，旧的 reason_code=budget 兜底仍成立）。
++    """
+     with session_scope() as s:
+         run = s.get(Run, run_id)
+         if not run:
+             return 0
+         run.budget_tokens -= usage.total
+         remaining = run.budget_tokens
++        used_tokens = _used_tokens(s, run_id)
++        used_usd = _used_usd(s, run_id)
++        limit_usd = float(run.budget_usd or 0.0)
+     if remaining <= 0:
+         raise BudgetExceededError(f"运行 token 预算已耗尽（剩余 {remaining}）")
++    if (settings.budget_usd_enabled and limit_usd > 0
++            and not usage.estimated and used_usd > limit_usd):
++        raise BudgetExtensionRequiredError({
++            "used_tokens": used_tokens,
++            "limit_tokens": used_tokens + max(0, remaining),
++            "used_usd": round(used_usd, 6),
++            "limit_usd": round(limit_usd, 6),
++            "requested_extra": round(max(limit_usd, 0.01), 6),
++        })
+     return remaining
+ 
+ 
+ def run_usage(run_id: str) -> dict:
+     with session_scope() as s:
+-        used = (
+-            s.query(
+-                func.coalesce(
+-                    func.sum(NodeAttempt.tokens_in) + func.sum(NodeAttempt.tokens_out), 0
+-                )
+-            )
+-            .join(Node, Node.id == NodeAttempt.node_id)
+-            .filter(Node.run_id == run_id)
+-            .scalar()
+-            or 0
+-        )
++        used = _used_tokens(s, run_id)
++        used_usd = _used_usd(s, run_id)
+         run = s.get(Run, run_id)
+         remaining = run.budget_tokens if run else 0
+-    return {"used": int(used), "remaining": remaining}
++        budget_usd = float(run.budget_usd or 0.0) if run else 0.0
++    return {
++        "used": int(used),
++        "remaining": remaining,
++        "used_usd": round(used_usd, 6),
++        "budget_usd": round(budget_usd, 6),
++        "usd_enabled": bool(settings.budget_usd_enabled and budget_usd > 0),
++    }
+diff --git a/backend/app/llm/pool.py b/backend/app/llm/pool.py
+index ef083fa..32cdb10 100644
+--- a/backend/app/llm/pool.py
++++ b/backend/app/llm/pool.py
+@@ -9,11 +9,13 @@ import asyncio
+ import time
+ from dataclasses import dataclass, field
+ 
++from app.config import settings
+ from app.db.base import session_scope
+ from app.db.models import AgentTemplate, ModelEntry, ProviderConfig
+ from app.llm.crypto import decrypt_key
+ from app.llm.providers import ADAPTERS
+ from app.llm.providers.base import ProtocolAdapter
++from app.llm.routing import guard_route
+ from app.llm.types import GenParams, Message, ProviderError
+ 
+ 
+@@ -36,6 +38,7 @@ class ModelInfo:
+     provider_id: int
+     model_name: str
+     display_name: str
++    kind: str = "http"
+     context_window: int = 32768
+     max_output_tokens: int = 4096
+     cap_tools: bool = True
+@@ -78,7 +81,8 @@ class ModelPool:
+             provider = _provider_info(p)
+             return ModelInfo(
+                 id=m.id, provider_id=m.provider_id, model_name=m.model_name,
+-                display_name=m.display_name or m.model_name, context_window=m.context_window,
++                display_name=m.display_name or m.model_name, kind=m.kind or "http",
++                context_window=m.context_window,
+                 max_output_tokens=m.max_output_tokens, cap_tools=m.cap_tools,
+                 cap_json=m.cap_json, cap_vision=m.cap_vision, price_in=m.price_in,
+                 price_out=m.price_out, provider=provider,
+@@ -86,6 +90,12 @@ class ModelPool:
+ 
+     def adapter_for(self, model: ModelInfo) -> ProtocolAdapter:
+         provider = model.provider or self.load_provider(model.provider_id)
++        # R8：运行期也要过白名单，防「库里已有、之后才收紧」的旧行绕过。
++        guard_route(provider.protocol, model.model_name, kind=model.kind)
++        if model.kind == "cli" and settings.cli_routes:
++            from app.llm.providers.cli import CliAdapter
++
++            return CliAdapter(model=model, provider=provider)
+         cls = ADAPTERS.get(provider.protocol)
+         if not cls:
+             raise ProviderError(f"不支持的协议：{provider.protocol}")
+@@ -187,6 +197,21 @@ class ModelPool:
+     # ---------- 测试连接 ----------
+     async def test_connection(self, provider_id: int, model_id: int | None = None) -> dict:
+         provider = self.load_provider(provider_id)
++        if model_id is not None:
++            chosen = self.load_model(model_id)
++            guard_route(provider.protocol, chosen.model_name, kind=chosen.kind)
++            if chosen.kind == "cli":
++                adapter = self.adapter_for(chosen)
++                started = time.perf_counter()
++                reply = await adapter.chat(
++                    [Message(role="user", content="ping")], None,
++                    GenParams(model=chosen.model_name, max_tokens=8, temperature=0),
++                )
++                elapsed = int((time.perf_counter() - started) * 1000)
++                text = (reply.content or "").strip().replace("\n", " ")[:80]
++                detail = f"：{text}" if text else ""
++                return {"ok": True, "message": f"{chosen.model_name} 对话正常（{elapsed} ms）{detail}",
++                        "latency_ms": elapsed, "reply": text, "models": []}
+         if provider.protocol == "openai_chat":
+             from app.llm.providers.openai_chat import test_connection
+ 
+diff --git a/backend/app/llm/types.py b/backend/app/llm/types.py
+index 9d155fc..566be7c 100644
+--- a/backend/app/llm/types.py
++++ b/backend/app/llm/types.py
+@@ -46,6 +46,9 @@ class Usage:
+     cached_tokens: int = 0
+     # 思考型模型的推理 token 计入 output_tokens，单列出来才能判断「预算被思考吃掉了」。
+     reasoning_tokens: int = 0
++    # S18（03 R7）：CLI adapter 不回报 usage 时按字符估算。估算值只进报表，
++    # 不参与美元预算的硬门（见 engine/usage.py 的 consume_run_budget）。
++    estimated: bool = False
+ 
+     @property
+     def total(self) -> int:
+diff --git a/backend/app/storage.py b/backend/app/storage.py
+index 6ffcdad..d8f6c28 100644
+--- a/backend/app/storage.py
++++ b/backend/app/storage.py
+@@ -138,7 +138,46 @@ def records_dir(run_id: str) -> Path:
+     return sub_dir(run_id, "records")
+ 
+ 
++_WORKSPACE_REF = "workspace.ref"
++
++
++def workspace_ref_path(run_id: str) -> Path:
++    """worktree 指针文件：内容是那棵 worktree 的绝对路径（S19 · 03 R10）。"""
++    return run_dir(run_id) / _WORKSPACE_REF
++
++
++def set_workspace_ref(run_id: str, path: Path) -> Path:
++    """把 run 的工作区指到一棵 worktree；必须先建好目录再调用。"""
++    ref = workspace_ref_path(run_id)
++    ref.parent.mkdir(parents=True, exist_ok=True)
++    ref.write_text(str(Path(path).resolve()), encoding="utf-8")
++    return ref
++
++
++def workspace_ref(run_id: str) -> Path | None:
++    try:
++        raw = workspace_ref_path(run_id).read_text(encoding="utf-8").strip()
++    except OSError:
++        return None
++    return Path(raw) if raw else None
++
++
++def clear_workspace_ref(run_id: str) -> None:
++    import contextlib
++
++    with contextlib.suppress(OSError):
++        workspace_ref_path(run_id).unlink()
++
++
+ def workspace_dir(run_id: str) -> Path:
++    """工作区路径：worktree 指针有效时用它，否则退回 `<run>/workspace`。
++
++    指针只在 `AM_WORKTREE_ISOLATION=1` 的建 run 路径上写；默认关，行为与旧版一致。
++    指针指向的目录被 prune 掉后自动退回旧布局，调用方不需要知道 worktree 的存在。
++    """
++    ref = workspace_ref(run_id)
++    if ref is not None and ref.is_dir():
++        return ref
+     return sub_dir(run_id, "workspace")
+ 
+ 
+diff --git "a/docs/adr/0014-\350\256\244\350\257\201\344\270\216\345\256\211\345\205\250\350\276\271\347\225\214.md" "b/docs/adr/0014-\350\256\244\350\257\201\344\270\216\345\256\211\345\205\250\350\276\271\347\225\214.md"
+index 3785c46..8ac9767 100644
+--- "a/docs/adr/0014-\350\256\244\350\257\201\344\270\216\345\256\211\345\205\250\350\276\271\347\225\214.md"
++++ "b/docs/adr/0014-\350\256\244\350\257\201\344\270\216\345\256\211\345\205\250\350\276\271\347\225\214.md"
+@@ -5,7 +5,7 @@
+ ## 背景
+ 
+ 本仓的部署形态是"一个人、一台机器、一个浏览器"：启动器用
+-`python -m uvicorn app.main:app --host 127.0.0.1` 拉起后端（`tools/am.mjs:656~uvicorn`），
++`python -m uvicorn app.main:app --host 127.0.0.1` 拉起后端（`tools/am.mjs:708~uvicorn`），
+ 前端 dev server 也只绑 `127.0.0.1`（`frontend/vite.config.ts:18~host`），访问地址是
+ `http://127.0.0.1:<port>`（`tools/am.mjs:973`）。CORS 默认只放行本机 Vite
+ （`backend/app/config.py:32`），供应商 Key 由 `backend/app/config.py:49~secret_key_file`
+@@ -60,7 +60,7 @@
+ ## 判据
+ 
+ 1. `grep -rn "0.0.0.0" tools/am.mjs frontend/vite.config.ts backend/app/main.py` 无输出；
+-   启动器与 Vite 的 host 都是 `127.0.0.1`（`tools/am.mjs:656~uvicorn`、
++   启动器与 Vite 的 host 都是 `127.0.0.1`（`tools/am.mjs:708~uvicorn`、
+    `frontend/vite.config.ts:18~host`）。
+ 2. `git ls-files | grep -E '(^|/)(secret\.key|\.env)$'` 无输出；事件与日志中不出现 token 明文
+    （`backend/tests/test_github_delivery.py` 有 token 不进 argv 的用例）。
+diff --git "a/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md" "b/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
+index 027e330..a08f208 100644
+--- "a/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
++++ "b/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
+@@ -84,7 +84,7 @@
+ 
+ ### 预算中断
+ 
+-预算记在 `Run.budget_tokens`（`db/models/runs.py:33`），默认 1_200_000（`config.py:43`）。每次模型调用后由 `usage.consume_run_budget()` 扣减（`backend/app/engine/usage.py:31-41`），余额 `<= 0` 时抛 `BudgetExceededError`（`:39-40`）。扣减点有两处：`backend/app/engine/agent_loop.py:170`、`:231`，以及上下文压缩 `backend/app/conversation/compact.py:258`。抛出后进入 `classify_failure`，被判为 `fatal=True`（`engine/runners/base.py:59-69`），于是不重试、直接把节点与整条 run 判 `failed`（`engine/orchestrator/failures.py:60-73`）。也就是说预算是硬中断，不会「省着点继续跑」。
++预算记在 `Run.budget_tokens`（`db/models/runs.py:33`），默认 1_200_000（`config.py:43`）。每次模型调用后由 `usage.consume_run_budget()` 扣减（`backend/app/engine/usage.py:31-41`），余额 `<= 0` 时抛 `BudgetExceededError`（`:39-40`）。扣减点有两处：`backend/app/engine/agent_loop.py:170`、`:231`，以及上下文压缩 `backend/app/conversation/compact.py:258`。抛出后进入 `classify_failure`，被判为 `fatal=True`（`engine/runners/base.py:59-69`），于是不重试、直接把节点与整条 run 判 `failed`（`engine/orchestrator/failures.py:60-73`）。也就是说 token 预算是硬中断，不会「省着点继续跑」。S18 新增的美元轨不同：默认关，开启后超限开 `budget_extension` 门转人工（见下节）。
+ 
+ ### 心跳与僵尸尝试回收
+ 
+@@ -102,6 +102,25 @@
+ - 续跑由 `engine/orchestrator/resume.py` 承担。`recover()` 在 `AM_RESUME_FROM_JOURNAL=1` 时调用 `plan_recovery_resume()`：把未完成条目置 `abandoned`，把仍为 `ok` 且没有 `finish` 的 attempt 记为断点，并发出 `run_resumed`（载荷 `resumed_from_step / replayed_items / dropped_items / attempt_no`）。新 attempt 开始时 `run_agent()` 调 `load_resume_context()`，按 `seq` 重放上一 failed attempt 的 `ok` 条目，从最后一步之后继续。
+ - 重放只重建对话上下文，**不重放工具副作用**；`finish` 出现即视为节点已完成，不再续跑。两个开关都默认关，关掉逐字退回「重扫三态补门」。
+ 
++### CLI 模型与成本双轨（S18）
++
++模型条目在 `kind` 上分两路（`db/models/providers.py`，旧库由 `_ensure_columns()` 补 `VARCHAR(10) DEFAULT 'http'`）：`http` 仍走 `ADAPTERS[provider.protocol]`；`cli` 由 `ModelPool.adapter_for()` 直接构造 `CliAdapter`（`backend/app/llm/providers/cli/`）。`AM_CLI_ROUTES=0` 时 cli 条目退回供应商的 HTTP 协议，作为路由熔断。CLI 的请求是一行 JSON（`model/messages/tools/params`），响应支持 `text_delta` / `usage` / `done` 三种逐行 JSON，解析失败退回纯文本；进程落独立进程组，超时/取消复用 `toolkit.procs.kill_tree()`，环境只透传 `PATH/HOME/AM_*` 等白名单键，`*_API_KEY` / `*_TOKEN` 不带。CLI 不回报 usage 时按字符估算并标 `Usage.estimated`，估算值只进报表、不参与美元硬门。
++
++白名单在 `backend/app/llm/routing.py`：route 键是 `厂商族:模型名`（`openai_chat` → `openai`，cli → `cli`），三处拒绝点共用 `guard_route()`——建模型、连通性测试、运行期 `adapter_for()`。`AM_MODEL_ALLOWLIST_STRICT=0`（默认）只登记不拦截，避免旧库模型被一次配置收紧直接打死。
++
++成本双轨：token 仍记在 `Run.budget_tokens` / `NodeAttempt.tokens_*`，美元按 `ModelEntry.price_in/price_out`（每百万 token）累加到 `NodeAttempt.usd`（`engine/usage.py`）。token 轨保持原硬行为；美元轨在 `AM_BUDGET_USD=1` 且 `runs.budget_usd > 0` 时超限抛 `BudgetExtensionRequiredError`，`engine/orchestrator/scheduling.py` 捕获后由 `_open_budget_extension()` 开 `budget_extension` 门（payload 含 `used_tokens/limit_tokens/used_usd/limit_usd/requested_extra`），run 停在 `waiting_human`；批准后 `runs.budget_usd` 追加并发出 `budget_extended`，节点回 `pending` 重试；拒绝则收口为 `failed`。
++
++### worktree 隔离、单实例与端口（S19）
++
++工作区的唯一入口仍是 `storage.workspace_dir(run_id)`，但 S19 起它先读 `runs/<id>/workspace.ref`：指针存在且目录还在就返回那棵 worktree，否则退回 `<run>/workspace`。指针只由 `engine/worktree.py` 的 `create_worktree()` 写，默认关（`AM_WORKTREE_ISOLATION=0`），所以旧布局与旧 run 不受影响。
++
++- 建树条件：run 没配 `delivery.repo_url` 且开关打开。配了仓库仍走 `github_delivery.seed_workspace()` 的 `clone --depth 1`——worktree 共用主仓 `.git/config`，把交付 token 塞进去会污染全局凭据。建树命令是 `git worktree add --detach <存储根>/wt/<repo>-<run前8位>-<rand4> <base>`，base 默认 `HEAD`，可用 `AM_WORKTREE_BASE` 覆盖。
++- 串行：`add / remove / prune` 走 `git_lock()`；进程内 `threading.Lock` 先兜住同进程的并发建 run（`_seed_workspace` 在线程池里跑），外层 `<存储根>/git.lock` 用 Windows `msvcrt.locking` / POSIX `fcntl.flock` 只防手工再开一个进程。
++- 回收：`am prune` 转调 `python -m app.engine.worktree prune`，只删「run 终态（库里有行且 `status ∈ TERMINAL`）+ `git status --porcelain` 为空 + 超过 `AM_WORKTREE_TTL_HOURS`（默认 24）」的树；库里查不到 run（已删行）按「不知道」处理，仍看年龄与干净度。删除后清掉指向它的 `workspace.ref`，再跑一次 `git worktree prune`。`am clean --yes` 只清存储根下的 run 目录，跳过 `wt/`，也不动数据库。
++- 交付：`AM_WORKTREE_PUSH=0`（默认）保持 `push_branch()` 的 URL 内嵌 token；`=1` 改用 `GIT_CONFIG_COUNT/GIT_CONFIG_KEY_0/GIT_CONFIG_VALUE_0` 环境注入 `http.extraheader`，只活在本次 git 子进程，不落盘。
++- 启动器单实例：`tools/instance_lock.mjs` 在 `<runs>/instance.lock` 写 `{pid, port, started_at}`，用 `open(..., "wx")` 原子抢锁，锁文件常驻（服务比启动器活得久），`am stop` 删除；锁内 pid 已死或 JSON 坏了按陈旧锁接管。默认 `AM_SINGLE_INSTANCE=1`，plain `am start` 撞上活锁打印已有 pid/端口并退出 `1`；`am start --rebuild` 是显式重启，跳过拦截后自己 `am stop`。
++- 端口：`PUBLIC_PREF=8099` 仍首选，被占或 `AM_PORT_RANDOM=1` 时在 49152–65535 随机重试 20 次；`host` 三处（网关、supervisor 的 uvicorn、prod uvicorn）仍是 `127.0.0.1`，随机化只改端口号。
++
+ ## 三、节点执行契约
+ 
+ ### NodeContext
+diff --git "a/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md" "b/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
+index 97a78ca..24519c3 100644
+--- "a/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
++++ "b/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
+@@ -22,8 +22,8 @@ npm --prefix frontend ci
+ 
+ `AM-Workflow.bat` 只做四件事：`chcp 65001` 切 UTF-8、`cd /d "%~dp0"`、检查 `node`、把参数原样交给 `tools\am.mjs start`；启动结束后等 5 秒并打开浏览器。`am.cmd` 是同一个入口的薄壳：`node "%~dp0tools\am.mjs" %*`。
+ 
+-- 退出码：`0` 成功；`3` 另一个启动流程还在跑（可开 http://127.0.0.1:8099/ 看引导页进度）；其它值失败，尾巴在 `logs\last-error.txt`。
+-- 端口：对外起点 **8099**；dev 模式下内部 API 是 18099、Vite 是 15173；prod 模式只暴露 8099（uvicorn 同源托管 `frontend\dist`）。被占时会向后顺延（最多试 20 个），真实端口以 `am status` 为准。
++- 退出码：`0` 成功；`1` 启动失败，或 `AM_SINGLE_INSTANCE=1`（默认）时已有实例在跑（输出已有 pid 与端口）；`3` 另一个启动流程还在跑（可开 http://127.0.0.1:8099/ 看引导页进度）；其它值失败，尾巴在 `logs\last-error.txt`。`am start --rebuild` 是显式重启，不受单实例锁拦截。
++- 端口：对外首选 **8099**；dev 模式下内部 API 是 18099、Vite 是 15173；prod 模式只暴露 8099（uvicorn 同源托管 `frontend\dist`）。首选被占时在 **49152–65535** 随机重试 20 次（不顺序顺延）；`AM_PORT_RANDOM=1` 直接随机。host 永远是 `127.0.0.1`，真实端口以 `am status` 为准。
+ - 模式判定：`--dev` 强制 dev、`--prod` 强制 prod；都不给时，有 `frontend\node_modules\vite\bin\vite.js` 走 dev，否则有 `frontend\dist\index.html` 走 prod，两者都没有直接报错。
+ - 就绪判定看两件事：`GET /api/health` 返回 200，且 `GET /` 的 HTML 含 `<div id="root">`（引导页没有这段）。
+ - 自动停服：页面关闭时前端发 `/__gw/bye` 信标，网关默认 30s 后执行 `am stop`；页面一直开着时前端每 15s 打一次 `/__gw/ping`，超过 300s 没有任何请求且没有常连也会停。有 run 处于 `running` / `created`、或计划处于 `generating` / `validating` 时不会停，等它结束。`am start --keep-alive`（或 `AM_AUTO_STOP=0`）关闭；`AM_BYE_GRACE_S` / `AM_IDLE_STOP_S` 可调。
+@@ -85,7 +85,8 @@ cd D:\Project\SoftwareProj\TeamWk\am-workflow\backend
+ 
+ | 脚本 | 用途 | 命令 |
+ |---|---|---|
+-| `am.mjs` | 启动器本体：挑端口、起网关/后端/前端、写 `logs\run.json`、就绪判定、失败回滚 | `.\am.cmd start --dev` |
++| `am.mjs` | 启动器本体：挑端口（被占随机）、单实例锁、起网关/后端/前端、写 `logs\run.json`、就绪判定、失败回滚；`prune` / `clean` 负责回收 | `.\am.cmd start --dev`、`.\am.cmd prune --dry-run` |
++| `instance_lock.mjs` | 单实例锁：`runs\instance.lock` 原子创建、pid 探活与陈旧接管；不是常驻进程，由 `am.mjs` 引用 | `node --test tools\instance_lock.test.mjs` |
+ | `gateway.mjs` | 单端口入口：`/api`、`/docs`、`/openapi.json` 转内部 API，其余转 Vite（prod 全转 uvicorn），未就绪回引导页 | `node tools\gateway.mjs` |
+ | `supervisor.mjs` | 后端热重启：盯 `backend/app` 下 `.py` 改动，`taskkill /T /F` 整树重起，崩溃按 1→15s 退避 | `node tools\supervisor.mjs`（需先设 `AM_EXE`/`AM_ARGS`/`AM_CWD`，平时由 `am.mjs` 注入） |
+ | `boot.html` | 网关在启动/重载期间返回的引导页 | 由网关自动使用，不必单跑 |
+@@ -119,8 +120,8 @@ cd D:\Project\SoftwareProj\TeamWk\am-workflow\backend
+ ## 数据与目录
+ 
+ - `data/`：`am.db`（SQLite，全部业务表）、`secret.key`（供应商 Key 的 Fernet 密钥）。两者都在 `.gitignore` 里。
+-- `runs/`：默认 `<repo>/runs`，可在「存储设置」改（落 `app_settings` 的 `storage_root`，改完只影响之后的读写，老 run 不动）。一条 run 一个文件夹，内含 `artifacts/`（工件：proposal/requirement/design/task/changelog…）、`records/`（发言全文、门账本、`README.md` 索引）、`workspace/`（节点隔离工作区）、`logs/`（该 run 的附加日志）。
+-- `logs/`：`run.json`（ports/pids/phase/ready）、`last-error.txt`、`.start.lock`、`supervisor.pid`、`gateway.log` 与 `gateway.err.log`、`api.log` 与 `api.err.log`、`web.log` 与 `web.err.log`、`supervisor.log`；`tools\restart-backend.ps1` 另写 `_backend.log` 与 `_backend.err.log`。
++- `runs/`：默认 `<repo>/runs`，可在「存储设置」改（落 `app_settings` 的 `storage_root`，改完只影响之后的读写，老 run 不动）。一条 run 一个文件夹，内含 `artifacts/`（工件：proposal/requirement/design/task/changelog…）、`records/`（发言全文、门账本、`README.md` 索引）、`workspace/`（节点隔离工作区）、`logs/`（该 run 的附加日志）。开了 `AM_WORKTREE_ISOLATION=1` 时，`workspace/` 旁边多了 `workspace.ref`（指向 `runs/wt/` 里的 worktree）；`runs/git.lock` 是 worktree 操作的跨进程锁，`wt/` 里每棵树的元数据是旁边的 `<name>.worktree.json`。这些都在存储根下，`am clean` 只删 run 目录、不动 `wt/`，`am prune` 才回收 worktree。
++- `logs/`：`run.json`（ports/pids/phase/ready）、`last-error.txt`、`.start.lock`、`supervisor.pid`、`gateway.log` 与 `gateway.err.log`、`api.log` 与 `api.err.log`、`web.log` 与 `web.err.log`、`supervisor.log`；`tools\restart-backend.ps1` 另写 `_backend.log` 与 `_backend.err.log`。单实例锁不在 `logs/`，是 `runs/instance.lock`（`{pid, port, started_at}`）。
+ - 备份、重置、清理：
+ 
+ ```powershell
+@@ -136,6 +137,14 @@ Remove-Item data\am.db, runs -Recurse -Force
+ 
+ # 删一条 run（接口会连带删会议、发言、确认点与磁盘目录）
+ Invoke-RestMethod -Method Delete "http://127.0.0.1:8099/api/group-meetings/<run_id>"
++
++# 先看会删哪些 worktree（终态 + 干净 + 超过 AM_WORKTREE_TTL_HOURS）：默认 24h
++.\am.cmd prune --dry-run
++.\am.cmd prune
++
++# 清 runs/ 下的 run 目录（保留 wt/，也不动数据库行）；不加 --yes 只列清单
++.\am.cmd clean
++.\am.cmd clean --yes
+ ```
+ 
+ ## 环境变量（`backend/app/config.py` 为准）
+@@ -163,6 +172,16 @@ Invoke-RestMethod -Method Delete "http://127.0.0.1:8099/api/group-meetings/<run_
+ | `AM_EXEC_GUARD` | `0` | 设为 `1` 时启用路径保护清单、危险命令拒绝列表（`E_DENY_CMD`）与单命令 1MB 输出上限 |
+ | `AM_PROC_KILL_TREE` | `1` | 超时/取消时回收整棵进程树（Windows `taskkill /T /F`，POSIX `killpg` + `pkill -P`）；`0` 退回单 pid kill |
+ | `AM_WRITE_ISOLATION` | `1` | 写隔离：dev / test / review / design 角色写 `backend/tests/**`、`specs/**`、`evidence/**` 被拒（`E_POLICY_DENIED`），读不受限；`0` 退回可写。ops / pm 角色在构造 `Toolbox` 时单独豁免，不受此开关影响 |
++| `AM_CLI_ROUTES` | `1` | 设为 `0` 时所有 `kind=cli` 的模型退回所属供应商的 HTTP 协议（CLI 路由全量熔断） |
++| `AM_MODEL_ALLOWLIST` | `openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code` | 模型路由白名单，逗号分隔；`cli:` 前缀表示命令行模型 |
++| `AM_MODEL_ALLOWLIST_STRICT` | `0` | 设为 `1` 后建模型（`POST /models`）、连通性测试、运行期 `adapter_for()` 三处对白名单外路由返回 403 `E_ROUTE_NOT_ALLOWED`；`0` 只登记不拦截 |
++| `AM_BUDGET_USD` | `0` | 美元预算轨总开关；`1` 时 `runs.budget_usd > 0` 超限会开 `budget_extension` 门转人工，而不是把 run 判 failed |
++| `AM_DEFAULT_BUDGET_USD` | `0` | 新建 run 的美元预算上限；`0` = 不限。单价取自 `model_entries.price_in/price_out`（每百万 token） |
++| `AM_WORKTREE_ISOLATION` | `0` | 设为 `1` 且 run 没配 `delivery.repo_url` 时，从本仓 HEAD 开一棵 detached worktree 当工作区（`runs/wt/<repo>-<run前8位>-<rand4>`，由 `runs/<id>/workspace.ref` 指向）；配了仓库仍走 clone，默认关 |
++| `AM_WORKTREE_PUSH` | `0` | 设为 `1` 时交付从 worktree 直接 push，token 用 `GIT_CONFIG_*` 环境注入 `http.extraheader`，不落 `.git/config`、不进 argv；`0` 保持 URL 内嵌 token 的旧路径 |
++| `AM_WORKTREE_TTL_HOURS` | `24` | `am prune` 的回收门槛：run 终态 + 目录干净 + 超过这个小时数才删 |
++| `AM_SINGLE_INSTANCE` | `1` | `1` 时第二次 `am start` 打印已有 pid/端口并退出 `1`；`0` 退回旧的「重复 start 幂等」行为。锁文件 `runs/instance.lock`，`am stop` 删除 |
++| `AM_PORT_RANDOM` | `0` | `1` 时对外/内部端口直接在 49152–65535 随机（20 次重试）；`0` 仍首选 8099/18099/15173，被占才随机。host 不变 |
+ 
+ ## 故障排查
+ 
+diff --git "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md" "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+index 7f33e2e..be01983 100644
+--- "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
++++ "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+@@ -4,7 +4,7 @@
+ 
+ ## 测试总览
+ 
+-- `backend/tests/` 下 111 个 `test_*.py`；代码健康时 `pytest --collect-only -q` 收集 1205 个用例（参数化展开后），没有 `skip` / `xfail` 标记。
++- `backend/tests/` 下 113 个 `test_*.py`；代码健康时 `pytest --collect-only -q` 收集 1311 个用例（参数化展开后）。没有 `@pytest.mark.skip` / `xfail` 标记；`test_worktree.py` 与 `test_instance_lock.py` 各有一个 `skipif`（缺 git / node 时跳过）。
+ - 目录里另有 `conftest.py` 与 `meeting_fakes.py`——后者是会议链路的公共替身，不算测试文件。
+ - `backend/pytest.ini` 全文只有两行：`[pytest]` 与 `asyncio_default_fixture_loop_scope = function`。没有 `addopts`、没有 `testpaths`，选择器全靠命令行。
+ - `conftest.py` 干三件事：把 `AM_DATA_DIR` / `AM_RUNS_DIR` / `AM_DATABASE_URL` / `AM_SECRET_KEY` 指到 `backend/.pytest-tmp/am-workflow-test-<pid>-xxxx/`；把 `backend` 插进 `sys.path`；用 autouse fixture 把 `app.engine.orchestrator.recover` 换成 no-op。会话结束 dispose 引擎再 `rmtree`。
+@@ -36,7 +36,7 @@
+ | `test_gate_actions.py` | 15 | 12 个决策动作逐个执行、8 个控制动作接线、`Gate.status` 值域封闭 |
+ | `test_verify_probe.py` | 14 | 探针判分：无执行不通过、硬门封顶 49、`skipped` 不算通过、junit 三态、receipt 字段、shadow 不拦门、写隔离（`E_POLICY_DENIED`）、测试文件 SHA 篡改触发 H3 |
+ 
+-#### 运行、可靠性与数据（14 个文件）
++#### 运行、可靠性与数据（15 个文件）
+ 
+ | 文件 | 用例 | 测什么 |
+ | --- | --- | --- |
+@@ -54,6 +54,7 @@
+ | `test_acceptance_map.py` | 6 | 验收清单：结构、测试文件 SHA、pytest 可收集性、规划期开关与 `MISSING_RUNTIME_PROBE` |
+ | `test_workspace_rollback.py` | 2 | 工作区回滚：reject 后 HEAD 回到 rescue sha 且工作区干净；epoch +1 让旧决策 409 `stale_target` |
+ | `test_retry_matrix.py` | 2 | 重试矩阵与补偿门：`HUMAN_GATE` 永不自动重试；派发失败开工门，连续 2 次 `gate_degraded` |
++| `test_worktree.py` | 11 | worktree 隔离：建树与 detached HEAD、`workspace.ref` 指针、并发建树串行、只回收终态/干净/超龄、push 凭据走环境变量、建 run 的开关优先级 |
+ 
+ #### 编排与工作台（11 个文件）
+ 
+@@ -71,7 +72,7 @@
+ | `test_graph_spec.py` | 9 | 图声明单测：形状、分层、指纹三件事 |
+ | `test_template_front_half.py` | 4 | 模板前半段：节点、依赖、参数表、自动化等级预设；运行级配置写进会议节点 |
+ 
+-#### 角色、接口与工具（29 个文件）
++#### 角色、接口与工具（30 个文件）
+ 
+ | 文件 | 用例 | 测什么 |
+ | --- | --- | --- |
+@@ -94,6 +95,7 @@
+ | `test_workflow_seed.py` | 6 | 流程定义的内置投影：用户改过的定义必须活过重启 |
+ | `test_legacy_run.py` | 1 | 旧模板建立的运行在当前代码下仍可查看 |
+ | `test_e2e_demo_script.py` | 7 | 验收脚本 `e2e_demo.py`：手动模式按确认点类型提问、运行级配置与默认参数 |
++| `test_instance_lock.py` | 1 | 转调 `node --test tools/instance_lock.test.mjs`：独占抢锁、陈旧锁接管、坏 JSON、按 pid 释放 |
+ | `test_e2e_front_half.py` | 2 | 前半段离线端到端：讨论→方案→评审→需求→人工驳回→确认通过 |
+ | `test_mock_provider.py` | 9 | Mock 供应商：会议调用按调用标识路由，文档节点仍按系统提示关键词路由 |
+ | `test_toolbox_shell.py` | 4 | 工具执行：不支持子进程的事件循环要能退回线程里跑命令 |
+@@ -323,6 +325,63 @@ dev / test / review / design 角色只读，写、删、移动都返回 `E_POLIC
+ - 风险维度：`tool_denied` 中的越界/隔离拒绝（`E_POLICY_DENIED`、`E_PATH_ESCAPE`、
+   `E_PROTECTED_PATH`、`E_ABS_PATH`）按 5 分/次扣，读不到事件表时按 0 降级。
+ 
++## CLI 路由与成本双轨（S18 · 03 R7/R8/R9）
++
++```powershell
++# S18 的断言（合并前必须全绿）
++.\.venv\Scripts\python.exe -m pytest -q tests\test_cli_adapter.py tests\test_model_allowlist.py tests\test_budget_usd.py
++```
++
++- CLI adapter：`backend/app/llm/providers/cli/` 逐行 JSON（`text_delta` / `usage` / `done`），
++  解析失败退回纯文本；超时与节点级取消都走 `toolkit.procs.kill_tree()`，错误码
++  `E_CLI_TIMEOUT` / `E_CLI_EXIT`。环境只透传 `PATH/HOME/AM_*` 等白名单键，密钥类不带。
++- 白名单：`backend/app/llm/routing.py` 的 `guard_route()` 在 `POST /models`、连通性测试、
++  运行期 `adapter_for()` 三处返回 403 `E_ROUTE_NOT_ALLOWED`；`AM_MODEL_ALLOWLIST_STRICT=0`
++  时只登记不拦截。测试用 `monkeypatch.setattr(settings, "model_allowlist_strict", True)`。
++- 美元轨：`NodeAttempt.usd` 按 `ModelEntry.price_in/price_out`（每百万 token）累加；
++  `AM_BUDGET_USD=1` 且 `runs.budget_usd > 0` 超限抛 `BudgetExtensionRequiredError`，
++  调度器开 `budget_extension` 门，run 停在 `waiting_human`。批准追加 `budget_usd` 并发
++  `budget_extended`；拒绝收口为 `failed`。CLI 的估算用量（`Usage.estimated`）不触发美元硬门。
++
++## worktree 隔离与单实例（S19 · 03 R10/R11/R6/R12）
++
++```powershell
++# S19 的断言（合并前必须全绿）
++.\.venv\Scripts\python.exe -m pytest -q tests\test_worktree.py tests\test_instance_lock.py
++# node 侧锁语义也直接跑一遍（Python 用例只是转调）
++node --test tools\instance_lock.test.mjs
++```
++
++- worktree：`backend/app/engine/worktree.py`。`AM_WORKTREE_ISOLATION=1` 且 run 没配
++  `delivery.repo_url` 时，从本仓 HEAD 开 detached worktree 到 `<存储根>/wt/`，
++  命名 `<repo>-<run前8位>-<rand4>`；`runs/<id>/workspace.ref` 记录路径，
++  `storage.workspace_dir()` 优先读它。`add/remove/prune` 由进程内 `threading.Lock` +
++  `<存储根>/git.lock`（`msvcrt.locking` / `fcntl.flock`）串行。
++- 回收：`am prune` 只删「run 终态 + 目录干净 + 超过 `AM_WORKTREE_TTL_HOURS`（默认 24）」
++  的树；`--dry-run` 只列清单，`--force` 跳过三道判定。`am clean --yes` 只清了 run 目录，
++  不动 `wt/` 与数据库行。
++- 单实例：`tools/instance_lock.mjs` 在 `<runs>/instance.lock` 写 `{pid, port, started_at}`，
++  用 `O_EXCL` 原子创建；pid 已死按陈旧锁接管。默认 `AM_SINGLE_INSTANCE=1`，第二次
++  `am start` 输出已有 pid/端口并退出 `1`（`--rebuild` 是显式重启，放行）；`am stop` 释放。
++- 端口：`PUBLIC_PREF=8099` 仍首选，被占或 `AM_PORT_RANDOM=1` 时在 49152–65535 随机
++  重试 20 次；host 始终 `127.0.0.1`，A10 的 `netstat` 检查断言这一点。
++- 交付：默认仍走 `github_delivery` 的 clone + URL-token push；`AM_WORKTREE_PUSH=1`
++  改为 `GIT_CONFIG_*` 环境注入 `http.extraheader`，token 不落 `.git/config`、不进 argv。
++- 灰度矩阵（关掉全部新开关后 `e2e_demo.py --auto --demo-reject` 仍按旧路径跑完）：
++
++| 批次 | 开关 | 默认 | e2e 覆盖 | 单测覆盖 |
++| --- | --- | --- | --- | --- |
++| S15 | `AM_TOOLSET_V2` / `AM_EXEC_GUARD` | `0` / `0` | 开/关双配置 | `test_toolbox_guard.py` |
++| S15 | `AM_PROC_KILL_TREE` | `1` | 开/关双配置 | `test_proc_tree.py` |
++| S16 | `AM_JOURNAL_V2` / `AM_RESUME_FROM_JOURNAL` | `0` / `0` | 开/关双配置 | `test_journal_items.py` / `test_resume_journal.py` |
++| S17 | `AM_WRITE_ISOLATION` | `1` | 开/关双配置 | `test_toolbox_guard.py` / `test_verify_probe.py` |
++| S18 | `AM_CLI_ROUTES` / `AM_MODEL_ALLOWLIST_STRICT` / `AM_BUDGET_USD` | `1` / `0` / `0` | 不覆盖（mock 走 HTTP） | `test_cli_adapter.py` / `test_model_allowlist.py` / `test_budget_usd.py` |
++| S19 | `AM_WORKTREE_ISOLATION` / `AM_WORKTREE_PUSH` | `0` / `0` | 不覆盖（e2e 没有交付仓） | `test_worktree.py` |
++| S19 | `AM_SINGLE_INSTANCE` / `AM_PORT_RANDOM` | `1` / `0` | 不覆盖（启动器进程语义） | `test_instance_lock.py` + node 套件 |
++
++**口径**：e2e 只证明「旧路径不被新开关破坏」；worktree、单实例锁、随机端口的真实进程行为
++由单测和手工 A8/A9/A10 验收，不要写成 e2e 已覆盖。
++
+ ## 写测试的既有惯例
+ 
+ - 造 app：`from app.main import app` + `with TestClient(app) as client:`（见 `test_api.py`）。没有 app fixture，`TestClient` 就地开，`with` 才会触发 lifespan。
+diff --git "a/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md" "b/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md"
+index a399b0f..8594a67 100644
+--- "a/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md"
++++ "b/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md"
+@@ -39,7 +39,7 @@ run 状态是封闭七值：显示全集在 analytics 常量，终态子集另
+ 
+ | 约定 | 守卫命令 | 违规实例 |
+ | --- | --- | --- |
+-| 环境变量一律 `AM_` 前缀，当前 33 个 | `(rg -oN 'AM_[A-Z0-9_]+' -g '*.py' -g '*.mjs' -g '*.ps1' backend packages tools \| ForEach-Object { ($_ -split ':')[-1] } \| Sort-Object -Unique \| Measure-Object).Count` → 33 | 前缀外的变量读不到：启动器只注入 `AM_*`（`tools/am.mjs:642`） |
++| 环境变量一律 `AM_` 前缀，当前 65 个 | `(rg -oN 'AM_[A-Z0-9_]+' -g '*.py' -g '*.mjs' -g '*.ps1' backend packages tools \| ForEach-Object { ($_ -split ':')[-1] } \| Sort-Object -Unique \| Measure-Object).Count` → 65 | 前缀外的变量读不到：启动器只注入 `AM_*`（`tools/am.mjs:692`） |
+ | 设置从 `config.py` 读，例外须登记 | `rg -n 'os\.environ' backend/app \| rg -v 'config\.py'` → 2 处 | 例外是 `backend/app/main.py:84`（`AM_DISABLE_DIST` 早于 settings 生效）与 `backend/app/toolkit/registry.py:433`（透传给子进程），新增不登记就散成第二套配置面 |
+ | 节点类型 key 两段式 `家族.名字`；17 个原语字面量与 15 个角色字面量全部点分，家族类型由矩阵生成 | `(rg -c 'type_key' backend/app/engine/node_types/catalog/primitives.py)` → 17；`(rg -c '^    _role_type\(' backend/app/engine/node_types/catalog/roles.py)` → 16（15 个字面量 + 1 处生成器 `backend/app/engine/node_types/catalog/roles.py:365-378`） | 校验正则第二段可选，单段 key 能过（`backend/app/engine/node_types/registry.py:26`）；报错文案自己就拿 `team.security_scan` 举例（`backend/app/engine/node_types/registry.py:91`） |
+ | 角色 key `snake_case`，默认值写在类型声明里 | `(rg -c 'role_key' backend/app/engine/roles/seed.py)` → 17 | 挂载时 `lower()`（`backend/app/engine/roles/mounts.py:61`），`Ops_Cost` 能跑通但与 seed 不同源（`backend/app/engine/roles/seed.py:9`） |
+diff --git a/evidence/bundle.json b/evidence/bundle.json
+index 1d0637e..e2e0784 100644
+--- a/evidence/bundle.json
++++ b/evidence/bundle.json
+@@ -1,6 +1,6 @@
+ {
+   "schema_version": 1,
+-  "updated_at": "2026-12-09T15:59:39+08:00",
++  "updated_at": "2026-12-09T16:59:46+08:00",
+   "records": [
+     {
+       "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
+@@ -67,6 +67,12 @@
+       "root_sha256": "202e9cbefbd343efb96d78f6ea3aefeafe58bdabacca86feddeca3c605ec3502",
+       "bundle_sha256": "0c16cf38b175c72a478cf1008c1bab54a788fc6df81e0016f36c24541d4dc0ed",
+       "verified_at": "2026-12-09T15:59:39+08:00"
++    },
++    {
++      "dir": "2026-12-09/s18-cli-budget",
++      "root_sha256": "95fb7fcf79d1e767f04586b8e0e69ef11537cee3ae16404fe73310b75a247ce0",
++      "bundle_sha256": "4720d82ae13849289ee2bd8516456370c8df1c0b79bfddf481541f231c4b8f13",
++      "verified_at": "2026-12-09T16:59:46+08:00"
+     }
+   ]
+ }
+diff --git a/frontend/src/api/types/provider.ts b/frontend/src/api/types/provider.ts
+index 134a648..5890bf8 100644
+--- a/frontend/src/api/types/provider.ts
++++ b/frontend/src/api/types/provider.ts
+@@ -33,6 +33,8 @@ export interface ModelEntry {
+   id: number;
+   provider_id: number;
+   model_name: string;
++  /** 接入位：http 走供应商协议；cli 起本地命令行进程（S18） */
++  kind: "http" | "cli";
+   display_name: string;
+   context_window: number;
+   max_output_tokens: number;
+diff --git a/frontend/src/api/types/run.ts b/frontend/src/api/types/run.ts
+index fa9b4c8..b56ccfb 100644
+--- a/frontend/src/api/types/run.ts
++++ b/frontend/src/api/types/run.ts
+@@ -12,6 +12,8 @@ export interface Run {
+   created_at: string | null;
+   finished_at: string | null;
+   budget_tokens: number;
++  /** 美元预算上限；0 = 不限（S18） */
++  budget_usd?: number;
+   error: string | null;
+   nodes_total?: number;
+   nodes_done?: number;
+@@ -314,6 +316,8 @@ export interface RunMetrics {
+     tokens_out: number;
+     total: number;
+     estimated_cost: number;
++    used_usd?: number;
++    budget_usd?: number;
+   };
+   gates: {
+     total: number;
+diff --git a/frontend/src/pages/ProvidersPage.tsx b/frontend/src/pages/ProvidersPage.tsx
+index 27004a2..a2c41a2 100644
+--- a/frontend/src/pages/ProvidersPage.tsx
++++ b/frontend/src/pages/ProvidersPage.tsx
+@@ -279,6 +279,7 @@ export default function ProvidersPage() {
+   function submitModel(values: ModelFormValues) {
+     const body: Record<string, unknown> = {
+       model_name: values.model_name.trim(),
++      kind: values.kind,
+       display_name: values.display_name.trim() || values.model_name.trim(),
+       context_window: Math.max(1, intOr(values.context_window, 32000)),
+       max_output_tokens: Math.max(1, intOr(values.max_output_tokens, 4096)),
+diff --git a/frontend/src/pages/providers/format.ts b/frontend/src/pages/providers/format.ts
+index d6bced7..0cb00a6 100644
+--- a/frontend/src/pages/providers/format.ts
++++ b/frontend/src/pages/providers/format.ts
+@@ -31,6 +31,7 @@ export const NEW_PROVIDER = {
+ 
+ export const NEW_MODEL = {
+   model_name: "",
++  kind: "http" as "http" | "cli",
+   display_name: "",
+   context_window: "32000",
+   max_output_tokens: "4096",
+@@ -55,6 +56,7 @@ export type ProviderFormValues = {
+ 
+ export type ModelFormValues = {
+   model_name: string;
++  kind: "http" | "cli";
+   display_name: string;
+   context_window: string;
+   max_output_tokens: string;
+diff --git a/frontend/src/pages/providers/model-sheet.tsx b/frontend/src/pages/providers/model-sheet.tsx
+index f85a869..ebe5ad0 100644
+--- a/frontend/src/pages/providers/model-sheet.tsx
++++ b/frontend/src/pages/providers/model-sheet.tsx
+@@ -24,6 +24,7 @@ export function ModelSheet({
+     edit
+       ? {
+           model_name: edit.model_name,
++          kind: edit.kind ?? "http",
+           display_name: edit.display_name,
+           context_window: String(edit.context_window),
+           max_output_tokens: String(edit.max_output_tokens),
+@@ -80,6 +81,22 @@ export function ModelSheet({
+                 onChange={(event) => setValues((prev) => ({ ...prev, model_name: event.target.value }))}
+               />
+             </label>
++            <label className="mc-prov-block">
++              <span className="mc-label">接入位</span>
++              <select
++                className="mc-field"
++                value={values.kind}
++                onChange={(event) =>
++                  setValues((prev) => ({ ...prev, kind: event.target.value as "http" | "cli" }))
++                }
++              >
++                <option value="http">http（供应商协议）</option>
++                <option value="cli">cli（本地命令行）</option>
++              </select>
++            </label>
++          </div>
++
++          <div className="mc-prov-fields">
+             <label className="mc-prov-block">
+               <span className="mc-label">显示名</span>
+               <input
+diff --git a/specs/events/CHANGELOG.md b/specs/events/CHANGELOG.md
+index a78fc2a..d455ccc 100644
+--- a/specs/events/CHANGELOG.md
++++ b/specs/events/CHANGELOG.md
+@@ -20,6 +20,15 @@
+   代码实有 48 个 emit 事件名，差异来自按跨模块常量解析出的 `run_paused` / `run_resumed`，
+   以实测为准。
+ 
++## 2026-12-09 · S18 CLI 与预算
++
++新增 `budget_extended`（JSON 清单由 `--write` 重生成，emit 总数 51 → 52）：
++
++- `budget_extended`：美元预算扩展门被批准，payload
++  `{gate_id, used_tokens, limit_tokens, used_usd, limit_usd, requested_extra, budget_usd}`。
++
++它是诊断/账本事件，前端暂不消费，因此不补 `payloads/*.schema.json`。
++
+ ## 2026-12-09 · S15 执行面
+ 
+ 新增两个事件（JSON 清单由 `--write` 重生成，emit 总数 49 → 51）：
+diff --git a/specs/events/events.json b/specs/events/events.json
+index 214143d..f81350e 100644
+--- a/specs/events/events.json
++++ b/specs/events/events.json
+@@ -1,23 +1,29 @@
+ {
+   "schema_version": 1,
+   "generated_by": "tools/events_snapshot.py",
+-  "emit_count": 51,
++  "emit_count": 52,
+   "events": [
+     {
+       "name": "artifact_written",
+       "sites": [
+         "backend/app/api/artifacts.py:58",
+-        "backend/app/engine/run_create.py:114",
++        "backend/app/engine/run_create.py:115",
+         "backend/app/meeting/protocols/discussion/__init__.py:186"
+       ]
+     },
++    {
++      "name": "budget_extended",
++      "sites": [
++        "backend/app/engine/orchestrator/gates.py:382"
++      ]
++    },
+     {
+       "name": "checkpoint_decided",
+       "sites": [
+         "backend/app/api/gates.py:112",
+         "backend/app/engine/judge.py:465",
+-        "backend/app/engine/orchestrator/gates.py:314",
+-        "backend/app/engine/orchestrator/gates.py:76",
++        "backend/app/engine/orchestrator/gates.py:328",
++        "backend/app/engine/orchestrator/gates.py:84",
+         "backend/app/meeting/checkpoints.py:101"
+       ]
+     },
+@@ -36,14 +42,14 @@
+     {
+       "name": "gate_decided",
+       "sites": [
+-        "backend/app/engine/orchestrator/gates.py:311",
+-        "backend/app/engine/orchestrator/gates.py:78"
++        "backend/app/engine/orchestrator/gates.py:320",
++        "backend/app/engine/orchestrator/gates.py:86"
+       ]
+     },
+     {
+       "name": "gate_degraded",
+       "sites": [
+-        "backend/app/engine/orchestrator/gates.py:227"
++        "backend/app/engine/orchestrator/gates.py:235"
+       ]
+     },
+     {
+@@ -54,10 +60,11 @@
+         "backend/app/engine/orchestrator/failures.py:233",
+         "backend/app/engine/orchestrator/failures.py:345",
+         "backend/app/engine/orchestrator/failures.py:438",
+-        "backend/app/engine/orchestrator/gates.py:109",
+-        "backend/app/engine/orchestrator/gates.py:177",
+-        "backend/app/engine/orchestrator/gates.py:223",
+-        "backend/app/engine/orchestrator/gates.py:49",
++        "backend/app/engine/orchestrator/gates.py:117",
++        "backend/app/engine/orchestrator/gates.py:185",
++        "backend/app/engine/orchestrator/gates.py:231",
++        "backend/app/engine/orchestrator/gates.py:364",
++        "backend/app/engine/orchestrator/gates.py:57",
+         "backend/app/meeting/checkpoints.py:53"
+       ]
+     },
+@@ -114,7 +121,7 @@
+     {
+       "name": "meeting_suspended",
+       "sites": [
+-        "backend/app/engine/orchestrator/scheduling.py:241"
++        "backend/app/engine/orchestrator/scheduling.py:245"
+       ]
+     },
+     {
+@@ -145,7 +152,8 @@
+       "name": "node_failed",
+       "sites": [
+         "backend/app/engine/orchestrator/failures.py:134",
+-        "backend/app/engine/orchestrator/failures.py:148"
++        "backend/app/engine/orchestrator/failures.py:148",
++        "backend/app/engine/orchestrator/gates.py:401"
+       ]
+     },
+     {
+@@ -157,19 +165,19 @@
+     {
+       "name": "node_finished",
+       "sites": [
+-        "backend/app/engine/orchestrator/gates.py:355",
+-        "backend/app/engine/orchestrator/scheduling.py:262"
++        "backend/app/engine/orchestrator/gates.py:434",
++        "backend/app/engine/orchestrator/scheduling.py:266"
+       ]
+     },
+     {
+       "name": "node_log",
+       "sites": [
+-        "backend/app/engine/agent_loop.py:130",
+-        "backend/app/engine/agent_loop.py:144",
+-        "backend/app/engine/agent_loop.py:156",
+-        "backend/app/engine/agent_loop.py:170",
+-        "backend/app/engine/agent_loop.py:182",
+-        "backend/app/engine/agent_loop.py:236",
++        "backend/app/engine/agent_loop.py:201",
++        "backend/app/engine/agent_loop.py:215",
++        "backend/app/engine/agent_loop.py:227",
++        "backend/app/engine/agent_loop.py:241",
++        "backend/app/engine/agent_loop.py:253",
++        "backend/app/engine/agent_loop.py:315",
+         "backend/app/engine/judge.py:175",
+         "backend/app/engine/judge.py:216",
+         "backend/app/engine/judge.py:468",
+@@ -184,9 +192,10 @@
+         "backend/app/engine/orchestrator/failures.py:487",
+         "backend/app/engine/orchestrator/failures.py:513",
+         "backend/app/engine/orchestrator/failures.py:539",
+-        "backend/app/engine/orchestrator/gates.py:179",
+-        "backend/app/engine/orchestrator/gates.py:99",
+-        "backend/app/engine/orchestrator/scheduling.py:229",
++        "backend/app/engine/orchestrator/gates.py:107",
++        "backend/app/engine/orchestrator/gates.py:187",
++        "backend/app/engine/orchestrator/gates.py:365",
++        "backend/app/engine/orchestrator/scheduling.py:233",
+         "backend/app/engine/orchestrator/scheduling.py:85",
+         "backend/app/engine/roles/handlers/gates/evidence_io.py:38",
+         "backend/app/engine/roles/handlers/generic/delivery.py:105",
+@@ -261,19 +270,19 @@
+     {
+       "name": "node_tool_call",
+       "sites": [
+-        "backend/app/engine/agent_loop.py:195"
++        "backend/app/engine/agent_loop.py:270"
+       ]
+     },
+     {
+       "name": "node_tool_result",
+       "sites": [
+-        "backend/app/engine/agent_loop.py:200"
++        "backend/app/engine/agent_loop.py:275"
+       ]
+     },
+     {
+       "name": "nodes_reset",
+       "sites": [
+-        "backend/app/engine/orchestrator/gates.py:318"
++        "backend/app/engine/orchestrator/gates.py:332"
+       ]
+     },
+     {
+@@ -291,7 +300,7 @@
+     {
+       "name": "proc_tree_killed",
+       "sites": [
+-        "backend/app/toolkit/registry.py:599"
++        "backend/app/toolkit/registry.py:489"
+       ]
+     },
+     {
+@@ -330,7 +339,7 @@
+     {
+       "name": "run_created",
+       "sites": [
+-        "backend/app/engine/run_create.py:112"
++        "backend/app/engine/run_create.py:113"
+       ]
+     },
+     {
+@@ -339,9 +348,10 @@
+         "backend/app/engine/orchestrator/failures.py:140",
+         "backend/app/engine/orchestrator/failures.py:188",
+         "backend/app/engine/orchestrator/failures.py:421",
++        "backend/app/engine/orchestrator/gates.py:406",
+         "backend/app/engine/orchestrator/persistence.py:271",
+         "backend/app/engine/orchestrator/scheduling.py:113",
+-        "backend/app/engine/run_create.py:126"
++        "backend/app/engine/run_create.py:127"
+       ]
+     },
+     {
+@@ -359,13 +369,14 @@
+     {
+       "name": "run_recovered",
+       "sites": [
+-        "backend/app/engine/orchestrator/recovery.py:58"
++        "backend/app/engine/orchestrator/recovery.py:66"
+       ]
+     },
+     {
+       "name": "run_resumed",
+       "sites": [
+-        "backend/app/api/runs/control.py:64"
++        "backend/app/api/runs/control.py:64",
++        "backend/app/engine/orchestrator/recovery.py:71"
+       ]
+     },
+     {
+@@ -392,7 +403,7 @@
+     {
+       "name": "tool_denied",
+       "sites": [
+-        "backend/app/toolkit/registry.py:307"
++        "backend/app/toolkit/registry.py:190"
+       ]
+     }
+   ],
+@@ -401,7 +412,7 @@
+     {
+       "name": "node_token",
+       "sites": [
+-        "backend/app/engine/agent_loop.py:75"
++        "backend/app/engine/agent_loop.py:135"
+       ]
+     },
+     {
+diff --git a/specs/test-baseline.txt b/specs/test-baseline.txt
+index a848267..8381dd2 100644
+--- a/specs/test-baseline.txt
++++ b/specs/test-baseline.txt
+@@ -1 +1 @@
+-1281
++1311
+diff --git a/tools/am.mjs b/tools/am.mjs
+index 2cd79ce..df911d7 100644
+--- a/tools/am.mjs
++++ b/tools/am.mjs
+@@ -12,8 +12,10 @@
+  *      HMR 的 WebSocket 也走它 —— 所以 dev 与 prod 对用户是同一个地址（见 tools/gateway.mjs）
+  *   4. 热更新：dev 下 Vite HMR 改前端浏览器自己变，supervisor 盯 backend/app 改 .py 整进程重起；
+  *      重起的那 1~2 秒里网关顶着一张引导页，不会看到白屏
+- *   5. 端口被占就往后挪，不硬撞：僵尸 socket、别的项目占着 8099 都不再让整个应用起不来
+- *   6. 启动互斥 + 就绪契约：logs\.start.lock 保证「连点两次」只有一套服务；
++ *   5. 端口被占就在 49152–65535 随机重试，不硬撞：僵尸 socket、别的项目占着 8099
++ *      都不再让整个应用起不来；host 永远是 127.0.0.1（AM_PORT_RANDOM=1 直接随机）
++ *   6. 启动互斥 + 单实例 + 就绪契约：logs\.start.lock 防并发启动，runs\instance.lock
++ *      防第二个实例（第二次 am start 退出 1 并打印已有 pid/端口）；
+  *      logs\run.json 是给启动器 / 引导页读的状态文件，字段见 runDoc()
+  *
+  * 用法：
+@@ -23,6 +25,8 @@
+  *   stop / restart
+  *   status [--json]
+  *   url / open / logs [gateway|api|web|supervisor]
++ *   prune [--dry-run] [--force]    清终态且干净的旧 worktree
++ *   clean [--yes]                  清 runs/ 下的 run 目录
+  */
+ import { spawn, spawnSync } from "node:child_process";
+ import net from "node:net";
+@@ -40,6 +44,11 @@ import {
+   writeFileSync,
+ } from "node:fs";
+ import { fileURLToPath } from "node:url";
++import {
++  checkInstanceLock,
++  releaseInstanceLock,
++  writeInstanceLock,
++} from "./instance_lock.mjs";
+ 
+ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+ const NODE = process.execPath;
+@@ -56,9 +65,27 @@ const RUN_FILE = path.join(LOG_DIR, "run.json");
+ const LOCK_FILE = path.join(LOG_DIR, ".start.lock");
+ const SUPERVISOR_PID = path.join(LOG_DIR, "supervisor.pid");
+ const LAST_ERROR = path.join(LOG_DIR, "last-error.txt");
++/** 单实例锁与 worktree 都在存储根下；后端可用 AM_RUNS_DIR 或「存储设置」改根。 */
++const RUNS_DIR = path.resolve(process.env.AM_RUNS_DIR || path.join(ROOT, "runs"));
++/** 单实例锁默认开：第二个 am start 打印已有 pid/端口后退出 1；0 退回旧的幂等行为。 */
++const SINGLE_INSTANCE = process.env.AM_SINGLE_INSTANCE !== "0";
++/** 随机私有端口：AM_PORT_RANDOM=1 时在 49152–65535 里挑；默认仍首选 8099。 */
++const PORT_RANDOM = process.env.AM_PORT_RANDOM === "1";
+ 
+ /** 对外端口：用户只需要记这一个。AM_PORT 可覆盖首选值（仍会被占用顺延）。 */
+ const PUBLIC_PREF = Number(process.env.AM_PORT) || 8099;
++
++/** 返回挡住本次启动的持有者；没有就返回 null（陈旧锁会被清掉）。 */
++function instanceHeldByOther() {
++  if (!SINGLE_INSTANCE) return null;
++  const guard = checkInstanceLock(RUNS_DIR);
++  return guard.ok ? null : guard.holder;
++}
++
++/** 把已经在跑的实例登记进锁；pid 未知时不写，免得留下立刻过期的锁。 */
++function rememberInstance(port, pid) {
++  if (SINGLE_INSTANCE && pid) writeInstanceLock(RUNS_DIR, { pid, port });
++}
+ /** 内部端口只给网关用，不对外暴露（+10000 是为了跟常用端口错开，少撞车）。 */
+ const API_PREF = PUBLIC_PREF + 10000;
+ const WEB_PREF = 5173 + 10000;
+@@ -111,11 +138,24 @@ const reserved = new Set();
+ 
+ /** 留给手动起的 Mock（README 里那条 `--port 8100`），自动分配时绕开。 */
+ const HANDS_ON_PORTS = new Set([8100]);
++/** 私有端口段（IANA dynamic/private），避开 8000–9000 里常见的邻居项目。 */
++const PRIVATE_PORT_MIN = 49152;
++const PRIVATE_PORT_MAX = 65535;
++
++function randomPort() {
++  return PRIVATE_PORT_MIN + Math.floor(Math.random() * (PRIVATE_PORT_MAX - PRIVATE_PORT_MIN + 1));
++}
+ 
+-/** 从偏好端口往后找，最多试 20 个。跳过本次已预订的端口，找不到就退回偏好端口。 */
++/**
++ * 端口分配（03 R11）：首选仍用偏好端口（默认 8099 / 18099 / 15173）；被占或
++ * `AM_PORT_RANDOM=1` 时改在 49152–65535 随机重试 20 次，不再顺序往后挪。
++ * host 始终是 127.0.0.1，随机化只影响端口号。
++ */
+ async function pickPort(pref) {
+-  for (let i = 0; i < 20; i += 1) {
+-    const p = pref + i;
++  const candidates = [];
++  if (!PORT_RANDOM) candidates.push(pref);
++  for (let i = 0; i < 20; i += 1) candidates.push(randomPort());
++  for (const p of candidates) {
+     if (reserved.has(p) || HANDS_ON_PORTS.has(p)) continue;
+     if (await portBindable(p)) {
+       reserved.add(p);
+@@ -566,6 +606,14 @@ function printStartBanner(mode) {
+ 
+ /** 锁已经是我们的了，放心清残留、起服务。rebuild=强制重建前端产物（prod）。 */
+ async function startLocked(mode, open, rebuild = false) {
++  // 单实例：plain start 撞上活锁直接失败，输出已有 pid/端口（A9）。
++  // --rebuild 是显式重启，允许往下走；它会在下面自己 cmdStop 收掉旧实例。
++  const held = rebuild ? null : instanceHeldByOther();
++  if (held) {
++    console.error(`✗ 已有实例在运行：pid ${held.pid} · http://127.0.0.1:${held.port}`);
++    console.error("  先 am stop 再启动；要保留旧的「重复 start 幂等」行为，设 AM_SINGLE_INSTANCE=0");
++    return 1;
++  }
+   const st = await inspect();
+   const saved = st.saved;
+   // prod 下源码比 dist 新：复用旧产物会让人看到旧页面，宁可重启一次
+@@ -576,6 +624,7 @@ async function startLocked(mode, open, rebuild = false) {
+     if (mode && saved.mode && mode !== saved.mode) {
+       console.log(`  想换成 ${MODE_LABEL[mode]}：am restart --${mode}`);
+     }
++    rememberInstance(saved.ports.public, saved.pids?.gateway);
+     printUrls(saved.mode, saved.ports);
+     if (open) openBrowser(saved.url);
+     return 0;
+@@ -601,6 +650,7 @@ async function startLocked(mode, open, rebuild = false) {
+       const url = saved.url || `http://127.0.0.1:${saved.ports.public}`;
+       updateRun({ mode: saved.mode, ports: saved.ports, pids: saved.pids, ready: true, phase: "ready", url, error: null });
+       console.log(`✓ 已恢复（${MODE_LABEL[saved.mode]}），没有重启`);
++      rememberInstance(saved.ports.public, saved.pids?.gateway);
+       printUrls(saved.mode, saved.ports);
+       if (open) openBrowser(url);
+       return 0;
+@@ -647,6 +697,8 @@ async function startLocked(mode, open, rebuild = false) {
+     // 页面关掉/长时间没人用 → 网关自己执行 am stop（--keep-alive 可关闭）
+     AM_AUTO_STOP: autoStopEnabled() ? "1" : "0",
+   });
++  // 锁里记网关 pid：它是「这个实例」的主进程，服务比启动器活得久。
++  rememberInstance(publicPort, pids.gateway);
+   console.log(`  ✓ 网关         pid ${pids.gateway} · http://127.0.0.1:${publicPort} · 对外唯一端口`);
+ 
+   if (mode === "dev") {
+@@ -712,6 +764,7 @@ async function startLocked(mode, open, rebuild = false) {
+     for (const pid of [pids.web, pids.supervisor, pids.api, pids.gateway]) {
+       if (pid) killTree(pid);
+     }
++    releaseInstanceLock(RUNS_DIR, pids.gateway);
+     writeRun(runDoc({ mode, ports, pids, ready: false, phase: "failed", error: result.why, startedAt }));
+     writeLastError(result.why, mode);
+     console.log("");
+@@ -874,6 +927,8 @@ async function cmdStop(quiet = false) {
+     }
+   }
+ 
++  // 杀干净才放实例锁；没停住的半截实例继续挡着下一次 start。
++  if (stopped) releaseInstanceLock(RUNS_DIR);
+   if (!quiet) console.log(stopped ? "✓ 已停止" : "! 端口仍被占用，可能刚被别的进程抢走");
+   return stopped ? 0 : 1;
+ }
+@@ -993,6 +1048,54 @@ function cmdLogs(name) {
+   return 0;
+ }
+ 
++/* ---------- 回收：worktree 与 run 目录 ---------- */
++
++function backendPython() {
++  return existsSync(PY) ? PY : "python";
++}
++
++function cmdPrune(dryRun, force) {
++  const args = ["prune"];
++  if (dryRun) args.push("--dry-run");
++  if (force) args.push("--force");
++  const done = spawnSync(backendPython(), ["-m", "app.engine.worktree", ...args], {
++    cwd: BACKEND,
++    stdio: "inherit",
++    windowsHide: true,
++    env: { ...process.env, PYTHONIOENCODING: "utf-8" },
++  });
++  return done.status ?? 1;
++}
++
++/** 只清 runs/ 下的 run 目录；`wt/` 交给 am prune，数据库行不动。 */
++function cmdClean(assumeYes) {
++  if (!checkInstanceLock(RUNS_DIR).ok) {
++    console.error("✗ 服务还在运行，先 am stop");
++    return 1;
++  }
++  if (!existsSync(RUNS_DIR)) {
++    console.log("没有 runs 目录");
++    return 0;
++  }
++  const names = readdirSync(RUNS_DIR, { withFileTypes: true })
++    .filter((entry) => entry.isDirectory() && entry.name !== "wt")
++    .map((entry) => entry.name);
++  if (names.length === 0) {
++    console.log("没有可清理的 run 目录");
++    return 0;
++  }
++  if (!assumeYes) {
++    console.log(`将删除 ${names.length} 条 run 数据（保留 wt/ 里的 worktree）：`);
++    for (const name of names.slice(0, 20)) console.log(`  ${name}`);
++    if (names.length > 20) console.log(`  … 另有 ${names.length - 20} 条`);
++    console.error("确认后加 --yes：am clean --yes");
++    return 1;
++  }
++  for (const name of names) rmSync(path.join(RUNS_DIR, name), { recursive: true, force: true });
++  console.log(`✓ 已清理 ${names.length} 条 run 数据（数据库行未动）`);
++  return 0;
++}
++
+ /* ---------- 模式选择 ---------- */
+ 
+ /** 关掉浏览器页面后是否自动停服。默认开；`--keep-alive` 或 AM_AUTO_STOP=0 关闭。 */
+@@ -1024,7 +1127,9 @@ function usage() {
+   am status [--json]          看状态与实际端口（--json 给脚本读）
+   am url                      只打印界面地址
+   am open                     打开界面
+-  am logs gateway|api|web|supervisor   跟踪日志`);
++  am logs gateway|api|web|supervisor   跟踪日志
++  am prune [--dry-run] [--force]       清终态、干净且超过 TTL 的 worktree
++  am clean [--yes]            清 runs/ 下的 run 目录（不动 wt/ 与数据库）`);
+ }
+ 
+ /* ---------- main ---------- */
+@@ -1081,6 +1186,12 @@ process.on("exit", () => {
+       case "logs":
+         process.exitCode = cmdLogs(argv[1]);
+         break;
++      case "prune":
++        process.exitCode = cmdPrune(flags.has("--dry-run"), flags.has("--force"));
++        break;
++      case "clean":
++        process.exitCode = cmdClean(flags.has("--yes"));
++        break;
+       default:
+         usage();
+         process.exitCode = 1;

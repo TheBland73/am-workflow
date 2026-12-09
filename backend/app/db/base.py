@@ -119,7 +119,8 @@ def _ensure_columns() -> None:
     tables = set(inspector.get_table_names())
     additions: dict[str, dict[str, str]] = {
         "agent_templates": {"builtin_hash": "VARCHAR(64)", "meta_json": "JSON"},
-        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER"},
+        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER",
+                          "usd": "REAL DEFAULT 0"},
         "plans": {"layout_json": "JSON"},
         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
         "plan_nodes": {"role_key": "VARCHAR(32)", "description": "TEXT"},
@@ -163,6 +164,8 @@ def _ensure_columns() -> None:
             "config_json": "JSON",
             # S14：运行代次。回滚后 +1，让旧门决策的 target_hash 失效。
             "epoch": "INTEGER DEFAULT 0",
+            # S18（03 R9）：美元预算上限；0 = 不限。
+            "budget_usd": "REAL DEFAULT 0",
         },
         # 计划级模型分配：默认模型 + 族默认（judge/exec/plan）分层继承，节点覆盖走 pinned。
         "team_configs": {
@@ -194,6 +197,8 @@ def _ensure_columns() -> None:
             "seq": "INTEGER NOT NULL DEFAULT 0",
             "superseded_by_attempt_id": "INTEGER",
         },
+        # S18（03 R7）：模型接入位。老模型一律按 http 处理。
+        "model_entries": {"kind": "VARCHAR(10) NOT NULL DEFAULT 'http'"},
     }
     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
     existing_by_table = {

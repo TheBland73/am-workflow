@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s19-isolation",
+  "created_at": "2026-12-09T18:02:06+08:00",
+  "receipt_sha256": "d91ca08f00d31268dfa341015251e7b7772758e161e581d43d701bdf911eec6e",
+  "root_sha256": "98fa868b916332ababd9b03388ac84f147341cecbad18c5ab00961122c926515",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "9079d8e90987a26ad079bdbf0479f49822559b6c3c814793bfb804cb2196c2c4",
+      "bytes": 587
+    },
+    {
+      "path": "s19-isolation-11f79d.patch",
+      "role": "patch",
+      "sha256": "11f79dddc01a6c8950df426a1d1b9189d0ffeb93849b0d57a42bee7a3253b9b7",
+      "bytes": 161051
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "d91ca08f00d31268dfa341015251e7b7772758e161e581d43d701bdf911eec6e",
+      "bytes": 1628
+    }
+  ]
+}

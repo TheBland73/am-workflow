@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from app.api.schemas import ModelIn, ModelPatch
 from app.db.base import session_scope
 from app.db.models import ModelEntry, ProviderConfig
+from app.llm.routing import RouteNotAllowedError, guard_route
 
 router = APIRouter(tags=["models"])
 
@@ -15,6 +16,7 @@ def _serialize(row: ModelEntry) -> dict:
         "id": row.id,
         "provider_id": row.provider_id,
         "model_name": row.model_name,
+        "kind": row.kind or "http",
         "display_name": row.display_name or row.model_name,
         "context_window": row.context_window,
         "max_output_tokens": row.max_output_tokens,
@@ -43,6 +45,10 @@ def create_model(payload: ModelIn) -> dict:
         provider = s.get(ProviderConfig, payload.provider_id)
         if provider is None:
             raise HTTPException(400, "供应商不存在")
+        try:
+            guard_route(provider.protocol, payload.model_name, kind=payload.kind)
+        except RouteNotAllowedError as exc:
+            raise HTTPException(403, detail=exc.detail()) from exc
         row = ModelEntry(**payload.model_dump())
         s.add(row)
         s.flush()

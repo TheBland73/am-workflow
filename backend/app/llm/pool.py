@@ -9,11 +9,13 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 
+from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, ModelEntry, ProviderConfig
 from app.llm.crypto import decrypt_key
 from app.llm.providers import ADAPTERS
 from app.llm.providers.base import ProtocolAdapter
+from app.llm.routing import guard_route
 from app.llm.types import GenParams, Message, ProviderError
 
 
@@ -36,6 +38,7 @@ class ModelInfo:
     provider_id: int
     model_name: str
     display_name: str
+    kind: str = "http"
     context_window: int = 32768
     max_output_tokens: int = 4096
     cap_tools: bool = True
@@ -78,7 +81,8 @@ class ModelPool:
             provider = _provider_info(p)
             return ModelInfo(
                 id=m.id, provider_id=m.provider_id, model_name=m.model_name,
-                display_name=m.display_name or m.model_name, context_window=m.context_window,
+                display_name=m.display_name or m.model_name, kind=m.kind or "http",
+                context_window=m.context_window,
                 max_output_tokens=m.max_output_tokens, cap_tools=m.cap_tools,
                 cap_json=m.cap_json, cap_vision=m.cap_vision, price_in=m.price_in,
                 price_out=m.price_out, provider=provider,
@@ -86,6 +90,12 @@ class ModelPool:
 
     def adapter_for(self, model: ModelInfo) -> ProtocolAdapter:
         provider = model.provider or self.load_provider(model.provider_id)
+        # R8：运行期也要过白名单，防「库里已有、之后才收紧」的旧行绕过。
+        guard_route(provider.protocol, model.model_name, kind=model.kind)
+        if model.kind == "cli" and settings.cli_routes:
+            from app.llm.providers.cli import CliAdapter
+
+            return CliAdapter(model=model, provider=provider)
         cls = ADAPTERS.get(provider.protocol)
         if not cls:
             raise ProviderError(f"不支持的协议：{provider.protocol}")
@@ -187,6 +197,21 @@ class ModelPool:
     # ---------- 测试连接 ----------
     async def test_connection(self, provider_id: int, model_id: int | None = None) -> dict:
         provider = self.load_provider(provider_id)
+        if model_id is not None:
+            chosen = self.load_model(model_id)
+            guard_route(provider.protocol, chosen.model_name, kind=chosen.kind)
+            if chosen.kind == "cli":
+                adapter = self.adapter_for(chosen)
+                started = time.perf_counter()
+                reply = await adapter.chat(
+                    [Message(role="user", content="ping")], None,
+                    GenParams(model=chosen.model_name, max_tokens=8, temperature=0),
+                )
+                elapsed = int((time.perf_counter() - started) * 1000)
+                text = (reply.content or "").strip().replace("\n", " ")[:80]
+                detail = f"：{text}" if text else ""
+                return {"ok": True, "message": f"{chosen.model_name} 对话正常（{elapsed} ms）{detail}",
+                        "latency_ms": elapsed, "reply": text, "models": []}
         if provider.protocol == "openai_chat":
             from app.llm.providers.openai_chat import test_connection
 

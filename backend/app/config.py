@@ -88,6 +88,33 @@ class Settings:
         # S17（02 C6）：写隔离默认开。dev 类节点不能写 backend/tests/**、specs/**、
         # evidence/**；ops / docs 类角色由 Toolbox 构造时显式豁免，不靠改这个开关。
         self.write_isolation = os.environ.get("AM_WRITE_ISOLATION", "1") != "0"
+        # S18（03 R7/R8/R9）：CLI 路由、模型白名单、美元预算轨。
+        # CLI 位默认开（模型条目的 kind=cli 才走 CLI，HTTP 模型行为不变）；
+        # AM_CLI_ROUTES=0 时所有 cli 模型退回所属供应商的 HTTP 协议。
+        self.cli_routes = os.environ.get("AM_CLI_ROUTES", "1") != "0"
+        # 白名单默认放行三条既有演示路由；strict=0 只登记不拦截，真实联调再置 1。
+        self.model_allowlist = frozenset(
+            item.strip()
+            for item in os.environ.get(
+                "AM_MODEL_ALLOWLIST",
+                "openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code",
+            ).split(",")
+            if item.strip()
+        )
+        self.model_allowlist_strict = (
+            os.environ.get("AM_MODEL_ALLOWLIST_STRICT", "0") != "0")
+        # 美元预算轨总开关默认关；0 = 只记 token，不因美元超限开门。
+        self.budget_usd_enabled = os.environ.get("AM_BUDGET_USD", "0") != "0"
+        # 新 run 的美元预算上限；0 = 不限（等价现状）。
+        self.default_budget_usd = float(os.environ.get("AM_DEFAULT_BUDGET_USD", "0"))
+
+        # S19（03 R10/R11）：worktree 隔离与单实例/随机端口的后端侧开关。
+        # worktree 默认关；开启且没配 delivery.repo_url 时，从本仓 HEAD 开一棵
+        # 每 run 独立的 detached worktree。AM_WORKTREE_PUSH=1 才允许从 worktree 直接 push。
+        self.worktree_isolation = os.environ.get("AM_WORKTREE_ISOLATION", "0") != "0"
+        self.worktree_push = os.environ.get("AM_WORKTREE_PUSH", "0") != "0"
+        # 回收 TTL：run 终态 + 干净 + 超过这个小时数，`am prune` 才会删。
+        self.worktree_ttl_hours = float(os.environ.get("AM_WORKTREE_TTL_HOURS", "24"))
 
     def max_attempts_for(self, node_type: str, configured: int) -> int:
         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""

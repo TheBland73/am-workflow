@@ -1,14 +1,20 @@
 {
   "schema_version": 1,
   "generated_by": "tools/events_snapshot.py",
-  "emit_count": 51,
+  "emit_count": 52,
   "events": [
     {
       "name": "artifact_written",
       "sites": [
         "backend/app/api/artifacts.py:58",
-        "backend/app/engine/run_create.py:114",
+        "backend/app/engine/run_create.py:115",
         "backend/app/meeting/protocols/discussion/__init__.py:186"
+      ]
+    },
+    {
+      "name": "budget_extended",
+      "sites": [
+        "backend/app/engine/orchestrator/gates.py:382"
       ]
     },
     {
@@ -16,8 +22,8 @@
       "sites": [
         "backend/app/api/gates.py:112",
         "backend/app/engine/judge.py:465",
-        "backend/app/engine/orchestrator/gates.py:314",
-        "backend/app/engine/orchestrator/gates.py:76",
+        "backend/app/engine/orchestrator/gates.py:328",
+        "backend/app/engine/orchestrator/gates.py:84",
         "backend/app/meeting/checkpoints.py:101"
       ]
     },
@@ -36,14 +42,14 @@
     {
       "name": "gate_decided",
       "sites": [
-        "backend/app/engine/orchestrator/gates.py:311",
-        "backend/app/engine/orchestrator/gates.py:78"
+        "backend/app/engine/orchestrator/gates.py:320",
+        "backend/app/engine/orchestrator/gates.py:86"
       ]
     },
     {
       "name": "gate_degraded",
       "sites": [
-        "backend/app/engine/orchestrator/gates.py:227"
+        "backend/app/engine/orchestrator/gates.py:235"
       ]
     },
     {
@@ -54,10 +60,11 @@
         "backend/app/engine/orchestrator/failures.py:233",
         "backend/app/engine/orchestrator/failures.py:345",
         "backend/app/engine/orchestrator/failures.py:438",
-        "backend/app/engine/orchestrator/gates.py:109",
-        "backend/app/engine/orchestrator/gates.py:177",
-        "backend/app/engine/orchestrator/gates.py:223",
-        "backend/app/engine/orchestrator/gates.py:49",
+        "backend/app/engine/orchestrator/gates.py:117",
+        "backend/app/engine/orchestrator/gates.py:185",
+        "backend/app/engine/orchestrator/gates.py:231",
+        "backend/app/engine/orchestrator/gates.py:364",
+        "backend/app/engine/orchestrator/gates.py:57",
         "backend/app/meeting/checkpoints.py:53"
       ]
     },
@@ -114,7 +121,7 @@
     {
       "name": "meeting_suspended",
       "sites": [
-        "backend/app/engine/orchestrator/scheduling.py:241"
+        "backend/app/engine/orchestrator/scheduling.py:245"
       ]
     },
     {
@@ -145,7 +152,8 @@
       "name": "node_failed",
       "sites": [
         "backend/app/engine/orchestrator/failures.py:134",
-        "backend/app/engine/orchestrator/failures.py:148"
+        "backend/app/engine/orchestrator/failures.py:148",
+        "backend/app/engine/orchestrator/gates.py:401"
       ]
     },
     {
@@ -157,19 +165,19 @@
     {
       "name": "node_finished",
       "sites": [
-        "backend/app/engine/orchestrator/gates.py:355",
-        "backend/app/engine/orchestrator/scheduling.py:262"
+        "backend/app/engine/orchestrator/gates.py:434",
+        "backend/app/engine/orchestrator/scheduling.py:266"
       ]
     },
     {
       "name": "node_log",
       "sites": [
-        "backend/app/engine/agent_loop.py:130",
-        "backend/app/engine/agent_loop.py:144",
-        "backend/app/engine/agent_loop.py:156",
-        "backend/app/engine/agent_loop.py:170",
-        "backend/app/engine/agent_loop.py:182",
-        "backend/app/engine/agent_loop.py:236",
+        "backend/app/engine/agent_loop.py:201",
+        "backend/app/engine/agent_loop.py:215",
+        "backend/app/engine/agent_loop.py:227",
+        "backend/app/engine/agent_loop.py:241",
+        "backend/app/engine/agent_loop.py:253",
+        "backend/app/engine/agent_loop.py:315",
         "backend/app/engine/judge.py:175",
         "backend/app/engine/judge.py:216",
         "backend/app/engine/judge.py:468",
@@ -184,9 +192,10 @@
         "backend/app/engine/orchestrator/failures.py:487",
         "backend/app/engine/orchestrator/failures.py:513",
         "backend/app/engine/orchestrator/failures.py:539",
-        "backend/app/engine/orchestrator/gates.py:179",
-        "backend/app/engine/orchestrator/gates.py:99",
-        "backend/app/engine/orchestrator/scheduling.py:229",
+        "backend/app/engine/orchestrator/gates.py:107",
+        "backend/app/engine/orchestrator/gates.py:187",
+        "backend/app/engine/orchestrator/gates.py:365",
+        "backend/app/engine/orchestrator/scheduling.py:233",
         "backend/app/engine/orchestrator/scheduling.py:85",
         "backend/app/engine/roles/handlers/gates/evidence_io.py:38",
         "backend/app/engine/roles/handlers/generic/delivery.py:105",
@@ -261,19 +270,19 @@
     {
       "name": "node_tool_call",
       "sites": [
-        "backend/app/engine/agent_loop.py:195"
+        "backend/app/engine/agent_loop.py:270"
       ]
     },
     {
       "name": "node_tool_result",
       "sites": [
-        "backend/app/engine/agent_loop.py:200"
+        "backend/app/engine/agent_loop.py:275"
       ]
     },
     {
       "name": "nodes_reset",
       "sites": [
-        "backend/app/engine/orchestrator/gates.py:318"
+        "backend/app/engine/orchestrator/gates.py:332"
       ]
     },
     {
@@ -291,7 +300,7 @@
     {
       "name": "proc_tree_killed",
       "sites": [
-        "backend/app/toolkit/registry.py:599"
+        "backend/app/toolkit/registry.py:489"
       ]
     },
     {
@@ -330,7 +339,7 @@
     {
       "name": "run_created",
       "sites": [
-        "backend/app/engine/run_create.py:112"
+        "backend/app/engine/run_create.py:113"
       ]
     },
     {
@@ -339,9 +348,10 @@
         "backend/app/engine/orchestrator/failures.py:140",
         "backend/app/engine/orchestrator/failures.py:188",
         "backend/app/engine/orchestrator/failures.py:421",
+        "backend/app/engine/orchestrator/gates.py:406",
         "backend/app/engine/orchestrator/persistence.py:271",
         "backend/app/engine/orchestrator/scheduling.py:113",
-        "backend/app/engine/run_create.py:126"
+        "backend/app/engine/run_create.py:127"
       ]
     },
     {
@@ -359,13 +369,14 @@
     {
       "name": "run_recovered",
       "sites": [
-        "backend/app/engine/orchestrator/recovery.py:58"
+        "backend/app/engine/orchestrator/recovery.py:66"
       ]
     },
     {
       "name": "run_resumed",
       "sites": [
-        "backend/app/api/runs/control.py:64"
+        "backend/app/api/runs/control.py:64",
+        "backend/app/engine/orchestrator/recovery.py:71"
       ]
     },
     {
@@ -392,7 +403,7 @@
     {
       "name": "tool_denied",
       "sites": [
-        "backend/app/toolkit/registry.py:307"
+        "backend/app/toolkit/registry.py:190"
       ]
     }
   ],
@@ -401,7 +412,7 @@
     {
       "name": "node_token",
       "sites": [
-        "backend/app/engine/agent_loop.py:75"
+        "backend/app/engine/agent_loop.py:135"
       ]
     },
     {

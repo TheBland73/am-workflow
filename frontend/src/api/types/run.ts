@@ -12,6 +12,8 @@ export interface Run {
   created_at: string | null;
   finished_at: string | null;
   budget_tokens: number;
+  /** 美元预算上限；0 = 不限（S18） */
+  budget_usd?: number;
   error: string | null;
   nodes_total?: number;
   nodes_done?: number;
@@ -314,6 +316,8 @@ export interface RunMetrics {
     tokens_out: number;
     total: number;
     estimated_cost: number;
+    used_usd?: number;
+    budget_usd?: number;
   };
   gates: {
     total: number;

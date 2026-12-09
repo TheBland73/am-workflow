@@ -1,6 +1,8 @@
 """请求/响应模型（设计规格 §5.5）。"""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -40,6 +42,7 @@ class ProviderPatch(BaseModel):
 class ModelIn(BaseModel):
     provider_id: int
     model_name: str = Field(min_length=1, max_length=160)
+    kind: Literal["http", "cli"] = "http"
     display_name: str = ""
     context_window: int = 32768
     max_output_tokens: int = 4096
@@ -53,6 +56,7 @@ class ModelIn(BaseModel):
 
 class ModelPatch(BaseModel):
     model_name: str | None = None
+    kind: Literal["http", "cli"] | None = None
     display_name: str | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None

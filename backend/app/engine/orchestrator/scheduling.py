@@ -13,7 +13,7 @@ from app.db.models import Run
 from app.engine import harness_adapter, judge
 from app.engine.roles import catalog as role_catalog
 from app.engine.runners import NodeContext, classify_failure
-from app.engine.usage import BudgetExceededError
+from app.engine.usage import BudgetExceededError, BudgetExtensionRequiredError
 
 from .base import TERMINAL, _now
 from .runtime import emit, execute_node, pause_poll_s
@@ -212,6 +212,10 @@ class SchedulingMixin:
                 run_id, node, attempt_id, attempt_no,
                 f"节点执行超时（{timeout:g}s，可用节点 config.timeout_s 覆盖）", False,
             )
+            return
+        except BudgetExtensionRequiredError as exc:
+            # 美元预算超限不是失败：开门让人决定追加额度，run 停在 waiting_human。
+            await self._open_budget_extension(run_id, node, attempt_id, exc)
             return
         except Exception as exc:
             message, fatal = classify_failure(exc)

@@ -138,7 +138,46 @@ def records_dir(run_id: str) -> Path:
     return sub_dir(run_id, "records")
 
 
+_WORKSPACE_REF = "workspace.ref"
+
+
+def workspace_ref_path(run_id: str) -> Path:
+    """worktree 指针文件：内容是那棵 worktree 的绝对路径（S19 · 03 R10）。"""
+    return run_dir(run_id) / _WORKSPACE_REF
+
+
+def set_workspace_ref(run_id: str, path: Path) -> Path:
+    """把 run 的工作区指到一棵 worktree；必须先建好目录再调用。"""
+    ref = workspace_ref_path(run_id)
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    ref.write_text(str(Path(path).resolve()), encoding="utf-8")
+    return ref
+
+
+def workspace_ref(run_id: str) -> Path | None:
+    try:
+        raw = workspace_ref_path(run_id).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return Path(raw) if raw else None
+
+
+def clear_workspace_ref(run_id: str) -> None:
+    import contextlib
+
+    with contextlib.suppress(OSError):
+        workspace_ref_path(run_id).unlink()
+
+
 def workspace_dir(run_id: str) -> Path:
+    """工作区路径：worktree 指针有效时用它，否则退回 `<run>/workspace`。
+
+    指针只在 `AM_WORKTREE_ISOLATION=1` 的建 run 路径上写；默认关，行为与旧版一致。
+    指针指向的目录被 prune 掉后自动退回旧布局，调用方不需要知道 worktree 的存在。
+    """
+    ref = workspace_ref(run_id)
+    if ref is not None and ref.is_dir():
+        return ref
     return sub_dir(run_id, "workspace")
 
 

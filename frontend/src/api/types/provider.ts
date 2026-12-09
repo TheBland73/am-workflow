@@ -33,6 +33,8 @@ export interface ModelEntry {
   id: number;
   provider_id: number;
   model_name: string;
+  /** 接入位：http 走供应商协议；cli 起本地命令行进程（S18） */
+  kind: "http" | "cli";
   display_name: string;
   context_window: number;
   max_output_tokens: number;

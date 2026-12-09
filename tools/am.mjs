@@ -12,8 +12,10 @@
  *      HMR 的 WebSocket 也走它 —— 所以 dev 与 prod 对用户是同一个地址（见 tools/gateway.mjs）
  *   4. 热更新：dev 下 Vite HMR 改前端浏览器自己变，supervisor 盯 backend/app 改 .py 整进程重起；
  *      重起的那 1~2 秒里网关顶着一张引导页，不会看到白屏
- *   5. 端口被占就往后挪，不硬撞：僵尸 socket、别的项目占着 8099 都不再让整个应用起不来
- *   6. 启动互斥 + 就绪契约：logs\.start.lock 保证「连点两次」只有一套服务；
+ *   5. 端口被占就在 49152–65535 随机重试，不硬撞：僵尸 socket、别的项目占着 8099
+ *      都不再让整个应用起不来；host 永远是 127.0.0.1（AM_PORT_RANDOM=1 直接随机）
+ *   6. 启动互斥 + 单实例 + 就绪契约：logs\.start.lock 防并发启动，runs\instance.lock
+ *      防第二个实例（第二次 am start 退出 1 并打印已有 pid/端口）；
  *      logs\run.json 是给启动器 / 引导页读的状态文件，字段见 runDoc()
  *
  * 用法：
@@ -23,6 +25,8 @@
  *   stop / restart
  *   status [--json]
  *   url / open / logs [gateway|api|web|supervisor]
+ *   prune [--dry-run] [--force]    清终态且干净的旧 worktree
+ *   clean [--yes]                  清 runs/ 下的 run 目录
  */
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
@@ -40,6 +44,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  checkInstanceLock,
+  releaseInstanceLock,
+  writeInstanceLock,
+} from "./instance_lock.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NODE = process.execPath;
@@ -56,9 +65,27 @@ const RUN_FILE = path.join(LOG_DIR, "run.json");
 const LOCK_FILE = path.join(LOG_DIR, ".start.lock");
 const SUPERVISOR_PID = path.join(LOG_DIR, "supervisor.pid");
 const LAST_ERROR = path.join(LOG_DIR, "last-error.txt");
+/** 单实例锁与 worktree 都在存储根下；后端可用 AM_RUNS_DIR 或「存储设置」改根。 */
+const RUNS_DIR = path.resolve(process.env.AM_RUNS_DIR || path.join(ROOT, "runs"));
+/** 单实例锁默认开：第二个 am start 打印已有 pid/端口后退出 1；0 退回旧的幂等行为。 */
+const SINGLE_INSTANCE = process.env.AM_SINGLE_INSTANCE !== "0";
+/** 随机私有端口：AM_PORT_RANDOM=1 时在 49152–65535 里挑；默认仍首选 8099。 */
+const PORT_RANDOM = process.env.AM_PORT_RANDOM === "1";
 
 /** 对外端口：用户只需要记这一个。AM_PORT 可覆盖首选值（仍会被占用顺延）。 */
 const PUBLIC_PREF = Number(process.env.AM_PORT) || 8099;
+
+/** 返回挡住本次启动的持有者；没有就返回 null（陈旧锁会被清掉）。 */
+function instanceHeldByOther() {
+  if (!SINGLE_INSTANCE) return null;
+  const guard = checkInstanceLock(RUNS_DIR);
+  return guard.ok ? null : guard.holder;
+}
+
+/** 把已经在跑的实例登记进锁；pid 未知时不写，免得留下立刻过期的锁。 */
+function rememberInstance(port, pid) {
+  if (SINGLE_INSTANCE && pid) writeInstanceLock(RUNS_DIR, { pid, port });
+}
 /** 内部端口只给网关用，不对外暴露（+10000 是为了跟常用端口错开，少撞车）。 */
 const API_PREF = PUBLIC_PREF + 10000;
 const WEB_PREF = 5173 + 10000;
@@ -111,11 +138,24 @@ const reserved = new Set();
 
 /** 留给手动起的 Mock（README 里那条 `--port 8100`），自动分配时绕开。 */
 const HANDS_ON_PORTS = new Set([8100]);
+/** 私有端口段（IANA dynamic/private），避开 8000–9000 里常见的邻居项目。 */
+const PRIVATE_PORT_MIN = 49152;
+const PRIVATE_PORT_MAX = 65535;
 
-/** 从偏好端口往后找，最多试 20 个。跳过本次已预订的端口，找不到就退回偏好端口。 */
+function randomPort() {
+  return PRIVATE_PORT_MIN + Math.floor(Math.random() * (PRIVATE_PORT_MAX - PRIVATE_PORT_MIN + 1));
+}
+
+/**
+ * 端口分配（03 R11）：首选仍用偏好端口（默认 8099 / 18099 / 15173）；被占或
+ * `AM_PORT_RANDOM=1` 时改在 49152–65535 随机重试 20 次，不再顺序往后挪。
+ * host 始终是 127.0.0.1，随机化只影响端口号。
+ */
 async function pickPort(pref) {
-  for (let i = 0; i < 20; i += 1) {
-    const p = pref + i;
+  const candidates = [];
+  if (!PORT_RANDOM) candidates.push(pref);
+  for (let i = 0; i < 20; i += 1) candidates.push(randomPort());
+  for (const p of candidates) {
     if (reserved.has(p) || HANDS_ON_PORTS.has(p)) continue;
     if (await portBindable(p)) {
       reserved.add(p);
@@ -566,6 +606,14 @@ function printStartBanner(mode) {
 
 /** 锁已经是我们的了，放心清残留、起服务。rebuild=强制重建前端产物（prod）。 */
 async function startLocked(mode, open, rebuild = false) {
+  // 单实例：plain start 撞上活锁直接失败，输出已有 pid/端口（A9）。
+  // --rebuild 是显式重启，允许往下走；它会在下面自己 cmdStop 收掉旧实例。
+  const held = rebuild ? null : instanceHeldByOther();
+  if (held) {
+    console.error(`✗ 已有实例在运行：pid ${held.pid} · http://127.0.0.1:${held.port}`);
+    console.error("  先 am stop 再启动；要保留旧的「重复 start 幂等」行为，设 AM_SINGLE_INSTANCE=0");
+    return 1;
+  }
   const st = await inspect();
   const saved = st.saved;
   // prod 下源码比 dist 新：复用旧产物会让人看到旧页面，宁可重启一次
@@ -576,6 +624,7 @@ async function startLocked(mode, open, rebuild = false) {
     if (mode && saved.mode && mode !== saved.mode) {
       console.log(`  想换成 ${MODE_LABEL[mode]}：am restart --${mode}`);
     }
+    rememberInstance(saved.ports.public, saved.pids?.gateway);
     printUrls(saved.mode, saved.ports);
     if (open) openBrowser(saved.url);
     return 0;
@@ -601,6 +650,7 @@ async function startLocked(mode, open, rebuild = false) {
       const url = saved.url || `http://127.0.0.1:${saved.ports.public}`;
       updateRun({ mode: saved.mode, ports: saved.ports, pids: saved.pids, ready: true, phase: "ready", url, error: null });
       console.log(`✓ 已恢复（${MODE_LABEL[saved.mode]}），没有重启`);
+      rememberInstance(saved.ports.public, saved.pids?.gateway);
       printUrls(saved.mode, saved.ports);
       if (open) openBrowser(url);
       return 0;
@@ -647,6 +697,8 @@ async function startLocked(mode, open, rebuild = false) {
     // 页面关掉/长时间没人用 → 网关自己执行 am stop（--keep-alive 可关闭）
     AM_AUTO_STOP: autoStopEnabled() ? "1" : "0",
   });
+  // 锁里记网关 pid：它是「这个实例」的主进程，服务比启动器活得久。
+  rememberInstance(publicPort, pids.gateway);
   console.log(`  ✓ 网关         pid ${pids.gateway} · http://127.0.0.1:${publicPort} · 对外唯一端口`);
 
   if (mode === "dev") {
@@ -712,6 +764,7 @@ async function startLocked(mode, open, rebuild = false) {
     for (const pid of [pids.web, pids.supervisor, pids.api, pids.gateway]) {
       if (pid) killTree(pid);
     }
+    releaseInstanceLock(RUNS_DIR, pids.gateway);
     writeRun(runDoc({ mode, ports, pids, ready: false, phase: "failed", error: result.why, startedAt }));
     writeLastError(result.why, mode);
     console.log("");
@@ -874,6 +927,8 @@ async function cmdStop(quiet = false) {
     }
   }
 
+  // 杀干净才放实例锁；没停住的半截实例继续挡着下一次 start。
+  if (stopped) releaseInstanceLock(RUNS_DIR);
   if (!quiet) console.log(stopped ? "✓ 已停止" : "! 端口仍被占用，可能刚被别的进程抢走");
   return stopped ? 0 : 1;
 }
@@ -993,6 +1048,56 @@ function cmdLogs(name) {
   return 0;
 }
 
+/* ---------- 回收：worktree 与 run 目录 ---------- */
+
+function backendPython() {
+  return existsSync(PY) ? PY : "python";
+}
+
+function cmdPrune(dryRun, force) {
+  const args = ["prune"];
+  if (dryRun) args.push("--dry-run");
+  if (force) args.push("--force");
+  const done = spawnSync(backendPython(), ["-m", "app.engine.worktree", ...args], {
+    cwd: BACKEND,
+    stdio: "inherit",
+    windowsHide: true,
+    env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+  });
+  return done.status ?? 1;
+}
+
+/** 只清 runs/ 下的 run 目录；`wt/` 交给 am prune，数据库行不动。 */
+function cmdClean(assumeYes) {
+  const saved = readRun();
+  // AM_SINGLE_INSTANCE=0 时没有锁，还得看 run.json 记的进程树。
+  if (!checkInstanceLock(RUNS_DIR).ok || (saved && stackAlive(saved))) {
+    console.error("✗ 服务还在运行，先 am stop");
+    return 1;
+  }
+  if (!existsSync(RUNS_DIR)) {
+    console.log("没有 runs 目录");
+    return 0;
+  }
+  const names = readdirSync(RUNS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== "wt")
+    .map((entry) => entry.name);
+  if (names.length === 0) {
+    console.log("没有可清理的 run 目录");
+    return 0;
+  }
+  if (!assumeYes) {
+    console.log(`将删除 ${names.length} 条 run 数据（保留 wt/ 里的 worktree）：`);
+    for (const name of names.slice(0, 20)) console.log(`  ${name}`);
+    if (names.length > 20) console.log(`  … 另有 ${names.length - 20} 条`);
+    console.error("确认后加 --yes：am clean --yes");
+    return 1;
+  }
+  for (const name of names) rmSync(path.join(RUNS_DIR, name), { recursive: true, force: true });
+  console.log(`✓ 已清理 ${names.length} 条 run 数据（数据库行未动）`);
+  return 0;
+}
+
 /* ---------- 模式选择 ---------- */
 
 /** 关掉浏览器页面后是否自动停服。默认开；`--keep-alive` 或 AM_AUTO_STOP=0 关闭。 */
@@ -1024,7 +1129,9 @@ function usage() {
   am status [--json]          看状态与实际端口（--json 给脚本读）
   am url                      只打印界面地址
   am open                     打开界面
-  am logs gateway|api|web|supervisor   跟踪日志`);
+  am logs gateway|api|web|supervisor   跟踪日志
+  am prune [--dry-run] [--force]       清终态、干净且超过 TTL 的 worktree
+  am clean [--yes]            清 runs/ 下的 run 目录（不动 wt/ 与数据库）`);
 }
 
 /* ---------- main ---------- */
@@ -1080,6 +1187,12 @@ process.on("exit", () => {
         break;
       case "logs":
         process.exitCode = cmdLogs(argv[1]);
+        break;
+      case "prune":
+        process.exitCode = cmdPrune(flags.has("--dry-run"), flags.has("--force"));
+        break;
+      case "clean":
+        process.exitCode = cmdClean(flags.has("--yes"));
         break;
       default:
         usage();

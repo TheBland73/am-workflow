@@ -106,6 +106,9 @@ def requested_actions_for(*, gate_kind: str | None, node_config: dict | None) ->
       VERIFY / REVIEW 严格门额外允许 accept_risk。
     """
     config = dict(node_config or {})
+    if gate_kind == "budget_extension":
+        # 预算扩展门：通过 = 追加额度后重试本节点；拒绝/中止 = 收口这次运行。
+        return ["approve", "reject", "abort"]
     if gate_kind:
         return ["approve", "reject", "delegate"]
     if config.get("escalation"):

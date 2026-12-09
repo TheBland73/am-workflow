@@ -29,7 +29,7 @@ def _run_dict(run: Run) -> dict:
         "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
         "current_phase": run.current_phase, "idea": run.idea_text,
         "created_at": _iso(run.created_at), "finished_at": _iso(run.finished_at),
-        "budget_tokens": run.budget_tokens, "error": run.error,
+        "budget_tokens": run.budget_tokens, "budget_usd": run.budget_usd, "error": run.error,
         # 编排来源：三列全空 = 非编排产生的运行（模板直跑 / 历史 legacy）
         "plan_id": run.plan_id, "plan_version": run.plan_version,
         "definition_hash": run.definition_hash,

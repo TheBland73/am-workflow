@@ -20,6 +20,15 @@
   代码实有 48 个 emit 事件名，差异来自按跨模块常量解析出的 `run_paused` / `run_resumed`，
   以实测为准。
 
+## 2026-12-09 · S18 CLI 与预算
+
+新增 `budget_extended`（JSON 清单由 `--write` 重生成，emit 总数 51 → 52）：
+
+- `budget_extended`：美元预算扩展门被批准，payload
+  `{gate_id, used_tokens, limit_tokens, used_usd, limit_usd, requested_extra, budget_usd}`。
+
+它是诊断/账本事件，前端暂不消费，因此不补 `payloads/*.schema.json`。
+
 ## 2026-12-09 · S15 执行面
 
 新增两个事件（JSON 清单由 `--write` 重生成，emit 总数 49 → 51）：

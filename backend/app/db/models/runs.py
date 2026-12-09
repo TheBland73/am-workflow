@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy import (
     JSON,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -32,6 +33,8 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     budget_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    # S18（03 R9）：美元预算上限；0 = 不限。实际花费逐 attempt 累加在 node_attempts.usd。
+    budget_usd: Mapped[float] = mapped_column(Float, default=0.0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 编排来源：非编排产生的运行（模板直跑 / 历史 legacy）三列全空。
     # 这里不加 ForeignKey：plans.run_id 已经指向 runs.id，双向约束会在 create_all 时成环。
@@ -84,6 +87,8 @@ class NodeAttempt(Base):
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
     # 可空：这一列是后来用 ALTER TABLE 补的，补列之前就存在的行是 NULL，读取处要兜底
     cached_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    # S18（03 R9）：本次尝试的美元成本（按模型单价 × token 累加）；旧行由补列得到 NULL。
+    usd: Mapped[float | None] = mapped_column(Float, nullable=True, default=0.0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 

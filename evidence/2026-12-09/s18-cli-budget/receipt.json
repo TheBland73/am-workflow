@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s18-cli-budget",
+  "created_at": "2026-12-09T16:59:46+08:00",
+  "git": {
+    "commit": "de423e6",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "..\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 428390
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ..\\.venv\\Scripts\\python.exe -m pytest -q",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "bf6412fb2202afae36fa7c04cdb2224ad68bf372cd263b17425e4ab0e296f0d8",
+      "bytes": 589
+    },
+    {
+      "path": "s18-cli-budget-22ba19.patch",
+      "role": "patch",
+      "sha256": "22ba19247b5d85ac2f9e5e442f3b555280dc734dc3975b3fa14574112b57f8f7",
+      "bytes": 86862
+    }
+  ],
+  "root_sha256": "3ff17b1b349e10206ac5dbe0664a7a323fc3453d135e0a3ab99991140ea351db",
+  "notes": "S18（03 R7/R8/R9）：ModelEntry.kind=cli + CliAdapter（逐行 JSON/纯文本回退/树杀/环境白名单）；route 白名单三处 403；Run.budget_usd + NodeAttempt.usd 与 budget_extension 门。全量 1299 用例通过；九道门禁与 evidence_check 全绿。"
+}

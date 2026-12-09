@@ -21,6 +21,14 @@ def _normalize_reason(text: str | None) -> str:
     return " ".join(str(text or "").split())
 
 
+def _positive_float(value) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if number > 0 else 0.0
+
+
 def _decided_no_later_than(decided_at, since) -> bool:
     """门是否在人要求重跑的那一刻（含同一秒）之前就已经裁决。"""
     if since is None or decided_at is None:
@@ -286,6 +294,7 @@ class GateMixin:
             gate_kind = gate_row.kind if gate_row is not None else None
             gate_meeting = gate_row.meeting_id if gate_row is not None else None
             gate_node = gate_row.node_id if gate_row is not None else None
+            gate_payload_json = dict(gate_row.payload_json or {}) if gate_row is not None else {}
         try:
             result = _decide_gate(
                 gate_id=gate_id, action=action, feedback=feedback,
@@ -309,6 +318,11 @@ class GateMixin:
             result["skipped_nodes"] = await self._skip_route_nodes(
                 result["run_id"], route_spec, route)
         await emit(result["run_id"], "gate_decided", None, result)
+        if gate_kind == "budget_extension":
+            await self._settle_budget_extension(
+                run_id=result["run_id"], gate_id=gate_id, node_id=gate_node,
+                action=action, data=data or {}, payload=gate_payload_json,
+            )
         if gate_meeting is not None:
             # 会议内确认点的人工决定：与委托、程序、模型四类判定者统一推 checkpoint_decided
             await emit(result["run_id"], "checkpoint_decided", gate_node, {
@@ -325,6 +339,71 @@ class GateMixin:
         )
         self.kick(result["run_id"])
         return result
+
+    async def _open_budget_extension(self, run_id: str, node: dict, attempt_id: int,
+                                     exc) -> dict:
+        """美元预算超限：落失败收据 + 开 `budget_extension` 门，run 停在 waiting_human。"""
+        from app.engine.gates import request_gate
+
+        message = str(exc)
+        self._fail_attempt(attempt_id, message, reason_code="budget_usd")
+        self._update_node(
+            node["id"], status="waiting_human",
+            extra={"escalation": True, "escalation_reason": message,
+                   "budget_usd_exhausted": True},
+        )
+        gate = request_gate(
+            run_id, node["id"], feedback=message,
+            kind="budget_extension",
+            payload={**dict(getattr(exc, "payload", {}) or {}),
+                     "title": "美元预算扩展",
+                     "description": ("本次运行的美元预算已耗尽。批准后按建议额度追加并重试本节点；"
+                                     "拒绝或中止则收口本次运行。")},
+            requested_actions=["approve", "reject", "abort"],
+        )
+        await emit(run_id, "gate_requested", node["id"], gate)
+        await emit(run_id, "node_log", node["id"], {
+            "level": "warn", "message": message[:300]})
+        return gate
+
+    async def _settle_budget_extension(self, *, run_id: str, gate_id: int, node_id: int | None,
+                                       action: str, data: dict, payload: dict) -> None:
+        """预算扩展门裁决：approve 追加额度并重试，reject/abort 收口为 failed。"""
+        if action in ("approve", "edit_and_approve"):
+            extra = (_positive_float((data or {}).get("requested_extra"))
+                     or _positive_float(payload.get("requested_extra")))
+            with session_scope() as s:
+                run = s.get(Run, run_id)
+                if run is None:
+                    return
+                if extra > 0:
+                    run.budget_usd = float(run.budget_usd or 0) + extra
+                budget_usd = float(run.budget_usd or 0)
+            await emit(run_id, "budget_extended", node_id, {
+                **payload, "gate_id": gate_id, "requested_extra": extra,
+                "budget_usd": round(budget_usd, 6),
+            })
+            return
+        if action not in ("reject", "abort"):
+            return
+        reason = "美元预算未获追加，运行收口"
+        node = None
+        with session_scope() as s:
+            node = s.get(Node, node_id) if node_id is not None else None
+            if node is not None:
+                node.status = "failed"
+                config = dict(node.config_json or {})
+                for key in ("escalation", "escalation_reason", "retry_at", "feedback_kind"):
+                    config.pop(key, None)
+                config["budget_usd_exhausted"] = True
+                node.config_json = config
+        self._set_run(run_id, status="failed", error=reason)
+        await emit(run_id, "node_failed", node_id, {
+            "node_key": node.node_key if node is not None else "",
+            "error": reason, "will_retry": False, "fatal": True,
+            "reason_code": "budget_usd",
+        })
+        await emit(run_id, "run_error", None, {"error": reason})
 
     def _route_spec(self, gate_id: int, route: str) -> dict:
         """通过时选择去向：必须在落决定之前校验，未知的去向让门保持开着。"""

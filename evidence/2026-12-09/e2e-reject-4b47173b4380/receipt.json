@@ -1,0 +1,225 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/e2e-reject-4b47173b4380",
+  "created_at": "2026-12-09T17:49:30+08:00",
+  "git": {
+    "commit": "de423e6",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "D:\\Project\\SoftwareProj\\TeamWk\\am-workflow\\.venv\\Scripts\\python.exe",
+      "scripts/e2e_demo.py",
+      "--base",
+      "http://127.0.0.1:8098/api",
+      "--auto",
+      "--demo-reject",
+      "--idea",
+      "做一个待办清单"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 28436
+  },
+  "gates": [
+    {
+      "node_key": "gate_accept",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_tasks",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_design",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "confirm",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "rejected",
+      "decided_by": "demo",
+      "target_node": "requirement",
+      "feedback_sha256": "30720a261e32a1508bf86e4a0fb066998cccf90a0bc4a6b1273b50e74762e1b0"
+    },
+    {
+      "node_key": "gate_review",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "review",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_proposal",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "roster",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "clarify",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    }
+  ],
+  "usage": {
+    "tokens_in": 65032,
+    "tokens_out": 4408,
+    "budget": 5000000
+  },
+  "ac": [],
+  "artifacts": [
+    {
+      "kind": "changelog",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\changelog.v1.md",
+      "status": "active",
+      "sha256": "b37f1fc572c35f6f87a1339dcc69bf423b2579511d3c4fe1658b7af57eb5ae9a"
+    },
+    {
+      "kind": "design",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\design.v1.md",
+      "status": "active",
+      "sha256": "404468fc7e5bf24801d21b4b2b038950458897e0185f7bbcb9e29839417d559e"
+    },
+    {
+      "kind": "discussion",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\discussion.v1.md",
+      "status": "active",
+      "sha256": "e42eaf10fdb2e33f4aff8b8aa83e226e41cbf927ae5b41d9b7437b71e2b1a438"
+    },
+    {
+      "kind": "idea",
+      "version": 2,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\idea.v2.md",
+      "status": "active",
+      "sha256": "66c436381a5dab114df4d004b64e33567c375af0d10824817c369178a177a732"
+    },
+    {
+      "kind": "idea",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\idea.v1.md",
+      "status": "superseded",
+      "sha256": "de2d4234facb061dd6bbf7b9f516031d9bfaca9057e651d1e46f8de02abb4d5a"
+    },
+    {
+      "kind": "proposal",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\proposal.v1.md",
+      "status": "active",
+      "sha256": "0b5f655034c5a9be9c2ec01cdb45129ccb614c7ee30e9de747053d9dd8e2e867"
+    },
+    {
+      "kind": "requirement",
+      "version": 2,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\requirement.v2.md",
+      "status": "active",
+      "sha256": "175a57e742c9d955a20ad9fd3acddda19ef89ddd7292905d37ad23db83e449ba"
+    },
+    {
+      "kind": "requirement",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\requirement.v1.md",
+      "status": "superseded",
+      "sha256": "1cc4b683c084921422c71527fec7eaa06cf6b907e61f8bc808166fe06ae17d98"
+    },
+    {
+      "kind": "review",
+      "version": 3,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\review.v3.md",
+      "status": "active",
+      "sha256": "3cdd8bf3dff18ca8a3adedf4a5eea8ef47385b2e2743febd7621e04b2620f517"
+    },
+    {
+      "kind": "review",
+      "version": 2,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\review.v2.md",
+      "status": "superseded",
+      "sha256": "393075a863543a94ab6279aac0c3f1e48c761bd322b0bf2fb4128512927e32ce"
+    },
+    {
+      "kind": "review",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\review.v1.md",
+      "status": "superseded",
+      "sha256": "c460bd0dac380bb96498c7e11992e2ac1221ad2a5e1c7b8e02adeaeb79ae6d54"
+    },
+    {
+      "kind": "task",
+      "version": 1,
+      "path": "runs\\bench_s19_on\\4b47173b4380\\artifacts\\task.md",
+      "status": "approved",
+      "sha256": "24c54df40582f2a14902b71c938aa16c2d938344384e8dbeb5458a11078f2a9b"
+    }
+  ],
+  "reproducible": {
+    "command": "cd backend && D:\\Project\\SoftwareProj\\TeamWk\\am-workflow\\.venv\\Scripts\\python.exe scripts/e2e_demo.py --base http://127.0.0.1:8098/api --auto --demo-reject --idea 做一个待办清单",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "5d93998f7163a072d2c08c2935c4144db6db63781b98d00197ec2f0ef5956102",
+      "bytes": 709
+    },
+    {
+      "path": "e2e-reject-4b47173b4380-c00aa2.patch",
+      "role": "patch",
+      "sha256": "c00aa2f435415f1ef465a7b00c5c1981e6a5c389bfb1516a91080ec42f7c5acb",
+      "bytes": 92675
+    }
+  ],
+  "root_sha256": "aa4d60a84b0aab33c1c00e6f971d45a5c5486ca614105562905c2ae53b9c7258",
+  "run": {
+    "run_id": "4b47173b4380",
+    "status": "finished",
+    "error": null
+  }
+}

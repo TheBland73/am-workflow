@@ -283,6 +283,7 @@ def commit_plan(
                         f"（{len(rows)} 个任务 / {len(phase_order)} 个阶段）"
                     ),
                     budget_tokens=budget,
+                    budget_usd=settings.default_budget_usd,
                     plan_id=plan_id,
                     plan_version=published.version,
                     definition_hash=digest,

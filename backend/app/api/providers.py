@@ -10,6 +10,7 @@ from app.db.models import ModelEntry, ProviderConfig
 from app.llm.crypto import decrypt_key, encrypt_key, mask_key
 from app.llm.pool import pool
 from app.llm.providers.presets import PRESETS
+from app.llm.routing import RouteNotAllowedError
 from app.llm.types import ProviderError
 
 router = APIRouter(tags=["providers"])
@@ -186,6 +187,8 @@ async def test_provider(provider_id: int, model_id: int | None = None) -> dict:
     try:
         result = await pool.test_connection(provider_id, model_id)
         return result
+    except RouteNotAllowedError as exc:
+        raise HTTPException(403, detail=exc.detail()) from exc
     except ProviderError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # 网络等异常也转成可读信息

@@ -279,6 +279,7 @@ export default function ProvidersPage() {
   function submitModel(values: ModelFormValues) {
     const body: Record<string, unknown> = {
       model_name: values.model_name.trim(),
+      kind: values.kind,
       display_name: values.display_name.trim() || values.model_name.trim(),
       context_window: Math.max(1, intOr(values.context_window, 32000)),
       max_output_tokens: Math.max(1, intOr(values.max_output_tokens, 4096)),

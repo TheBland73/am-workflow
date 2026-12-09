@@ -227,28 +227,34 @@ def gate_payload(s, gate: Gate) -> dict:
     }
 
 
-def request_gate(run_id: str, node_id: int, feedback: str | None = None) -> dict:
+def request_gate(run_id: str, node_id: int, feedback: str | None = None, *,
+                 kind: str | None = None, payload: dict | None = None,
+                 requested_actions: list[str] | None = None) -> dict:
     """给节点开门；同一节点同时只保留一扇 open 门。
 
-    同一个节点反复失败时（尤其 verify 这种会连续重试的节点），每轮都新开一扇门会让前端
-    看到一串内容相同的「确认点」。这里改成复用：已有 open 门就把新的失败原因写回去，
-    没有才新建。返回值仍是同一份 payload，调用方无需区分。
+    已有 open 门就复用并把新原因写回，没有才新建；S18 的 `budget_extension` 门也走这里。
     """
     with session_scope() as s:
         node = s.get(Node, node_id)
         if node is None or node.run_id != run_id:
             raise GateError("节点不存在")
-        gate = (
-            s.query(Gate)
-            .filter(Gate.run_id == run_id, Gate.node_id == node_id, Gate.status == "open")
-            .order_by(Gate.id.desc())
-            .first()
-        )
+        gate = (s.query(Gate)
+                .filter(Gate.run_id == run_id, Gate.node_id == node_id, Gate.status == "open")
+                .order_by(Gate.id.desc()).first())
         if gate is None:
-            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback)
+            gate = Gate(run_id=run_id, node_id=node_id, status="open", feedback=feedback,
+                        kind=kind, payload_json=dict(payload or {}),
+                        requested_actions=list(requested_actions or []))
             s.add(gate)
-        elif feedback and feedback != gate.feedback:
-            gate.feedback = feedback
+        else:
+            if feedback and feedback != gate.feedback:
+                gate.feedback = feedback
+            if kind and not gate.kind:
+                gate.kind = kind
+            if payload:
+                gate.payload_json = {**dict(gate.payload_json or {}), **payload}
+            if requested_actions:
+                gate.requested_actions = list(requested_actions)
         # 每次开门/复用都登记当前被审对象哈希：门打开之后工件再被改，判定时按 stale 拦下。
         gate_ledger.bind_gate(s, gate, node)
         node.status = "waiting_human"
