@@ -31,6 +31,10 @@ ROLE_INTENT: dict[str, str] = {
     "ops": "本任务偏运维：产出部署/监控/健康检查配置与说明，避免引入新依赖。",
 }
 
+# 写隔离只约束编码/测试类角色；ops 与 pm（文档）本来就不写 backend/tests/**，
+# 显式豁免，避免把「运维要改监控配置」这种正当写入误伤。
+VERIFICATION_EXEMPT_ROLES = frozenset({"ops", "pm"})
+
 
 async def _run_dev(ctx: NodeContext) -> dict:
     task_uid = str((ctx.config or {}).get("task_uid"))
@@ -73,7 +77,10 @@ async def _run_dev(ctx: NodeContext) -> dict:
         feedback=ctx.feedback,
         budget=budget,
     )
-    toolbox = Toolbox(workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id)
+    toolbox = Toolbox(
+        workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id,
+        write_isolation=None if role not in VERIFICATION_EXEMPT_ROLES else False,
+    )
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox,

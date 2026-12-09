@@ -85,6 +85,9 @@ class Settings:
         # 两个都默认关；关掉逐字退回旧的 _save_message 与「重扫三态补门」。
         self.journal_v2 = os.environ.get("AM_JOURNAL_V2", "0") != "0"
         self.resume_from_journal = os.environ.get("AM_RESUME_FROM_JOURNAL", "0") != "0"
+        # S17（02 C6）：写隔离默认开。dev 类节点不能写 backend/tests/**、specs/**、
+        # evidence/**；ops / docs 类角色由 Toolbox 构造时显式豁免，不靠改这个开关。
+        self.write_isolation = os.environ.get("AM_WRITE_ISOLATION", "1") != "0"
 
     def max_attempts_for(self, node_type: str, configured: int) -> int:
         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""

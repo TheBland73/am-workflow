@@ -26,6 +26,7 @@ from app.toolkit.guard import (
     MAX_COMMAND_BYTES,
     ToolError,
     check_command,
+    check_verification_write,
     fail,
     resolve_in_workspace,
 )
@@ -46,6 +47,7 @@ TEXT_SUFFIXES = frozenset({
 DENY_CODES = frozenset({
     "E_ABS_PATH", "E_PATH_ESCAPE", "E_PROTECTED_PATH", "E_READONLY_MOUNT",
     "E_READONLY_NODE", "E_DENY_CMD", "E_TOOL_PERM", "E_GATE_REQUIRED",
+    "E_POLICY_DENIED",
 })
 
 
@@ -82,7 +84,8 @@ class Toolbox:
                  allow_finish: bool = True, allow_git_commit: bool = False,
                  run_id: str = "", node_id: int | None = None,
                  v2: bool | None = None, guard: bool | None = None,
-                 kill_tree: bool | None = None) -> None:
+                 kill_tree: bool | None = None,
+                 write_isolation: bool | None = None) -> None:
         self.workspace = workspace
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.allow_shell = allow_shell
@@ -95,6 +98,10 @@ class Toolbox:
         self.v2 = settings.toolset_v2 if v2 is None else v2
         self.exec_guard = settings.exec_guard if guard is None else guard
         self.kill_tree = settings.proc_kill_tree if kill_tree is None else kill_tree
+        # 写隔离独立于路径守卫：守卫关掉也拦，因为它保护的是验收证据本身。
+        self.write_isolation = (
+            settings.write_isolation if write_isolation is None else write_isolation
+        )
 
     def schemas(self) -> list[dict]:
         if not self.v2:
@@ -183,15 +190,22 @@ class Toolbox:
             await emit(self.run_id, "tool_denied", self.node_id,
                        {"tool": name, "code": exc.code, "message": str(exc)[:300]})
 
-    def _resolve(self, raw: object, *, writable: bool = True) -> Path:
+    def _resolve(self, raw: object, *, write: bool = False) -> Path:
+        """解析路径；``write`` 为真时额外过写隔离（读验收资产仍然允许）。"""
+        isolate = write and self.write_isolation
         if self.exec_guard:
-            return resolve_in_workspace(self.workspace, str(raw or ""), writable)
-        return _safe_path(self.workspace, str(raw or ""))
+            return resolve_in_workspace(
+                self.workspace, str(raw or ""), isolate_verification=isolate,
+            )
+        target = _safe_path(self.workspace, str(raw or ""))
+        if isolate:
+            check_verification_write(self._rel(target, self.workspace))
+        return target
 
-    def _target(self, raw: object, *, writable: bool = False) -> Path:
+    def _target(self, raw: object, *, write: bool = False) -> Path:
         if not str(raw or "").strip():
             raise fail("E_BAD_ARGS", "path 不能为空")
-        return self._resolve(raw, writable=writable)
+        return self._resolve(raw, write=write)
 
     @staticmethod
     def _rel(path: Path, root: Path) -> str:
@@ -201,7 +215,7 @@ class Toolbox:
 
     # ---------- 文件 ----------
     def _write(self, args: dict) -> ToolOutcome:
-        path = self._target(args.get("path"), writable=True)
+        path = self._target(args.get("path"), write=True)
         content = args.get("content")
         if not isinstance(content, str):
             raise fail("E_BAD_ARGS", "content 必须是字符串")
@@ -288,7 +302,7 @@ class Toolbox:
         return ToolOutcome("\n".join(hits) or "（没有命中）")
 
     def _apply_patch(self, args: dict) -> ToolOutcome:
-        path = self._target(args.get("path"), writable=True)
+        path = self._target(args.get("path"), write=True)
         if not path.exists() or path.is_dir():
             raise fail("E_NOT_FOUND", f"文件不存在：{args.get('path')}")
         old, new = args.get("old"), args.get("new")
@@ -306,8 +320,8 @@ class Toolbox:
         return ToolOutcome(_truncate(f"已替换 {rel}（{count} 处，匹配 {hits} 处）", 2000))
 
     def _move(self, args: dict) -> ToolOutcome:
-        src = self._target(args.get("src"), writable=True)
-        dst = self._target(args.get("dst"), writable=True)
+        src = self._target(args.get("src"), write=True)
+        dst = self._target(args.get("dst"), write=True)
         if not src.exists():
             raise fail("E_NOT_FOUND", f"源路径不存在：{args.get('src')}")
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -316,7 +330,7 @@ class Toolbox:
             f"已移动 {self._rel(src, self.workspace)} → {self._rel(dst, self.workspace)}", 500))
 
     def _delete(self, args: dict) -> ToolOutcome:
-        path = self._target(args.get("path"), writable=True)
+        path = self._target(args.get("path"), write=True)
         if not path.exists():
             raise fail("E_NOT_FOUND", f"文件不存在：{args.get('path')}")
         if path.is_dir():

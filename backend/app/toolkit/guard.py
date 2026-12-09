@@ -20,6 +20,12 @@ PROTECTED_PATHS = frozenset({".git/config", "data/secret.key", "am.db"})
 PROTECTED_PREFIXES = (".git/", "data/", "runs/")
 DENY_SUFFIXES = frozenset({".key", ".pem", ".pfx"})
 
+# 写隔离（S17 · 02 C6）：规划期登记的验收资产对 dev 类节点只读。读到这些路径
+# 仍然允许（模型需要看测试），写、删、移动一律 `E_POLICY_DENIED`。
+POLICY_DENIED = "E_POLICY_DENIED"
+VERIFICATION_ASSET_PREFIXES = ("backend/tests/", "specs/", "evidence/")
+VERIFICATION_ASSET_DIRS = frozenset({"backend/tests", "specs", "evidence"})
+
 
 class ToolError(RuntimeError):
     """带原因码的工具错误；`code` 为空表示沿用旧的中文文案语义。"""
@@ -52,8 +58,28 @@ DENY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 
-def resolve_in_workspace(root: Path, raw: str, writable: bool = True) -> Path:
-    """把相对路径解析到工作区内；任何越界、保护路径或只读挂载都抛原因码。"""
+def is_verification_asset(rel: str) -> bool:
+    """`backend/tests/**`、`specs/**`、`evidence/**` 是规划期登记的验收资产。"""
+    text = (rel or "").strip().replace("\\", "/").lstrip("./").rstrip("/")
+    return text in VERIFICATION_ASSET_DIRS or text.startswith(VERIFICATION_ASSET_PREFIXES)
+
+
+def check_verification_write(rel: str) -> None:
+    """写隔离：验收资产只读；写即 `E_POLICY_DENIED`，命令在落盘前就失败。"""
+    if is_verification_asset(rel):
+        raise fail(
+            POLICY_DENIED,
+            f"POLICY_DENIED：验收资产只读（backend/tests/**、specs/**、evidence/**）：{rel}",
+        )
+
+
+def resolve_in_workspace(root: Path, raw: str, writable: bool = True, *,
+                         isolate_verification: bool = False) -> Path:
+    """把相对路径解析到工作区内；越界、保护路径、只读挂载都抛原因码。
+
+    ``writable`` 表示本次操作是写；读操作必须传 ``True``（只读挂载的拒绝只在
+    真正要写时才有意义）。``isolate_verification`` 为真时写验收资产被拒。
+    """
     text = (raw or ".").strip().replace("\\", "/")
     candidate = Path(text)
     # Windows 上 `Path("/etc/passwd").drive` 为空、`is_absolute()` 为假，必须单独看首字符。
@@ -70,6 +96,8 @@ def resolve_in_workspace(root: Path, raw: str, writable: bool = True) -> Path:
         raise fail("E_PROTECTED_PATH", f"密钥类文件不可访问：{rel}")
     if not writable:
         raise fail("E_READONLY_MOUNT", f"该节点只读，不能写入：{rel}")
+    if writable and isolate_verification:
+        check_verification_write(rel)
     return target
 
 

@@ -11,6 +11,7 @@
 - **prod 下看不到自己的改动**：FastAPI 托管 `frontend/dist`，改完必须 `npm run build` 或 `am start --rebuild`。只有 dev 有 HMR。
 - **硬编码端口**：`am` 会顺延端口，用 `am status` / `am url`，不写死 8099 / 18099 / 15173。
 - **`tools/smoke_plan.py` 连不上**：它写死的 `BASE` 与默认端口不一致；验控制流用 `e2e_demo.py`。
+- **把 `resolve_in_workspace(..., writable=False)` 当成「只读访问」**：它的语义是「这次要写，但挂载只读」，会直接抛 `E_READONLY_MOUNT`；读操作不要传 `False`。S17 起 `Toolbox` 内部用 `_resolve(..., write=True)` 区分写隔离，读验收资产仍然允许。
 
 ## 状态机与事件
 

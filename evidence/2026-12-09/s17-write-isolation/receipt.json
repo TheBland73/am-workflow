@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s17-write-isolation",
+  "created_at": "2026-12-09T15:59:39+08:00",
+  "git": {
+    "commit": "02171f3",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "..\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 413780
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ..\\.venv\\Scripts\\python.exe -m pytest -q",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "e3c8362a35531a975c2e85fbabb8f5a492ba1f9df8ba214990dd8329f418680e",
+      "bytes": 599
+    },
+    {
+      "path": "s17-write-isolation-dc778e.patch",
+      "role": "patch",
+      "sha256": "dc778e5e2319f13e42ed3effc83f4aa4c40609c497c123c489aa23903578b4dc",
+      "bytes": 30353
+    }
+  ],
+  "root_sha256": "647465f3094a534bbc21545df817498fbe164bcc398f894bbba577172adf00ac",
+  "notes": "S17（02 C6）：写隔离 deny 规则（backend/tests/**、specs/**、evidence/** 只读，E_POLICY_DENIED）、测试文件 SHA 篡改触发 H3、skipped/not_run 直接触发 H3、风险维度接入 tool_denied；AM_WRITE_ISOLATION 默认 1，ops/pm 角色豁免。全量 1281 用例通过；结构/文档/约定/导入/openapi/事件/证据/测试计数/CSS 全绿。"
+}

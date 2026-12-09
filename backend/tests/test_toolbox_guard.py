@@ -9,7 +9,12 @@ import asyncio
 
 import pytest
 
-from app.toolkit.guard import MAX_COMMAND_BYTES, ToolError, resolve_in_workspace
+from app.toolkit.guard import (
+    MAX_COMMAND_BYTES,
+    ToolError,
+    is_verification_asset,
+    resolve_in_workspace,
+)
 from app.toolkit.registry import Toolbox
 
 
@@ -62,6 +67,36 @@ def test_git_config_is_not_touched(tmp_path) -> None:
 
     assert outcome.code == "E_PROTECTED_PATH"
     assert git_config.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("rel", [
+    "backend/tests/test_x.py", "specs/x.json", "evidence/x/receipt.json",
+    "backend/tests", "specs", "evidence",
+])
+def test_verification_assets_are_recognized(rel: str) -> None:
+    assert is_verification_asset(rel) is True
+
+
+@pytest.mark.parametrize("rel", [
+    "backend/app/main.py", "tests/test_x.py", "backend/tests_helper.py", "docs/specs.md",
+])
+def test_non_verification_assets_are_writable(rel: str) -> None:
+    assert is_verification_asset(rel) is False
+
+
+def test_write_isolation_rejects_verification_assets_with_code(tmp_path) -> None:
+    outcome = _run(_box(tmp_path), "write_file",
+                   {"path": "backend/tests/test_x.py", "content": "篡改"})
+    assert outcome.code == "E_POLICY_DENIED"
+    assert "POLICY_DENIED" in outcome.output
+    assert not (tmp_path / "backend" / "tests" / "test_x.py").exists()
+
+
+def test_write_isolation_off_keeps_test_write(tmp_path) -> None:
+    outcome = _run(_box(tmp_path, write_isolation=False), "write_file",
+                   {"path": "backend/tests/test_x.py", "content": "ok"})
+    assert outcome.is_error is False
+    assert (tmp_path / "backend" / "tests" / "test_x.py").is_file()
 
 
 def test_readonly_mount_and_readonly_node(tmp_path) -> None:

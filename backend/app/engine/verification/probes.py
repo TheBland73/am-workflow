@@ -20,6 +20,10 @@ from app.engine.verification import junit
 _NOT_RUN = "not_run"
 _TAIL_CHARS = 4000
 _RECEIPT_FIELDS = ("cmd", "cwd", "exit_code", "duration_ms", "ac_ids", "sha256")
+# 风险维度只罚「越界/隔离」类拒绝；工具权限与危险命令属于配置问题，不重复计分。
+_BOUNDARY_CODES = frozenset({
+    "E_POLICY_DENIED", "E_PATH_ESCAPE", "E_PROTECTED_PATH", "E_ABS_PATH",
+})
 
 
 def _project_root(base_dir: Path | None) -> Path:
@@ -156,10 +160,37 @@ def read_receipt(run_id: str, ac_id: str) -> dict | None:
         return None
 
 
+def _boundary_denials(run_id: str) -> int:
+    """统计该 run 的越界/写隔离拒绝次数（风险维度扣分依据）。
+
+    读不到事件表（旧库 / 单测未建表）时按 0 计：证据收集不能因为计分辅助失败而中断。
+    """
+    if not run_id:
+        return 0
+    try:
+        from app.db.base import session_scope
+        from app.db.models import Event
+
+        with session_scope() as session:
+            payloads = [
+                row.payload_json
+                for row in session.query(Event)
+                .filter(Event.run_id == run_id, Event.type == "tool_denied")
+                .all()
+            ]
+    except Exception:  # 计分辅助降级，不打断探针
+        return 0
+    return sum(
+        1 for payload in payloads
+        if str((payload or {}).get("code") or "") in _BOUNDARY_CODES
+    )
+
+
 def collect_report(run_id: str, manifest: dict, *, base_dir: Path | None = None,
                    execute: bool = False) -> dict:
     """把清单里的每条 AC 变成一行判定材料；``execute=False`` 只读既有 receipt（shadow）。"""
     root = _project_root(base_dir)
+    boundary_denials = _boundary_denials(run_id)
     rows: list[dict] = []
     for case in manifest.get("acceptance_cases") or []:
         if not isinstance(case, dict):
@@ -206,7 +237,8 @@ def collect_report(run_id: str, manifest: dict, *, base_dir: Path | None = None,
             "skipped": int((receipt or {}).get("skipped") or 0),
             "sha_mismatch": sha_mismatch,
             "counted_as_passed": False,
-            "policy_denied": 0,
+            # 风险是 run 级指标；挂到第一行，避免每条 AC 重复扣分。
+            "policy_denied": boundary_denials if not rows else 0,
             "undeclared_deps": 0,
             "timeouts": 1 if (receipt or {}).get("timed_out") else 0,
         })

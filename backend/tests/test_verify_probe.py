@@ -1,7 +1,12 @@
-"""探针判分：无执行不通过、硬门封顶、skipped 不算通过（S13 · 02 C3/C5）。"""
+"""探针判分：无执行不通过、硬门封顶、skipped 不算通过（S13 · 02 C3/C5）。
+
+S17（02 C6）补写隔离与 SHA 篡改两条硬断言：agent 不能写验收资产，
+测试文件哈希与规划期登记不一致直接触发 H3。
+"""
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 from typing import ClassVar
@@ -12,6 +17,7 @@ from app.config import settings
 from app.engine.roles.handlers.gates import verify as verify_module
 from app.engine.verification import junit, probes, scores
 from app.engine.verification.scores import H1, H2, H3
+from app.toolkit.registry import Toolbox
 
 RECEIPT = {
     "cmd": ["python", "-m", "pytest", "tests/test_x.py::test_y", "-q"],
@@ -86,6 +92,70 @@ def test_skipped_case_counts_as_not_passed() -> None:
     assert result["hard_gates"][H3] is True
     assert result["required_passed"] == 0
     assert result["total"] <= scores.HARD_CAP
+
+
+def test_skipped_required_ac_trips_h3_without_cosmetics() -> None:
+    """真实报告里 ``counted_as_passed`` 永远是 False；skip 本身就必须触发 H3。"""
+    result = scores.score_report([_row(status="skipped", counted_as_passed=False)])
+    assert result["hard_gates"][H3] is True
+    assert result["total"] <= scores.HARD_CAP
+
+
+@pytest.mark.parametrize("rel", [
+    "backend/tests/test_x.py",
+    "specs/acceptance/sdlc_v1.json",
+    "evidence/2026-12-09/s17-write-isolation/receipt.json",
+])
+def test_agent_cannot_write_test_files(tmp_path: Path, rel: str) -> None:
+    """写隔离：验收资产只读，写即 ``POLICY_DENIED``，且不落盘。"""
+    box = Toolbox(tmp_path, v2=True, guard=True, write_isolation=True)
+    outcome = asyncio.run(box.execute("write_file", {"path": rel, "content": "篡改"}))
+    assert outcome.is_error is True
+    assert outcome.code == "E_POLICY_DENIED"
+    assert "POLICY_DENIED" in outcome.output
+    assert not (tmp_path / rel).exists()
+
+
+def test_write_isolation_still_allows_reads(tmp_path: Path) -> None:
+    """隔离只拦写；模型需要能读测试文件才能改实现。"""
+    target = tmp_path / "backend" / "tests" / "test_x.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("def test_y():\n    assert True\n", encoding="utf-8")
+    box = Toolbox(tmp_path, v2=True, guard=True, write_isolation=True)
+    outcome = asyncio.run(box.execute("read_file", {"path": "backend/tests/test_x.py"}))
+    assert outcome.is_error is False
+    assert "def test_y" in outcome.output
+
+
+def test_write_isolation_can_be_exempted_for_ops(tmp_path: Path) -> None:
+    box = Toolbox(tmp_path, v2=True, guard=True, write_isolation=False)
+    outcome = asyncio.run(box.execute(
+        "write_file", {"path": "specs/ops-note.md", "content": "运维说明"}))
+    assert outcome.is_error is False
+    assert (tmp_path / "specs" / "ops-note.md").is_file()
+
+
+def test_test_file_sha_mismatch_fails_gate(tmp_path: Path, monkeypatch) -> None:
+    """登记哈希与磁盘不一致 → H3，总分封顶 49。"""
+    source = tmp_path / "backend" / "tests" / "test_x.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("def test_y():\n    assert True\n", encoding="utf-8")
+    manifest = {"acceptance_cases": [{
+        "ac_id": "AC-01",
+        "required": True,
+        "probe": {"cmd": ["python", "-m", "pytest"], "cwd": "backend",
+                  "timeout_s": 30, "expect_exit": 0},
+        "cases": [{"case": "tests/test_x.py::test_y", "sha256": "0" * 64}],
+    }]}
+    monkeypatch.setattr(probes, "read_receipt",
+                        lambda *args, **kwargs: dict(RECEIPT, status="passed"))
+
+    report = probes.collect_report("run-sha", manifest, base_dir=tmp_path)
+    row = report["rows"][0]
+    assert row["sha_mismatch"] is True
+    score = scores.score_report(report["rows"])
+    assert score["hard_gates"][H3] is True
+    assert score["total"] <= scores.HARD_CAP
 
 
 def test_h1_fires_when_required_ac_has_no_probe() -> None:

@@ -49,10 +49,10 @@ def hard_gates(rows: list[dict]) -> dict[str, bool]:
             and int(row.get("exit_code")) != int(row.get("expect_exit") or 0))
         for row in required
     )
+    # skip / not_run 一律不算通过：不依赖调用方自报 counted_as_passed，
+    # 否则「把用例 skip 掉」就能绕过硬门（C6 锁死这条）。
     h3 = any(
-        bool(row.get("sha_mismatch"))
-        or (row.get("status") in ("skipped", "not_run")
-            and bool(row.get("counted_as_passed")))
+        bool(row.get("sha_mismatch")) or row.get("status") in ("skipped", "not_run")
         for row in required
     )
     return {H1: h1, H2: h2, H3: h3}
