@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "metric": "frontend_bundle_bytes",
+  "unit": "bytes",
+  "direction": "lower_is_better",
+  "tolerance_pct": 10,
+  "measure": "artifact_size",
+  "cwd": "frontend",
+  "command": "npm run build",
+  "shell": true,
+  "glob": "dist/assets/index-*.js",
+  "timeout_s": 600,
+  "baseline": {
+    "p50": 1052819.0,
+    "p95": 1052819.0,
+    "commit": "b0125a2",
+    "measured_at": "2026-12-09"
+  },
+  "history": [
+    {
+      "commit": "b0125a2",
+      "p50": 1052819.0,
+      "p95": 1052819.0,
+      "measured_at": "2026-12-09",
+      "dirty": true,
+      "samples": [
+        1052819.0,
+        1052819.0,
+        1052819.0
+      ]
+    }
+  ]
+}

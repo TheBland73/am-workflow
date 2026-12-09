@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "metric": "guards_wall_ms",
+  "unit": "ms",
+  "direction": "lower_is_better",
+  "tolerance_pct": 25,
+  "measure": "wall_time",
+  "cwd": ".",
+  "steps": [
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/structure_audit.py",
+      "--strict"
+    ],
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/docs_check.py",
+      "--strict",
+      "--all",
+      "--anchor",
+      "--cross",
+      "naming",
+      "--index"
+    ],
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/convention_check.py",
+      "--strict"
+    ],
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/import_direction_guard.py",
+      "--strict"
+    ],
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/openapi_snapshot.py",
+      "--check"
+    ],
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/test_count_guard.py"
+    ],
+    [
+      ".\\.venv\\Scripts\\python.exe",
+      "tools/css_prefix_guard.py",
+      "--strict"
+    ]
+  ],
+  "timeout_s": 600,
+  "baseline": {
+    "p50": 24862.7,
+    "p95": 24890.4,
+    "commit": "b0125a2",
+    "measured_at": "2026-12-09"
+  },
+  "history": [
+    {
+      "commit": "b0125a2",
+      "p50": 24862.7,
+      "p95": 24890.4,
+      "measured_at": "2026-12-09",
+      "dirty": true,
+      "samples": [
+        24862.7,
+        24604.5,
+        24890.4
+      ]
+    }
+  ]
+}

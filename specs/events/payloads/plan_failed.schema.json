@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "plan_failed payload（传输事件，不落库）",
+  "type": "object",
+  "required": ["plan_id", "error"],
+  "properties": {
+    "plan_id": {"type": "string"},
+    "error": {"type": "string"}
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-08/doc-drift-report",
+  "created_at": "2026-12-08T23:43:20+08:00",
+  "git": {
+    "commit": "b0125a2",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      ".venv\\Scripts\\python.exe",
+      "tools\\doc_drift.py",
+      "--runs-root",
+      "logs/e2e-s11/runs",
+      "--db",
+      "logs/e2e-s11/data/am.db",
+      "--json"
+    ],
+    "cwd": ".",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 124,
+    "stdout_sha256": "f30027446a15bc7f062e3c01ee1ec693de1fbc11b60d38c1144f8f78569c66d2"
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd . && .venv\\Scripts\\python.exe tools\\doc_drift.py --runs-root logs/e2e-s11/runs --db logs/e2e-s11/data/am.db --json",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "261274962d08594d09f117fbbc2afa5425ffbca7109a821facb801a3556afd88",
+      "bytes": 656
+    },
+    {
+      "path": "doc-drift-report-714ac5.patch",
+      "role": "patch",
+      "sha256": "714ac5d1a136aa17ce7464522c332e5ff5d6541bd4360d1ff178d58cf7b7470c",
+      "bytes": 132431
+    }
+  ],
+  "root_sha256": "7eda730d442fd804d6d662ab8e1d060a8f62c05d6a8b6afea0a50c43b0e2f4e5",
+  "notes": "runs=1；doc_task 三方比对；drift_total=0；warnings 空"
+}

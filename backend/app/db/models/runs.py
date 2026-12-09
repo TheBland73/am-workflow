@@ -40,6 +40,9 @@ class Run(Base):
     # 运行级配置（PR16 D3）：模板顶层 params 在建 run 时落到这里，PATCH /runs/{id}/config 改它。
     # 旧库由 db/base.py 的 _ensure_columns() 补列，老行是 NULL，读取处要兜底。
     config_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 运行代次（S14 · 02 C7）：rewind_checkpoint 或 git 回滚的 reject 时 +1。
+    # 门决策的 target_hash 含它，代次一变，账本里所有旧决策重算都不匹配（重放返回 409）。
+    epoch: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Node(Base):
@@ -148,6 +151,42 @@ class Gate(Base):
     decision_json: Mapped[dict] = mapped_column(JSON, default=dict)       # 做出的决定
     decided_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # S13：决策单的锚点。status 值域不扩（open/approved/rejected），waive / accept_risk
+    # 等动作靠 decision_json.action 区分。老库由 _ensure_columns() 补列，老行读作 NULL。
+    epoch: Mapped[int] = mapped_column(Integer, default=0)
+    target_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_actions: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class GateDecision(Base):
+    """门的决策账本：一门对多决策，只追加不更新（S13 · 02 C1）。
+
+    ``gates.decision_json`` 仍保留给旧读点；账本才是可重放、可追溯的真相。
+    ``(gate_id, idempotency_key)`` 唯一，重复提交返回既有行而不是再做一次状态迁移。
+    """
+
+    __tablename__ = "gate_decisions"
+    __table_args__ = (
+        UniqueConstraint("gate_id", "idempotency_key", name="uq_gate_decision_idem"),
+        Index("ix_gate_decision_target", "run_id", "target_kind", "target_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    gate_id: Mapped[int] = mapped_column(ForeignKey("gates.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"))
+    action: Mapped[str] = mapped_column(String(32))
+    actor: Mapped[str] = mapped_column(String(80))
+    target_kind: Mapped[str] = mapped_column(String(24))
+    target_id: Mapped[str] = mapped_column(String(120))
+    target_hash: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(64))
+    parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    epoch: Mapped[int] = mapped_column(Integer, default=0)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    result_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

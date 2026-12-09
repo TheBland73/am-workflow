@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-08/doc-drift-report",
+  "created_at": "2026-12-08T23:43:20+08:00",
+  "receipt_sha256": "f22325c8abf21c7c8dcb198839b0ed630645cfbfaf913ba3f8b687094eee025c",
+  "root_sha256": "fc4dc561bc9dd0a1b1835b6a289864993760f6eee96db50b3e9fe01eeff857d5",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "261274962d08594d09f117fbbc2afa5425ffbca7109a821facb801a3556afd88",
+      "bytes": 656
+    },
+    {
+      "path": "doc-drift-report-714ac5.patch",
+      "role": "patch",
+      "sha256": "714ac5d1a136aa17ce7464522c332e5ff5d6541bd4360d1ff178d58cf7b7470c",
+      "bytes": 132431
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "f22325c8abf21c7c8dcb198839b0ed630645cfbfaf913ba3f8b687094eee025c",
+      "bytes": 1607
+    }
+  ]
+}

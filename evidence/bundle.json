@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-09T11:53:04+08:00",
+  "records": [
+    {
+      "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
+      "root_sha256": "fbcfcfea7e629d822b9e04edc69bd3de920d0aad2e2feb825c133a1c251720d5",
+      "bundle_sha256": "c887b7c7b41dd85ee8ae9549f8a870cd094d02033cf7e144dce53471cbb01de4",
+      "verified_at": "2026-12-08T23:42:08+08:00"
+    },
+    {
+      "dir": "2026-12-08/doc-drift-report",
+      "root_sha256": "fc4dc561bc9dd0a1b1835b6a289864993760f6eee96db50b3e9fe01eeff857d5",
+      "bundle_sha256": "0ffc8073a75b871b2eb5d6461d2c575a82b8f55b163142df1581e60a8d02d07c",
+      "verified_at": "2026-12-08T23:43:20+08:00"
+    },
+    {
+      "dir": "2026-12-08/structure-exception-tighten",
+      "root_sha256": "9012b68271980214a92fadb082a55f6f185d236864ce1a04aa7e35d0c4e3a5e1",
+      "bundle_sha256": "f82e3e7a6c079ee2974fe5dc2e5604d365bc566b316c13513b72f235b4ea2bf1",
+      "verified_at": "2026-12-08T23:44:08+08:00"
+    },
+    {
+      "dir": "2026-12-09/s12-spec-snapshots",
+      "root_sha256": "726782a77960d2ce8f9d1be8ea8fb61047229523dd10494808d55adf420467e5",
+      "bundle_sha256": "847ae6f1abd1fe467655b5b4c9f64d5f2abd91569adeffba21bbd4323d341926",
+      "verified_at": "2026-12-09T02:04:23+08:00"
+    },
+    {
+      "dir": "2026-12-09/s13-gate-scoring",
+      "root_sha256": "f247ce62da5bbd9f6bc33bd6540c1f1622dc7f737a679c68d0d8d1b3cfd313a5",
+      "bundle_sha256": "6bc72adef08da1b5660dcfeb75835e7657c9de51b5df7ba129572564390dc517",
+      "verified_at": "2026-12-09T10:58:57+08:00"
+    },
+    {
+      "dir": "2026-12-09/s14-rollback-retry",
+      "root_sha256": "79504158fe4fe580262475621a4e409bc31704d9d3af4bad86a4fbe71f346964",
+      "bundle_sha256": "253bef9c3b023a754de14fe01021aee9e261b7596c99bdee48e75f958a6883b7",
+      "verified_at": "2026-12-09T11:53:04+08:00"
+    }
+  ]
+}

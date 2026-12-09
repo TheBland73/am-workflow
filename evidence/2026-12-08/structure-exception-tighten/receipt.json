@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-08/structure-exception-tighten",
+  "created_at": "2026-12-08T23:44:08+08:00",
+  "git": {
+    "commit": "8d6334e",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "python",
+      "tools\\structure_audit.py",
+      "--strict"
+    ],
+    "cwd": ".",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 455,
+    "stdout_sha256": "2fbaade8993b24edefac3611e655cc1211da7b8bb88c23017e6ed19efa3707f2"
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd . && python tools\\structure_audit.py --strict",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "729d4886369e814d5fc980035408249510f9735cd576c51601d6180fc4dff35e",
+      "bytes": 609
+    },
+    {
+      "path": "structure-exception-tighten-22ddc6.patch",
+      "role": "patch",
+      "sha256": "22ddc60a643f9229b417af299151eca63e6c4647f1f9d1cdd66a271350d53097",
+      "bytes": 1261
+    }
+  ],
+  "root_sha256": "763eba729492d711f705754810588a231d50a2fd0a7b9a1602367e29b8d83b97",
+  "notes": "S9（b0125a2）把 PlanPage 例外理由收紧为实测 999 行/上限 999、零松弛；本记录在 8d6334e 上应用该 patch 后复跑 structure_audit --strict，0 失败 11 警告。"
+}

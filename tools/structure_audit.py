@@ -189,9 +189,15 @@ def check_big_files(th: dict) -> list[Finding]:
             if lines <= th["max_file_lines"]:
                 continue
             exc = exceptions.get(rel)
+            expired = False
+            if exc is not None:
+                try:
+                    expired = datetime.date.fromisoformat(exc["review_by"]) < datetime.date.fromisoformat(today)
+                except ValueError:
+                    expired = True  # 日期写坏按过期处理，不允许靠格式混过去
             if exc is None:
                 out.append(Finding("FAIL", "file-lines", f"{rel}  {lines} 行"))
-            elif exc["review_by"] < today:
+            elif expired:
                 detail = (
                     f"{rel}  {lines} 行，例外已于 {exc['review_by']} 过期"
                     f"（理由：{exc['reason']}）"
@@ -209,6 +215,20 @@ def check_big_files(th: dict) -> list[Finding]:
                     f"{exc['review_by']} 前复核）"
                 )
                 out.append(Finding("WARN", "exception", detail))
+                # 续期必须重写理由，且理由里的实测数必须与当前行数一致；
+                # 否则「续期」可以只改日期、不重新测量。
+                if f"实测 {lines} 行" not in exc["reason"]:
+                    out.append(Finding(
+                        "FAIL", "exception-stale-reason",
+                        f"{rel}  理由未写「实测 {lines} 行」，续期前请重新测量并改写理由",
+                    ))
+                slack = exc["limit"] - lines
+                if slack > 5:
+                    out.append(Finding(
+                        "WARN", "exception-slack",
+                        f"{rel}  上限 {exc['limit']}，实际 {lines}，余量 {slack} 行"
+                        f"（应收紧到实际行数 + 5 以内）",
+                    ))
     flagged = any(f.level == "FAIL" for f in out)
     quiet = not any(f.rule in {"exception", "file-bytes"} for f in out)
     if not flagged and quiet:

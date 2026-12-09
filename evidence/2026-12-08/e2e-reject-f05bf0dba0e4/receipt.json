@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-08/e2e-reject-f05bf0dba0e4",
+  "created_at": "2026-12-08T23:42:08+08:00",
+  "git": {
+    "commit": "b0125a2",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "D:\\Project\\SoftwareProj\\TeamWk\\am-workflow\\.venv\\Scripts\\python.exe",
+      "scripts/e2e_demo.py",
+      "--auto",
+      "--demo-reject",
+      "--timeout",
+      "900"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 27645
+  },
+  "gates": [
+    {
+      "node_key": "gate_accept",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_tasks",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_design",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "confirm",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "rejected",
+      "decided_by": "demo",
+      "target_node": "requirement",
+      "feedback_sha256": "30720a261e32a1508bf86e4a0fb066998cccf90a0bc4a6b1273b50e74762e1b0"
+    },
+    {
+      "node_key": "gate_review",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "review",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_proposal",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "roster",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "clarify",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    }
+  ],
+  "usage": {
+    "tokens_in": 65608,
+    "tokens_out": 4408,
+    "budget": 1200000
+  },
+  "ac": [],
+  "artifacts": [
+    {
+      "kind": "changelog",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\changelog.v1.md",
+      "status": "active",
+      "sha256": "0d68622b3c9a97fdad28af0def6e5112adf3d646c69c7efa177720b351b3ccc1"
+    },
+    {
+      "kind": "design",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\design.v1.md",
+      "status": "active",
+      "sha256": "3766f6bab1e5b6575d9a0b547d30479a9c4dc72c85438b3dcfaf6960c1df4770"
+    },
+    {
+      "kind": "discussion",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\discussion.v1.md",
+      "status": "active",
+      "sha256": "9a583793506b820faa5961c1f853cb97c63a3ea014fb1d655aca4278a1921d14"
+    },
+    {
+      "kind": "idea",
+      "version": 2,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\idea.v2.md",
+      "status": "active",
+      "sha256": "8d212cef1222209303d93f1782251a4ec8c30187cbfee0376c3ace43ed451841"
+    },
+    {
+      "kind": "idea",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\idea.v1.md",
+      "status": "superseded",
+      "sha256": "436b7c549a2bdc51f0e2418d53f429976594c1993de6c8797cd7228cee69cb0c"
+    },
+    {
+      "kind": "proposal",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\proposal.v1.md",
+      "status": "active",
+      "sha256": "77d82de67e954279970b7b589ed888ad7074952f9de6ebbeca64606481d3beda"
+    },
+    {
+      "kind": "requirement",
+      "version": 2,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\requirement.v2.md",
+      "status": "active",
+      "sha256": "20c9263141728bb7a6cc170a2e4b47011d9efc92ddcc76e34aa40ef78bf511b7"
+    },
+    {
+      "kind": "requirement",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\requirement.v1.md",
+      "status": "superseded",
+      "sha256": "1b23d186a503267f197f31c222cbe454524bfffb7ea2649170a4ad72f4bd614b"
+    },
+    {
+      "kind": "review",
+      "version": 3,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\review.v3.md",
+      "status": "active",
+      "sha256": "85dd8b1366ccd83386ce2e09f09c09a98d5a4616794c9b409bfb041a951cad19"
+    },
+    {
+      "kind": "review",
+      "version": 2,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\review.v2.md",
+      "status": "superseded",
+      "sha256": "3ab0112b671769f5d4893340878b24765deabd729e51036cf768603b98615f66"
+    },
+    {
+      "kind": "review",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\review.v1.md",
+      "status": "superseded",
+      "sha256": "f8a280b1b3b5341b1e7e8088d9f353adbb1e5160187ca89d7bd1f483b6356c1b"
+    },
+    {
+      "kind": "task",
+      "version": 1,
+      "path": "logs\\e2e-s11\\runs\\f05bf0dba0e4\\artifacts\\task.md",
+      "status": "approved",
+      "sha256": "24c54df40582f2a14902b71c938aa16c2d938344384e8dbeb5458a11078f2a9b"
+    }
+  ],
+  "reproducible": {
+    "command": "cd backend && D:\\Project\\SoftwareProj\\TeamWk\\am-workflow\\.venv\\Scripts\\python.exe scripts/e2e_demo.py --auto --demo-reject --timeout 900",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "530b53571c43268656e2e396cc121936f0932ba56924eaa2effd908435e19bc5",
+      "bytes": 661
+    },
+    {
+      "path": "e2e-reject-f05bf0dba0e4-714ac5.patch",
+      "role": "patch",
+      "sha256": "714ac5d1a136aa17ce7464522c332e5ff5d6541bd4360d1ff178d58cf7b7470c",
+      "bytes": 132431
+    }
+  ],
+  "root_sha256": "23b349797357fa3c2023f56f51b35e9d6eba6e1988770f57650a80939eaef588",
+  "run": {
+    "run_id": "f05bf0dba0e4",
+    "status": "finished",
+    "error": null
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "metric": "e2e_demo_wall_ms",
+  "unit": "ms",
+  "direction": "lower_is_better",
+  "tolerance_pct": 25,
+  "measure": "wall_time",
+  "cwd": "backend",
+  "command": [
+    "..\\.venv\\Scripts\\python.exe",
+    "scripts/e2e_demo.py",
+    "--base",
+    "http://127.0.0.1:8098/api",
+    "--auto",
+    "--demo-reject",
+    "--idea",
+    "做一个待办清单"
+  ],
+  "timeout_s": 900,
+  "notes": "测量前用独立数据目录起后端：AM_DATA_DIR=data/bench_20261209、AM_RUNS_DIR=runs/bench_20261209、AM_RUN_BUDGET_TOKENS=5000000；Mock 供应商在 8100。不要用 data/am.db 里已存在的团队模型绑定，否则会选中真实供应商。",
+  "baseline": {
+    "p50": 26214.7,
+    "p95": 26915.3,
+    "commit": "b0125a2",
+    "measured_at": "2026-12-09"
+  },
+  "history": [
+    {
+      "commit": "b0125a2",
+      "p50": 26214.7,
+      "p95": 26915.3,
+      "measured_at": "2026-12-09",
+      "dirty": true,
+      "samples": [
+        26915.3,
+        25853.0,
+        26214.7
+      ]
+    }
+  ]
+}

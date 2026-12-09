@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s14-rollback-retry",
+  "created_at": "2026-12-09T11:53:04+08:00",
+  "receipt_sha256": "9b3e9d8f5ec1f0cd2a9f0b28e7d78071e75d58ea87dd9d5866754f96fded307a",
+  "root_sha256": "79504158fe4fe580262475621a4e409bc31704d9d3af4bad86a4fbe71f346964",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "855842576951decfa4b7179d7697fdee5492f78295eb64c9871f7e4b0365ab70",
+      "bytes": 597
+    },
+    {
+      "path": "s14-rollback-retry-f882de.patch",
+      "role": "patch",
+      "sha256": "f882de6ed6444aa0526419346aafb544d44a84c38a71838811f073b8a4a60c12",
+      "bytes": 687253
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "9b3e9d8f5ec1f0cd2a9f0b28e7d78071e75d58ea87dd9d5866754f96fded307a",
+      "bytes": 1550
+    }
+  ]
+}

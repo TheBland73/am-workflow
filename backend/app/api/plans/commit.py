@@ -21,6 +21,7 @@ _STATUS_BY_REASON = {
     "plan_not_valid": 400,
     "workflow_missing": 400,
     "snapshot_missing": 400,
+    "MISSING_RUNTIME_PROBE": 400,
 }
 
 

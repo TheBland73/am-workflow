@@ -1,0 +1,418 @@
+{
+  "schema_version": 1,
+  "generated_by": "tools/events_snapshot.py",
+  "emit_count": 49,
+  "events": [
+    {
+      "name": "artifact_written",
+      "sites": [
+        "backend/app/api/artifacts.py:58",
+        "backend/app/engine/run_create.py:114",
+        "backend/app/meeting/protocols/discussion/__init__.py:186"
+      ]
+    },
+    {
+      "name": "checkpoint_decided",
+      "sites": [
+        "backend/app/api/gates.py:112",
+        "backend/app/engine/judge.py:465",
+        "backend/app/engine/orchestrator/gates.py:314",
+        "backend/app/engine/orchestrator/gates.py:76",
+        "backend/app/meeting/checkpoints.py:101"
+      ]
+    },
+    {
+      "name": "context_compacted",
+      "sites": [
+        "backend/app/conversation/store.py:77"
+      ]
+    },
+    {
+      "name": "context_prefix_changed",
+      "sites": [
+        "backend/app/meeting/calls.py:365"
+      ]
+    },
+    {
+      "name": "gate_decided",
+      "sites": [
+        "backend/app/engine/orchestrator/gates.py:311",
+        "backend/app/engine/orchestrator/gates.py:78"
+      ]
+    },
+    {
+      "name": "gate_degraded",
+      "sites": [
+        "backend/app/engine/orchestrator/gates.py:227"
+      ]
+    },
+    {
+      "name": "gate_requested",
+      "sites": [
+        "backend/app/api/runs/control.py:125",
+        "backend/app/engine/orchestrator/failures.py:201",
+        "backend/app/engine/orchestrator/failures.py:233",
+        "backend/app/engine/orchestrator/failures.py:345",
+        "backend/app/engine/orchestrator/failures.py:438",
+        "backend/app/engine/orchestrator/gates.py:109",
+        "backend/app/engine/orchestrator/gates.py:177",
+        "backend/app/engine/orchestrator/gates.py:223",
+        "backend/app/engine/orchestrator/gates.py:49",
+        "backend/app/meeting/checkpoints.py:53"
+      ]
+    },
+    {
+      "name": "meeting_finished",
+      "sites": [
+        "backend/app/meeting/runner.py:162"
+      ]
+    },
+    {
+      "name": "meeting_intervention_injected",
+      "sites": [
+        "backend/app/meeting/calls.py:528"
+      ]
+    },
+    {
+      "name": "meeting_intervention_queued",
+      "sites": [
+        "backend/app/api/meetings.py:294"
+      ]
+    },
+    {
+      "name": "meeting_issue_updated",
+      "sites": [
+        "backend/app/api/meetings.py:244"
+      ]
+    },
+    {
+      "name": "meeting_ledger_updated",
+      "sites": [
+        "backend/app/api/meetings.py:193",
+        "backend/app/api/meetings.py:221",
+        "backend/app/meeting/protocols/discussion/state.py:134"
+      ]
+    },
+    {
+      "name": "meeting_phase",
+      "sites": [
+        "backend/app/meeting/session.py:98"
+      ]
+    },
+    {
+      "name": "meeting_resumed",
+      "sites": [
+        "backend/app/meeting/runner.py:139"
+      ]
+    },
+    {
+      "name": "meeting_started",
+      "sites": [
+        "backend/app/meeting/runner.py:136"
+      ]
+    },
+    {
+      "name": "meeting_suspended",
+      "sites": [
+        "backend/app/engine/orchestrator/scheduling.py:241"
+      ]
+    },
+    {
+      "name": "meeting_thinking",
+      "sites": [
+        "backend/app/meeting/speak_extra.py:44"
+      ]
+    },
+    {
+      "name": "meeting_turn_finished",
+      "sites": [
+        "backend/app/meeting/calls.py:408"
+      ]
+    },
+    {
+      "name": "meeting_turn_started",
+      "sites": [
+        "backend/app/meeting/calls.py:403"
+      ]
+    },
+    {
+      "name": "node_created",
+      "sites": [
+        "backend/app/engine/runners/taskgraph.py:140"
+      ]
+    },
+    {
+      "name": "node_failed",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:134",
+        "backend/app/engine/orchestrator/failures.py:148"
+      ]
+    },
+    {
+      "name": "node_feedback_injected",
+      "sites": [
+        "backend/app/api/nodes.py:202"
+      ]
+    },
+    {
+      "name": "node_finished",
+      "sites": [
+        "backend/app/engine/orchestrator/gates.py:355",
+        "backend/app/engine/orchestrator/scheduling.py:262"
+      ]
+    },
+    {
+      "name": "node_log",
+      "sites": [
+        "backend/app/engine/agent_loop.py:130",
+        "backend/app/engine/agent_loop.py:144",
+        "backend/app/engine/agent_loop.py:156",
+        "backend/app/engine/agent_loop.py:170",
+        "backend/app/engine/agent_loop.py:182",
+        "backend/app/engine/agent_loop.py:236",
+        "backend/app/engine/judge.py:175",
+        "backend/app/engine/judge.py:216",
+        "backend/app/engine/judge.py:468",
+        "backend/app/engine/orchestrator/failures.py:117",
+        "backend/app/engine/orchestrator/failures.py:138",
+        "backend/app/engine/orchestrator/failures.py:160",
+        "backend/app/engine/orchestrator/failures.py:186",
+        "backend/app/engine/orchestrator/failures.py:297",
+        "backend/app/engine/orchestrator/failures.py:308",
+        "backend/app/engine/orchestrator/failures.py:372",
+        "backend/app/engine/orchestrator/failures.py:419",
+        "backend/app/engine/orchestrator/failures.py:487",
+        "backend/app/engine/orchestrator/failures.py:513",
+        "backend/app/engine/orchestrator/failures.py:539",
+        "backend/app/engine/orchestrator/gates.py:179",
+        "backend/app/engine/orchestrator/gates.py:99",
+        "backend/app/engine/orchestrator/scheduling.py:229",
+        "backend/app/engine/orchestrator/scheduling.py:85",
+        "backend/app/engine/roles/handlers/gates/evidence_io.py:38",
+        "backend/app/engine/roles/handlers/generic/delivery.py:105",
+        "backend/app/engine/roles/handlers/reviews/panels.py:185",
+        "backend/app/engine/roles/handlers/reviews/panels.py:278",
+        "backend/app/engine/roles/handlers/reviews/panels.py:94",
+        "backend/app/engine/roles/handlers/state/role_failures.py:24",
+        "backend/app/engine/roles/runtime.py:116",
+        "backend/app/engine/roles/runtime.py:126",
+        "backend/app/engine/roles/runtime.py:157",
+        "backend/app/engine/runners/delivery.py:54",
+        "backend/app/engine/runners/delivery.py:80",
+        "backend/app/engine/runners/docs_agent.py:50",
+        "backend/app/engine/runners/verify.py:32",
+        "backend/app/engine/runners/verify.py:41",
+        "backend/app/meeting/calls.py:218",
+        "backend/app/meeting/calls.py:230",
+        "backend/app/meeting/calls.py:256",
+        "backend/app/meeting/calls.py:321",
+        "backend/app/meeting/calls.py:361",
+        "backend/app/meeting/calls.py:377",
+        "backend/app/meeting/calls.py:413",
+        "backend/app/meeting/protocols/discussion/roster.py:160",
+        "backend/app/meeting/protocols/discussion/roster.py:168",
+        "backend/app/meeting/protocols/discussion/state.py:262",
+        "backend/app/meeting/protocols/review/__init__.py:202",
+        "backend/app/meeting/protocols/review/__init__.py:396",
+        "backend/app/meeting/session.py:91",
+        "backend/app/meeting/speak_extra.py:103",
+        "backend/app/meeting/speak_extra.py:112",
+        "backend/app/meeting/speak_extra.py:62"
+      ]
+    },
+    {
+      "name": "node_rerouted",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:230",
+        "backend/app/engine/orchestrator/failures.py:294",
+        "backend/app/engine/orchestrator/failures.py:303"
+      ]
+    },
+    {
+      "name": "node_reset",
+      "sites": [
+        "backend/app/api/nodes.py:138"
+      ]
+    },
+    {
+      "name": "node_retried",
+      "sites": [
+        "backend/app/api/nodes.py:111"
+      ]
+    },
+    {
+      "name": "node_retry_scheduled",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:168"
+      ]
+    },
+    {
+      "name": "node_skipped",
+      "sites": [
+        "backend/app/api/nodes.py:170"
+      ]
+    },
+    {
+      "name": "node_started",
+      "sites": [
+        "backend/app/engine/orchestrator/scheduling.py:179"
+      ]
+    },
+    {
+      "name": "node_tool_call",
+      "sites": [
+        "backend/app/engine/agent_loop.py:195"
+      ]
+    },
+    {
+      "name": "node_tool_result",
+      "sites": [
+        "backend/app/engine/agent_loop.py:200"
+      ]
+    },
+    {
+      "name": "nodes_reset",
+      "sites": [
+        "backend/app/engine/orchestrator/gates.py:318"
+      ]
+    },
+    {
+      "name": "nodes_restored",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:530"
+      ]
+    },
+    {
+      "name": "phase_entered",
+      "sites": [
+        "backend/app/engine/orchestrator/persistence.py:249"
+      ]
+    },
+    {
+      "name": "review_blocked",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:341",
+        "backend/app/engine/orchestrator/failures.py:366"
+      ]
+    },
+    {
+      "name": "review_rework",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:575"
+      ]
+    },
+    {
+      "name": "review_round_started",
+      "sites": [
+        "backend/app/meeting/protocols/confirm/__init__.py:124",
+        "backend/app/meeting/protocols/review/__init__.py:148"
+      ]
+    },
+    {
+      "name": "review_verdict",
+      "sites": [
+        "backend/app/meeting/protocols/confirm/__init__.py:246",
+        "backend/app/meeting/protocols/review/steps.py:250"
+      ]
+    },
+    {
+      "name": "role_blocked",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:481"
+      ]
+    },
+    {
+      "name": "run_created",
+      "sites": [
+        "backend/app/engine/run_create.py:112"
+      ]
+    },
+    {
+      "name": "run_error",
+      "sites": [
+        "backend/app/engine/orchestrator/failures.py:140",
+        "backend/app/engine/orchestrator/failures.py:188",
+        "backend/app/engine/orchestrator/failures.py:421",
+        "backend/app/engine/orchestrator/persistence.py:271",
+        "backend/app/engine/orchestrator/scheduling.py:113",
+        "backend/app/engine/run_create.py:126"
+      ]
+    },
+    {
+      "name": "run_finished",
+      "sites": [
+        "backend/app/engine/orchestrator/persistence.py:260"
+      ]
+    },
+    {
+      "name": "run_paused",
+      "sites": [
+        "backend/app/api/runs/control.py:48"
+      ]
+    },
+    {
+      "name": "run_recovered",
+      "sites": [
+        "backend/app/engine/orchestrator/recovery.py:58"
+      ]
+    },
+    {
+      "name": "run_resumed",
+      "sites": [
+        "backend/app/api/runs/control.py:64"
+      ]
+    },
+    {
+      "name": "run_stopped",
+      "sites": [
+        "backend/app/engine/orchestrator/base.py:60"
+      ]
+    },
+    {
+      "name": "task_created",
+      "sites": [
+        "backend/app/engine/runners/taskgraph.py:81"
+      ]
+    },
+    {
+      "name": "task_updated",
+      "sites": [
+        "backend/app/api/tasks.py:255",
+        "backend/app/api/tasks.py:292",
+        "backend/app/api/tasks.py:317",
+        "backend/app/engine/runners/taskgraph.py:83"
+      ]
+    }
+  ],
+  "transport_count": 4,
+  "transport_events": [
+    {
+      "name": "node_token",
+      "sites": [
+        "backend/app/engine/agent_loop.py:75"
+      ]
+    },
+    {
+      "name": "plan_failed",
+      "sites": [
+        "backend/app/api/plans/generation.py:83",
+        "backend/app/engine/plan_generation/errors.py:38"
+      ]
+    },
+    {
+      "name": "plan_generated",
+      "sites": [
+        "backend/app/engine/plan_generation/__init__.py:200"
+      ]
+    },
+    {
+      "name": "plan_token",
+      "sites": [
+        "backend/app/engine/plan_generation/llm_calls.py:122",
+        "backend/app/engine/plan_generation/llm_calls.py:249",
+        "backend/app/engine/plan_generation/tasks.py:73",
+        "backend/app/engine/plan_generation/tasks.py:94"
+      ]
+    }
+  ]
+}

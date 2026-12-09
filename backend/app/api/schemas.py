@@ -116,6 +116,18 @@ class GateDecision(BaseModel):
     artifact_body: str | None = None
     artifact_kind: str | None = None
     data: dict | None = None
+    idempotency_key: str | None = None
+    escalated_to: str | None = None
+
+
+class GateActionRequest(GateDecision):
+    """S13 的通用决策入口：action 走 12 个决策动作矩阵。"""
+
+    action: str
+
+
+class GateModePatch(BaseModel):
+    mode: str = Field(pattern="^(auto|model|human)$")
 
 
 class TaskIn(BaseModel):

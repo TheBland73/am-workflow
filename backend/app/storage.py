@@ -12,8 +12,11 @@
 """
 from __future__ import annotations
 
+import fnmatch
+import hashlib
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -143,6 +146,134 @@ def logs_dir(run_id: str) -> Path:
     return sub_dir(run_id, "logs")
 
 
+# ---------------- 工作区 git（S14 · 02 C7） ----------------
+# 工作区 git 化只在 AM_WORKSPACE_ROLLBACK=git 时发生；关掉后这些函数全部退回
+# “没有仓库”的答案，调用方（快照 / 回滚）只走状态路径，不碰磁盘。
+_GIT_TIMEOUT_S = 30
+_TEST_FILE_PATTERNS = ("test_*.py", "*_test.py")
+_GITIGNORE = "__pycache__/\n*.pyc\n.pytest_cache/\nnode_modules/\n"
+
+
+def workspace_git_enabled() -> bool:
+    return str(getattr(settings, "workspace_rollback", "off") or "").strip().lower() == "git"
+
+
+def _git(workspace: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(workspace), *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=_GIT_TIMEOUT_S, check=False,
+    )
+
+
+def _git_commit(workspace: Path, message: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(workspace),
+         "-c", "user.name=am", "-c", "user.email=am@local",
+         "commit", "-q", "--allow-empty", "-m", message],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=_GIT_TIMEOUT_S, check=False,
+    )
+
+
+def _ensure_workspace_repo(workspace: Path) -> bool:
+    """懒初始化工作区仓库；已有 .git 的工作区一字不动。git 不可用时返回 False。"""
+    if (workspace / ".git").exists():
+        return True
+    workspace.mkdir(parents=True, exist_ok=True)
+    initialized = _git(workspace, "init", "-q")
+    if initialized.returncode != 0:
+        return False
+    gitignore = workspace / ".gitignore"
+    if not gitignore.exists():
+        gitignore.write_text(_GITIGNORE, encoding="utf-8")
+    _git(workspace, "add", "-A")
+    return _git_commit(workspace, "epoch0: baseline").returncode == 0
+
+
+def workspace_git_head(run_id: str) -> str | None:
+    """工作区当前 HEAD；没有 git 仓库时返回 None（快照里照实记空）。"""
+    workspace = workspace_dir(run_id)
+    if not (workspace / ".git").exists():
+        return None
+    proc = _git(workspace, "rev-parse", "HEAD")
+    head = proc.stdout.strip()
+    return head if proc.returncode == 0 and head else None
+
+
+def workspace_commit(run_id: str, *, epoch: int, message: str) -> str | None:
+    """一次提交 + 一条 rescue ref（refs/rescue/<run>/<epoch>）；未开启时返回 None。"""
+    if not workspace_git_enabled():
+        return None
+    workspace = workspace_dir(run_id)
+    if not _ensure_workspace_repo(workspace):
+        return None
+    _git(workspace, "add", "-A")
+    if _git_commit(workspace, message).returncode != 0:
+        return None
+    head = workspace_git_head(run_id)
+    if head:
+        _git(workspace, "update-ref", f"refs/rescue/{run_id}/{int(epoch)}", head)
+    return head
+
+
+def workspace_rewind(run_id: str, sha: str, *, epoch: int = 0) -> dict:
+    """回滚工作区到 ``sha``：回滚前先钉 rescue ref，回不来也能取证。
+
+    返回结构化结果（不抛异常）：``ok`` 为假时调用方保留状态回滚并记录原因。
+    """
+    if not workspace_git_enabled():
+        return {"ok": False, "reason": "workspace_rollback_off"}
+    workspace = workspace_dir(run_id)
+    if not (workspace / ".git").exists():
+        return {"ok": False, "reason": "no_git_repo"}
+    if not sha or _git(workspace, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
+        return {"ok": False, "reason": "rescue_sha_missing", "sha": sha}
+    previous = workspace_git_head(run_id)
+    rescue_ref = f"refs/rescue/{run_id}/pre-{int(epoch) or int(time.time())}"
+    if previous:
+        _git(workspace, "update-ref", rescue_ref, previous)
+    reset = _git(workspace, "reset", "--hard", sha)
+    clean = _git(workspace, "clean", "-fdx", "-e", ".gitignore")
+    status = _git(workspace, "status", "--porcelain")
+    ok = reset.returncode == 0 and clean.returncode == 0
+    return {
+        "ok": ok,
+        "head": workspace_git_head(run_id),
+        "previous": previous,
+        "rescue_ref": rescue_ref,
+        "clean": ok and not status.stdout.strip(),
+        "reason": "" if ok else (reset.stderr or clean.stderr or "").strip()[:300],
+    }
+
+
+def test_files_digest(run_id: str) -> str | None:
+    """工作区测试文件的整体指纹（路径 + 逐字节 SHA-256）；没有测试文件返回 None。
+
+    检查点用它记录“回滚前测试长什么样”，与 ``specs/acceptance`` 的规划期哈希互补：
+    那边管规划期登记，这边管运行期工作区。
+    """
+    workspace = workspace_dir(run_id)
+    if not workspace.is_dir():
+        return None
+    entries: list[tuple[str, str]] = []
+    for path in sorted(workspace.rglob("*.py")):
+        rel = path.relative_to(workspace)
+        if ".git" in rel.parts:
+            continue
+        if not any(fnmatch.fnmatch(path.name, pattern) for pattern in _TEST_FILE_PATTERNS):
+            continue
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        entries.append((rel.as_posix(), digest))
+    if not entries:
+        return None
+    payload = "".join(f"{rel}\0{sha}\n" for rel, sha in sorted(entries))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def ensure_run_dirs(run_id: str) -> dict[str, str]:
     return {name: str(sub_dir(run_id, name)) for name in RUN_SUBDIRS}
 
@@ -248,6 +379,11 @@ __all__ = [
     "run_dir",
     "set_root",
     "storage_root",
+    "test_files_digest",
+    "workspace_commit",
     "workspace_dir",
+    "workspace_git_enabled",
+    "workspace_git_head",
+    "workspace_rewind",
     "writable",
 ]

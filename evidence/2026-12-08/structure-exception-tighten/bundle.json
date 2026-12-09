@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-08/structure-exception-tighten",
+  "created_at": "2026-12-08T23:44:08+08:00",
+  "receipt_sha256": "8c0231bfcbf60c19cb00ab2f753175d803641e063628a0ccfe34793ec4f7b41d",
+  "root_sha256": "9012b68271980214a92fadb082a55f6f185d236864ce1a04aa7e35d0c4e3a5e1",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "729d4886369e814d5fc980035408249510f9735cd576c51601d6180fc4dff35e",
+      "bytes": 609
+    },
+    {
+      "path": "structure-exception-tighten-22ddc6.patch",
+      "role": "patch",
+      "sha256": "22ddc60a643f9229b417af299151eca63e6c4647f1f9d1cdd66a271350d53097",
+      "bytes": 1261
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "8c0231bfcbf60c19cb00ab2f753175d803641e063628a0ccfe34793ec4f7b41d",
+      "bytes": 1575
+    }
+  ]
+}

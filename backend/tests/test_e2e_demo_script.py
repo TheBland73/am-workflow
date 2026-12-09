@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "e2e_demo.py"
@@ -155,3 +156,42 @@ def test_argparse_defaults_for_timeout_and_full_history() -> None:
     args = e2e_demo.build_parser().parse_args(["--full-history", "--timeout", "60"])
     assert args.full_history is True
     assert args.timeout == 60
+
+
+def test_replay_argv_drops_record_evidence_flag() -> None:
+    assert e2e_demo.replay_argv(
+        ["python", "scripts/e2e_demo.py", "--auto", "--record-evidence", "..\\evidence"]
+    ) == ["python", "scripts/e2e_demo.py", "--auto"]
+    assert e2e_demo.replay_argv(
+        ["python", "scripts/e2e_demo.py", "--record-evidence=out"]
+    ) == ["python", "scripts/e2e_demo.py"]
+
+
+def test_record_evidence_refuses_unfinished_run(tmp_path: Path) -> None:
+    code = e2e_demo.record_evidence(
+        evidence_root=tmp_path, snapshot={}, run={"id": "run1", "status": "failed"},
+        started_at=0.0, demo_reject=True,
+    )
+    assert code == 2
+
+
+def test_record_evidence_calls_recorder_with_topic(monkeypatch, tmp_path: Path) -> None:
+    captured: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, stdout="[evidence] ok\n", stderr="")
+
+    monkeypatch.setattr(e2e_demo.subprocess, "run", fake_run)
+    code = e2e_demo.record_evidence(
+        evidence_root=tmp_path,
+        snapshot={"run": {"id": "RUN01", "status": "finished"}},
+        run={"id": "RUN01", "status": "finished"},
+        started_at=0.0,
+        demo_reject=True,
+    )
+    assert code == 0
+    cmd = captured["cmd"]
+    assert "--topic" in cmd
+    assert cmd[cmd.index("--topic") + 1] == "e2e-reject-run01"
+    assert cmd[cmd.index("--conclusion") + 1] == "通过"

@@ -6,10 +6,11 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 
-from app.api.schemas import GateDecision
+from app.api.schemas import GateActionRequest, GateDecision
 from app.db.base import session_scope
 from app.db.models import Gate, Node
 from app.engine.events import emit
+from app.engine.gate_ledger import GateConflictError
 from app.engine.gates import GateError, get_gate
 from app.engine.orchestrator import orchestrator
 from app.engine.run_status import set_run_status
@@ -26,8 +27,11 @@ async def _decide(gate_id: int, action: str, payload: GateDecision) -> dict:
             gate_id=gate_id, action=action, feedback=payload.feedback,
             target_node=payload.target_node, decided_by=payload.decided_by or "human",
             artifact_kind=payload.artifact_kind, artifact_body=payload.artifact_body,
-            data=payload.data,
+            data=payload.data, idempotency_key=payload.idempotency_key,
+            escalated_to=payload.escalated_to,
         )
+    except GateConflictError as exc:
+        raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
     except GateError as exc:
         raise HTTPException(400, str(exc)) from exc
     except ValueError as exc:
@@ -66,6 +70,16 @@ async def approve_gate(gate_id: int, payload: GateDecision | None = None) -> dic
 @router.post("/gates/{gate_id}/reject")
 async def reject_gate(gate_id: int, payload: GateDecision) -> dict:
     return await _decide(gate_id, "reject", payload)
+
+
+@router.post("/gates/{gate_id}/decisions")
+async def decide_gate_action(gate_id: int, payload: GateActionRequest) -> dict:
+    """12 个决策动作的统一入口（S13 · 02 C2）。
+
+    响应带 ``replay`` 时表示同一幂等键已落过账；``409`` 的 ``code=stale_target``
+    表示门打开后被审对象已变，需要重新裁决。
+    """
+    return await _decide(gate_id, payload.action, payload)
 
 
 # ---------------- 交给模型判 ----------------

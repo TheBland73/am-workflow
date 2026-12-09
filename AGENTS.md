@@ -9,7 +9,8 @@
 - Run 七态 / Plan 九态封闭；写库只走 `session_scope()`，块内不 `await`。
 - 契约面四处同改：配置项 / 事件 / 节点类型 / 路由各按清单同步，见 `docs/CONSTRAINTS.md`。
 - 改代码同 PR 改测试与文档；门禁红了先修，禁止改断言、删用例、放宽阈值换绿。
-- 不入库：`data/`、`runs/`、`logs/`、`.env`、`secret.key`、token。
+- 顶层目录 9 个已满（`evidence/` 是第 9 个）：新增必须先合并或删除一个，并写 ADR。
+- 不入库：`data/`、`runs/`、`logs/`、`.env`、`secret.key`、token；`evidence/` 入库，但原始 stdout 只存摘要。
 
 完整负面清单见 `docs/CONSTRAINTS.md`。
 

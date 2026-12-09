@@ -84,6 +84,11 @@ def _node_keys(run_id: str) -> dict[str, str]:
     return keys
 
 
+def _max_attempts(node: dict) -> int:
+    """节点重试预算：AM_RETRY_MATRIX=on 时按类型取矩阵值，否则沿用节点自带值。"""
+    return settings.max_attempts_for(node["type"], int(node["max_attempts"]))
+
+
 def _round_ceiling(configured: int) -> int:
     """返工轮数的运维上限（`AM_MAX_REWORK_ROUNDS`）：节点 config 只能往下调。
 
@@ -138,7 +143,8 @@ class FailureMixin:
         # attempt_no 会被历史收据推高，拿它比 max_attempts 会把刚重开的节点立刻又转人工。
         baseline = int((node["config"] or {}).get("retry_baseline") or 0)
         used = _attempts_used(node["id"], baseline)
-        retry = (not fatal) and used < node["max_attempts"]
+        attempts_allowed = _max_attempts(node)
+        retry = (not fatal) and used < attempts_allowed
         await emit(run_id, "node_failed", node["id"], {
             "node_key": node["node_key"], "attempt": attempt_no, "error": message,
             "will_retry": retry,
@@ -154,7 +160,7 @@ class FailureMixin:
             await emit(run_id, "node_log", node["id"], {
                 "level": "warn",
                 "message": (
-                    f"第 {attempt_no}/{node['max_attempts']} 次尝试失败，"
+                    f"第 {attempt_no}/{attempts_allowed} 次尝试失败，"
                     f"{delay:.1f}s 后带反馈重试：{message[:300]}"
                 ),
             })

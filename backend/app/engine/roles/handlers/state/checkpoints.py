@@ -113,6 +113,8 @@ async def checkpoint_handler(rc: RoleContext) -> RoleResult:
             else:  # 索引在、文件没了：当没拍过，重新落一份
                 existing = None
         if snapshot is None:
+            # 先提交工作区再拍快照：git_head 才能与这份快照对应。
+            support.commit_workspace_checkpoint(rc.run_id, label=label, node_key=rc.node_key)
             snapshot = support.snapshot_state(rc.run_id, label=label)
             name, path = _save_checkpoint(rc.run_id, label, snapshot, rc.node_key)
     except Exception as exc:  # 快照失败不能穿透成 NodeFailureError 之外的异常
@@ -185,6 +187,8 @@ async def restore_handler(rc: RoleContext) -> RoleResult:
     # 2) 先记当前状态（这张快照是"裸恢复可回退"的唯一凭据）
     pre_label = f"{PRE_RESTORE_PREFIX}{rc.node_key}@{rc.attempt_no}"
     try:
+        # 后悔药也钉一次工作区提交：恢复失败时至少能回到动手前。
+        support.commit_workspace_checkpoint(rc.run_id, label=pre_label, node_key=rc.node_key)
         pre_snapshot = support.snapshot_state(rc.run_id, label=pre_label)
         pre_name, pre_path = _save_checkpoint(rc.run_id, pre_label, pre_snapshot, rc.node_key)
     except Exception as exc:

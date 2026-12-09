@@ -77,3 +77,34 @@ def test_naming_doc_matches_constant() -> None:
     expected = set(module.EXTRA_BANNED)
     expected |= {name.lower() for name in module.load_thresholds()["forbid_dir_names"]}
     assert documented == expected
+
+
+def write_big_file(root: Path) -> None:
+    body = "\n".join(f"x{index} = {index}" for index in range(601)) + "\n"
+    write(root, "backend/app/big.py", body)
+
+
+def test_exception_reason_must_carry_measurement(tmp_path: Path) -> None:
+    """续期只改日期、不重测：理由里没有「实测 601 行」必须红。"""
+    write_big_file(tmp_path)
+    write(
+        tmp_path,
+        "specs/structure-exceptions.txt",
+        "backend/app/big.py | 700 | 历史欠账，续期未重测 | 2099-01-01\n",
+    )
+    proc = run_guard(tmp_path, "--strict")
+    assert proc.returncode == 1
+    assert "exception-stale-reason" in proc.stdout
+
+
+def test_exception_slack_is_warned(tmp_path: Path) -> None:
+    """上限比实际多出 5 行以上要报余量，但 WARN 不堵门。"""
+    write_big_file(tmp_path)
+    write(
+        tmp_path,
+        "specs/structure-exceptions.txt",
+        "backend/app/big.py | 700 | 实测 601 行，等待拆分 | 2099-01-01\n",
+    )
+    proc = run_guard(tmp_path, "--strict")
+    assert proc.returncode == 0, proc.stdout
+    assert "exception-slack" in proc.stdout

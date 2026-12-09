@@ -16,6 +16,19 @@ RUNS_DIR = Path(os.environ.get("AM_RUNS_DIR", BASE_DIR / "runs"))
 TEMPLATES_DIR = BASE_DIR / "templates"
 AGENT_TEMPLATES_DIR = Path(__file__).resolve().parent / "agents" / "templates"
 
+# 节点类型的重试/超时矩阵（S14 · 02 C8）。仅在 AM_RETRY_MATRIX=on 时生效；
+# 值 = (max_attempts, 单次超时秒数)，0 表示不重试 / 不超时。
+RETRY_MATRIX: dict[str, tuple[int, float]] = {
+    "PASS": (1, 60.0),
+    "AGENT": (3, 900.0),
+    "DEV": (3, 900.0),
+    "MEETING": (2, 600.0),
+    "VERIFY": (2, 300.0),
+    "REVIEW": (2, 300.0),
+    "TASKGRAPH": (1, 120.0),
+    "HUMAN_GATE": (0, 0.0),
+}
+
 
 class Settings:
     def __init__(self) -> None:
@@ -53,6 +66,33 @@ class Settings:
         # 背景材料：总量上限（字），以及拼进会议章程时的预算（估算 token）
         self.materials_max_chars = int(os.environ.get("AM_MATERIALS_MAX_CHARS", "40000"))
         self.materials_context_tokens = int(os.environ.get("AM_MATERIALS_CONTEXT_TOKENS", "6000"))
+        # 验收清单（specs/acceptance）的规划期校验：off 退回现状，on 才拦提交。
+        self.acceptance_map = os.environ.get("AM_ACCEPTANCE_MAP", "off").strip().lower()
+        # S13 灰度：门决策账本与探针判分。默认 shadow —— 账本照写、分数照算，
+        # 但不改变既有判定；off 完全退回 S12 之前的行为。
+        self.gate_ledger = os.environ.get("AM_GATE_LEDGER", "shadow").strip().lower()
+        self.verify_probe = os.environ.get("AM_VERIFY_PROBE", "shadow").strip().lower()
+        # S14 灰度：工作区 git 化与节点类型重试矩阵。默认关，关掉即退回现状。
+        self.workspace_rollback = os.environ.get(
+            "AM_WORKSPACE_ROLLBACK", "off").strip().lower()
+        self.retry_matrix = os.environ.get("AM_RETRY_MATRIX", "off").strip().lower()
+
+    def max_attempts_for(self, node_type: str, configured: int) -> int:
+        """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""
+        if self.retry_matrix != "on":
+            return int(configured)
+        row = RETRY_MATRIX.get(str(node_type or "").upper())
+        return row[0] if row is not None else int(configured)
+
+    def timeout_for(self, node_type: str, configured: float | None) -> float:
+        """节点的单次超时：显式 config 优先，其次矩阵，最后全局默认。"""
+        if configured is not None:
+            return float(configured)
+        if self.retry_matrix == "on":
+            row = RETRY_MATRIX.get(str(node_type or "").upper())
+            if row is not None:
+                return row[1]
+        return float(self.node_timeout_s)
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

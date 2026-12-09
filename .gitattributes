@@ -10,6 +10,9 @@
 *.html text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+# 证据 patch 必须 LF：CRLF 会让 `git apply --check` 在闸 2 永远失败
+*.patch text eol=lf
+*.png binary
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf

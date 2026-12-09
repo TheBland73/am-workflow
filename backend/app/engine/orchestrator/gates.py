@@ -8,6 +8,7 @@ from datetime import datetime
 from app.db.base import session_scope
 from app.db.models import Gate, Node, Run
 from app.engine import harness_adapter, judge
+from app.engine.gate_ledger import GateConflictError
 from app.engine.gates import GateError, gate_payload
 from app.engine.gates import decide_gate as _decide_gate
 
@@ -179,15 +180,99 @@ class GateMixin:
             "level": "error", "message": reason[:300]})
         return "open"
 
+    def _gate_degraded(self, run_id: str) -> bool:
+        with session_scope() as s:
+            run = s.get(Run, run_id)
+            control = dict(((run.config_json if run is not None else None) or {})
+                           .get("control") or {})
+            return bool(control.get("gate_degraded"))
+
+    async def _compensate_dispatch_failure(self, gate_id: int, exc: Exception) -> None:
+        """决策派发失败：自动开补偿门，同一门连续 2 次失败进入降级模式。
+
+        门的语义是“有人在等”，派发挂了不该把人的决定一起挂掉；降级后允许仅落库审批
+        （``decide_gate`` 跳过工件副作用），让人至少能把状态推下去。
+        """
+        feedback = f"decision_dispatch_failed: {type(exc).__name__}"
+        degraded = False
+        failures = 0
+        with session_scope() as s:
+            gate = s.get(Gate, gate_id)
+            if gate is None:
+                return
+            run_id, node_id = gate.run_id, gate.node_id
+            run = s.get(Run, run_id)
+            if run is not None:
+                config = dict(run.config_json or {})
+                control = dict(config.get("control") or {})
+                counters = dict(control.get("gate_dispatch_failures") or {})
+                failures = int(counters.get(str(gate_id)) or 0) + 1
+                counters[str(gate_id)] = failures
+                control["gate_dispatch_failures"] = counters
+                if failures >= 2:
+                    control["gate_degraded"] = True
+                    degraded = True
+                config["control"] = control
+                run.config_json = config
+        from app.engine.gates import request_gate
+
+        try:
+            body = request_gate(run_id, node_id, feedback=feedback)
+        except GateError:
+            body = {"gate_id": gate_id, "run_id": run_id, "node_id": node_id}
+        await emit(run_id, "gate_requested", node_id, {
+            **body, "reason": feedback, "compensation": True,
+        })
+        if degraded:
+            await emit(run_id, "gate_degraded", node_id, {
+                "gate_id": gate_id, "reason": feedback, "failures": failures,
+            })
+
+    def _clear_dispatch_failures(self, gate_id: int) -> None:
+        """成功派发后清掉该门的连续失败计数；降级标记保持粘滞，直到人工处理。"""
+        with session_scope() as s:
+            gate = s.get(Gate, gate_id)
+            if gate is None:
+                return
+            run = s.get(Run, gate.run_id)
+            if run is None:
+                return
+            config = dict(run.config_json or {})
+            control = dict(config.get("control") or {})
+            counters = dict(control.get("gate_dispatch_failures") or {})
+            if counters.pop(str(gate_id), None) is None:
+                return
+            if counters:
+                control["gate_dispatch_failures"] = counters
+            else:
+                control.pop("gate_dispatch_failures", None)
+            config["control"] = control
+            run.config_json = config
+
     async def decide_gate(self, *, gate_id: int, action: str, feedback: str | None = None,
                           target_node: str | None = None, decided_by: str = "human",
                           artifact_kind: str | None = None, artifact_body: str | None = None,
-                          data: dict | None = None) -> dict:
+                          data: dict | None = None, idempotency_key: str | None = None,
+                          escalated_to: str | None = None) -> dict:
+        from app.engine import gate_actions, gate_ledger
+
+        # 重放检查必须在写工件之前：否则刷新/重发会把同一个 edit_and_approve 写两版。
+        # 未知动作交给引擎报 400，不在这里提前算哈希（否则可能先撞 stale）。
+        preflight = (gate_ledger.preflight(gate_id, action, decided_by, idempotency_key)
+                     if action in gate_actions.DECISION_ACTIONS
+                     else {"target_hash": None, "replay": None})
+        if preflight["replay"] is not None:
+            return preflight["replay"]
+        expected_hash = preflight["target_hash"]
+
         route = str((data or {}).get("route") or "").strip()
-        route_spec = self._route_spec(gate_id, route) if action == "approve" and route else None
+        route_spec = (self._route_spec(gate_id, route)
+                      if action in ("approve", "edit_and_approve") and route else None)
         result: dict = {}
         edited: dict | None = None
-        if artifact_kind and artifact_body:
+        degraded = self._gate_degraded(self._run_of_gate(gate_id))
+        artifact_skipped = bool(artifact_kind and artifact_body and degraded)
+        if artifact_kind and artifact_body and not degraded:
             from app.artifacts.store import write_artifact
 
             edited = write_artifact(
@@ -201,8 +286,23 @@ class GateMixin:
             gate_kind = gate_row.kind if gate_row is not None else None
             gate_meeting = gate_row.meeting_id if gate_row is not None else None
             gate_node = gate_row.node_id if gate_row is not None else None
-        result = _decide_gate(gate_id=gate_id, action=action, feedback=feedback,
-                              target_node=target_node, decided_by=decided_by, data=data)
+        try:
+            result = _decide_gate(
+                gate_id=gate_id, action=action, feedback=feedback,
+                target_node=target_node, decided_by=decided_by, data=data,
+                idempotency_key=idempotency_key, expected_hash=expected_hash,
+                escalated_to=escalated_to)
+        except (GateError, GateConflictError):
+            raise
+        except Exception as exc:
+            # 派发失败不等于人的决定失败：开补偿门，节点与 run 留在 waiting_human。
+            await self._compensate_dispatch_failure(gate_id, exc)
+            raise
+        self._clear_dispatch_failures(gate_id)
+        if result.get("replay"):
+            return result
+        if artifact_skipped:
+            result["artifact_skipped"] = True
         if edited:
             result["edited_artifact"] = edited
         if route_spec is not None:

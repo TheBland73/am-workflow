@@ -270,9 +270,11 @@ class SchedulingMixin:
     def _timeout_for(self, node: dict) -> float:
         raw = (node.get("config") or {}).get("timeout_s")
         try:
-            return float(raw) if raw is not None else float(settings.node_timeout_s)
+            configured = float(raw) if raw is not None else None
         except (TypeError, ValueError):
-            return float(settings.node_timeout_s)
+            configured = None
+        # 显式 config 优先；AM_RETRY_MATRIX=on 时按节点类型取矩阵（S14 · 02 C8）。
+        return settings.timeout_for(node.get("type"), configured)
 
     def _retry_delay(self, attempt_no: int) -> float:
         """指数退避 + equal jitter（Temporal/Airflow 的 retry policy 简化版）。"""

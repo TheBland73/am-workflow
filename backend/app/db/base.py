@@ -161,6 +161,8 @@ def _ensure_columns() -> None:
             "definition_hash": "VARCHAR(64)",
             # PR16 D3：模板顶层 params 落到运行级配置，PATCH /runs/{id}/config 改它
             "config_json": "JSON",
+            # S14：运行代次。回滚后 +1，让旧门决策的 target_hash 失效。
+            "epoch": "INTEGER DEFAULT 0",
         },
         # 计划级模型分配：默认模型 + 族默认（judge/exec/plan）分层继承，节点覆盖走 pinned。
         "team_configs": {
@@ -176,6 +178,12 @@ def _ensure_columns() -> None:
             "payload_json": "JSON",
             "decision_json": "JSON",
             "meeting_id": "INTEGER",
+            # S13：决策单锚点。epoch 用来让旧决策失效；target_hash 是被审对象的规范化哈希；
+            # requested_actions 是前端可点的动作白名单。
+            "epoch": "INTEGER DEFAULT 0",
+            "target_hash": "VARCHAR(64)",
+            "decision_id": "INTEGER",
+            "requested_actions": "JSON",
         },
     }
     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。

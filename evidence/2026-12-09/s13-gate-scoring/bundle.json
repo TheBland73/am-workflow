@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s13-gate-scoring",
+  "created_at": "2026-12-09T10:58:56+08:00",
+  "receipt_sha256": "aa642ea7d12f84ca26bbea6df5c6de459a063a1930077f3fe7ad8c0849e59e39",
+  "root_sha256": "f247ce62da5bbd9f6bc33bd6540c1f1622dc7f737a679c68d0d8d1b3cfd313a5",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "b950675771ac961fad7d02804f92bf4b2d4160e765071346d3777738acf5fbf7",
+      "bytes": 593
+    },
+    {
+      "path": "s13-gate-scoring-392921.patch",
+      "role": "patch",
+      "sha256": "392921e4d12a1c8889fad7af28ecafd687fb5525f21786b136da6020f3ae9e46",
+      "bytes": 655819
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "aa642ea7d12f84ca26bbea6df5c6de459a063a1930077f3fe7ad8c0849e59e39",
+      "bytes": 1501
+    }
+  ]
+}

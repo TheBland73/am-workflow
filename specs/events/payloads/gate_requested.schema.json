@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "gate_requested payload（request_gate 的 gate_payload）",
+  "type": "object",
+  "required": ["id", "run_id", "node_id", "node_key", "status", "title", "description"],
+  "properties": {
+    "id": {"type": "integer"},
+    "run_id": {"type": "string"},
+    "node_id": {"type": "integer"},
+    "node_key": {"type": "string"},
+    "meeting_id": {"type": ["integer", "null"]},
+    "status": {"type": "string"},
+    "feedback": {"type": ["string", "null"]},
+    "title": {"type": "string"},
+    "description": {"type": "string"},
+    "artifact": {"type": ["string", "null"]},
+    "kind": {"type": "string"},
+    "payload": {"type": "object"},
+    "reject_target": {"type": "string"},
+    "reason": {"type": "string"},
+    "escalation": {"type": "boolean"}
+  },
+  "additionalProperties": true
+}

@@ -22,11 +22,11 @@
 | 前端片段 / 面板 | `ui/mac/**` 与 `pages/<域>/**` 用 kebab-case | 74 个 kebab-case 是既有事实，不批量改 |
 | hooks | `use-*.ts`，配套 `use-*.spec.ts` | 8/8 合规 |
 | 前端测试 | `*.spec.ts(x)` | 11/11 合规，无 `.test.` |
-| 后端测试 | `test_*.py`；夹具模块 `meeting_fakes.py` 在白名单内 | 92/92 合规 |
-| 脚本 | `tools/*.mjs` 只放长驻 / Node 侧（`am.mjs`、`gateway.mjs`、`supervisor.mjs`）；`tools/*.py` 只放只读守卫与一次性报告 | 3 个 mjs + 17 个 py，无越界 |
+| 后端测试 | `test_*.py`；夹具模块 `meeting_fakes.py` 在白名单内 | 111/111 合规 |
+| 脚本 | `tools/*.mjs` 只放长驻 / Node 侧（`am.mjs`、`gateway.mjs`、`supervisor.mjs`）；`tools/*.py` 只放只读守卫、一次性报告与证据记录器（记录器只写 `evidence/`） | 3 个 mjs + 26 个 py，无越界 |
 | 节点类型 key | 引擎原语全大写（`PASS` / `AGENT` / `MEETING` / `VERIFY` / `REVIEW` / `TASKGRAPH` / `HUMAN_GATE`）；角色生成的是两段式 `family.name`（如 `dev.backend`），不用裸 `dev` 当类型 | 类型注册表与测试断言 |
 | 角色 key / JSON 字段 | 一律 snake_case；前端 `api/types` 按后端字段名镜像，不擅自 camelCase | 前后端契约测试 |
-| 体量 | 单文件 ≤600 行 / ≤200KB；`utils` 类文件 ≤200 行；顶层目录 ≤9 | 判据在 `pyproject.toml` 的 `[tool.amworkflow.structure]`；超了先拆，不申请例外 |
+| 体量 | 单文件 ≤600 行 / ≤200KB；`utils` 类文件 ≤200 行；顶层目录 ≤9 | 判据在 `pyproject.toml` 的 `[tool.amworkflow.structure]`；超了先拆，不申请例外。顶层目录 9 个已满（`evidence/` 是第 9 个），新增必须先合并或删一个并写 ADR |
 
 判定范围是 `backend`、`frontend/src`、`packages`、`tools`、`specs` 下所有 git 跟踪路径
 （`tools/structure_audit.py:29~SCOPE_ROOTS`）；体量检查仍只看 `backend/app`、`frontend/src`、`packages`

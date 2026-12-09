@@ -14,10 +14,14 @@ from app.artifacts.store import parse_front_matter
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Artifact, DecisionPoint, Gate, Meeting, Node
+from app.engine import gate_actions, gate_ledger
 from app.engine.feedback import with_feedback
 from app.engine.node_actions import downstream_nodes
 from app.engine.run_status import set_run_status
 from app.llm.budget import truncate_to_tokens
+
+# 要证据动作的固定回执模板：固定到"命令 + 退出码 + 摘要"，避免反馈退化成一句"再补补"。
+EVIDENCE_REQUEST = "请补充证据：可复现的命令、退出码，以及结果摘要（receipt 六字段）。"
 
 PENDING_TITLE = "待确认问题（需要你决定）"
 _MEETING_LABELS = {"discussion": "讨论会议", "review": "评审会议", "confirm": "需求确认会议"}
@@ -195,6 +199,9 @@ def gate_payload(s, gate: Gate) -> dict:
                      or str(payload.get("reject_target") or config.get("reject_target") or ""))
     if not reject_target and not gate.kind and gate.status == "open":
         reject_target = _previous_done_key(s, gate.run_id, node)
+    requested = list(gate.requested_actions or [])
+    if not requested:
+        requested = gate_actions.requested_actions_for(gate_kind=gate.kind, node_config=config)
     return {
         "id": gate.id,
         "run_id": gate.run_id,
@@ -213,6 +220,10 @@ def gate_payload(s, gate: Gate) -> dict:
         "payload": payload,
         "reject_target": reject_target,
         "decision": dict(gate.decision_json or {}),
+        # S13：决策单锚点与前端动作白名单（旧门读作空值，按当前配置即时算）。
+        "epoch": int(gate.epoch or 0),
+        "target_hash": gate.target_hash,
+        "requested_actions": requested,
     }
 
 
@@ -238,6 +249,8 @@ def request_gate(run_id: str, node_id: int, feedback: str | None = None) -> dict
             s.add(gate)
         elif feedback and feedback != gate.feedback:
             gate.feedback = feedback
+        # 每次开门/复用都登记当前被审对象哈希：门打开之后工件再被改，判定时按 stale 拦下。
+        gate_ledger.bind_gate(s, gate, node)
         node.status = "waiting_human"
         # 暂停位优先：条件 UPDATE，暂停期间开出来的门只挂节点，不把 run 拽回 waiting_human
         set_run_status(s, run_id, "waiting_human")
@@ -286,121 +299,280 @@ def _reset(node: Node) -> None:
     node.status = "pending"
 
 
+def _resolve_target(s, gate: Gate, gate_node: Node, target_node: str | None) -> Node:
+    """驳回 / 回检查点共用的目标推断与校验。"""
+    if not target_node:
+        target_node = reject_target_of(s, gate, gate_node) or None
+    if not target_node:
+        raise GateError(
+            "这次动作需要指定回到哪一段：门载荷与该门节点配置里都没有 reject_target，"
+            "门前也没有已完成的节点，请带上 target_node")
+    nodes = s.query(Node).filter(Node.run_id == gate.run_id).all()
+    target = next((node for node in nodes if node.node_key == target_node), None)
+    if target is None:
+        raise GateError(f"目标节点不存在：{target_node}")
+    if target.id == gate_node.id:
+        raise GateError("目标节点不能是人工门自身")
+    return target
+
+
+def _reset_closure(s, gate_node: Node, target: Node, feedback: str) -> list[str]:
+    """目标 + 下游回到 pending，反馈注入目标；返回被重置的 node_key 列表。"""
+    nodes = s.query(Node).filter(Node.run_id == gate_node.run_id).all()
+    target.status = "pending"
+    target.config_json = with_feedback(target.config_json, feedback, "reject")
+    reset_keys = [target.node_key]
+    for downstream in downstream_of(target.id, nodes):
+        if downstream.id == gate_node.id:
+            continue
+        if downstream.status in ("done", "failed", "waiting_human", "running", "ready"):
+            _reset(downstream)
+            reset_keys.append(downstream.node_key)
+    return reset_keys
+
+
+def _retry_baseline(gate_node: Node) -> int:
+    """人工放行＝重新给一整轮重试预算；延迟 import 破 failures ↔ gates 的循环。"""
+    from app.engine.orchestrator.failures import _attempts_used
+
+    return _attempts_used(gate_node.id)
+
+
+def _apply_meeting_checkpoint(gate: Gate, gate_node: Node, action: str,
+                              feedback: str | None, data: dict | None) -> None:
+    """会议内确认点：决定存在门上，节点回到待调度；驳回不需要目标节点。"""
+    gate.status = "rejected" if action == "reject" else "approved"
+    gate.decision_json = {"action": action, "feedback": feedback or "", "data": data or {}}
+    gate_node.status = "pending"
+    if action == "delegate":
+        gate.decided_by = "user-delegated"
+
+
+def _apply_approve(gate: Gate, gate_node: Node, action: str, feedback: str | None,
+                   data: dict | None, now: datetime) -> str | None:
+    """通过 / 编辑后通过：失败转人工的门重试节点，其余节点置 done 并批准工件。"""
+    gate.status = "approved"
+    gate.decision_json = {"action": action, "feedback": feedback or "", "data": data or {}}
+    config = with_feedback(dict(gate_node.config_json or {}), None)
+    approve_artifact: str | None = None
+    if config.get("escalation"):
+        # 失败转人工：人工确认后重试该节点，而不是把失败节点标记为完成
+        gate_node.status = "pending"
+        for key in ("escalation", "escalation_reason"):
+            config.pop(key, None)
+        config["retry_baseline"] = _retry_baseline(gate_node)
+        config["last_human_retry_at"] = now.isoformat(timespec="seconds")
+    else:
+        gate_node.status = "done"
+        approve_artifact = config.get("artifact")
+    if feedback and feedback.strip():
+        # 失败转人工时人手写的意见就是重试的输入，不能被上面的清空吞掉
+        config = with_feedback(config, feedback, "user")
+    gate_node.config_json = config
+    return approve_artifact
+
+
+def _workspace_rollback_sha(run_id: str, target: Node, data: dict | None) -> str | None:
+    """git 开关下，目标节点检查点记录的工作区提交；off 或无检查点返回 None。"""
+    if str(getattr(settings, "workspace_rollback", "off")).strip().lower() != "git":
+        return None
+    from app.engine.roles import support
+
+    return support.checkpoint_git_head(
+        run_id, target.node_key,
+        checkpoint_id=str((data or {}).get("checkpoint_id") or ""),
+    )
+
+
+def _apply_reject(s, gate: Gate, gate_node: Node, target_node: str | None,
+                  feedback: str, data: dict | None) -> tuple[str | None, list[str], str | None]:
+    target = _resolve_target(s, gate, gate_node, target_node)
+    gate.status = "rejected"
+    gate.decision_json = {"action": "reject", "feedback": feedback,
+                          "data": data or {}, "target_node": target.node_key}
+    # 只有工作区真的能被回退时才 +1（02 §3.6）：否则代次变化会让旧决策无谓失效。
+    rollback_sha = _workspace_rollback_sha(gate.run_id, target, data)
+    if rollback_sha:
+        epoch = gate_ledger.bump_run_epoch(s, gate.run_id)
+        gate.epoch = epoch
+        gate.decision_json["epoch"] = epoch
+    gate_node.status = "pending"
+    return target.node_key, _reset_closure(s, gate_node, target, feedback), rollback_sha
+
+
+def _apply_request_evidence(gate: Gate, gate_node: Node, feedback: str | None,
+                            data: dict | None) -> None:
+    text = (feedback or "").strip() or EVIDENCE_REQUEST
+    gate.status = "rejected"
+    gate.decision_json = {"action": "request_evidence", "feedback": text, "data": data or {}}
+    gate_node.status = "pending"
+    gate_node.config_json = with_feedback(gate_node.config_json, text, "reject")
+
+
+def _apply_rewind(s, gate: Gate, gate_node: Node, target_node: str | None,
+                  feedback: str | None, data: dict | None
+                  ) -> tuple[str | None, list[str], str | None]:
+    target = _resolve_target(s, gate, gate_node, target_node)
+    gate.status = "rejected"
+    # rewind 显式回退：代次一定 +1（即使工作区开关 off，状态闭包也已回退）。
+    gate.epoch = gate_ledger.bump_run_epoch(s, gate.run_id)
+    rollback_sha = _workspace_rollback_sha(gate.run_id, target, data)
+    gate.decision_json = {"action": "rewind_checkpoint", "feedback": feedback or "",
+                          "data": data or {}, "target_node": target.node_key,
+                          "epoch": gate.epoch}
+    gate_node.status = "pending"
+    reset_keys = _reset_closure(s, gate_node, target, feedback or "回到检查点重做")
+    return target.node_key, reset_keys, rollback_sha
+
+
+def _apply_retry_node(gate: Gate, gate_node: Node, feedback: str | None,
+                      data: dict | None, now: datetime) -> None:
+    gate.status = "approved"
+    gate.decision_json = {"action": "retry_node", "feedback": feedback or "", "data": data or {}}
+    gate_node.status = "pending"
+    config = dict(gate_node.config_json or {})
+    for key in ("escalation", "escalation_reason"):
+        config.pop(key, None)
+    config["retry_baseline"] = _retry_baseline(gate_node)
+    config["last_human_retry_at"] = now.isoformat(timespec="seconds")
+    gate_node.config_json = config
+
+
+def _apply_simple_action(gate: Gate, gate_node: Node, action: str, feedback: str | None,
+                         data: dict | None) -> str | None:
+    """waive / accept_risk / delegate：落一个明确的节点状态，不重置下游。"""
+    gate.status = "approved"
+    gate.decision_json = {"action": action, "feedback": feedback or "", "data": data or {}}
+    if action == "waive":
+        gate.decision_json["waived"] = True
+        gate_node.status = "skipped"
+        return None
+    if action == "accept_risk":
+        gate.decision_json["risk"] = "accepted"
+        gate_node.status = "done"
+        return dict(gate_node.config_json or {}).get("artifact")
+    gate_node.status = "pending"
+    gate.decided_by = "user-delegated"
+    return None
+
+
 def decide_gate(*, gate_id: int, action: str, feedback: str | None = None,
                 target_node: str | None = None, decided_by: str = "human",
-                data: dict | None = None) -> dict:
-    """执行门决策。工件确认点驳回时必须提供 feedback 与 target_node；
-    会议内确认点的通过和驳回都只是把决定记在门上，让会议续开。"""
-    if action not in ("approve", "reject"):
-        raise GateError("action 只能是 approve 或 reject")
+                data: dict | None = None, idempotency_key: str | None = None,
+                expected_hash: str | None = None,
+                escalated_to: str | None = None) -> dict:
+    """执行门决策（12 个动作，见 ``engine/gate_actions.py``）。
+
+    幂等：同一 ``(gate_id, idempotency_key)`` 返回既有账本行并标 ``replay``，不再做
+    状态迁移。陈旧：门打开后被审对象变了，``target_hash`` 对不上，抛 ``GateConflictError``。
+    """
+    spec = gate_actions.DECISION_ACTIONS.get(action)
+    if spec is None:
+        raise GateError(f"未知决策动作：{action}")
     with session_scope() as s:
         gate = s.get(Gate, gate_id)
         if gate is None:
             raise GateError("门不存在")
-        if gate.status != "open":
-            raise GateError(f"门已处理（当前状态 {gate.status}）")
         gate_node = s.get(Node, gate.node_id)
         if gate_node is None:
             raise GateError("门节点不存在")
-        if not str(decided_by or "").startswith("model:"):
-            # 人做出任何决定：模型连续驳回的计数清零
-            config = dict(gate_node.config_json or {})
-            if "auto_rejects" in config:
-                config.pop("auto_rejects", None)
-                gate_node.config_json = config
+
+        prepared = gate_ledger.prepare(
+            s, gate, action=action, actor=decided_by,
+            supplied_key=idempotency_key, expected_hash=expected_hash)
+        if prepared["replay"] is not None:
+            return prepared["replay"]
+        if gate.status != "open":
+            raise GateError(f"门已处理（当前状态 {gate.status}）")
+
+        meeting_checkpoint = gate_node.type == "MEETING" and bool(gate.kind)
+        if meeting_checkpoint and action not in ("approve", "reject", "delegate"):
+            raise GateError(f"会议内确认点不支持该动作：{action}")
+
         run_id = gate.run_id
         approve_artifact: str | None = None
-        now = datetime.now(UTC)
-        # 空反馈不覆盖原失败原因：_escalation_repeated 靠它识别「同一原因反复失败」，
-        # 覆盖成空串会让防重复门熔断永远失效（现场表现为「点通过后同款门无限重生」）。
-        if feedback and feedback.strip():
-            gate.feedback = feedback
-        gate.decided_by = decided_by
-        gate.decided_at = now
         reset_keys: list[str] = []
-
-        if gate_node.type == "MEETING" and gate.kind:
-            # 会议内确认点（门上带类型）：决定存在门上，节点回到待调度；驳回不需要目标节点。
-            # 会议节点上的失败转人工门、恢复时补开的门没有类型，仍走下面工件门的规则。
-            gate.status = "approved" if action == "approve" else "rejected"
-            gate.decision_json = {"action": action, "feedback": feedback or "", "data": data or {}}
-            gate_node.status = "pending"
-            # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
-            set_run_status(s, run_id, "running")
-            s.flush()
-            return {"gate_id": gate.id, "run_id": run_id, "status": gate.status, "action": action,
-                    "feedback": feedback, "target_node": None, "reset_nodes": [],
-                    "checkpoint": True}
-
-        if action == "approve":
-            gate.status = "approved"
-            gate.decision_json = {"action": "approve", "feedback": feedback or "",
-                                  "data": data or {}}
-            config = with_feedback(dict(gate_node.config_json or {}), None)
-            if config.get("escalation"):
-                # 失败转人工：人工确认后重试该节点，而不是把失败节点标记为完成
-                gate_node.status = "pending"
-                for key in ("escalation", "escalation_reason"):
-                    config.pop(key, None)
-                # 人工放行＝重新给一整轮重试预算：不记基线的话，历史 attempt 仍占着
-                # max_attempts 名额，重跑一次失败就立刻又转人工——「点通过」等于没点。
-                # 延迟 import：failures 顶层 import 了本模块，模块级会绕回来。
-                from app.engine.orchestrator.failures import _attempts_used
-
-                config["retry_baseline"] = _attempts_used(gate_node.id)
-                # 记录「人刚要求再跑一次」的时刻：_escalation_repeated 以它为止损点，
-                # 本次 approve 自己不算「人已处理过、还是不行」的证据。
-                config["last_human_retry_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-            else:
-                gate_node.status = "done"
-                approve_artifact = config.get("artifact")
+        rollback_sha: str | None = None
+        decided = action not in ("escalate", "noop_ack")
+        now = datetime.now(UTC)
+        if decided:
+            if not str(decided_by or "").startswith("model:"):
+                # 人做出任何决定：模型连续驳回的计数清零
+                config = dict(gate_node.config_json or {})
+                if "auto_rejects" in config:
+                    config.pop("auto_rejects", None)
+                    gate_node.config_json = config
+            # 空反馈不覆盖原失败原因：_escalation_repeated 靠它识别「同一原因反复失败」。
             if feedback and feedback.strip():
-                # 失败转人工时人手写的意见就是重试的输入，不能被上面的清空吞掉
-                config = with_feedback(config, feedback, "user")
-            gate_node.config_json = config
-            # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
-            set_run_status(s, run_id, "running")
-        else:
+                gate.feedback = feedback
+            gate.decided_by = decided_by
+            gate.decided_at = now
+
+        if meeting_checkpoint:
+            _apply_meeting_checkpoint(gate, gate_node, action, feedback, data)
+        elif action in ("approve", "edit_and_approve"):
+            approve_artifact = _apply_approve(gate, gate_node, action, feedback, data, now)
+        elif action == "reject":
             if not feedback or not feedback.strip():
                 raise GateError("驳回必须填写反馈")
-            if not target_node:
-                target_node = reject_target_of(s, gate, gate_node) or None
-            if not target_node:
-                raise GateError(
-                    "这次驳回需要指定回到哪一段：门载荷与该门节点配置里都没有 reject_target，"
-                    "门前也没有已完成的节点，请在驳回时带上 target_node")
-            nodes = s.query(Node).filter(Node.run_id == gate.run_id).all()
-            target = next((n for n in nodes if n.node_key == target_node), None)
-            if target is None:
-                raise GateError(f"目标节点不存在：{target_node}")
-            if target.id == gate_node.id:
-                raise GateError("目标节点不能是人工门自身")
+            target_node, reset_keys, rollback_sha = _apply_reject(
+                s, gate, gate_node, target_node, feedback, data)
+        elif action == "request_evidence":
+            _apply_request_evidence(gate, gate_node, feedback, data)
+        elif action == "rewind_checkpoint":
+            target_node, reset_keys, rollback_sha = _apply_rewind(
+                s, gate, gate_node, target_node, feedback, data)
+        elif action == "retry_node":
+            _apply_retry_node(gate, gate_node, feedback, data, now)
+        elif action in ("waive", "accept_risk", "delegate"):
+            approve_artifact = _apply_simple_action(gate, gate_node, action, feedback, data)
+        elif action == "abort":
             gate.status = "rejected"
-            gate.decision_json = {"action": "reject", "feedback": feedback or "",
-                                  "data": data or {}, "target_node": target_node}
-            gate_node.status = "pending"
-            target.status = "pending"
-            target.config_json = with_feedback(target.config_json, feedback, "reject")
-            reset_keys.append(target.node_key)
-            for downstream in downstream_of(target.id, nodes):
-                if downstream.id == gate_node.id:
-                    continue
-                if downstream.status in ("done", "failed", "waiting_human", "running", "ready"):
-                    _reset(downstream)
-                    reset_keys.append(downstream.node_key)
+            gate.decision_json = {"action": action, "feedback": feedback or "",
+                                  "data": data or {}}
+            set_run_status(s, run_id, "failed", error=feedback or "用户中止")
+
+        if action not in ("escalate", "noop_ack", "abort"):
             # 暂停位优先：门裁决只放行节点，不把 run 从 paused 拽回 running
             set_run_status(s, run_id, "running")
+        if decided and isinstance(data, dict) and "score" in data:
+            # S13：判分结果与决定同一条记录，审计时不必再去翻事件。
+            gate.decision_json = {**dict(gate.decision_json or {}), "score": data["score"]}
 
-        s.flush()
         result = {
             "gate_id": gate.id,
-            "run_id": gate.run_id,
+            "run_id": run_id,
             "status": gate.status,
             "action": action,
             "feedback": feedback,
             "target_node": target_node,
             "reset_nodes": reset_keys,
         }
+        if meeting_checkpoint:
+            result["checkpoint"] = True
+        if action == "waive":
+            result["waived"] = True
+        elif action == "accept_risk":
+            result["risk"] = "accepted"
+        elif action == "escalate":
+            result["escalated_to"] = escalated_to
+        if target_node and action in ("rewind_checkpoint", "reject"):
+            result["epoch"] = int(gate.epoch or 0)
+
+        s.flush()
+        gate_ledger.record(
+            s, gate, action=action, actor=decided_by,
+            target_hash_value=prepared["target_hash"] or "",
+            key=prepared["idempotency_key"] or "",
+            payload={"feedback": feedback or "", "target_node": target_node,
+                     "data": data or {}, "escalated_to": escalated_to},
+            result=result)
+    if rollback_sha:
+        # git 操作放事务外：回滚失败不回滚状态迁移（回不去也要能取证）。
+        from app import storage
+
+        result["workspace"] = storage.workspace_rewind(
+            run_id, rollback_sha, epoch=int(result.get("epoch") or 0))
     if approve_artifact:
         # 人工门通过即视为该工件获批（单连接池：必须在事务外更新）
         from app.artifacts.store import set_status
