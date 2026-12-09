@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-09T11:53:04+08:00",
+  "updated_at": "2026-12-09T12:47:36+08:00",
   "records": [
     {
       "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
@@ -37,6 +37,18 @@
       "root_sha256": "79504158fe4fe580262475621a4e409bc31704d9d3af4bad86a4fbe71f346964",
       "bundle_sha256": "253bef9c3b023a754de14fe01021aee9e261b7596c99bdee48e75f958a6883b7",
       "verified_at": "2026-12-09T11:53:04+08:00"
+    },
+    {
+      "dir": "2026-12-09/e2e-off-all-switches",
+      "root_sha256": "7198a4dbe9c7c3db2f80873614ef2a6bef7370606e475980c0462010cc6d9331",
+      "bundle_sha256": "5512cc0705e6aff9470785371917621651c3b504a158a79cc4d868506c2a13c6",
+      "verified_at": "2026-12-09T12:47:25+08:00"
+    },
+    {
+      "dir": "2026-12-09/e2e-on-all-switches",
+      "root_sha256": "aec7353bfaed81f1bb16988cab5cdca96e1f1d5a89e0bc51e711c24e2526e863",
+      "bundle_sha256": "3bfe43e404e47baff8188cc3b1a9f03fdd7dc76aae1d45e71c14b266634ebd0e",
+      "verified_at": "2026-12-09T12:47:36+08:00"
     }
   ]
 }

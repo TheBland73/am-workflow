@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/e2e-off-all-switches",
+  "created_at": "2026-12-09T12:47:25+08:00",
+  "git": {
+    "commit": "f91e99a",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "../.venv/Scripts/python.exe",
+      "scripts/e2e_demo.py",
+      "--base",
+      "http://127.0.0.1:8098/api",
+      "--auto",
+      "--demo-reject",
+      "--idea",
+      "做一个待办清单"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 46556,
+    "stdout_sha256": "56e7ee7e4f90cd3256212047d6477bf8027e969a9b455850e9230e27541911a8"
+  },
+  "gates": [
+    {
+      "node_key": "gate_accept",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_tasks",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_design",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "confirm",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "rejected",
+      "decided_by": "demo",
+      "target_node": "requirement",
+      "feedback_sha256": "30720a261e32a1508bf86e4a0fb066998cccf90a0bc4a6b1273b50e74762e1b0"
+    },
+    {
+      "node_key": "gate_review",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "review",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_proposal",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "roster",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "clarify",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    }
+  ],
+  "usage": {
+    "tokens_in": 65016,
+    "tokens_out": 4408,
+    "budget": 5000000
+  },
+  "ac": [],
+  "artifacts": [
+    {
+      "kind": "changelog",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\changelog.v1.md",
+      "status": "active",
+      "sha256": "0be91d348d28b7aa287c58a0cf7c0518bacd15278969b3a2009de49e2cdde0e3"
+    },
+    {
+      "kind": "design",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\design.v1.md",
+      "status": "active",
+      "sha256": "2b5c04e00cc7c1eb7ecb4907dcf0763229e86c81ad4389b3817ed2afa540f737"
+    },
+    {
+      "kind": "discussion",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\discussion.v1.md",
+      "status": "active",
+      "sha256": "4acb3d70bb4d2777c0d29cad6d62053645ec8e1ba11694cd356cd290406e83e6"
+    },
+    {
+      "kind": "idea",
+      "version": 2,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\idea.v2.md",
+      "status": "active",
+      "sha256": "1b96ce5bdd3e2c7810f3b8d9a454d009337a92efeeea771832d931f032efaf7a"
+    },
+    {
+      "kind": "idea",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\idea.v1.md",
+      "status": "superseded",
+      "sha256": "ca6353d9d03d7cd22ca64e44fe8aa05e767d049079ffcb11afae38ea90fd6165"
+    },
+    {
+      "kind": "proposal",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\proposal.v1.md",
+      "status": "active",
+      "sha256": "f56f68af6f9dbb7a4f92250362f32afb9644f518e36cbed821470d200406904b"
+    },
+    {
+      "kind": "requirement",
+      "version": 2,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\requirement.v2.md",
+      "status": "active",
+      "sha256": "ba9a5ab655035cd287840377e2d962e2eee9707a3ba1dc0eabfede2ff3d09636"
+    },
+    {
+      "kind": "requirement",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\requirement.v1.md",
+      "status": "superseded",
+      "sha256": "fac049d098ca73a93d57380115a043bf48ec326c4200ffae6aeef4ecfd908632"
+    },
+    {
+      "kind": "review",
+      "version": 3,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\review.v3.md",
+      "status": "active",
+      "sha256": "a494623cd926c6c23d57b1f0a30c93cdd2bfb6a04e98b76d2c2ab6e5300f22f4"
+    },
+    {
+      "kind": "review",
+      "version": 2,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\review.v2.md",
+      "status": "superseded",
+      "sha256": "517a7ca5243c703221fb94d0dd01ead0b79e0e054c7d6b13d8befe4e92357200"
+    },
+    {
+      "kind": "review",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\review.v1.md",
+      "status": "superseded",
+      "sha256": "118e07641983596117acd5a7ea46ab4627ed089ff2f1ee4eceb15c6b3440e111"
+    },
+    {
+      "kind": "task",
+      "version": 1,
+      "path": "runs\\bench_20261209\\2485800cf8c4\\artifacts\\task.md",
+      "status": "approved",
+      "sha256": "24c54df40582f2a14902b71c938aa16c2d938344384e8dbeb5458a11078f2a9b"
+    }
+  ],
+  "reproducible": {
+    "command": "cd backend && ../.venv/Scripts/python.exe scripts/e2e_demo.py --base http://127.0.0.1:8098/api --auto --demo-reject --idea 做一个待办清单",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "7c5590d6cf46f4b9603b7dd1f92ac6955aa8bc7492b9870d6fcbb5049b4ca96c",
+      "bytes": 663
+    },
+    {
+      "path": "e2e-off-all-switches-6c415f.patch",
+      "role": "patch",
+      "sha256": "6c415f8d43e8cf55bad7e247ecdd070e1f3dc85a65f14aa8e3d882337341f078",
+      "bytes": 1040
+    }
+  ],
+  "root_sha256": "dbfa2ae2c4ab847253916e531a83faabc03104ab3526625eeecf4fe7ccf67837",
+  "run": {
+    "run_id": "2485800cf8c4",
+    "status": "finished",
+    "error": null,
+    "records_index_sha256": "dd721be28071d4b500f1ad17df3974d752d84859cf3e96604a68116958d9fd19",
+    "records_index_files": 11
+  },
+  "notes": "S10–S14 提交后复跑，全部新开关 off（AM_GATE_LEDGER/AM_VERIFY_PROBE/AM_ACCEPTANCE_MAP/AM_WORKSPACE_ROLLBACK/AM_RETRY_MATRIX）；独立数据目录 data/bench_20261209 + runs/bench_20261209，预算 5,000,000；Mock 供应商 8100，后端 8098。"
+}
