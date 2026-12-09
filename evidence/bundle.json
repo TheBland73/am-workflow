@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-09T12:47:36+08:00",
+  "updated_at": "2026-12-09T13:43:18+08:00",
   "records": [
     {
       "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
@@ -49,6 +49,12 @@
       "root_sha256": "aec7353bfaed81f1bb16988cab5cdca96e1f1d5a89e0bc51e711c24e2526e863",
       "bundle_sha256": "3bfe43e404e47baff8188cc3b1a9f03fdd7dc76aae1d45e71c14b266634ebd0e",
       "verified_at": "2026-12-09T12:47:36+08:00"
+    },
+    {
+      "dir": "2026-12-09/s15-execution-surface",
+      "root_sha256": "05c7568a4e6e2d7e36ecf9af08c4d9cb959e7b3c6dadb803fed6110a7fcd2854",
+      "bundle_sha256": "3b14821f96a7ef5afe5dca50ef43a2f9bc6a5fd686e747f799e7265d6d7865b8",
+      "verified_at": "2026-12-09T13:43:18+08:00"
     }
   ]
 }

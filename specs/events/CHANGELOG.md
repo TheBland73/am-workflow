@@ -20,6 +20,17 @@
   代码实有 48 个 emit 事件名，差异来自按跨模块常量解析出的 `run_paused` / `run_resumed`，
   以实测为准。
 
+## 2026-12-09 · S15 执行面
+
+新增两个事件（JSON 清单由 `--write` 重生成，emit 总数 49 → 51）：
+
+- `tool_denied`：工具被边界拒绝，payload `{tool, code, message}`，只在
+  `Toolbox` 绑定了 run 时发出；
+- `proc_tree_killed`：命令超时后回收整棵进程树，payload
+  `{command, reason, timeout_s}`。
+
+两者都是诊断事件，前端暂不消费，因此不补 `payloads/*.schema.json`。
+
 ## 兼容性规则
 
 | 变更 | 版本动作 | 同一个 PR 必须同改 |

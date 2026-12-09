@@ -76,6 +76,11 @@ class Settings:
         self.workspace_rollback = os.environ.get(
             "AM_WORKSPACE_ROLLBACK", "off").strip().lower()
         self.retry_matrix = os.environ.get("AM_RETRY_MATRIX", "off").strip().lower()
+        # S15 灰度（03 R1/R2/R3）：工具面扩容、执行边界、进程树回收。
+        # V2 与守卫默认关（关掉逐字退回 5 工具/旧路径逻辑）；树杀默认开，0 退回单 pid kill。
+        self.toolset_v2 = os.environ.get("AM_TOOLSET_V2", "0") != "0"
+        self.exec_guard = os.environ.get("AM_EXEC_GUARD", "0") != "0"
+        self.proc_kill_tree = os.environ.get("AM_PROC_KILL_TREE", "1") != "0"
 
     def max_attempts_for(self, node_type: str, configured: int) -> int:
         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""

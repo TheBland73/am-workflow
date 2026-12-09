@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "tools/events_snapshot.py",
-  "emit_count": 49,
+  "emit_count": 51,
   "events": [
     {
       "name": "artifact_written",
@@ -289,6 +289,12 @@
       ]
     },
     {
+      "name": "proc_tree_killed",
+      "sites": [
+        "backend/app/toolkit/registry.py:599"
+      ]
+    },
+    {
       "name": "review_blocked",
       "sites": [
         "backend/app/engine/orchestrator/failures.py:341",
@@ -381,6 +387,12 @@
         "backend/app/api/tasks.py:292",
         "backend/app/api/tasks.py:317",
         "backend/app/engine/runners/taskgraph.py:83"
+      ]
+    },
+    {
+      "name": "tool_denied",
+      "sites": [
+        "backend/app/toolkit/registry.py:307"
       ]
     }
   ],

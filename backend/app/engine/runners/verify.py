@@ -24,7 +24,7 @@ async def _run_verify(ctx: NodeContext) -> dict:
     if not command:
         raise NodeFailureError("VERIFY 节点缺少 config.command", fatal=True)
     workspace = workspace_dir(ctx.run_id)
-    toolbox = Toolbox(workspace, allow_shell=True)
+    toolbox = Toolbox(workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id)
     outcome = await toolbox.execute(
         "run_command",
         {"command": command, "timeout_s": int((ctx.config or {}).get("timeout_s") or 180)},

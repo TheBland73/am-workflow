@@ -86,7 +86,7 @@ async def run_command(run_id: str, command: str, *, timeout_s: int = 180,
             raise RoleError(f"命令目录越界：{cwd}", hint="只能在工作区内执行")
         workspace = target
     try:
-        outcome = await Toolbox(workspace, allow_shell=True).execute(
+        outcome = await Toolbox(workspace, allow_shell=True, run_id=run_id).execute(
             "run_command", {"command": command, "timeout_s": int(timeout_s)}
         )
     except (ToolError, OSError) as exc:

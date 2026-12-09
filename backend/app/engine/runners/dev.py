@@ -73,7 +73,7 @@ async def _run_dev(ctx: NodeContext) -> dict:
         feedback=ctx.feedback,
         budget=budget,
     )
-    toolbox = Toolbox(workspace, allow_shell=True)
+    toolbox = Toolbox(workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id)
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox,
