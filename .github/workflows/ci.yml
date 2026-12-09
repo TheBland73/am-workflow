@@ -26,6 +26,8 @@ jobs:
 
   # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
   # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
+  # --all 纳入 specs/README.md 且每篇至少 1 条引用；--anchor 校验符号锚；
+  # --cross naming 锁禁名同源；--index 锁唯一索引；--budget 锁常驻面行数与活文档篇数。
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -34,7 +36,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: 引用校验
-        run: python tools/docs_check.py --strict
+        run: >-
+          python tools/docs_check.py --strict --all --anchor --cross naming
+          --index --budget
 
   contracts:
     runs-on: ubuntu-latest
@@ -134,9 +138,9 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  # 四条便宜守卫：只读、不跑用例（collect-only），几十秒内结束。
-  # 分别锁住「对外路径/方法」「测试数量」「CSS 前缀」「模块级依赖方向」，
-  # 防止契约漂移、删测试换绿与分层回潮。
+  # 收敛门禁：便宜、只读，几十秒内结束。
+  # 前四条锁「对外路径/方法」「测试数量」「CSS 前缀」「模块级依赖方向」；
+  # 后七条是 S10–S14 的过程资产/规格校验（S20 一次性接线，见 docs/guides/02）。
   guards:
     runs-on: ubuntu-latest
     steps:
@@ -144,7 +148,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      # openapi 快照要 import app，test 计数要 collect pytest，故装 backend 依赖。
+      # openapi 快照要 import app，test 计数要 collect pytest，acceptance 要 collect，
+      # 故装 backend 依赖。
       - name: 安装
         run: |
           python -m pip install -U pip
@@ -157,6 +162,20 @@ jobs:
         run: python tools/test_count_guard.py
       - name: CSS 前缀
         run: python tools/css_prefix_guard.py --strict
+      - name: 工程约定
+        run: python tools/convention_check.py --strict
+      - name: 证据三闸（增量）
+        run: python tools/evidence_check.py --changed
+      - name: 验收清单
+        run: python tools/acceptance_check.py --check
+      - name: 事件清单快照
+        run: python tools/events_snapshot.py --check
+      - name: 工作流投影
+        run: python tools/graph_spec_snapshot.py --check
+      - name: 变更包冻结锁
+        run: python tools/change_lock.py --verify docs/changes/CHG-0001-spec-snapshots
+      - name: 基准
+        run: python tools/bench_check.py --check
       - name: 文档漂移（只报告）
         run: python tools/doc_drift.py --limit 20 || true
 

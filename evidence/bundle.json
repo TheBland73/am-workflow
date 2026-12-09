@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-09T18:02:06+08:00",
+  "updated_at": "2026-12-09T18:52:46+08:00",
   "records": [
     {
       "dir": "2026-12-08/doc-drift-report",
@@ -91,6 +91,12 @@
       "root_sha256": "98fa868b916332ababd9b03388ac84f147341cecbad18c5ab00961122c926515",
       "bundle_sha256": "71a5d7f0d7c2b29b7ff2aff3bb09b1ae88d7f70b9ed2fb61be284484707829b3",
       "verified_at": "2026-12-09T18:02:06+08:00"
+    },
+    {
+      "dir": "2026-12-09/s20-ci-wiring",
+      "root_sha256": "9fe7379051628edd7e0329587e93274f8b99c64a178da4cd50f8b4f8f605f585",
+      "bundle_sha256": "c53febd774bdcf82a481c65516bb479641e8587fd33d9fa8284cb65a90f249c9",
+      "verified_at": "2026-12-09T18:52:46+08:00"
     }
   ]
 }

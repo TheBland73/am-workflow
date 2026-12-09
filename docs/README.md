@@ -54,13 +54,14 @@ L5 归档层 `docs/archive/`（D12）尚未建立，落地后补进上表。
 ## 3. 引用是机械校验的
 
 ```
-python tools/docs_check.py --strict --all --anchor --cross naming --index
+python tools/docs_check.py --strict --all --anchor --cross naming --index --budget
 ```
 
 它把 `docs/**/*.md` 里所有 `路径:行号` 抽出来，按前缀表与文件名兜底解析到真实文件，再比对行号是否越界。
 `--anchor` 接受可选的 `路径:行号~符号`：目标行 ±2 行内必须出现该符号（`Class.method` 只看 `method`），
 先只对 `tools/` 与 `backend/app/engine/` 生效。`--all` 纳入 `specs/README.md` 并要求每篇至少 1 条引用；
-`--cross naming` 断言禁名表与 `pyproject.toml:85` 同源；`--index` 断言本文覆盖全部活文档。
+`--cross naming` 断言禁名表与 `pyproject.toml:85` 同源；`--index` 断言本文覆盖全部活文档；
+`--budget` 断言 `AGENTS.md` ≤80、`CONSTRAINTS.md` ≤20、`CONTEXT.md` ≤40 行，活文档 ≤40 篇。
 
 **同名文件必须带父目录**：仓库里 `store.py`、`base.py`、`__init__.py` 都有多份，只写文件名时解析器
 只能挑一个，挑错也不报错，所以这种情况会直接报“裸文件名有歧义”。

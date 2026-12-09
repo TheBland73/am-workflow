@@ -1,0 +1,481 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 48a7fda..5e06f46 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -26,6 +26,8 @@ jobs:
+ 
+   # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
+   # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
++  # --all 纳入 specs/README.md 且每篇至少 1 条引用；--anchor 校验符号锚；
++  # --cross naming 锁禁名同源；--index 锁唯一索引；--budget 锁常驻面行数与活文档篇数。
+   docs:
+     runs-on: ubuntu-latest
+     steps:
+@@ -34,7 +36,9 @@ jobs:
+         with:
+           python-version: "3.11"
+       - name: 引用校验
+-        run: python tools/docs_check.py --strict
++        run: >-
++          python tools/docs_check.py --strict --all --anchor --cross naming
++          --index --budget
+ 
+   contracts:
+     runs-on: ubuntu-latest
+@@ -134,9 +138,9 @@ jobs:
+         working-directory: frontend
+         run: npm run build
+ 
+-  # 四条便宜守卫：只读、不跑用例（collect-only），几十秒内结束。
+-  # 分别锁住「对外路径/方法」「测试数量」「CSS 前缀」「模块级依赖方向」，
+-  # 防止契约漂移、删测试换绿与分层回潮。
++  # 收敛门禁：便宜、只读，几十秒内结束。
++  # 前四条锁「对外路径/方法」「测试数量」「CSS 前缀」「模块级依赖方向」；
++  # 后七条是 S10–S14 的过程资产/规格校验（S20 一次性接线，见 docs/guides/02）。
+   guards:
+     runs-on: ubuntu-latest
+     steps:
+@@ -144,7 +148,8 @@ jobs:
+       - uses: actions/setup-python@v5
+         with:
+           python-version: "3.11"
+-      # openapi 快照要 import app，test 计数要 collect pytest，故装 backend 依赖。
++      # openapi 快照要 import app，test 计数要 collect pytest，acceptance 要 collect，
++      # 故装 backend 依赖。
+       - name: 安装
+         run: |
+           python -m pip install -U pip
+@@ -157,6 +162,20 @@ jobs:
+         run: python tools/test_count_guard.py
+       - name: CSS 前缀
+         run: python tools/css_prefix_guard.py --strict
++      - name: 工程约定
++        run: python tools/convention_check.py --strict
++      - name: 证据三闸（增量）
++        run: python tools/evidence_check.py --changed
++      - name: 验收清单
++        run: python tools/acceptance_check.py --check
++      - name: 事件清单快照
++        run: python tools/events_snapshot.py --check
++      - name: 工作流投影
++        run: python tools/graph_spec_snapshot.py --check
++      - name: 变更包冻结锁
++        run: python tools/change_lock.py --verify docs/changes/CHG-0001-spec-snapshots
++      - name: 基准
++        run: python tools/bench_check.py --check
+       - name: 文档漂移（只报告）
+         run: python tools/doc_drift.py --limit 20 || true
+ 
+diff --git a/AGENTS.md b/AGENTS.md
+index 3f26c49..0cc5531 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,12 +24,18 @@ cd backend
+ ..\.venv\Scripts\python.exe -m pytest -q
+ cd ..
+ .\.venv\Scripts\python.exe tools\structure_audit.py --strict
+-.\.venv\Scripts\python.exe tools\docs_check.py --strict --all --anchor --cross naming --index
++.\.venv\Scripts\python.exe tools\docs_check.py --strict --all --anchor --cross naming --index --budget
+ .\.venv\Scripts\python.exe tools\convention_check.py --strict
+ .\.venv\Scripts\python.exe tools\import_direction_guard.py --strict
+ .\.venv\Scripts\python.exe tools\openapi_snapshot.py --check
+ .\.venv\Scripts\python.exe tools\test_count_guard.py
+ .\.venv\Scripts\python.exe tools\css_prefix_guard.py --strict
++.\.venv\Scripts\python.exe tools\evidence_check.py --all
++.\.venv\Scripts\python.exe tools\acceptance_check.py --check
++.\.venv\Scripts\python.exe tools\events_snapshot.py --check
++.\.venv\Scripts\python.exe tools\graph_spec_snapshot.py --check
++.\.venv\Scripts\python.exe tools\change_lock.py --verify docs\changes\CHG-0001-spec-snapshots
++.\.venv\Scripts\python.exe tools\bench_check.py --check
+ ```
+ 
+ 按改动面选最小集合见 `docs/guides/02-测试与质量门.md` 的「按改动面收敛」。
+diff --git a/backend/tests/test_guard_ci.py b/backend/tests/test_guard_ci.py
+new file mode 100644
+index 0000000..3068be9
+--- /dev/null
++++ b/backend/tests/test_guard_ci.py
+@@ -0,0 +1,34 @@
++"""CI 接线守卫：S20 收进来的校验器必须仍在 workflow 里跑。
++
++口径见 `docs/guides/02-测试与质量门.md` 的七 job 表。只读 workflow 文本，
++不解析 YAML（避免为一条配置断言引入依赖）；缺任何一条即失败。
++"""
++from __future__ import annotations
++
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parents[2]
++WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
++
++REQUIRED_COMMANDS = (
++    "tools/structure_audit.py --strict",
++    "tools/docs_check.py --strict --all --anchor --cross naming",
++    "tools/import_direction_guard.py --strict",
++    "tools/openapi_snapshot.py --check",
++    "tools/test_count_guard.py",
++    "tools/css_prefix_guard.py --strict",
++    "tools/convention_check.py --strict",
++    "tools/evidence_check.py --changed",
++    "tools/acceptance_check.py --check",
++    "tools/events_snapshot.py --check",
++    "tools/graph_spec_snapshot.py --check",
++    "tools/change_lock.py --verify docs/changes/CHG-0001-spec-snapshots",
++    "tools/bench_check.py --check",
++    "tools/branch_name_check.py",
++)
++
++
++def test_ci_wires_every_gate() -> None:
++    text = WORKFLOW.read_text(encoding="utf-8")
++    missing = [command for command in REQUIRED_COMMANDS if command not in text]
++    assert not missing, f"CI 缺少门禁：{missing}"
+diff --git a/backend/tests/test_guard_docs.py b/backend/tests/test_guard_docs.py
+index 4af98d3..10e1a83 100644
+--- a/backend/tests/test_guard_docs.py
++++ b/backend/tests/test_guard_docs.py
+@@ -131,3 +131,36 @@ def test_cross_naming_detects_drift(tmp_path: Path) -> None:
+     proc = run_guard(tmp_path, "--strict", "--cross", "naming")
+     assert proc.returncode == 1
+     assert "黑名单不同源" in proc.stdout
++
++
++HEADER = "状态：现行 ｜ 校准基线：e54055f\n"
++
++
++def write_l1(root: Path, agents_lines: int, constraints_lines: int, context_lines: int) -> None:
++    """造三个常驻文件；后两个会被扫描，必须带合法状态行。"""
++
++    def lines(count: int, first: str) -> str:
++        return first + "\n" * count
++
++    write(root, "AGENTS.md", "\n" * agents_lines)
++    write(root, "docs/CONSTRAINTS.md", lines(constraints_lines, HEADER.strip()))
++    write(root, "docs/CONTEXT.md", lines(context_lines, HEADER.strip()))
++
++
++def test_budget_rejects_oversized_l1_and_live_doc_count(tmp_path: Path) -> None:
++    write_l1(tmp_path, agents_lines=81, constraints_lines=21, context_lines=41)
++    for index in range(38):
++        write(tmp_path, f"docs/refs/doc-{index:02d}.md", HEADER + "# X\n")
++    proc = run_guard(tmp_path, "--strict", "--budget")
++    assert proc.returncode == 1
++    assert "AGENTS.md 81 行，上限 80" in proc.stdout
++    assert "docs/CONSTRAINTS.md 21 行，上限 20" in proc.stdout
++    assert "docs/CONTEXT.md 41 行，上限 40" in proc.stdout
++    assert "活文档 41 篇，上限 40" in proc.stdout
++
++
++def test_budget_passes_at_the_limit(tmp_path: Path) -> None:
++    write_l1(tmp_path, agents_lines=80, constraints_lines=20, context_lines=40)
++    proc = run_guard(tmp_path, "--strict", "--budget")
++    assert proc.returncode == 0, proc.stdout
++    assert "活文档 3 篇" in proc.stdout
+diff --git a/docs/README.md b/docs/README.md
+index e33617c..98171d9 100644
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -54,13 +54,14 @@ L5 归档层 `docs/archive/`（D12）尚未建立，落地后补进上表。
+ ## 3. 引用是机械校验的
+ 
+ ```
+-python tools/docs_check.py --strict --all --anchor --cross naming --index
++python tools/docs_check.py --strict --all --anchor --cross naming --index --budget
+ ```
+ 
+ 它把 `docs/**/*.md` 里所有 `路径:行号` 抽出来，按前缀表与文件名兜底解析到真实文件，再比对行号是否越界。
+ `--anchor` 接受可选的 `路径:行号~符号`：目标行 ±2 行内必须出现该符号（`Class.method` 只看 `method`），
+ 先只对 `tools/` 与 `backend/app/engine/` 生效。`--all` 纳入 `specs/README.md` 并要求每篇至少 1 条引用；
+-`--cross naming` 断言禁名表与 `pyproject.toml:85` 同源；`--index` 断言本文覆盖全部活文档。
++`--cross naming` 断言禁名表与 `pyproject.toml:85` 同源；`--index` 断言本文覆盖全部活文档；
++`--budget` 断言 `AGENTS.md` ≤80、`CONSTRAINTS.md` ≤20、`CONTEXT.md` ≤40 行，活文档 ≤40 篇。
+ 
+ **同名文件必须带父目录**：仓库里 `store.py`、`base.py`、`__init__.py` 都有多份，只写文件名时解析器
+ 只能挑一个，挑错也不报错，所以这种情况会直接报“裸文件名有歧义”。
+diff --git "a/docs/adr/0009-\346\265\213\350\257\225\347\255\226\347\225\245.md" "b/docs/adr/0009-\346\265\213\350\257\225\347\255\226\347\225\245.md"
+index 48a962b..a512dbc 100644
+--- "a/docs/adr/0009-\346\265\213\350\257\225\347\255\226\347\225\245.md"
++++ "b/docs/adr/0009-\346\265\213\350\257\225\347\255\226\347\225\245.md"
+@@ -11,7 +11,7 @@
+ - 前端 vitest（`frontend/vitest.config.ts:1`），覆盖 API 客户端的生命周期与纯函数；
+ - 六条只读守卫：结构、文档、导入方向、OpenAPI、用例计数、CSS 前缀，另有分支名检查钩子。
+   守卫自测在 `backend/tests/test_guard_*.py`（例如 `backend/tests/test_guard_docs.py:1`），
+-  CI 的 guards job 逐个执行（`.github/workflows/ci.yml:25`、`.github/workflows/ci.yml:110`）。
++  CI 的 guards job 逐个执行（`.github/workflows/ci.yml:25`、`.github/workflows/ci.yml:144`）。
+ 
+ 没有覆盖率目标，也没有"全链路 e2e 覆盖所有分支"的计划。需要把"写什么测试、不写什么、红了怎么办"
+ 写成可执行约束，避免为了绿灯放宽阈值。
+diff --git "a/docs/adr/0012-\344\276\235\350\265\226\345\215\207\347\272\247.md" "b/docs/adr/0012-\344\276\235\350\265\226\345\215\207\347\272\247.md"
+index b511564..881296f 100644
+--- "a/docs/adr/0012-\344\276\235\350\265\226\345\215\207\347\272\247.md"
++++ "b/docs/adr/0012-\344\276\235\350\265\226\345\215\207\347\272\247.md"
+@@ -11,7 +11,7 @@
+   `sqlalchemy>=2.0` 等），没有单独的 lock 文件；
+ - 前端提交了 `frontend/package-lock.json:1`，`frontend/package.json:6` 的 scripts 用
+   `npm install`/`npm run`，锁文件能钉住实际安装的版本；
+-- CI 每次按 `backend/requirements.txt` 安装后跑 pytest（`.github/workflows/ci.yml:110`）。
++- CI 每次按 `backend/requirements.txt` 安装后跑 pytest（`.github/workflows/ci.yml:114`）。
+ 
+ 如果升级和功能改动混在一个 PR，红灯时无法判断来源；如果完全不升级，安全补丁与 Python 小版本兼容
+ 又会积累。需要一条可执行的升级纪律，而不是"看情况"。
+diff --git "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md" "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+index cd3d3c6..deb0ff3 100644
+--- "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
++++ "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+@@ -154,8 +154,8 @@ npm run test:watch  # 本地边改边跑
+ | `harness` | 唯一装 `langgraph` 的 job：`packages/py/harness/requirements-langgraph.txt` → `python -m pytest packages/py/harness/tests -q`（backend 运行时不需要它） |
+ | `backend` | 装依赖（`backend/requirements.txt` + `pytest`/`pytest-asyncio`/`ruff`，都没钉版本）→ `ruff check backend/app backend/tests`（应用与测试同一份规则）→ `working-directory: backend` + `python -m pytest -q`。规则集在 `backend/ruff.toml`：`line-length = 120`，已开到 `F`/`E`/`I`/`UP`/`B`/`SIM`/`RUF`/`PL`/`N` 九族（`PL` 按实测定阈值、`N` 命名全清，见 `docs/refactor/02-执行方案.md` §4 W2c），CI 不写 `--select`，与本地同一份 |
+ | `web` | `npm ci` → `npm run typecheck` → `npm test` → `npm run build`（`setup-node` 20，缓存键找 `frontend/package-lock.json`） |
+-| `guards` | 四条只读守卫：`tools/import_direction_guard.py --strict`（分层方向）、`tools/openapi_snapshot.py --check`（112 条 path）、`tools/test_count_guard.py`（不许删测试换绿）、`tools/css_prefix_guard.py --strict`（页面样式前缀白名单） |
+-| `docs` | `python tools/docs_check.py --strict`——文档里每条 `路径:行号` 都必须解得开；`--all` 纳入 `specs/README.md` 并要求每篇至少 1 条引用，`--anchor` 校验 `路径:行号~符号`，`--cross naming` 断言禁名表与 `pyproject.toml` 同源（后三条目前由本地/后续批次接入 CI） |
++| `guards` | 四条只读守卫：`tools/import_direction_guard.py --strict`（分层方向）、`tools/openapi_snapshot.py --check`（112 条 path）、`tools/test_count_guard.py`（不许删测试换绿）、`tools/css_prefix_guard.py --strict`（页面样式前缀白名单）；S20 起另跑 `convention_check.py --strict`、`evidence_check.py --changed`、`acceptance_check.py --check`、`events_snapshot.py --check`、`graph_spec_snapshot.py --check`、`change_lock.py --verify docs/changes/CHG-0001-spec-snapshots`、`bench_check.py --check` |
++| `docs` | `python tools/docs_check.py --strict --all --anchor --cross naming --index --budget`——文档里每条 `路径:行号` 都必须解得开；`--all` 纳入 `specs/README.md` 并要求每篇至少 1 条引用，`--anchor` 校验 `路径:行号~符号`，`--cross naming` 断言禁名表与 `pyproject.toml` 同源，`--index` 断言唯一索引，`--budget` 锁常驻注入面行数（`AGENTS.md` 80 / `CONSTRAINTS.md` 20 / `CONTEXT.md` 40）与活文档 ≤40 篇 |
+ 
+ `pyproject.toml` 里的硬指标：
+ 
+@@ -194,7 +194,8 @@ cd D:\Project\SoftwareProj\TeamWk\am-workflow
+ ```
+ 
+ 六组：g1 事务与写库、g2 状态集封闭、g3 命名同源、g4 测试打桩点（WARN）、g5 文档引用、g6 提交与 PR。
+-本地 `.githooks/pre-commit` 只跑 g6（分支名 + 提交首行前缀），不阻塞其他组；CI 接线归 S20。
++本地 `.githooks/pre-commit` 只跑 g6（分支名 + 提交首行前缀），不阻塞其他组；CI 的
++`guards` job 从 S20 起跑 `--strict` 全组（g6 在 detached HEAD 下只跳过分支名）。
+ 
+ ## 证据管道（S10）
+ 
+@@ -214,7 +215,8 @@ cd D:\Project\SoftwareProj\TeamWk\am-workflow
+ ```
+ 
+ `--self-test` 的 1 不是失败：它证明校验器能捕获篡改；返回 5 才说明校验器失效。
+-CI 接线（`--changed` 进 `guards` job）归 S20，届时本文与 `AGENTS.md` 的门禁清单同改。
++CI 从 S20 起在 `guards` job 跑 `--changed`（只查本次改动命中的记录目录并核对顶层索引）；
++合并前仍用 `--all`（多跑 patch apply 闸 2）。
+ 
+ ## 验收契约（S11）
+ 
+@@ -254,7 +256,8 @@ CI 接线（`--changed` 进 `guards` job）归 S20，届时本文与 `AGENTS.md`
+ - 结构例外的理由必须写「实测 <当前行数> 行」，余量超过 5 行报 `exception-slack`
+   （`tools/structure_audit.py:222~exception-stale-reason`）。
+ 
+-CI 接线（五个校验器进 `guards` job）仍归 S20；本期只在合并前手工跑。
++S20 已把五个校验器（acceptance / events / graph / change_lock / bench）接进 `guards`
++job；本地合并前仍按上面命令逐个跑，门禁清单见 `AGENTS.md`。
+ 
+ ## 门与判分（S13）
+ 
+@@ -383,6 +386,25 @@ node --test tools\instance_lock.test.mjs
+ `AM_WORKTREE_PUSH`、单实例锁、随机端口的真实进程行为由单测与手工 A9/A10 验收，
+ 不要写成 e2e 已覆盖。
+ 
++## CI 收口（S20 · 01 D14 + 04 A14 + 05 N9）
++
++S10–S19 的校验器此前只在合并前手工跑；S20 一次性接进现有 job，**不新增 job**（仍为
++`.github/workflows/ci.yml` 的七个 + PR 专属 `branch-name`）：
++
++- `docs` job：`docs_check.py --strict --all --anchor --cross naming --index --budget`。
++  `--budget` 是 S20 新断言：`AGENTS.md` ≤80、`CONSTRAINTS.md` ≤20、`CONTEXT.md` ≤40 行，
++  活文档（ADR / 变更包 / refactor 方案不计）≤40 篇。
++- `guards` job：原四条守卫后追加 `convention_check --strict`、`evidence_check --changed`、
++  `acceptance_check --check`、`events_snapshot --check`、`graph_spec_snapshot --check`、
++  `change_lock --verify docs/changes/CHG-0001-spec-snapshots`、`bench_check --check`。
++  证据在 CI 用增量（checkout 后工作树干净时只核对顶层索引）；合并前本地用 `--all`。
++- `branch-name` job：只读 `$GITHUB_HEAD_REF`，`push` 到 `main` 不跑（N9 的 CI 部分）。
++- 本地复现整条 guards：`python tools/convention_check.py --strict` 已把 docs 全量转发给
++  `docs_check`，其余六条按「规格快照与变更包（S12）」与「证据管道（S10）」的命令逐个跑。
++
++验收：`Select-String -Path .github\workflows\ci.yml -Pattern 'docs_check\.py --strict --all'`
++1 命中；`git diff` 里 `ci.yml` 的 job 数不变。
++
+ ## 写测试的既有惯例
+ 
+ - 造 app：`from app.main import app` + `with TestClient(app) as client:`（见 `test_api.py`）。没有 app fixture，`TestClient` 就地开，`with` 才会触发 lifespan。
+@@ -464,6 +486,14 @@ npm run typecheck
+ npm test
+ npm run build
+ cd ..
++
++# 过程资产 / 规格快照（S20 起 CI 的 guards job 也跑；本地用全量）
++.\.venv\Scripts\python.exe tools\evidence_check.py --all
++.\.venv\Scripts\python.exe tools\acceptance_check.py --check
++.\.venv\Scripts\python.exe tools\events_snapshot.py --check
++.\.venv\Scripts\python.exe tools\graph_spec_snapshot.py --check
++.\.venv\Scripts\python.exe tools\change_lock.py --verify docs\changes\CHG-0001-spec-snapshots
++.\.venv\Scripts\python.exe tools\bench_check.py --check
+ ```
+ 
+ ### 按改动面收敛
+@@ -477,7 +507,7 @@ cd ..
+ | 产物 / task.md | `test_artifact_*` `test_task_doc_*` `test_doc_*` |
+ | API 契约 | `openapi_snapshot.py --check` + 前端 `typecheck` |
+ | 前端 UI | `typecheck` + `test` + `build` |
+-| 文档 / 结构 | `docs_check.py --strict --all --anchor --cross naming --index`；`structure_audit.py --strict` |
++| 文档 / 结构 | `docs_check.py --strict --all --anchor --cross naming --index --budget`；`structure_audit.py --strict` |
+ | 验收清单 / 证据 | `acceptance_check.py --check`；`evidence_check.py --all`（含 patch apply） |
+ | 工程约定 / 守卫 | `convention_check.py --strict`（g1–g6；g4 只对新增测试报 WARN） |
+ 
+diff --git "a/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md" "b/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md"
+index 8594a67..3d28671 100644
+--- "a/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md"
++++ "b/docs/guides/03-\345\267\245\347\250\213\347\272\246\345\256\232.md"
+@@ -70,10 +70,10 @@ run 状态是封闭七值：显示全集在 analytics 常量，终态子集另
+ 
+ | 约定 | 守卫命令 | 违规实例 |
+ | --- | --- | --- |
+-| 首个 `##` 之前写 `状态：现行 ｜ 校准基线：<sha>` | `python tools/docs_check.py --strict`（状态行校验 `tools/docs_check.py:196~check_header`） | 状态行挪到正文中间或改写措辞，直接判问题（格式见 `docs/README.md:63`） |
+-| 论断给 `路径:行号` | 同上，解析器 `tools/docs_check.py:148~resolve` | 写裸文件名也能过：脚本按文件名兜底，指错不报错（`docs/README.md` 自己举过 `store.py` 这种例子）；**同名文件必须带父目录**，否则 `tools/docs_check.py` 报"裸文件名有歧义" |
++| 首个 `##` 之前写 `状态：现行 ｜ 校准基线：<sha>` | `python tools/docs_check.py --strict`（状态行校验 `tools/docs_check.py:210~check_header`） | 状态行挪到正文中间或改写措辞，直接判问题（格式见 `docs/README.md:63`） |
++| 论断给 `路径:行号` | 同上，解析器 `tools/docs_check.py:162~resolve` | 写裸文件名也能过：脚本按文件名兜底，指错不报错（`docs/README.md` 自己举过 `store.py` 这种例子）；**同名文件必须带父目录**，否则 `tools/docs_check.py` 报"裸文件名有歧义" |
+ | 改代码同 PR 改文档，对照表在 §4 | 认领前查 `docs/README.md:63` | 改 `backend/app/engine/analytics.py:16` 的状态集却不更 `docs/architecture/02-运行模型.md` 的状态机表（终态定义在 `docs/architecture/02-运行模型.md:23`） |
+-| 判据是「问题 0 条」 | `python tools/docs_check.py --strict` → `问题 0 条` | CI 的 docs job 已在跑（`.github/workflows/ci.yml:35`），本地不跑只是把失败留给 PR |
++| 判据是「问题 0 条」 | `python tools/docs_check.py --strict` → `问题 0 条` | CI 的 docs job 已在跑（`.github/workflows/ci.yml:40`），本地不跑只是把失败留给 PR |
+ 
+ ## 6. 提交与 PR
+ 
+@@ -110,7 +110,7 @@ run 状态是封闭七值：显示全集在 analytics 常量，终态子集另
+ 
+ ## 怎么加一条新约定
+ 
+-1. 先能机器守：写进 `tools/docs_check.py` 或 `tools/structure_audit.py`，挂到 `.github/workflows/ci.yml:35` 这类 job 上用退出码拦；只能人审的，不往本文档的「守卫命令」列写。
++1. 先能机器守：写进 `tools/docs_check.py` 或 `tools/structure_audit.py`，挂到 `.github/workflows/ci.yml:40` 这类 job 上用退出码拦；只能人审的，不往本文档的「守卫命令」列写。
+ 2. 再写进本文档：加一行三列表——约定一句话、守卫命令一条（跑得出确定输出）、违规实例一条（`路径:行号` 指向现存代码或反例形态）。
+ 3. 最后才在 PR 里要求：在 `docs/refactor/02-执行方案.md:144` 的正文核验清单里加这条命令，并要求同 PR 修掉存量违规。
+ 
+diff --git a/specs/test-baseline.txt b/specs/test-baseline.txt
+index 738ca59..5239676 100644
+--- a/specs/test-baseline.txt
++++ b/specs/test-baseline.txt
+@@ -1 +1 @@
+-1312
++1315
+diff --git a/tools/convention_check.py b/tools/convention_check.py
+index 40345eb..19f1c42 100644
+--- a/tools/convention_check.py
++++ b/tools/convention_check.py
+@@ -7,7 +7,7 @@
+ * g2 状态集封闭：`RUN_STATUSES` 恰七元，api 层的 run 状态不得越界；
+ * g3 命名同源：`pyproject.toml`、`structure_audit.EXTRA_BANNED`、`naming.md` 三方一致；
+ * g4 测试打桩点：新增测试里 mock `DocStore` / `emit` / `set_run_status` / `session_scope` 报 WARN；
+-* g5 文档引用：转调 `docs_check.py --strict --all --anchor --cross naming --index`；
++* g5 文档引用：转调 `docs_check.py --strict --all --anchor --cross naming --index --budget`；
+ * g6 提交与 PR：分支名走 `branch_name_check.py`，提交首行走前缀正则。
+ 
+ 用法：
+@@ -345,7 +345,7 @@ def g4_test_mocks(root: Path) -> Result:
+ def g5_docs(root: Path) -> Result:
+     command = [
+         sys.executable, "-X", "utf8", str(root / "tools" / "docs_check.py"),
+-        "--strict", "--all", "--anchor", "--cross", "naming", "--index",
++        "--strict", "--all", "--anchor", "--cross", "naming", "--index", "--budget",
+         "--root", str(root),
+     ]
+     proc = subprocess.run(
+diff --git a/tools/docs_check.py b/tools/docs_check.py
+index 73daeaf..c9f1145 100644
+--- a/tools/docs_check.py
++++ b/tools/docs_check.py
+@@ -9,7 +9,9 @@
+ 3. `--anchor` 校验 `路径:行号~符号`：目标行 ±2 行内必须出现该符号，先只对
+    `tools/` 与 `backend/app/engine/` 的引用生效（`~符号` 是可选语法）；
+ 4. `--all` 把 `specs/README.md` 纳入扫描，并要求每篇文档至少 1 条可解析引用；
+-   `--cross naming` 断言 `docs/refs/naming.md` 的目录禁名与 `pyproject.toml` 同源。
++   `--cross naming` 断言 `docs/refs/naming.md` 的目录禁名与 `pyproject.toml` 同源；
++5. `--budget` 断言常驻注入面行数（`AGENTS.md` ≤80、`CONSTRAINTS.md` ≤20、
++   `CONTEXT.md` ≤40）与活文档篇数（≤40，ADR / 变更包 / refactor 方案不计）。
+ 
+ 用法：
+     python tools/docs_check.py                       # 只报告
+@@ -18,6 +20,7 @@
+     python tools/docs_check.py --strict --anchor     # 校验符号锚点
+     python tools/docs_check.py --strict --cross naming
+     python tools/docs_check.py --index               # 索引覆盖断言（末行「未入索引 0 篇」）
++    python tools/docs_check.py --strict --budget     # 常驻面行数与活文档篇数
+ """
+ 
+ from __future__ import annotations
+@@ -42,6 +45,17 @@ _REF = re.compile(
+ # 符号锚点先只覆盖这两片：行号漂移最频繁，且符号边界清楚。
+ ANCHOR_SCOPE = ("tools/", "backend/app/engine/")
+ 
++# `--budget` 的上限：L1 常驻注入面与活文档篇数，口径见
++# `docs/refactor/plans/01-规范文档体系.md` §3.2–§3.3。只设上限，不随工作树降。
++L1_LINE_BUDGETS = (
++    ("AGENTS.md", 80),
++    ("docs/CONSTRAINTS.md", 20),
++    ("docs/CONTEXT.md", 40),
++)
++MAX_LIVE_DOCS = 40
++# 活文档 = docs/**/*.md 去掉按生命周期只追加的层，再算上仓库根 AGENTS.md。
++LIVE_DOC_SKIP = ("docs/adr/", "docs/changes/", "docs/refactor/", "docs/archive/")
++
+ # naming.md 里的目录禁名副本；`--cross naming` 用它和 pyproject 的 forbid_dir_names 对表。
+ _NAMING_DIRS = re.compile(r"```naming-dirs\n(.*?)```", re.DOTALL)
+ 
+@@ -370,6 +384,35 @@ def cross_naming() -> tuple[list[str], str]:
+     return [f"黑名单不同源：{'；'.join(detail)}"], "黑名单不同源"
+ 
+ 
++def live_docs() -> list[Path]:
++    """按规模口径数活文档：ADR / 变更包 / refactor 方案只追加，不计入 40 篇预算。"""
++    docs = [
++        p for p in iter_docs()
++        if not p.relative_to(ROOT).as_posix().startswith(LIVE_DOC_SKIP)
++    ]
++    agents = ROOT / "AGENTS.md"
++    if agents.is_file():
++        docs.append(agents)
++    return sorted(docs)
++
++
++def check_budget() -> tuple[list[str], str]:
++    """常驻注入面只减不增：三个 L1 文件按行数封顶，活文档按篇数封顶。"""
++    problems: list[str] = []
++    for rel, limit in L1_LINE_BUDGETS:
++        path = ROOT / rel
++        if not path.is_file():
++            problems.append(f"{rel} 不存在")
++            continue
++        lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
++        if lines > limit:
++            problems.append(f"{rel} {lines} 行，上限 {limit}")
++    count = len(live_docs())
++    if count > MAX_LIVE_DOCS:
++        problems.append(f"活文档 {count} 篇，上限 {MAX_LIVE_DOCS}")
++    return problems, f"活文档 {count} 篇（上限 {MAX_LIVE_DOCS}）"
++
++
+ def main() -> int:
+     parser = argparse.ArgumentParser(description="校验 docs/ 里的 路径:行号 引用")
+     parser.add_argument("--strict", action="store_true", help="有问题时以退出码 1 结束")
+@@ -389,6 +432,10 @@ def main() -> int:
+         "--index", action="store_true",
+         help="断言 docs/README.md 覆盖全部活文档，且索引 ≤120 行",
+     )
++    parser.add_argument(
++        "--budget", action="store_true",
++        help="断言常驻注入面行数（80/20/40）与活文档篇数（≤40）",
++    )
+     parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
+     args = parser.parse_args()
+     configure_root(args.root)
+@@ -425,6 +472,12 @@ def main() -> int:
+         for item in index_problems:
+             all_problems.append(("docs/README.md", item))
+ 
++    budget_summary = ""
++    if args.budget:
++        budget_problems, budget_summary = check_budget()
++        for item in budget_problems:
++            all_problems.append(("docs/budget", item))
++
+     for name, item in all_problems:
+         print(f"{name}: {item}")
+ 
+@@ -433,6 +486,8 @@ def main() -> int:
+     print(f"\n文档 {len(docs)} 份，可解析引用 {total_refs} 条，问题 {len(all_problems)} 条")
+     if args.index:
+         print(index_summary)
++    if args.budget:
++        print(budget_summary)
+ 
+     if all_problems and args.strict:
+         return 1

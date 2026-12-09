@@ -24,12 +24,18 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest -q
 cd ..
 .\.venv\Scripts\python.exe tools\structure_audit.py --strict
-.\.venv\Scripts\python.exe tools\docs_check.py --strict --all --anchor --cross naming --index
+.\.venv\Scripts\python.exe tools\docs_check.py --strict --all --anchor --cross naming --index --budget
 .\.venv\Scripts\python.exe tools\convention_check.py --strict
 .\.venv\Scripts\python.exe tools\import_direction_guard.py --strict
 .\.venv\Scripts\python.exe tools\openapi_snapshot.py --check
 .\.venv\Scripts\python.exe tools\test_count_guard.py
 .\.venv\Scripts\python.exe tools\css_prefix_guard.py --strict
+.\.venv\Scripts\python.exe tools\evidence_check.py --all
+.\.venv\Scripts\python.exe tools\acceptance_check.py --check
+.\.venv\Scripts\python.exe tools\events_snapshot.py --check
+.\.venv\Scripts\python.exe tools\graph_spec_snapshot.py --check
+.\.venv\Scripts\python.exe tools\change_lock.py --verify docs\changes\CHG-0001-spec-snapshots
+.\.venv\Scripts\python.exe tools\bench_check.py --check
 ```
 
 按改动面选最小集合见 `docs/guides/02-测试与质量门.md` 的「按改动面收敛」。

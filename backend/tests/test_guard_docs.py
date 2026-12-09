@@ -131,3 +131,36 @@ def test_cross_naming_detects_drift(tmp_path: Path) -> None:
     proc = run_guard(tmp_path, "--strict", "--cross", "naming")
     assert proc.returncode == 1
     assert "黑名单不同源" in proc.stdout
+
+
+HEADER = "状态：现行 ｜ 校准基线：e54055f\n"
+
+
+def write_l1(root: Path, agents_lines: int, constraints_lines: int, context_lines: int) -> None:
+    """造三个常驻文件；后两个会被扫描，必须带合法状态行。"""
+
+    def lines(count: int, first: str) -> str:
+        return first + "\n" * count
+
+    write(root, "AGENTS.md", "\n" * agents_lines)
+    write(root, "docs/CONSTRAINTS.md", lines(constraints_lines, HEADER.strip()))
+    write(root, "docs/CONTEXT.md", lines(context_lines, HEADER.strip()))
+
+
+def test_budget_rejects_oversized_l1_and_live_doc_count(tmp_path: Path) -> None:
+    write_l1(tmp_path, agents_lines=81, constraints_lines=21, context_lines=41)
+    for index in range(38):
+        write(tmp_path, f"docs/refs/doc-{index:02d}.md", HEADER + "# X\n")
+    proc = run_guard(tmp_path, "--strict", "--budget")
+    assert proc.returncode == 1
+    assert "AGENTS.md 81 行，上限 80" in proc.stdout
+    assert "docs/CONSTRAINTS.md 21 行，上限 20" in proc.stdout
+    assert "docs/CONTEXT.md 41 行，上限 40" in proc.stdout
+    assert "活文档 41 篇，上限 40" in proc.stdout
+
+
+def test_budget_passes_at_the_limit(tmp_path: Path) -> None:
+    write_l1(tmp_path, agents_lines=80, constraints_lines=20, context_lines=40)
+    proc = run_guard(tmp_path, "--strict", "--budget")
+    assert proc.returncode == 0, proc.stdout
+    assert "活文档 3 篇" in proc.stdout

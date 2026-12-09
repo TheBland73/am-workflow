@@ -9,7 +9,9 @@
 3. `--anchor` 校验 `路径:行号~符号`：目标行 ±2 行内必须出现该符号，先只对
    `tools/` 与 `backend/app/engine/` 的引用生效（`~符号` 是可选语法）；
 4. `--all` 把 `specs/README.md` 纳入扫描，并要求每篇文档至少 1 条可解析引用；
-   `--cross naming` 断言 `docs/refs/naming.md` 的目录禁名与 `pyproject.toml` 同源。
+   `--cross naming` 断言 `docs/refs/naming.md` 的目录禁名与 `pyproject.toml` 同源；
+5. `--budget` 断言常驻注入面行数（`AGENTS.md` ≤80、`CONSTRAINTS.md` ≤20、
+   `CONTEXT.md` ≤40）与活文档篇数（≤40，ADR / 变更包 / refactor 方案不计）。
 
 用法：
     python tools/docs_check.py                       # 只报告
@@ -18,6 +20,7 @@
     python tools/docs_check.py --strict --anchor     # 校验符号锚点
     python tools/docs_check.py --strict --cross naming
     python tools/docs_check.py --index               # 索引覆盖断言（末行「未入索引 0 篇」）
+    python tools/docs_check.py --strict --budget     # 常驻面行数与活文档篇数
 """
 
 from __future__ import annotations
@@ -41,6 +44,17 @@ _REF = re.compile(
 
 # 符号锚点先只覆盖这两片：行号漂移最频繁，且符号边界清楚。
 ANCHOR_SCOPE = ("tools/", "backend/app/engine/")
+
+# `--budget` 的上限：L1 常驻注入面与活文档篇数，口径见
+# `docs/refactor/plans/01-规范文档体系.md` §3.2–§3.3。只设上限，不随工作树降。
+L1_LINE_BUDGETS = (
+    ("AGENTS.md", 80),
+    ("docs/CONSTRAINTS.md", 20),
+    ("docs/CONTEXT.md", 40),
+)
+MAX_LIVE_DOCS = 40
+# 活文档 = docs/**/*.md 去掉按生命周期只追加的层，再算上仓库根 AGENTS.md。
+LIVE_DOC_SKIP = ("docs/adr/", "docs/changes/", "docs/refactor/", "docs/archive/")
 
 # naming.md 里的目录禁名副本；`--cross naming` 用它和 pyproject 的 forbid_dir_names 对表。
 _NAMING_DIRS = re.compile(r"```naming-dirs\n(.*?)```", re.DOTALL)
@@ -370,6 +384,35 @@ def cross_naming() -> tuple[list[str], str]:
     return [f"黑名单不同源：{'；'.join(detail)}"], "黑名单不同源"
 
 
+def live_docs() -> list[Path]:
+    """按规模口径数活文档：ADR / 变更包 / refactor 方案只追加，不计入 40 篇预算。"""
+    docs = [
+        p for p in iter_docs()
+        if not p.relative_to(ROOT).as_posix().startswith(LIVE_DOC_SKIP)
+    ]
+    agents = ROOT / "AGENTS.md"
+    if agents.is_file():
+        docs.append(agents)
+    return sorted(docs)
+
+
+def check_budget() -> tuple[list[str], str]:
+    """常驻注入面只减不增：三个 L1 文件按行数封顶，活文档按篇数封顶。"""
+    problems: list[str] = []
+    for rel, limit in L1_LINE_BUDGETS:
+        path = ROOT / rel
+        if not path.is_file():
+            problems.append(f"{rel} 不存在")
+            continue
+        lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        if lines > limit:
+            problems.append(f"{rel} {lines} 行，上限 {limit}")
+    count = len(live_docs())
+    if count > MAX_LIVE_DOCS:
+        problems.append(f"活文档 {count} 篇，上限 {MAX_LIVE_DOCS}")
+    return problems, f"活文档 {count} 篇（上限 {MAX_LIVE_DOCS}）"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验 docs/ 里的 路径:行号 引用")
     parser.add_argument("--strict", action="store_true", help="有问题时以退出码 1 结束")
@@ -388,6 +431,10 @@ def main() -> int:
     parser.add_argument(
         "--index", action="store_true",
         help="断言 docs/README.md 覆盖全部活文档，且索引 ≤120 行",
+    )
+    parser.add_argument(
+        "--budget", action="store_true",
+        help="断言常驻注入面行数（80/20/40）与活文档篇数（≤40）",
     )
     parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
@@ -425,6 +472,12 @@ def main() -> int:
         for item in index_problems:
             all_problems.append(("docs/README.md", item))
 
+    budget_summary = ""
+    if args.budget:
+        budget_problems, budget_summary = check_budget()
+        for item in budget_problems:
+            all_problems.append(("docs/budget", item))
+
     for name, item in all_problems:
         print(f"{name}: {item}")
 
@@ -433,6 +486,8 @@ def main() -> int:
     print(f"\n文档 {len(docs)} 份，可解析引用 {total_refs} 条，问题 {len(all_problems)} 条")
     if args.index:
         print(index_summary)
+    if args.budget:
+        print(budget_summary)
 
     if all_problems and args.strict:
         return 1

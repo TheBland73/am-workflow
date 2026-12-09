@@ -7,7 +7,7 @@
 * g2 状态集封闭：`RUN_STATUSES` 恰七元，api 层的 run 状态不得越界；
 * g3 命名同源：`pyproject.toml`、`structure_audit.EXTRA_BANNED`、`naming.md` 三方一致；
 * g4 测试打桩点：新增测试里 mock `DocStore` / `emit` / `set_run_status` / `session_scope` 报 WARN；
-* g5 文档引用：转调 `docs_check.py --strict --all --anchor --cross naming --index`；
+* g5 文档引用：转调 `docs_check.py --strict --all --anchor --cross naming --index --budget`；
 * g6 提交与 PR：分支名走 `branch_name_check.py`，提交首行走前缀正则。
 
 用法：
@@ -345,7 +345,7 @@ def g4_test_mocks(root: Path) -> Result:
 def g5_docs(root: Path) -> Result:
     command = [
         sys.executable, "-X", "utf8", str(root / "tools" / "docs_check.py"),
-        "--strict", "--all", "--anchor", "--cross", "naming", "--index",
+        "--strict", "--all", "--anchor", "--cross", "naming", "--index", "--budget",
         "--root", str(root),
     ]
     proc = subprocess.run(
