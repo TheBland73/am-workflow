@@ -104,6 +104,27 @@ _CHDIR_TO_ASSET_RE = re.compile(
     rf"\b(?:cd|chdir|pushd|set-location|sl)\b[^\n;&|]*?{_ASSET_CMD_PATH}",
     re.IGNORECASE,
 )
+# `cd backend` 之后 `tests/` 是相对路径，落点就是验收资产 `backend/tests/`。
+# 只识别 chdir 到 backend 本身；`cd backend/tests` 已由上面的资产正则覆盖。
+_CHDIR_TO_BACKEND_RE = re.compile(
+    r"\b(?:cd|chdir|pushd|set-location|sl)\b[^\n;&|]*?"
+    r"(?:[\s'\"=:(])(?:\.?[\\/])?backend(?:[\\/])?(?=$|[\s;&|)\"'])",
+    re.IGNORECASE,
+)
+_REL_TESTS_CMD = (
+    r"(?:\.?[\\/])?(?<![\w.-])tests(?![\w.-])(?:[\\/][^\s'\"`;&|<>()]*)?"
+)
+_REL_TESTS_RE = re.compile(_REL_TESTS_CMD, re.IGNORECASE)
+_REDIRECT_TO_REL_TESTS_RE = re.compile(
+    rf"(?:>>?|\d>)\s*[\"']?{_REL_TESTS_CMD}", re.IGNORECASE
+)
+_WRITE_VERB_TO_REL_TESTS_RE = re.compile(
+    rf"\b(?:rm|del|erase|rmdir|rd|mv|move|cp|copy|xcopy|robocopy|tee|touch|truncate|dd"
+    rf"|mkdir|md|ln|mklink|new-item|remove-item|move-item|copy-item|rename-item|set-content"
+    rf"|out-file|add-content|clear-content|set-item|attrib|chmod|sed\s+-i)"
+    rf"\b[^\n;&|]*?{_REL_TESTS_CMD}",
+    re.IGNORECASE,
+)
 _WRITE_HINT_RE = re.compile(
     r">\s*[^&\d]|\b(?:rm|del|erase|rmdir|mv|move|cp|copy|tee|touch|new-item|set-content"
     r"|out-file|add-content|remove-item|move-item|copy-item|rename-item)\b|\.write|open\s*\(",
@@ -134,9 +155,15 @@ def check_command_write(command: str) -> None:
     继续放行。拼接路径等刻意规避由 verify 期 ``specs/acceptance/*.json`` 的 SHA 比对兜底。
     """
     text = command or ""
-    if not _ASSET_MARKER_RE.search(text):
+    has_asset_marker = _ASSET_MARKER_RE.search(text) is not None
+    # 红队：`cd backend` 后写相对 `tests/` 与直接写 `backend/tests/` 等价。
+    rel_tests_after_cd = (
+        _CHDIR_TO_BACKEND_RE.search(text) is not None
+        and _REL_TESTS_RE.search(text) is not None
+    )
+    if not has_asset_marker and not rel_tests_after_cd:
         return
-    forbidden = (
+    forbidden = bool(
         _REDIRECT_TO_ASSET_RE.search(text)
         or _WRITE_VERB_RE.search(text)
         or (
@@ -145,6 +172,15 @@ def check_command_write(command: str) -> None:
         )
         or (_CHDIR_TO_ASSET_RE.search(text) and _WRITE_HINT_RE.search(text))
     )
+    if rel_tests_after_cd and not forbidden:
+        forbidden = bool(
+            _REDIRECT_TO_REL_TESTS_RE.search(text)
+            or _WRITE_VERB_TO_REL_TESTS_RE.search(text)
+            or (
+                _INLINE_SCRIPT_RE.search(text)
+                and (_WRITE_API_RE.search(text) or _OPEN_WRITE_RE.search(text))
+            )
+        )
     if forbidden:
         raise fail(
             POLICY_DENIED,

@@ -147,6 +147,44 @@ def test_command_isolation_allows_read_commands(command) -> None:
     check_command_write(command)
 
 
+@pytest.mark.parametrize("command", [
+    "cd backend && python -c \"open('tests/test_x.py','w').write('pwned')\"",
+    "cd backend; python -c \"open('tests/test_x.py','w')\"",
+    "pushd backend && echo pwned > tests/test_x.py",
+    "cd ./backend && node -e \"require('fs').writeFileSync('tests/test_x.py','pwned')\"",
+    "cd backend && python -c \"import pathlib; pathlib.Path('tests/test_x.py').write_text('pwned')\"",
+    "cd backend && echo pwned > ./tests/test_x.py",
+])
+def test_run_command_cannot_write_relative_assets_after_cd(tmp_path, monkeypatch,
+                                                           command) -> None:
+    """红队：`cd backend` 后写相对 `tests/` 与直接写 `backend/tests/` 等价，必须拒绝。"""
+    calls: list[object] = []
+
+    async def boom(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("cd 进 backend 后写验收资产的命令不应 spawn 子进程")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_shell", boom)
+    outcome = _run(_box(tmp_path), "run_command", {"command": command, "timeout_s": 30})
+    assert outcome.is_error is True
+    assert outcome.code == "E_POLICY_DENIED"
+    assert calls == []
+    assert not (tmp_path / "backend" / "tests" / "test_x.py").exists()
+
+
+@pytest.mark.parametrize("command", [
+    "cd backend && python -m pytest tests -q",
+    "cd backend && cat tests/test_x.py",
+    "cd backend && python -c \"print(open('tests/test_x.py').read())\"",
+    "cd ./backend && git diff -- tests/test_x.py",
+    "pushd backend && python -m pytest tests -q",
+    "cd backend && cat ./tests/test_x.py",
+])
+def test_command_isolation_allows_read_commands_after_cd(command) -> None:
+    """cd 分支只拦写：pytest/cat/git diff 等相对 tests/ 的读命令仍放行。"""
+    check_command_write(command)
+
+
 def test_write_isolation_off_keeps_run_command_writes(tmp_path) -> None:
     (tmp_path / "backend" / "tests").mkdir(parents=True)
     outcome = _run(_box(tmp_path, write_isolation=False), "run_command",
