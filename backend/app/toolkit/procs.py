@@ -100,8 +100,10 @@ async def kill_tree(proc, *, grace_ms: int = KILL_GRACE_MS, enabled: bool = True
     else:
         with contextlib.suppress(ProcessLookupError):
             proc.terminate()
-        if not await _wait_exit(proc, grace_ms):
-            _killpg(proc.pid)
+        # 直接子进程可能在宽限期内先退出，但同组的孙进程会变成孤儿；
+        # 所以宽限期结束后必须无条件回收整个进程组，不能以子进程退出为由跳过。
+        await _wait_exit(proc, grace_ms)
+        _killpg(proc.pid)
     await _wait_exit(proc, KILL_GRACE_MS)
     return True
 
@@ -122,11 +124,15 @@ def _killpg(pid: int) -> None:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         return
+    # pid 就是进程组号（spawn 用 start_new_session=True，pgid == 子进程 pid）。
+    # 不能用 os.getpgid(pid)：直接子进程被回收后它会抛 ProcessLookupError，
+    # 而孙进程仍留在该进程组里，需要按组号继续发信号。
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(os.getpgid(pid), signal.SIGKILL)
+        os.killpg(pid, signal.SIGKILL)
     # `killpg` 在进程组已散时可能什么也杀不到；按父子关系再扫一遍直接子进程。
-    subprocess.run(["pkill", "-P", str(pid)],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    with contextlib.suppress(OSError):
+        subprocess.run(["pkill", "-P", str(pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def kill_tree_sync(proc: subprocess.Popen, *, grace_ms: int = KILL_GRACE_MS,
@@ -141,11 +147,10 @@ def kill_tree_sync(proc: subprocess.Popen, *, grace_ms: int = KILL_GRACE_MS,
     if not IS_WINDOWS:
         with contextlib.suppress(OSError):
             proc.terminate()
-        try:
+        # 同步路径同理：proc.wait() 成功只说明直接子进程死了，孙进程可能还活着，
+        # 宽限期结束后必须无条件回收整个进程组。
+        with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=grace_ms / 1000)
-            return True
-        except subprocess.TimeoutExpired:
-            pass
     _killpg(proc.pid)
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         proc.wait(timeout=KILL_GRACE_MS / 1000)
