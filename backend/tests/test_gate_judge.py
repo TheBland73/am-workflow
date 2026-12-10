@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.artifacts.store import parse_front_matter, read_artifact, write_artifact
+from app.config import settings
 from app.db.base import init_db, session_scope
 from app.db.models import (
     AgentTemplate,
@@ -109,6 +110,16 @@ def _cleanup_seeded_models():
                 ProviderConfig.id.in_(_seeded_providers)).all():
             s.delete(provider)                # 级联删掉它下面的模型行
     _seeded_providers.clear()
+
+
+@pytest.fixture(autouse=True)
+def _pin_shadow_verify_probe(monkeypatch):
+    """本文件断言的是模型判定路径；``AM_VERIFY_PROBE=on`` 的程序认证会短路它。
+
+    on 模式的端到端覆盖在 ``tests/test_verify_probe_e2e.py``；这里固定 ``shadow``，
+    避免外部环境变量把本文件的判定语义换掉。
+    """
+    monkeypatch.setattr(settings, "verify_probe", "shadow")
 
 
 def _bind_judge(model_id: int) -> None:

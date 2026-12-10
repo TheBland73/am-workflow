@@ -17,6 +17,9 @@ frontend/node_modules/
 frontend/dist/
 frontend/.tmp/
 frontend/.vite/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 .tmp/
 
 # 编辑器 / 系统
@@ -26,6 +29,9 @@ frontend/.vite/
 .DS_Store
 Thumbs.db
 frontend/.tmp-build/
+
+# 本地工作流（脚本/状态/报告；顶层目录预算已满，不入库）
+.claude/
 
 # 插件状态（video2code / video-agent-kit / 渲染输出）
 .v2c/

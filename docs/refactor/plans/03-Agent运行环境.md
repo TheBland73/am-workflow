@@ -327,6 +327,17 @@ cd ..
 | A10 | `am url` 给出 `127.0.0.1:<49152..65535>` 时，`netstat -ano` 中该端口绑定仍是 `127.0.0.1` | 未变 `0.0.0.0` |
 | A11 | 开 journal 后同一 run 两次调用 frozen 段哈希一致（`builder.frozen_changed` 返回空） | 前缀缓存零 diff |
 
+A8 的回收半段（终态后 `am.cmd prune` 只剩主仓）已由
+`backend/tests/test_worktree.py::test_am_prune_cli_recycles_old_clean_worktree` 自动化：
+真跑 `node tools/am.mjs prune` 经 Python 模块删旧树、留新树；并行建树半段仍看全开 e2e 记录。
+
+A5 的真实进程半段已由
+`backend/tests/test_resume_journal.py::test_real_kill9_then_restart_resumes_from_step_six`
+自动化：独立解释器里的真 `run_agent` 把 journal 写到第 6 步后，父用例 `Popen.kill()`
+（Windows TerminateProcess / POSIX SIGKILL，等价 kill -9）；随后另一个全新进程重新打开库、
+走启动恢复路径，断言 `run_resumed` 的 `resumed_from_step == 6`、`attempt_no == 2`，
+并且 attempt 2 从第 7 步开始续跑、已完成步骤的工具调用零重做。
+
 ## 6. 风险与回退
 
 | 风险 | 触发信号 | 回退动作（默认值） |

@@ -27,7 +27,7 @@ from app.engine.params import decider_for, definition_of, effective_params, run_
 from app.engine.tags import call_tag
 from app.engine.verification import probes, scores
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
-from app.llm.pool import ModelInfo, pool
+from app.llm.pool import PLANE_CONTROL, ModelInfo, pool
 
 # 模型名 → 家族。认不出的家族就是模型名本身（详设 §5.3）。
 _FAMILIES = (
@@ -386,7 +386,7 @@ async def _write_points(run_id: str, node: dict, attempt_id: int, model: ModelIn
     result = await run_agent(
         run_id=run_id, node_id=node["id"], attempt_id=attempt_id, model=model,
         system_prompt=_judge_system(), user_prompt=prompt, toolbox=None,
-        max_steps=1, temperature=0.2, quiet=True)
+        max_steps=1, temperature=0.2, quiet=True, plane=PLANE_CONTROL)
     data = _extract_json(strip_outer_fence(result.content))
     points = []
     if isinstance(data, dict):
@@ -430,7 +430,7 @@ async def _verdict(run_id: str, node: dict, attempt_id: int, model: ModelInfo,
     result = await run_agent(
         run_id=run_id, node_id=node["id"], attempt_id=attempt_id, model=model,
         system_prompt=_judge_system(), user_prompt=prompt, toolbox=None,
-        max_steps=1, temperature=0.2, quiet=True)
+        max_steps=1, temperature=0.2, quiet=True, plane=PLANE_CONTROL)
     data = _extract_json(strip_outer_fence(result.content))
     if not isinstance(data, dict):
         return None
@@ -441,11 +441,12 @@ async def _decide(run_id: str, node_id: int, gate_id: int, model: ModelInfo, con
                   action: str, feedback: str, *, reasons: list[str],
                   concerns: list[str], rubric: str, kind: str,
                   decided_by: str | None = None, count: bool = True,
-                  same_family_judge: bool = False) -> dict:
+                  same_family_judge: bool = False, data: dict | None = None) -> dict:
     """落下判定并留痕。每次判定都推一条 checkpoint_decided（与程序自动通过、会议内确认点同口径）。
 
     same_family_judge：裁决模型与全部参会者同家族。决定照常生效，但在决定、事件与日志里标注，
     提示用户复核（详设 §5.3 的"异构默认"：标注并提示，不静默通过，也不阻断）。
+    data：随决定一起落库的附加证据（程序判定把 ``score`` 放在这里，见 S13 判分）。
     """
     from app.engine.orchestrator import orchestrator  # 延迟导入：避免与编排器循环导入
 
@@ -460,6 +461,7 @@ async def _decide(run_id: str, node_id: int, gate_id: int, model: ModelInfo, con
         target_node=(config.get("reject_target") if action == "reject" else None),
         decided_by=decider,
         data={"reasons": reasons, "concerns": concerns, "rubric": rubric,
+              **dict(data or {}),
               **({key: decision[key] for key in ("heterogeneity", "heterogeneity_hint")}
                  if same_family_judge else {})})
     await emit(run_id, "checkpoint_decided", node_id, {

@@ -134,6 +134,11 @@ jobs:
       - name: 单测
         working-directory: frontend
         run: npm test
+      # 真浏览器 e2e：配置默认 channel=chrome，ubuntu-latest 自带 Google Chrome，
+      # 不用再下载 Chromium。接口由用例在浏览器侧拦截，不需要启动后端。
+      - name: 端到端
+        working-directory: frontend
+        run: npm run test:e2e
       - name: 构建
         working-directory: frontend
         run: npm run build
