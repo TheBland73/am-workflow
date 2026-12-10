@@ -165,6 +165,17 @@ def test_no_run_record_omits_run_and_still_validates(tmp_path: Path) -> None:
     assert check.check_record(tmp_path, record_dir, "2026-01-01/demo-record") == []
 
 
+def test_details_normalize_crlf_and_fall_back_after_conclusion(tmp_path: Path) -> None:
+    record = load_tool("evidence_record")
+    details = tmp_path / "details.md"
+    details.write_bytes(b"| a | b |\r\n")
+    text = "结论：通过\n复跑：x\n\n# t\n"
+    assert record.read_details(details) == "| a | b |"
+    assert record.merge_details(text, record.read_details(details)) == (
+        "结论：通过\n复跑：x\n\n| a | b |\n\n# t\n"
+    )
+
+
 def test_parse_ac_rejects_bad_status() -> None:
     record = load_tool("evidence_record")
     assert record.parse_ac(["AC-01=passed"]) == [
@@ -218,3 +229,52 @@ def test_main_writes_record_from_snapshot_file(tmp_path: Path) -> None:
     assert receipt["result"]["exit_code"] == 0
     assert receipt["git"]["commit"] == commit
     assert receipt["git"]["dirty"] is True
+
+
+def test_details_are_embedded_in_readme_and_covered_by_sha(tmp_path: Path) -> None:
+    record = load_tool("evidence_record")
+    check = load_tool("evidence_check")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.email", "test@example.com")
+    git(tmp_path, "config", "user.name", "test")
+    (tmp_path / "seed.txt").write_bytes(b"seed\n")
+    git(tmp_path, "add", "seed.txt")
+    git(tmp_path, "commit", "-q", "-m", "init")
+
+    (tmp_path / "seed.txt").write_bytes(b"seed\nchanged\n")
+    diff = subprocess.run(
+        ["git", "-C", str(tmp_path), "diff", "--no-color"],
+        capture_output=True, check=True,
+    ).stdout.replace(b"\r\n", b"\n")
+    patch = tmp_path / "changes.patch"
+    patch.write_bytes(diff)
+
+    snapshot_path = tmp_path / "run.json"
+    snapshot_path.write_text(json.dumps(snapshot()), encoding="utf-8")
+    details = tmp_path / "switch-matrix.md"
+    details.write_bytes("| 开关 | 状态 |\n| --- | --- |\n| FEATURE_X | 开启 |\n".encode())
+
+    code = record.main([
+        "--root", str(tmp_path),
+        "--snapshot", str(snapshot_path),
+        "--topic", "demo-details",
+        "--date", "2026-01-01",
+        "--command", "python -c pass",
+        "--conclusion", "通过",
+        "--patch", str(patch),
+        "--details", str(details),
+    ])
+    assert code == 0
+
+    record_dir = tmp_path / "evidence" / "2026-01-01" / "demo-details"
+    readme_bytes = (record_dir / "README.md").read_bytes()
+    readme = readme_bytes.decode("utf-8")
+    assert "| FEATURE_X | 开启 |" in readme
+    assert readme.index("| FEATURE_X | 开启 |") < readme.index("## 谁读它")
+
+    receipt = json.loads((record_dir / "receipt.json").read_text(encoding="utf-8"))
+    readme_entry = next(item for item in receipt["files"] if item["path"] == "README.md")
+    assert readme_entry["sha256"] == record.sha256_bytes(readme_bytes)
+    assert readme_entry["bytes"] == len(readme_bytes)
+
+    assert check.main(["--root", str(tmp_path), "--record", str(record_dir), "--all"]) == 0

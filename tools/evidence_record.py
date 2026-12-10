@@ -20,6 +20,9 @@ r"""证据记录器：从一次真实 run 生成 receipt / patch / bundle。
     # 回执里的退出码与耗时由调用方给（脚本不替人跑命令）
     --exit-code 0 --duration-ms 41230 --network mock --provider mock
 
+    # 逐开关明细：插到 README 的「## 谁读它」前，并随 README 一起算 SHA
+    --details switch-matrix.md
+
     # 非 run 记录：只读报告 / 结构审计，回执不含 run
     .\.venv\Scripts\python.exe tools\evidence_record.py --no-run --topic doc-drift-report ^
         --command "..\.venv\Scripts\python.exe tools/doc_drift.py --json" --conclusion 通过 ^
@@ -81,6 +84,7 @@ class RecordOptions:
     stderr_path: Path | None = None
     notes: str = ""
     no_run: bool = False
+    details_path: Path | None = None
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -256,9 +260,40 @@ def usage_entries(snapshot: dict) -> dict:
     }
 
 
+DETAILS_HEADING_RE = re.compile(r"^##\s+谁读它\s*$", re.MULTILINE)
+
+
+def read_details(path: Path | None) -> str:
+    """读取 `--details` 明细：UTF-8 文本，统一成 LF；None 表示没有明细。"""
+    if path is None:
+        return ""
+    if not path.is_file():
+        raise RecordError(f"--details 文件不存在：{path}")
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RecordError(f"--details 不是 UTF-8 文本：{path}") from exc
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+
+
+def merge_details(readme: str, details: str) -> str:
+    """明细插到 `## 谁读它` 之前；没有该标题就接在结论段之后。"""
+    if not details:
+        return readme
+    block = details + "\n\n"
+    heading = DETAILS_HEADING_RE.search(readme)
+    if heading is not None:
+        return readme[:heading.start()] + block + readme[heading.start():]
+    first_blank = readme.find("\n\n", readme.find("结论"))
+    if first_blank != -1:
+        insert_at = first_blank + 2
+        return readme[:insert_at] + block + readme[insert_at:]
+    return readme.rstrip("\n") + "\n\n" + block
+
+
 def readme_text(
     record: str, run: dict | None, options: RecordOptions, full_command: str,
-    file_names: list[str],
+    file_names: list[str], *, details: str = "",
 ) -> str:
     ac_text = ", ".join(f"{item['id']}({item['status']})" for item in options.ac) or "无"
     rows = [
@@ -290,7 +325,7 @@ def readme_text(
         "| 文件 | 谁读它 |\n"
         "| --- | --- |\n"
     )
-    return head + "\n".join(rows) + "\n"
+    return merge_details(head + "\n".join(rows) + "\n", details)
 
 
 def write_json(path: Path, data: dict) -> bytes:
@@ -388,9 +423,11 @@ def record_from_snapshot(  # noqa: PLR0912, PLR0915 - 一条记录的顺序写�
 
         account = options.ac
         argv, cwd, full_command = normalize_command(options.command, options.cwd)
+        details = read_details(options.details_path)
         readme = readme_text(
             record, run, options, full_command,
             [patch_path.name] + [p.name for p in screenshots],
+            details=details,
         )
         (target / "README.md").write_text(readme, encoding="utf-8", newline="\n")
 
@@ -571,6 +608,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--stdout", type=Path, help="原始 stdout 文件（只存 SHA-256）")
     parser.add_argument("--stderr", type=Path, help="原始 stderr 文件（只存末 40 行）")
+    parser.add_argument(
+        "--details", type=Path,
+        help="逐开关明细 Markdown（UTF-8/LF）；插到 README 的「## 谁读它」前并计入 README SHA",
+    )
     parser.add_argument("--notes", default="")
     parser.add_argument("--runs-dir", type=Path, help="run 产物根（默认 <root>/runs）")
     parser.add_argument("--evidence-dir", type=Path, help="证据根（默认 <root>/evidence）")
@@ -612,6 +653,7 @@ def main(argv: list[str] | None = None) -> int:
             stderr_path=args.stderr,
             notes=args.notes,
             no_run=args.no_run,
+            details_path=args.details,
         )
         summary = record_from_snapshot(root, evidence_dir, runs_dir, snapshot, options)
     except (RecordError, OSError, json.JSONDecodeError) as exc:
