@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-10/rollout-orders-15-18",
+  "created_at": "2026-12-10T19:04:21+08:00",
+  "git": {
+    "commit": "01f397d",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "AM_GATE_LEDGER=on",
+      "AM_VERIFY_PROBE=on",
+      "AM_ACCEPTANCE_MAP=on",
+      "AM_WORKSPACE_ROLLBACK=git",
+      "AM_RETRY_MATRIX=on",
+      "AM_TOOLSET_V2=1",
+      "AM_EXEC_GUARD=1",
+      "AM_PROC_KILL_TREE=1",
+      "AM_JOURNAL_V2=1",
+      "AM_RESUME_FROM_JOURNAL=1",
+      "AM_WRITE_ISOLATION=1",
+      "AM_CLI_ROUTES=1",
+      "AM_MODEL_ALLOWLIST_STRICT=1",
+      "AM_BUDGET_USD=1",
+      "AM_WORKTREE_ISOLATION=1",
+      "AM_WORKTREE_PUSH=1",
+      "AM_SINGLE_INSTANCE=1",
+      "AM_PORT_RANDOM=1",
+      "../.venv/Scripts/python.exe",
+      "-m",
+      "pytest",
+      "-q",
+      "tests/test_port_random_e2e.py",
+      "tests/test_single_instance_e2e.py"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 1340,
+    "stdout_sha256": "9ed86bd7ee824006d2368426928a17b7d860446850de476ffc6e8ced82f77648"
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && AM_GATE_LEDGER=on AM_VERIFY_PROBE=on AM_ACCEPTANCE_MAP=on AM_WORKSPACE_ROLLBACK=git AM_RETRY_MATRIX=on AM_TOOLSET_V2=1 AM_EXEC_GUARD=1 AM_PROC_KILL_TREE=1 AM_JOURNAL_V2=1 AM_RESUME_FROM_JOURNAL=1 AM_WRITE_ISOLATION=1 AM_CLI_ROUTES=1 AM_MODEL_ALLOWLIST_STRICT=1 AM_BUDGET_USD=1 AM_WORKTREE_ISOLATION=1 AM_WORKTREE_PUSH=1 AM_SINGLE_INSTANCE=1 AM_PORT_RANDOM=1 ../.venv/Scripts/python.exe -m pytest -q tests/test_port_random_e2e.py tests/test_single_instance_e2e.py",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "1ca421e310830aeba0758aacb2156d81cc19d2c4274d0826719c423b0f985d39",
+      "bytes": 7822
+    },
+    {
+      "path": "rollout-orders-15-18-a1bc4c.patch",
+      "role": "patch",
+      "sha256": "a1bc4cf4e3fd3a970bbb56674225dd400a344b464f305b080b378a90580c80cf",
+      "bytes": 48586
+    }
+  ],
+  "root_sha256": "1301128c0265db99da23da442235fb6f5f4423972dd3e3c36465348d4b70d5d2",
+  "notes": "order 15-18 按轮落盘；order 18 真实复跑 4 passed/exit 0（logs: runs/rollout-logs/18-AM_PORT_RANDOM.log）；order 15 run 428bebe88ed8 worktree detached 于 01f397d 且 AM_MODEL_ALLOWLIST=...openai:mock-fast 为测试夹具；AM_WORKTREE_PUSH 真实 GitHub 未验证；日期 2026-12-10"
+}

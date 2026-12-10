@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-10T12:03:44+08:00",
+  "updated_at": "2026-12-10T19:04:21+08:00",
   "records": [
     {
       "dir": "2026-12-08/doc-drift-report",
@@ -103,6 +103,24 @@
       "root_sha256": "e0d5a40226b8dfe84384c7a9c03589bd1b991d606fb55e86415ce7d0e025bd2c",
       "bundle_sha256": "143376f7b30ce245c166819e3c63a224c8e512b9f195688867fa067358c6bd32",
       "verified_at": "2026-12-10T12:03:44+08:00"
+    },
+    {
+      "dir": "2026-12-10/rollout-orders-01-02",
+      "root_sha256": "6242fbd93ba1fcd691e265a3971b92aec8107ae2cc6b0f88de4d2de3bde506c4",
+      "bundle_sha256": "74f7718cd302ac661458563e4605e2bd5947d13e80a8bac478fffae49f7003f1",
+      "verified_at": "2026-12-10T19:04:05+08:00"
+    },
+    {
+      "dir": "2026-12-10/rollout-orders-03-14",
+      "root_sha256": "b13ae9c06e13745573bf593527b30efd9dd9ad32f702274b3d2fe48cf1008835",
+      "bundle_sha256": "e17058255bcf8d38829402e9dfe3648ca895b30cc54893b8f56e71383424d9af",
+      "verified_at": "2026-12-10T19:04:12+08:00"
+    },
+    {
+      "dir": "2026-12-10/rollout-orders-15-18",
+      "root_sha256": "b99803efc9c74dc1a94cc5719e2d71e720a7e00a44322aa3fa2c20d678c33424",
+      "bundle_sha256": "578f7b537e5db5796fcbfa26c673118a2635ea444addca96d87eeef40f015ec2",
+      "verified_at": "2026-12-10T19:04:21+08:00"
     }
   ]
 }

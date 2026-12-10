@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-10/rollout-orders-15-18",
+  "created_at": "2026-12-10T19:04:21+08:00",
+  "receipt_sha256": "6b70016421f82b2296e7dc29c247b2052291da9a5cf79defbe80dee9892eac82",
+  "root_sha256": "b99803efc9c74dc1a94cc5719e2d71e720a7e00a44322aa3fa2c20d678c33424",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "1ca421e310830aeba0758aacb2156d81cc19d2c4274d0826719c423b0f985d39",
+      "bytes": 7822
+    },
+    {
+      "path": "rollout-orders-15-18-a1bc4c.patch",
+      "role": "patch",
+      "sha256": "a1bc4cf4e3fd3a970bbb56674225dd400a344b464f305b080b378a90580c80cf",
+      "bytes": 48586
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "6b70016421f82b2296e7dc29c247b2052291da9a5cf79defbe80dee9892eac82",
+      "bytes": 2715
+    }
+  ]
+}
