@@ -283,8 +283,10 @@ def test_run_review_normalizes_json_and_writes_artifact(monkeypatch) -> None:
     model = SimpleNamespace(model_name="mock-review", display_name="Mock Review",
                             max_output_tokens=1024)
     monkeypatch.setattr(runners.pool, "pick_role_model", lambda role: model)
+    seen: list[dict] = []
 
-    async def fake_agent(**_kwargs):
+    async def fake_agent(**kwargs):
+        seen.append(kwargs)
         return SimpleNamespace(content=json.dumps({
             "verdict": "pass",
             "summary": "发现一个阻塞问题",
@@ -308,6 +310,10 @@ def test_run_review_normalizes_json_and_writes_artifact(monkeypatch) -> None:
     assert result["verdict"] == "block"  # 模型说 pass，但存在 blocker → block
     assert result["blocking"] == 1
     assert result["targets"] == ["T2"]
+    # 03 §3.8：评审是控制面，即使绑到 cli 模型也不能交给子进程
+    from app.llm.pool import PLANE_CONTROL
+
+    assert seen[0]["plane"] == PLANE_CONTROL
     assert result["issues"] == 3
     node = _node(run_id, "review")
     report = node.config_json["review"]

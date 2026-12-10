@@ -15,12 +15,9 @@ KINDS: dict[str, str] = {
 
 # 尚未实现的执行原语：给调色板隐藏、给分发层明确报错，而不是静默通过。
 # 类型本身仍是 enabled（历史流程要能解析），只是不该出现在"新建节点"的选项里。
-PENDING_EXECUTORS: dict[str, str] = {
-    "timer": "定时等待",
-    "http": "外部调用",
-    "subflow": "子流程",
-    "loop": "循环",
-}
+# timer / http / subflow / loop 已由 `node_types/dispatch.py` 末尾的实现接通；
+# 这张表保留为空，后续新增原语仍应先登记在这里，避免"选得到、跑不了"。
+PENDING_EXECUTORS: dict[str, str] = {}
 
 def port(key: str, label: str, type_: str = "any", required: bool = False) -> dict[str, Any]:
     return {"key": key, "label": label, "type": type_, "required": required}

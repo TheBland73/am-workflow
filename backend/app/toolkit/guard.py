@@ -58,6 +58,45 @@ DENY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 
+# 命令面写隔离（D40）：`run_command` 不经过 `_resolve`，只能在 spawn 前按命令文本做静态检查。
+# 规则只覆盖最直接的写法，不做 shell 解析；刻意拼接路径的构造由 verify 期的 SHA 比对兜底。
+_ASSET_CMD = r"(?:backend[\\/]+tests|(?<![\w.-])(?:specs|evidence)(?![\w.-]))"
+_ASSET_CMD_PATH = rf"{_ASSET_CMD}(?:[\\/][^\s'\"`;&|<>()]*)?"
+_ASSET_MARKER_RE = re.compile(_ASSET_CMD, re.IGNORECASE)
+_REDIRECT_TO_ASSET_RE = re.compile(rf"(?:>>?|\d>)\s*[\"']?{_ASSET_CMD_PATH}", re.IGNORECASE)
+_WRITE_VERB_RE = re.compile(
+    rf"\b(?:rm|del|erase|rmdir|rd|mv|move|cp|copy|xcopy|robocopy|tee|touch|truncate|dd"
+    rf"|mkdir|md|ln|mklink|new-item|remove-item|move-item|copy-item|rename-item|set-content"
+    rf"|out-file|add-content|clear-content|set-item|attrib|chmod|sed\s+-i)"
+    rf"\b[^\n;&|]*?{_ASSET_CMD_PATH}",
+    re.IGNORECASE,
+)
+_INLINE_SCRIPT_RE = re.compile(
+    r"\b(?:python|py|node|deno|perl|ruby|php|powershell|pwsh)(?:\d+(?:\.\d+)*)?(?:\.exe)?\b"
+    r"[^\n;&|]*?\s(?:-c|-e|--eval|-command|--command|-encodedcommand)\b",
+    re.IGNORECASE,
+)
+_WRITE_API_RE = re.compile(
+    r"\b(?:write_text|write_bytes|writefile(?:sync)?|appendtext|appendfile(?:sync)?"
+    r"|unlink(?:sync)?|rmtree|mkdir(?:sync)?|makedirs|truncate|copyfile(?:sync)?|copy2?"
+    r"|move|remove|rename(?:sync)?|replace|system)\s*\(",
+    re.IGNORECASE,
+)
+_OPEN_WRITE_RE = re.compile(
+    r"\bopen\s*\([^)\n]*?(?:,\s*|\bmode\s*=\s*)[\"'][rwaxbt+]{1,4}[\"']",
+    re.IGNORECASE,
+)
+_CHDIR_TO_ASSET_RE = re.compile(
+    rf"\b(?:cd|chdir|pushd|set-location|sl)\b[^\n;&|]*?{_ASSET_CMD_PATH}",
+    re.IGNORECASE,
+)
+_WRITE_HINT_RE = re.compile(
+    r">\s*[^&\d]|\b(?:rm|del|erase|rmdir|mv|move|cp|copy|tee|touch|new-item|set-content"
+    r"|out-file|add-content|remove-item|move-item|copy-item|rename-item)\b|\.write|open\s*\(",
+    re.IGNORECASE,
+)
+
+
 def is_verification_asset(rel: str) -> bool:
     """`backend/tests/**`、`specs/**`、`evidence/**` 是规划期登记的验收资产。"""
     text = (rel or "").strip().replace("\\", "/").lstrip("./").rstrip("/")
@@ -70,6 +109,33 @@ def check_verification_write(rel: str) -> None:
         raise fail(
             POLICY_DENIED,
             f"POLICY_DENIED：验收资产只读（backend/tests/**、specs/**、evidence/**）：{rel}",
+        )
+
+
+def check_command_write(command: str) -> None:
+    """命令面写隔离（D40）：``run_command`` 命中最直接的写验收资产写法即拒绝。
+
+    只做文本级判断，不是 shell 解析器：重定向/写入动词指向验收资产、内联脚本里的
+    写 API、切入资产目录后写文件都抛 `E_POLICY_DENIED`；读类命令（pytest/cat/git diff）
+    继续放行。拼接路径等刻意规避由 verify 期 ``specs/acceptance/*.json`` 的 SHA 比对兜底。
+    """
+    text = command or ""
+    if not _ASSET_MARKER_RE.search(text):
+        return
+    forbidden = (
+        _REDIRECT_TO_ASSET_RE.search(text)
+        or _WRITE_VERB_RE.search(text)
+        or (
+            _INLINE_SCRIPT_RE.search(text)
+            and (_WRITE_API_RE.search(text) or _OPEN_WRITE_RE.search(text))
+        )
+        or (_CHDIR_TO_ASSET_RE.search(text) and _WRITE_HINT_RE.search(text))
+    )
+    if forbidden:
+        raise fail(
+            POLICY_DENIED,
+            "POLICY_DENIED：命令不能写验收资产（backend/tests/**、specs/**、evidence/**）："
+            f"{text[:200]}",
         )
 
 

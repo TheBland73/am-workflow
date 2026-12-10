@@ -13,7 +13,7 @@ from app.db.models import Node, Task
 from app.engine.agent_loop import _extract_json
 from app.engine.doc_read import role_of
 from app.engine.doc_read import task_rows as doc_task_rows
-from app.llm.pool import pool
+from app.llm.pool import PLANE_CONTROL, pool
 
 from .base import (
     NodeContext,
@@ -87,7 +87,7 @@ async def _run_review(ctx: NodeContext) -> dict:
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=_REVIEW_SYSTEM, user_prompt=user_prompt, toolbox=None,
-        max_steps=1, temperature=0.2,
+        max_steps=1, temperature=0.2, plane=PLANE_CONTROL,
     )
     data = _extract_json(result.content)
     if data is None:

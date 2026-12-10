@@ -39,12 +39,13 @@ def make_record(
     patch: bytes = b"diff --git a/x b/x\n--- a/x\n+++ b/x\n",
     index_sha: str | None = None,
     index_entry: bool = True,
+    coverage: str = "AC-01",
 ) -> tuple[Path, str, dict]:
     module = load_check()
     record = "2026-01-01/demo-record"
     record_dir = root / "evidence" / record
     record_dir.mkdir(parents=True)
-    readme = f"结论：{conclusion}\n复跑：{rerun}\n覆盖 AC：AC-01\n复核：2026-01-01\n"
+    readme = f"结论：{conclusion}\n复跑：{rerun}\n覆盖 AC：{coverage}\n复核：2026-01-01\n"
     (record_dir / "README.md").write_text(readme, encoding="utf-8", newline="\n")
     patch_name = "demo-record-abcdef.patch"
     (record_dir / patch_name).write_bytes(patch)
@@ -124,6 +125,20 @@ def test_conclusion_mismatch_is_reported(tmp_path: Path) -> None:
     record_dir, record, _ = make_record(tmp_path, exit_code=1, expected=0)
     failures = module.check_record(tmp_path, record_dir, record)
     assert any(item.gate == 1 and "结论=通过" in item.detail for item in failures)
+
+
+def test_readme_coverage_must_match_receipt_ac(tmp_path: Path) -> None:
+    module = load_check()
+    record_dir, record, _ = make_record(tmp_path, coverage="AC-02")
+    failures = module.check_record(tmp_path, record_dir, record)
+    assert any(item.gate == 1 and "覆盖 AC" in item.detail for item in failures)
+
+
+def test_readme_coverage_status_must_match_receipt(tmp_path: Path) -> None:
+    module = load_check()
+    record_dir, record, _ = make_record(tmp_path, coverage="AC-01(not_run)")
+    failures = module.check_record(tmp_path, record_dir, record)
+    assert any(item.gate == 1 and "AC-01" in item.detail for item in failures)
 
 
 def test_missing_index_entry_is_code_4(tmp_path: Path) -> None:

@@ -188,14 +188,13 @@ def _ensure_columns() -> None:
             "decision_id": "INTEGER",
             "requested_actions": "JSON",
         },
-        # S16 条目级 journal（03 R4）：5 列。默认值让旧库老行照常可读；
+        # S16 条目级 journal（03 R4）：4 列。默认值让旧库老行照常可读；
         # 唯一索引是部分索引（item_key <> ''），默认关的旧写入路径不会被空键卡住。
         "messages": {
             "item_key": "VARCHAR(120) NOT NULL DEFAULT ''",
             "kind": "VARCHAR(40) NOT NULL DEFAULT 'assistant_text'",
             "status": "VARCHAR(20) NOT NULL DEFAULT 'ok'",
             "seq": "INTEGER NOT NULL DEFAULT 0",
-            "superseded_by_attempt_id": "INTEGER",
         },
         # S18（03 R7）：模型接入位。老模型一律按 http 处理。
         "model_entries": {"kind": "VARCHAR(10) NOT NULL DEFAULT 'http'"},

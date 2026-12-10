@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-10/acceptance-sdlc-v1",
+  "created_at": "2026-12-10T12:03:44+08:00",
+  "receipt_sha256": "d58beb7d8f1ad687a31afdb700ac0073bb17a0632bf3da040a86855ac0588b2d",
+  "root_sha256": "e0d5a40226b8dfe84384c7a9c03589bd1b991d606fb55e86415ce7d0e025bd2c",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "5a49d02f159a02740466512bc5d169fec6c98a756ac90ce647299cea7fdb0270",
+      "bytes": 1072
+    },
+    {
+      "path": "acceptance-sdlc-v1-2c5a12.patch",
+      "role": "patch",
+      "sha256": "2c5a1287910d24d4ecaec343c89e564cc65aedf8d791d05094617e28a522681a",
+      "bytes": 15663
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "d58beb7d8f1ad687a31afdb700ac0073bb17a0632bf3da040a86855ac0588b2d",
+      "bytes": 2962
+    }
+  ]
+}

@@ -1,0 +1,358 @@
+diff --git a/backend/app/engine/acceptance.py b/backend/app/engine/acceptance.py
+index dc9c27b..46e3b5c 100644
+--- a/backend/app/engine/acceptance.py
++++ b/backend/app/engine/acceptance.py
+@@ -5,7 +5,9 @@
+ * 清单是手写的 AC 契约，每条 AC 带一段可执行的 pytest 探针（`probe.cmd`）和精确用例名
+   （`cases[]`，含测试文件 SHA）；
+ * 规划期只做**静态可执行性**校验——required AC 必须有探针、用例能被 `pytest --collect-only`
+-  收集、测试文件 SHA 与登记值一致。真正的执行与三态判定归 S13 的 C5；
++  收集、测试文件 SHA 与登记值一致；required AC 还必须显式绑定至少一个证据包
++  （`evidence_packages`，见 `tools/acceptance_check.py` 的交叉校验）。真正的执行与三态
++  判定归 S13 的 C5；
+ * 读取失败、schema 不符、探针缺失都返回问题列表，由调用方决定 HTTP 语义
+   （`plan_commit` 翻译成 400 + `MISSING_RUNTIME_PROBE`）。
+ 
+@@ -28,6 +30,7 @@ AC_ID_RE = re.compile(r"^AC-[A-Z0-9][A-Z0-9-]{1,19}$")
+ REQUIREMENT_ID_RE = re.compile(r"^R[0-9]{1,2}$")
+ CASE_RE = re.compile(r"^[A-Za-z0-9_./-]+::[A-Za-z0-9_:\[\]-]+$")
+ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
++EVIDENCE_PACKAGE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-z0-9][a-z0-9-]{2,40}$")
+ COLLECT_TIMEOUT_S = 120
+ 
+ 
+@@ -150,6 +153,25 @@ def _validate_cases(
+     return names
+ 
+ 
++def _validate_evidence_packages(case: dict, where: str, problems: list[str]) -> None:
++    """required AC 必须显式绑定证据包，避免验收只剩人工结论。"""
++    packages = case.get("evidence_packages")
++    if not isinstance(packages, list) or not packages:
++        problems.append(f"{where}.evidence_packages 必须是非空数组：required AC 必须绑定证据包")
++        return
++    seen: set[str] = set()
++    for index, item in enumerate(packages):
++        item_where = f"{where}.evidence_packages[{index}]"
++        if not isinstance(item, str) or not EVIDENCE_PACKAGE_RE.match(item):
++            problems.append(
++                f"{item_where} 不匹配 {EVIDENCE_PACKAGE_RE.pattern}：{item!r}"
++            )
++            continue
++        if item in seen:
++            problems.append(f"{item_where} 重复：{item}")
++        seen.add(item)
++
++
+ def _collect_problems(names: list[str], base_dir: Path | None) -> list[str]:
+     """在 `backend/` 下跑一次 `pytest --collect-only -q`，确认每个精确用例名都能收集。"""
+     unique = sorted(set(names))
+@@ -226,6 +248,7 @@ def validate_manifest(
+             _expect_str(case.get(field), f"{where}.{field}", problems)
+         if case.get("required") is True:
+             _validate_probe(case, where, problems)
++            _validate_evidence_packages(case, where, problems)
+             collect_names.extend(_validate_cases(case, where, base_dir, problems))
+ 
+     if collect and not any("probe" in item or "cases" in item for item in problems):
+diff --git a/backend/tests/test_acceptance_map.py b/backend/tests/test_acceptance_map.py
+index 5792c27..d73f9c3 100644
+--- a/backend/tests/test_acceptance_map.py
++++ b/backend/tests/test_acceptance_map.py
+@@ -37,6 +37,7 @@ def _manifest(**case_changes) -> dict:
+             "sha256": "0" * 64,
+         }],
+         "evidence": ["exit_code"],
++        "evidence_packages": ["2026-01-01/demo-record"],
+     }
+     case.update(case_changes)
+     return {
+@@ -66,6 +67,19 @@ def test_required_ac_without_probe_is_rejected() -> None:
+     assert any(".cases 必须是非空数组" in item for item in problems)
+ 
+ 
++def test_required_ac_without_evidence_package_is_rejected() -> None:
++    manifest = _manifest()
++    manifest["acceptance_cases"][0].pop("evidence_packages")
++    problems = acceptance.validate_manifest(manifest, base_dir=REPO_ROOT, collect=False)
++    assert any(".evidence_packages 必须是非空数组" in item for item in problems)
++
++
++def test_evidence_package_path_must_be_record_shaped() -> None:
++    manifest = _manifest(evidence_packages=["../escape"])
++    problems = acceptance.validate_manifest(manifest, base_dir=REPO_ROOT, collect=False)
++    assert any(".evidence_packages[0] 不匹配" in item for item in problems)
++
++
+ def test_case_sha_mismatch_is_rejected() -> None:
+     problems = acceptance.validate_manifest(_manifest(), base_dir=REPO_ROOT, collect=False)
+     assert any(".sha256 与测试文件不符" in item for item in problems)
+diff --git a/backend/tests/test_evidence_check.py b/backend/tests/test_evidence_check.py
+index 897b333..ee255c3 100644
+--- a/backend/tests/test_evidence_check.py
++++ b/backend/tests/test_evidence_check.py
+@@ -39,12 +39,13 @@ def make_record(
+     patch: bytes = b"diff --git a/x b/x\n--- a/x\n+++ b/x\n",
+     index_sha: str | None = None,
+     index_entry: bool = True,
++    coverage: str = "AC-01",
+ ) -> tuple[Path, str, dict]:
+     module = load_check()
+     record = "2026-01-01/demo-record"
+     record_dir = root / "evidence" / record
+     record_dir.mkdir(parents=True)
+-    readme = f"结论：{conclusion}\n复跑：{rerun}\n覆盖 AC：AC-01\n复核：2026-01-01\n"
++    readme = f"结论：{conclusion}\n复跑：{rerun}\n覆盖 AC：{coverage}\n复核：2026-01-01\n"
+     (record_dir / "README.md").write_text(readme, encoding="utf-8", newline="\n")
+     patch_name = "demo-record-abcdef.patch"
+     (record_dir / patch_name).write_bytes(patch)
+@@ -126,6 +127,20 @@ def test_conclusion_mismatch_is_reported(tmp_path: Path) -> None:
+     assert any(item.gate == 1 and "结论=通过" in item.detail for item in failures)
+ 
+ 
++def test_readme_coverage_must_match_receipt_ac(tmp_path: Path) -> None:
++    module = load_check()
++    record_dir, record, _ = make_record(tmp_path, coverage="AC-02")
++    failures = module.check_record(tmp_path, record_dir, record)
++    assert any(item.gate == 1 and "覆盖 AC" in item.detail for item in failures)
++
++
++def test_readme_coverage_status_must_match_receipt(tmp_path: Path) -> None:
++    module = load_check()
++    record_dir, record, _ = make_record(tmp_path, coverage="AC-01(not_run)")
++    failures = module.check_record(tmp_path, record_dir, record)
++    assert any(item.gate == 1 and "AC-01" in item.detail for item in failures)
++
++
+ def test_missing_index_entry_is_code_4(tmp_path: Path) -> None:
+     module = load_check()
+     record_dir, record, _ = make_record(tmp_path, index_entry=False)
+diff --git a/specs/acceptance/sdlc_v1.json b/specs/acceptance/sdlc_v1.json
+index ad31b68..efd22a5 100644
+--- a/specs/acceptance/sdlc_v1.json
++++ b/specs/acceptance/sdlc_v1.json
+@@ -37,7 +37,8 @@
+           "sha256": "227af7b65b49f951c18c42e54b5e2959eb5e3577418b9886e4f711cc1272229c"
+         }
+       ],
+-      "evidence": ["exit_code", "duration_ms"]
++      "evidence": ["exit_code", "duration_ms"],
++      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+     },
+     {
+       "ac_id": "AC-02",
+@@ -65,7 +66,8 @@
+           "sha256": "ccccd07e4a1c367c04c6f6f7d4df48bab109cea458fbb8ec2ba3652a7a8ef845"
+         }
+       ],
+-      "evidence": ["exit_code", "duration_ms"]
++      "evidence": ["exit_code", "duration_ms"],
++      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+     },
+     {
+       "ac_id": "AC-03",
+@@ -93,7 +95,8 @@
+           "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
+         }
+       ],
+-      "evidence": ["exit_code", "duration_ms"]
++      "evidence": ["exit_code", "duration_ms"],
++      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+     },
+     {
+       "ac_id": "AC-04",
+@@ -121,7 +124,8 @@
+           "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
+         }
+       ],
+-      "evidence": ["exit_code", "duration_ms"]
++      "evidence": ["exit_code", "duration_ms"],
++      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+     },
+     {
+       "ac_id": "AC-05",
+@@ -149,7 +153,8 @@
+           "sha256": "dddacf230bfecd3c8d9b9aaecf81bf8a41e6592a0618043df42e3601db4bd716"
+         }
+       ],
+-      "evidence": ["exit_code", "duration_ms"]
++      "evidence": ["exit_code", "duration_ms"],
++      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+     },
+     {
+       "ac_id": "AC-06",
+@@ -177,7 +182,8 @@
+           "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
+         }
+       ],
+-      "evidence": ["exit_code", "duration_ms"]
++      "evidence": ["exit_code", "duration_ms"],
++      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+     }
+   ]
+ }
+diff --git a/tools/acceptance_check.py b/tools/acceptance_check.py
+index 3f9bc42..55142ee 100644
+--- a/tools/acceptance_check.py
++++ b/tools/acceptance_check.py
+@@ -6,7 +6,10 @@ r"""验收清单校验器：`specs/acceptance/<template_key>.json` 的结构与
+ * 每条 required AC 必须有 `probe.cmd` 与非空的 `cases[]`；
+ * 每个精确用例名必须能由 `pytest --collect-only` 收集到；
+ * `cases[].sha256` 必须与 `backend/` 下的测试文件逐字节一致；
+-* `requirement` 必须在同文件的 `requirements[]` 里声明。
++* `requirement` 必须在同文件的 `requirements[]` 里声明；
++* 每条 required AC 的 `evidence_packages[]` 必须指向真实证据包，且该包的
++  `receipt.json` 里有同 id、`status=passed` 的条目与 `exit_code == 0`，避免验收只靠
++  人工结论。
+ 
+ 用法（仓库根）：
+     .\.venv\Scripts\python.exe tools\acceptance_check.py --check
+@@ -30,6 +33,64 @@ if str(BACKEND) not in sys.path:
+ 
+ from app.engine import acceptance  # noqa: E402
+ 
++EVIDENCE_DIR = Path("evidence")
++
++
++def binding_problems(manifest: dict, base_dir: Path) -> list[str]:
++    """required AC 必须在自己的 ``evidence_packages`` 里找到 passed 证据。"""
++    problems: list[str] = []
++    cases = manifest.get("acceptance_cases")
++    if not isinstance(cases, list):
++        return problems
++    for case in cases:
++        if not isinstance(case, dict) or case.get("required") is not True:
++            continue
++        ac_id = case.get("ac_id")
++        packages = case.get("evidence_packages")
++        if not isinstance(ac_id, str) or not isinstance(packages, list) or not packages:
++            # 结构问题由 acceptance.validate_manifest 报，这里避免重复。
++            continue
++        covered = 0
++        for package in packages:
++            if not isinstance(package, str) or not acceptance.EVIDENCE_PACKAGE_RE.match(package):
++                # 路径格式问题由 acceptance.validate_manifest 报，且不允许越出 evidence/。
++                continue
++            receipt = base_dir / EVIDENCE_DIR / package / "receipt.json"
++            if not receipt.is_file():
++                problems.append(
++                    f"{ac_id} 绑定的证据包不存在：evidence/{package}/receipt.json"
++                )
++                continue
++            try:
++                data = json.loads(receipt.read_text(encoding="utf-8"))
++            except (OSError, json.JSONDecodeError) as exc:
++                problems.append(f"{ac_id} 的证据包 {package} 读取失败：{exc}")
++                continue
++            if not isinstance(data, dict):
++                problems.append(f"{ac_id} 的证据包 {package} receipt 不是对象")
++                continue
++            entries = data.get("ac")
++            matched = [
++                item for item in entries
++                if isinstance(item, dict) and item.get("id") == ac_id
++                and item.get("status") == "passed"
++            ] if isinstance(entries, list) else []
++            if not matched:
++                problems.append(
++                    f"{ac_id} 在证据包 {package} 里没有 status=passed 条目"
++                )
++                continue
++            exit_code = (data.get("result") or {}).get("exit_code")
++            if exit_code != 0:
++                problems.append(
++                    f"{ac_id} 的证据包 {package} 退出码 {exit_code!r} != 0"
++                )
++                continue
++            covered += 1
++        if covered == 0:
++            problems.append(f"{ac_id} 没有可用的证据包覆盖")
++    return problems
++
+ 
+ def check_all(
+     *, base_dir: Path, collect: bool, template_key: str | None = None,
+@@ -56,6 +117,7 @@ def check_all(
+         case_problems = acceptance.validate_manifest(
+             manifest, base_dir=base_dir, collect=collect, template_key=key,
+         )
++        case_problems = [*case_problems, *binding_problems(manifest, base_dir)]
+         cases = manifest.get("acceptance_cases")
+         count = len(cases) if isinstance(cases, list) else 0
+         results.append({"template_key": key, "ok": not case_problems, "ac": count})
+diff --git a/tools/evidence_check.py b/tools/evidence_check.py
+index cb26818..6e9f124 100644
+--- a/tools/evidence_check.py
++++ b/tools/evidence_check.py
+@@ -59,6 +59,8 @@ BUNDLE_FILE_ROLES = FILE_ROLES | {"receipt"}
+ 
+ CONCLUSION_RE = re.compile(r"^结论[：:]\s*(.+?)\s*$", re.MULTILINE)
+ RERUN_RE = re.compile(r"^复跑[：:]\s*(.+?)\s*$", re.MULTILINE)
++COVERAGE_RE = re.compile(r"^覆盖 AC[：:]\s*(.+?)\s*$", re.MULTILINE)
++COVERAGE_ITEM_RE = re.compile(r"^(AC-[0-9]{2,3})(?:\((passed|failed|not_run|skipped)\))?$")
+ 
+ 
+ @dataclass
+@@ -454,6 +456,27 @@ def check_bundle(  # noqa: PLR0912 - 三层 SHA 的逐项比对
+     return failures
+ 
+ 
++def parse_coverage(text: str) -> tuple[dict[str, str | None] | None, str]:
++    """解析 README 的 `覆盖 AC：` 行；``None`` 表示格式不对。"""
++    match = COVERAGE_RE.search(text)
++    if match is None:
++        return None, "README 缺少 `覆盖 AC：` 行"
++    raw = match.group(1).strip()
++    if raw == "无":
++        return {}, ""
++    claimed: dict[str, str | None] = {}
++    for token in raw.split(","):
++        item = token.strip()
++        parsed = COVERAGE_ITEM_RE.match(item)
++        if parsed is None:
++            return None, f"README 覆盖 AC 无法解析：{item!r}"
++        ac_id, status = parsed.group(1), parsed.group(2)
++        if ac_id in claimed:
++            return None, f"README 覆盖 AC 重复：{ac_id}"
++        claimed[ac_id] = status
++    return claimed, ""
++
++
+ def check_gate1(record_dir: Path, receipt: dict, record: str) -> list[Failure]:
+     readme_path = record_dir / "README.md"
+     if not readme_path.is_file():
+@@ -519,6 +542,34 @@ def check_gate1(record_dir: Path, receipt: dict, record: str) -> list[Failure]:
+         failures.append(
+             Failure(1, 1, record, "receipt.reproducible.command 的 cd 目录与 README 不一致")
+         )
++
++    coverage, coverage_error = parse_coverage(text)
++    if coverage_error:
++        failures.append(Failure(4, 1, record, coverage_error))
++    else:
++        receipt_ac = {
++            str(item.get("id")): str(item.get("status"))
++            for item in receipt.get("ac", [])
++            if isinstance(item, dict)
++        }
++        if set(coverage) != set(receipt_ac):
++            failures.append(
++                Failure(
++                    1, 1, record,
++                    f"README 覆盖 AC {sorted(coverage)} 与 receipt.ac "
++                    f"{sorted(receipt_ac)} 不一致",
++                )
++            )
++        else:
++            for ac_id, status in coverage.items():
++                if status is not None and status != receipt_ac[ac_id]:
++                    failures.append(
++                        Failure(
++                            1, 1, record,
++                            f"{ac_id} 的 README 状态 {status} 与 receipt "
++                            f"{receipt_ac[ac_id]} 不一致",
++                        )
++                    )
+     return failures
+ 
+ 

@@ -80,6 +80,12 @@ patch 与三层 SHA 的规则不变。
 
 其它退出码：`0` 全绿；`2` 参数/目录缺失；`5` 仅 `--self-test` 自身失效。
 **闸 1 是硬规则**：README 写「通过」而回执退出码非 0 的记录，删掉重做，不改回执。
+`覆盖 AC：` 也不是自由文本：`evidence_check` 校验它的 id/status 与 `receipt.ac` 完全一致；
+`acceptance_check` 要求每条 required AC 的 `evidence_packages[]` 指向真实证据包，且包内已把
+该 AC 记为 `passed`、`exit_code == 0`。批量跑 `pytest -q` 的历史记录可以继续写
+`覆盖 AC：无`（它们没有逐条跑 AC 探针）；AC 级覆盖由专门的验收证据包提供（如
+`evidence/2026-12-10/acceptance-sdlc-v1`），并在 `specs/acceptance/*.json` 的
+`evidence_packages[]` 绑定，不回写历史记录。
 
 `--self-test` 会在临时目录造一条最小合法记录，再篡改 1 字节；**返回 1 表示校验器按预期
 捕获了篡改**，返回 5 表示校验器被架空。

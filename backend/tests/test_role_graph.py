@@ -214,8 +214,8 @@ def test_restore_to_invalidates_downstream_and_keeps_restore_node_done(monkeypat
     assert calls["dev_T2"] == 1  # 被作废后确实重跑了一次（桩不写任务状态）
 
 
-def test_restore_limit_escalates(monkeypatch) -> None:
-    """回滚到上限仍被要求回滚：不再无限重跑，转人工。"""
+def test_restore_limit_fails_run(monkeypatch) -> None:
+    """回滚到上限仍被要求回滚：保留 last good 不再回滚，run 直接 failed。"""
     run_id = _new_run()
     _nodes(run_id, [
         {"key": "dev_T1", "wave": 1, "status": "done", "config": {"task_uid": "T1"}},
@@ -231,9 +231,14 @@ def test_restore_limit_escalates(monkeypatch) -> None:
     monkeypatch.setattr(orch_mod, "execute_node", fake_execute)
     asyncio.run(Orchestrator()._loop(run_id))
 
-    assert _node(run_id, "rollback").status == "waiting_human"
+    rollback = _node(run_id, "rollback")
+    assert rollback.status == "failed"
+    assert rollback.config_json["restore_count"] == 2  # 不增次数，保留 last good
     with session_scope() as s:
-        assert s.query(Gate).filter(Gate.run_id == run_id, Gate.status == "open").count() == 1
+        assert s.get(Run, run_id).status == "failed"
+        assert s.query(Gate).filter(Gate.run_id == run_id, Gate.status == "open").count() == 0
+    assert _events(run_id, "nodes_restored") == []
+    assert _events(run_id, "run_error")
 
 
 def test_restore_target_missing_only_warns(monkeypatch) -> None:

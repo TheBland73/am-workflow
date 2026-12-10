@@ -59,6 +59,8 @@ BUNDLE_FILE_ROLES = FILE_ROLES | {"receipt"}
 
 CONCLUSION_RE = re.compile(r"^结论[：:]\s*(.+?)\s*$", re.MULTILINE)
 RERUN_RE = re.compile(r"^复跑[：:]\s*(.+?)\s*$", re.MULTILINE)
+COVERAGE_RE = re.compile(r"^覆盖 AC[：:]\s*(.+?)\s*$", re.MULTILINE)
+COVERAGE_ITEM_RE = re.compile(r"^(AC-[0-9]{2,3})(?:\((passed|failed|not_run|skipped)\))?$")
 
 
 @dataclass
@@ -454,6 +456,27 @@ def check_bundle(  # noqa: PLR0912 - 三层 SHA 的逐项比对
     return failures
 
 
+def parse_coverage(text: str) -> tuple[dict[str, str | None] | None, str]:
+    """解析 README 的 `覆盖 AC：` 行；``None`` 表示格式不对。"""
+    match = COVERAGE_RE.search(text)
+    if match is None:
+        return None, "README 缺少 `覆盖 AC：` 行"
+    raw = match.group(1).strip()
+    if raw == "无":
+        return {}, ""
+    claimed: dict[str, str | None] = {}
+    for token in raw.split(","):
+        item = token.strip()
+        parsed = COVERAGE_ITEM_RE.match(item)
+        if parsed is None:
+            return None, f"README 覆盖 AC 无法解析：{item!r}"
+        ac_id, status = parsed.group(1), parsed.group(2)
+        if ac_id in claimed:
+            return None, f"README 覆盖 AC 重复：{ac_id}"
+        claimed[ac_id] = status
+    return claimed, ""
+
+
 def check_gate1(record_dir: Path, receipt: dict, record: str) -> list[Failure]:
     readme_path = record_dir / "README.md"
     if not readme_path.is_file():
@@ -519,6 +542,34 @@ def check_gate1(record_dir: Path, receipt: dict, record: str) -> list[Failure]:
         failures.append(
             Failure(1, 1, record, "receipt.reproducible.command 的 cd 目录与 README 不一致")
         )
+
+    coverage, coverage_error = parse_coverage(text)
+    if coverage_error:
+        failures.append(Failure(4, 1, record, coverage_error))
+    else:
+        receipt_ac = {
+            str(item.get("id")): str(item.get("status"))
+            for item in receipt.get("ac", [])
+            if isinstance(item, dict)
+        }
+        if set(coverage) != set(receipt_ac):
+            failures.append(
+                Failure(
+                    1, 1, record,
+                    f"README 覆盖 AC {sorted(coverage)} 与 receipt.ac "
+                    f"{sorted(receipt_ac)} 不一致",
+                )
+            )
+        else:
+            for ac_id, status in coverage.items():
+                if status is not None and status != receipt_ac[ac_id]:
+                    failures.append(
+                        Failure(
+                            1, 1, record,
+                            f"{ac_id} 的 README 状态 {status} 与 receipt "
+                            f"{receipt_ac[ac_id]} 不一致",
+                        )
+                    )
     return failures
 
 

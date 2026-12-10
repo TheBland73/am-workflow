@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import text
 
 from app.config import settings
@@ -12,8 +13,10 @@ from app.db.models.runs import (
     JOURNAL_KINDS,
     JOURNAL_STATUSES,
     journal_can_transition,
+    journal_transition,
 )
 from app.engine.agent_loop import _item_key, _save_message
+from app.engine.orchestrator.resume import plan_recovery_resume
 from app.engine.templates import seed_defaults
 
 
@@ -71,6 +74,52 @@ def test_status_transition_matrix_rejects_terminal_escape() -> None:
     assert not journal_can_transition("unknown", "ok")
     # 原地不动永远允许。
     assert journal_can_transition("running", "running")
+
+
+def test_transition_guard_raises_on_illegal_move() -> None:
+    assert journal_transition("running", "ok") == "ok"
+    assert journal_transition("pending", "abandoned") == "abandoned"
+    with pytest.raises(ValueError):
+        journal_transition("superseded", "ok")
+    with pytest.raises(ValueError):
+        journal_transition("running", "superseded")
+
+
+def test_save_message_goes_through_transition_guard(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "journal_v2", True)
+    node_id, attempt_id = _setup("journal-guard-write")
+    calls = []
+
+    def guard(source: str, target: str) -> str:
+        calls.append((source, target))
+        raise ValueError("blocked")
+
+    monkeypatch.setattr("app.engine.agent_loop.journal_transition", guard)
+    with pytest.raises(ValueError, match="blocked"):
+        _save_message(node_id, attempt_id, "assistant", "完成", step=1)
+    assert calls == [("running", "ok")]
+
+
+def test_recovery_abandon_goes_through_transition_guard(monkeypatch) -> None:
+    node_id, attempt_id = _setup("journal-guard-abandon")
+    with session_scope() as s:
+        s.add(Message(node_id=node_id, attempt_id=attempt_id, role="assistant",
+                      content_json={"content": "已记录"}, item_key="1:assistant_text:d",
+                      kind="assistant_text", status="ok", seq=1))
+        s.add(Message(node_id=node_id, attempt_id=attempt_id, role="assistant",
+                      content_json={"content": "未完成"}, item_key="2:assistant_text:h",
+                      kind="assistant_text", status="running", seq=2))
+    calls = []
+
+    def guard(source: str, target: str) -> str:
+        calls.append((source, target))
+        return target
+
+    monkeypatch.setattr("app.engine.orchestrator.resume.journal_transition", guard)
+    with session_scope() as s:
+        point = plan_recovery_resume(s, s.get(NodeAttempt, attempt_id))
+    assert point is not None
+    assert calls == [("running", "abandoned")]
 
 
 def test_item_key_is_stable_and_keeps_tool_calls_apart() -> None:

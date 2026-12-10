@@ -37,7 +37,8 @@
           "sha256": "227af7b65b49f951c18c42e54b5e2959eb5e3577418b9886e4f711cc1272229c"
         }
       ],
-      "evidence": ["exit_code", "duration_ms"]
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
     },
     {
       "ac_id": "AC-02",
@@ -65,7 +66,8 @@
           "sha256": "ccccd07e4a1c367c04c6f6f7d4df48bab109cea458fbb8ec2ba3652a7a8ef845"
         }
       ],
-      "evidence": ["exit_code", "duration_ms"]
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
     },
     {
       "ac_id": "AC-03",
@@ -93,7 +95,8 @@
           "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
         }
       ],
-      "evidence": ["exit_code", "duration_ms"]
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
     },
     {
       "ac_id": "AC-04",
@@ -121,7 +124,8 @@
           "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
         }
       ],
-      "evidence": ["exit_code", "duration_ms"]
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
     },
     {
       "ac_id": "AC-05",
@@ -149,7 +153,8 @@
           "sha256": "dddacf230bfecd3c8d9b9aaecf81bf8a41e6592a0618043df42e3601db4bd716"
         }
       ],
-      "evidence": ["exit_code", "duration_ms"]
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
     },
     {
       "ac_id": "AC-06",
@@ -177,7 +182,8 @@
           "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
         }
       ],
-      "evidence": ["exit_code", "duration_ms"]
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
     }
   ]
 }

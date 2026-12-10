@@ -16,6 +16,7 @@ from app.conversation.policy import DEFAULT_POLICY, policy_for_run
 from app.conversation.store import record_compaction
 from app.db.base import session_scope
 from app.db.models import Message as MessageRow
+from app.db.models.runs import journal_transition
 from app.engine.events import emit, emit_token
 from app.engine.usage import BudgetExceededError, add_attempt_usage, consume_run_budget
 from app.llm.budget import ContextBudget
@@ -79,6 +80,8 @@ def _save_message(node_id: int, attempt_id: int, role: str, content: str,
         return
     resolved = kind or _kind_for(role, tool_calls)
     item_key = _item_key(step, resolved, tool_call_id, content)
+    # 落库即「running -> ok」：写入点也过迁移矩阵，避免绕过 JOURNAL_TRANSITIONS。
+    status = journal_transition("running", "ok")
     with session_scope() as s:
         last = (
             s.query(func.max(MessageRow.seq))
@@ -90,7 +93,7 @@ def _save_message(node_id: int, attempt_id: int, role: str, content: str,
             .values(
                 node_id=node_id, attempt_id=attempt_id, role=role,
                 content_json=content_json, item_key=item_key, kind=resolved,
-                status="ok", seq=int(last) + 1,
+                status=status, seq=int(last) + 1,
             )
             .on_conflict_do_nothing()
         )
@@ -114,6 +117,50 @@ def _resume_notice(resume) -> str:
             "已从 journal 重放；已完成的步骤不要重做。")
 
 
+async def _complete_pending_batch(*, run_id: str, node_id: int, attempt_id: int,
+                                  pending, toolbox: Toolbox | None,
+                                  messages: list[Message]) -> AgentResult | None:
+    """补完中断的工具调用批：已 ``ok`` 的结果直接复用，只执行缺结果的调用。
+
+    工具调用按条目幂等：中断在批次中间时不再把整步交给模型重做，已完成的写/执行
+    副作用不会再次发生。返回 AgentResult 表示这一批里带了 finish 声明。
+    """
+    _save_message(node_id, attempt_id, "assistant", pending.message.content,
+                  [{"id": call.id, "name": call.name, "args": call.args}
+                   for call in pending.message.tool_calls], step=pending.step)
+    messages.append(pending.message)
+    for call in pending.message.tool_calls:
+        recorded = pending.results.get(call.id)
+        if recorded is not None:
+            messages.append(recorded)
+            _save_message(node_id, attempt_id, "tool", recorded.content,
+                          tool_call_id=call.id, step=pending.step,
+                          name=recorded.name or call.name)
+            if (recorded.name or call.name) == "finish":
+                _save_message(node_id, attempt_id, "assistant", recorded.content,
+                              step=pending.step, kind="finish")
+                return AgentResult(content=recorded.content, usage=Usage(),
+                                   steps=pending.step, stopped_by="finish")
+            continue
+        await emit(run_id, "node_tool_call", node_id,
+                   {"tool": call.name, "args": _brief(call.args)})
+        outcome = await toolbox.execute(call.name, call.args) if toolbox else ToolOutcome(
+            "无可用工具", True)
+        await emit(run_id, "node_tool_result", node_id,
+                   {"tool": call.name, "output": _brief(outcome.output, 1500),
+                    "is_error": outcome.is_error})
+        messages.append(Message(role="tool", content=outcome.output,
+                                tool_call_id=call.id, name=call.name))
+        _save_message(node_id, attempt_id, "tool", outcome.output,
+                      tool_call_id=call.id, step=pending.step, name=call.name)
+        if outcome.finished:
+            _save_message(node_id, attempt_id, "assistant", outcome.output,
+                          step=pending.step, kind="finish")
+            return AgentResult(content=outcome.output, usage=Usage(),
+                               steps=pending.step, stopped_by="finish")
+    return None
+
+
 def _brief(value, limit: int = 600) -> str:
     text = json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
     return text if len(text) <= limit else text[:limit] + "…"
@@ -121,8 +168,9 @@ def _brief(value, limit: int = 600) -> str:
 
 async def _call_stream(model: ModelInfo, messages: list[Message], schemas: list[dict] | None,
                        params: GenParams, *, run_id: str, node_id: int,
-                       token_extra: dict | None = None) -> tuple[Message, Usage]:
-    adapter = pool.adapter_for(model)
+                       token_extra: dict | None = None,
+                       plane: str | None = None) -> tuple[Message, Usage]:
+    adapter = pool.adapter_for(model, plane=plane)
     provider = model.provider
     assert provider is not None
     sem = await pool.slot(provider)
@@ -149,12 +197,13 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                     max_steps: int = 12, temperature: float = 0.4, quiet: bool = False,
                     token_extra: dict | None = None,
                     extra_messages: list[Message] | None = None,
-                    json_mode: bool = False) -> AgentResult:
+                    json_mode: bool = False,
+                    plane: str | None = None) -> AgentResult:
     if toolbox is not None and not model.cap_tools:
         return await _run_json_protocol(
             run_id=run_id, node_id=node_id, attempt_id=attempt_id, model=model,
             system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox,
-            max_steps=max_steps, temperature=temperature,
+            max_steps=max_steps, temperature=temperature, plane=plane,
         )
 
     schemas = toolbox.schemas() if toolbox else None
@@ -167,6 +216,12 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
         messages.append(Message(role="user", content=user_prompt))
         if resume is not None:
             messages += resume.messages
+            if resume.pending is not None:
+                completed = await _complete_pending_batch(
+                    run_id=run_id, node_id=node_id, attempt_id=attempt_id,
+                    pending=resume.pending, toolbox=toolbox, messages=messages)
+                if completed is not None:
+                    return completed
             notice = _resume_notice(resume)
             messages.append(Message(role="user", content=notice))
             _save_message(node_id, attempt_id, "user", notice,
@@ -243,7 +298,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
                         "message": f"第 {step}/{max_steps} 步：请求模型 {model.display_name}"})
         message, usage = await _call_stream(model, messages, schemas, params,
                                             run_id=run_id, node_id=node_id,
-                                            token_extra=token_extra)
+                                            token_extra=token_extra, plane=plane)
         total.input_tokens += usage.input_tokens
         total.output_tokens += usage.output_tokens
         total.cached_tokens += usage.cached_tokens
@@ -302,7 +357,7 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
     try:
         final, usage = await _call_stream(model, wrap_messages, None, wrap_params,
                                           run_id=run_id, node_id=node_id,
-                                          token_extra=token_extra)
+                                          token_extra=token_extra, plane=plane)
     except BudgetExceededError:
         raise
     except Exception:
@@ -324,7 +379,8 @@ async def run_agent(*, run_id: str, node_id: int, attempt_id: int, model: ModelI
 
 async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, model: ModelInfo,
                              system_prompt: str, user_prompt: str, toolbox: Toolbox,
-                             max_steps: int, temperature: float) -> AgentResult:
+                             max_steps: int, temperature: float,
+                             plane: str | None = None) -> AgentResult:
     """无原生工具能力时的降级：提示词 JSON 协议（模型接入配置设计 §6）。"""
     protocol = (
         "\n\n你没有原生工具调用能力。每轮必须只输出一个 JSON 对象，不要输出解释或 Markdown：\n"
@@ -344,7 +400,7 @@ async def _run_json_protocol(*, run_id: str, node_id: int, attempt_id: int, mode
         _save_message(node_id, attempt_id, "user", notice,
                       step=resume.next_step, kind="retry_notice")
     start_step = resume.next_step if resume is not None else 1
-    adapter = pool.adapter_for(model)
+    adapter = pool.adapter_for(model, plane=plane)
     total = Usage()
     for step in range(start_step, max_steps + 1):
         params = GenParams(model=model.model_name, temperature=temperature,

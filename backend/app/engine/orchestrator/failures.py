@@ -498,7 +498,7 @@ class FailureMixin:
 
         三种出口，节点状态由这里自己负责（调用方不再补 done）：
         - 目标不存在：只告警，节点算完成（回滚请求无效不该让整条图反复重跑）；
-        - 超过 max_restores：升级人工，节点 waiting_human；
+        - 超过 max_restores：保留 last good 不再回滚，节点与 run 都 failed；
         - 正常：作废目标与下游，节点 done 并记 restore_count。
         """
         from app.engine.roles import support as role_support
@@ -518,9 +518,15 @@ class FailureMixin:
                               drop=["retry_at", "retry_count"])
             return
         if used > max_restores:
-            reason = f"回滚次数已达上限 {max_restores} 次，需人工判断是否放弃或改建计划"
-            await self._escalate_role(run_id, node, 0, attempt_no, reason,
-                                      {**result, "round": used}, "nodes_restored")
+            reason = (f"回滚次数已达上限 {max_restores} 次，停止回滚并保留最后可用状态"
+                      f"（需人工判断是否放弃或改建计划）")
+            self._update_node(node["id"], status="failed", feedback=reason,
+                              drop=["retry_at", "retry_count"],
+                              extra={"escalation": True, "escalation_reason": reason})
+            self._set_run(run_id, status="failed")
+            await emit(run_id, "node_log", node["id"], {
+                "level": "error", "message": reason[:300]})
+            await emit(run_id, "run_error", None, {"error": reason[:500]})
             return
 
         victims = role_support.invalidate_downstream(run_id, key, include_self=True)

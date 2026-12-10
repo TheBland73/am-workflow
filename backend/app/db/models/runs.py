@@ -226,6 +226,13 @@ def journal_can_transition(source: str, target: str) -> bool:
     return target in JOURNAL_TRANSITIONS.get(source, frozenset())
 
 
+def journal_transition(source: str, target: str) -> str:
+    """运行期强制迁移矩阵：非法迁移抛 ValueError，合法时返回 target 便于赋值。"""
+    if not journal_can_transition(source, target):
+        raise ValueError(f"非法 journal 状态迁移：{source!r} -> {target!r}")
+    return target
+
+
 class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
@@ -252,7 +259,4 @@ class Message(Base):
         String(40), default="assistant_text", server_default="assistant_text")
     status: Mapped[str] = mapped_column(String(20), default="ok", server_default="ok")
     seq: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    # 旧库补的是普通 INTEGER 列（SQLite 不能 ALTER 加外键），新库带外键。
-    superseded_by_attempt_id: Mapped[int | None] = mapped_column(
-        ForeignKey("node_attempts.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

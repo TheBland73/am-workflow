@@ -15,7 +15,8 @@ detached worktree，落盘在 `<存储根>/wt/<repo>-<run前8位>-<rand4>`，并
    `AM_WORKTREE_PUSH=1` 才改用 `GIT_CONFIG_*` 环境注入 extraheader，token 不落
    `.git/config`、也不进 argv。
 3. **回收只由 `am prune` 触发**：run 非终态、目录脏、或未满 `AM_WORKTREE_TTL_HOURS`
-   的都不动；删除后顺手清掉指向它的 `workspace.ref`。
+   的都不动；库不可用时 run 状态未知，也一律跳过（不按年龄与干净度猜）。删除后
+   顺手清掉指向它的 `workspace.ref`。
 
 命令行（am.mjs 的 `am prune` 转调）：
 
@@ -285,8 +286,18 @@ def release_worktree(run_id: str, *, repo_root: Path | None = None, force: bool 
 # ---------------- 回收 ----------------
 
 
-def _run_terminal(run_id: str) -> bool | None:
-    """True/False = 库里有这条 run；None = 库没建好或行已被删。"""
+class _UnknownRunStatus:
+    """库不可用：run 是否终态无从判断（与「行已删」的 None 区分）。"""
+
+    def __repr__(self) -> str:
+        return "RUN_STATUS_UNKNOWN"
+
+
+RUN_STATUS_UNKNOWN = _UnknownRunStatus()
+
+
+def _run_terminal(run_id: str) -> bool | _UnknownRunStatus | None:
+    """True/False = 库里有这条 run；None = 行已被删；RUN_STATUS_UNKNOWN = 库不可用。"""
     if not run_id:
         return None
     try:
@@ -297,8 +308,8 @@ def _run_terminal(run_id: str) -> bool | None:
         with session_scope() as s:
             row = s.get(Run, run_id)
             return None if row is None else row.status in TERMINAL
-    except Exception:  # 表还没建（首次启动）/ 库不可用：按「不知道」处理
-        return None
+    except Exception:  # 表还没建（首次启动）/ 库不可用：不能据此删除
+        return RUN_STATUS_UNKNOWN
 
 
 def _age_seconds(path: Path, meta: dict, now_ts: float) -> float:
@@ -319,6 +330,8 @@ def _age_seconds(path: Path, meta: dict, now_ts: float) -> float:
 
 def _skip_reason(path: Path, meta: dict, now_ts: float, max_age_h: float) -> str:
     terminal = _run_terminal(str(meta.get("run_id") or ""))
+    if terminal is RUN_STATUS_UNKNOWN:
+        return "run_status_unknown"
     if terminal is False:
         return "run_not_terminal"
     if _age_seconds(path, meta, now_ts) < max_age_h * 3600:

@@ -5,7 +5,9 @@
 * 清单是手写的 AC 契约，每条 AC 带一段可执行的 pytest 探针（`probe.cmd`）和精确用例名
   （`cases[]`，含测试文件 SHA）；
 * 规划期只做**静态可执行性**校验——required AC 必须有探针、用例能被 `pytest --collect-only`
-  收集、测试文件 SHA 与登记值一致。真正的执行与三态判定归 S13 的 C5；
+  收集、测试文件 SHA 与登记值一致；required AC 还必须显式绑定至少一个证据包
+  （`evidence_packages`，见 `tools/acceptance_check.py` 的交叉校验）。真正的执行与三态
+  判定归 S13 的 C5；
 * 读取失败、schema 不符、探针缺失都返回问题列表，由调用方决定 HTTP 语义
   （`plan_commit` 翻译成 400 + `MISSING_RUNTIME_PROBE`）。
 
@@ -28,6 +30,7 @@ AC_ID_RE = re.compile(r"^AC-[A-Z0-9][A-Z0-9-]{1,19}$")
 REQUIREMENT_ID_RE = re.compile(r"^R[0-9]{1,2}$")
 CASE_RE = re.compile(r"^[A-Za-z0-9_./-]+::[A-Za-z0-9_:\[\]-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+EVIDENCE_PACKAGE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-z0-9][a-z0-9-]{2,40}$")
 COLLECT_TIMEOUT_S = 120
 
 
@@ -150,6 +153,25 @@ def _validate_cases(
     return names
 
 
+def _validate_evidence_packages(case: dict, where: str, problems: list[str]) -> None:
+    """required AC 必须显式绑定证据包，避免验收只剩人工结论。"""
+    packages = case.get("evidence_packages")
+    if not isinstance(packages, list) or not packages:
+        problems.append(f"{where}.evidence_packages 必须是非空数组：required AC 必须绑定证据包")
+        return
+    seen: set[str] = set()
+    for index, item in enumerate(packages):
+        item_where = f"{where}.evidence_packages[{index}]"
+        if not isinstance(item, str) or not EVIDENCE_PACKAGE_RE.match(item):
+            problems.append(
+                f"{item_where} 不匹配 {EVIDENCE_PACKAGE_RE.pattern}：{item!r}"
+            )
+            continue
+        if item in seen:
+            problems.append(f"{item_where} 重复：{item}")
+        seen.add(item)
+
+
 def _collect_problems(names: list[str], base_dir: Path | None) -> list[str]:
     """在 `backend/` 下跑一次 `pytest --collect-only -q`，确认每个精确用例名都能收集。"""
     unique = sorted(set(names))
@@ -226,6 +248,7 @@ def validate_manifest(
             _expect_str(case.get(field), f"{where}.{field}", problems)
         if case.get("required") is True:
             _validate_probe(case, where, problems)
+            _validate_evidence_packages(case, where, problems)
             collect_names.extend(_validate_cases(case, where, base_dir, problems))
 
     if collect and not any("probe" in item or "cases" in item for item in problems):

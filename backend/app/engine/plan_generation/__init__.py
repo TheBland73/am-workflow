@@ -20,7 +20,7 @@ from app.engine.planner import (  # noqa: F401 - task_bounds 仅重导出
     task_bounds,
     validate_plan,
 )
-from app.llm.pool import pool
+from app.llm.pool import PLANE_CONTROL, pool
 from app.llm.types import GenParams, Message, ProviderError  # noqa: F401 - GenParams/Message 仅重导出
 
 from . import chunking, errors, json_parse, llm_calls, prompts, tasks
@@ -92,7 +92,7 @@ async def generate_plan(plan_id: str) -> None:
         if plan is None:
             return
         plan.model_id = model.id
-    adapter = pool.adapter_for(model)
+    adapter = pool.adapter_for(model, plane=PLANE_CONTROL)
     text = ""
     try:
         data, warnings, raw_parts = await _generate_tasks(

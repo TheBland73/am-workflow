@@ -199,7 +199,8 @@ def test_summarizer_waits_for_the_provider_slot(monkeypatch) -> None:
 
     monkeypatch.setattr(compact.pool, "slot", slot)
     monkeypatch.setattr(compact.pool, "adapter_for",
-                        lambda model: OpenAIChatAdapter(base_url="http://mock/v1", api_key=""))
+                        lambda model, **_kw: OpenAIChatAdapter(
+                            base_url="http://mock/v1", api_key=""))
     monkeypatch.setattr(
         OpenAIChatAdapter, "_client",
         lambda self: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
@@ -280,7 +281,8 @@ def test_empty_summary_is_a_failure_not_a_summary(monkeypatch) -> None:
 
     monkeypatch.setattr(compact.pool, "slot", slot)
     monkeypatch.setattr(compact.pool, "adapter_for",
-                        lambda model: OpenAIChatAdapter(base_url="http://mock/v1", api_key=""))
+                        lambda model, **_kw: OpenAIChatAdapter(
+                            base_url="http://mock/v1", api_key=""))
     monkeypatch.setattr(
         OpenAIChatAdapter, "_client",
         lambda self: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
@@ -303,7 +305,8 @@ def _mock_chat(monkeypatch, reply: str) -> list[httpx.Request]:
             "choices": [{"message": {"role": "assistant", "content": reply}}]})
 
     monkeypatch.setattr(compact.pool, "adapter_for",
-                        lambda model: OpenAIChatAdapter(base_url="http://mock/v1", api_key=""))
+                        lambda model, **_kw: OpenAIChatAdapter(
+                            base_url="http://mock/v1", api_key=""))
     monkeypatch.setattr(
         OpenAIChatAdapter, "_client",
         lambda self: httpx.AsyncClient(transport=httpx.MockTransport(handler)))

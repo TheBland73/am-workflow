@@ -37,6 +37,7 @@ def _manifest(**case_changes) -> dict:
             "sha256": "0" * 64,
         }],
         "evidence": ["exit_code"],
+        "evidence_packages": ["2026-01-01/demo-record"],
     }
     case.update(case_changes)
     return {
@@ -64,6 +65,19 @@ def test_required_ac_without_probe_is_rejected() -> None:
     problems = acceptance.validate_manifest(manifest, base_dir=REPO_ROOT, collect=False)
     assert any(".probe 缺失" in item for item in problems)
     assert any(".cases 必须是非空数组" in item for item in problems)
+
+
+def test_required_ac_without_evidence_package_is_rejected() -> None:
+    manifest = _manifest()
+    manifest["acceptance_cases"][0].pop("evidence_packages")
+    problems = acceptance.validate_manifest(manifest, base_dir=REPO_ROOT, collect=False)
+    assert any(".evidence_packages 必须是非空数组" in item for item in problems)
+
+
+def test_evidence_package_path_must_be_record_shaped() -> None:
+    manifest = _manifest(evidence_packages=["../escape"])
+    problems = acceptance.validate_manifest(manifest, base_dir=REPO_ROOT, collect=False)
+    assert any(".evidence_packages[0] 不匹配" in item for item in problems)
 
 
 def test_case_sha_mismatch_is_rejected() -> None:

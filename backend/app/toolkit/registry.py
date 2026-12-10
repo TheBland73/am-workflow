@@ -26,6 +26,7 @@ from app.toolkit.guard import (
     MAX_COMMAND_BYTES,
     ToolError,
     check_command,
+    check_command_write,
     check_verification_write,
     fail,
     resolve_in_workspace,
@@ -444,6 +445,8 @@ class Toolbox:
             command = f'"{sys.executable}" ' + command[len("python "):]
         if self.exec_guard:
             check_command(command)
+        if self.write_isolation:
+            check_command_write(command)
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
         limit = MAX_COMMAND_BYTES if self.exec_guard else None
         target_dir = cwd or self.workspace

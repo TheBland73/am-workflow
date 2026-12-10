@@ -12,6 +12,7 @@ import pytest
 from app.toolkit.guard import (
     MAX_COMMAND_BYTES,
     ToolError,
+    check_command_write,
     is_verification_asset,
     resolve_in_workspace,
 )
@@ -95,6 +96,50 @@ def test_write_isolation_rejects_verification_assets_with_code(tmp_path) -> None
 def test_write_isolation_off_keeps_test_write(tmp_path) -> None:
     outcome = _run(_box(tmp_path, write_isolation=False), "write_file",
                    {"path": "backend/tests/test_x.py", "content": "ok"})
+    assert outcome.is_error is False
+    assert (tmp_path / "backend" / "tests" / "test_x.py").is_file()
+
+
+@pytest.mark.parametrize("command", [
+    "python -c \"open('backend/tests/test_x.py', 'w').write('pwned')\"",
+    "echo pwned > backend/tests/test_x.py",
+    "echo pwned >> specs/acceptance/sdlc_v1.json",
+    "del backend\\tests\\test_x.py",
+    "mkdir backend/tests/evil",
+    'powershell -Command "Set-Content backend/tests/test_x.py pwned"',
+    "node -e \"require('fs').writeFileSync('backend/tests/test_x.py', 'pwned')\"",
+])
+def test_run_command_cannot_write_verification_assets(tmp_path, monkeypatch, command) -> None:
+    """D40：写隔离不能只覆盖文件类工具，命令面的直写也要在 spawn 前拒绝。"""
+    calls: list[object] = []
+
+    async def boom(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("写验收资产的命令不应 spawn 子进程")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_shell", boom)
+    outcome = _run(_box(tmp_path), "run_command", {"command": command, "timeout_s": 30})
+    assert outcome.is_error is True
+    assert outcome.code == "E_POLICY_DENIED"
+    assert calls == []
+    assert not (tmp_path / "backend" / "tests" / "test_x.py").exists()
+
+
+@pytest.mark.parametrize("command", [
+    "python -m pytest backend/tests -q",
+    "cat backend/tests/test_x.py",
+    "python -c \"print(open('backend/tests/test_x.py').read())\"",
+    "git diff -- specs/acceptance/sdlc_v1.json",
+])
+def test_command_isolation_allows_read_commands(command) -> None:
+    """隔离只拦写：读测试/规格的命令不应被文本规则误伤。"""
+    check_command_write(command)
+
+
+def test_write_isolation_off_keeps_run_command_writes(tmp_path) -> None:
+    (tmp_path / "backend" / "tests").mkdir(parents=True)
+    outcome = _run(_box(tmp_path, write_isolation=False), "run_command",
+                   {"command": "echo ok > backend/tests/test_x.py", "timeout_s": 30})
     assert outcome.is_error is False
     assert (tmp_path / "backend" / "tests" / "test_x.py").is_file()
 

@@ -10,7 +10,7 @@ from app.engine.context import build_system, build_user, doc_output_rules
 from app.engine.events import emit
 from app.engine.validate import validate_artifact
 from app.llm.budget import ContextBudget
-from app.llm.pool import pool
+from app.llm.pool import PLANE_EXEC, pool
 from app.memory.store import memory_block
 
 from .base import (
@@ -74,7 +74,7 @@ async def _run_doc_agent(ctx: NodeContext) -> dict:
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=None,
-        max_steps=max(1, int(template["max_steps"] or 3)),
+        max_steps=max(1, int(template["max_steps"] or 3)), plane=PLANE_EXEC,
     )
     body = strip_outer_fence(result.content)
     if previous:

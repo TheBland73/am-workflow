@@ -1,4 +1,4 @@
-/** 人工门的决策卡片：通过 / 打回 / 重做一次。 */
+/** 人工门的决策卡片：按门上的 requested_actions 白名单渲染决策动作。 */
 
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +22,28 @@ import {
 } from "../../ui/mac/graph/stage-view";
 import { durationText, plainText } from "./format";
 import { Sheet } from "./sheet";
+
+/** 12 个决策动作的中文标签（后端见 engine/gate_actions.py）；未列出的动作原样显示。 */
+const ACTION_LABEL: Record<string, string> = {
+  approve: "通过",
+  edit_and_approve: "编辑后通过",
+  reject: "驳回",
+  delegate: "交给后台判定",
+  waive: "豁免",
+  accept_risk: "接受风险",
+  request_evidence: "要求补证据",
+  retry_node: "重试本节点",
+  rewind_checkpoint: "回到检查点",
+  escalate: "升级",
+  abort: "中止运行",
+  noop_ack: "已阅",
+};
+
+/** 旧门没有 requested_actions 时的兼容白名单。 */
+const DEFAULT_ACTIONS = ["approve", "reject"];
+
+/** 与 backend ActionSpec.requires_target 对齐：这些动作必须带 target_node。 */
+const NEEDS_TARGET = new Set(["reject", "rewind_checkpoint"]);
 
 
 export function GateCard({
@@ -49,7 +71,8 @@ export function GateCard({
 
   useEffect(() => {
     setFeedback("");
-    setTarget("");
+    // 后端在门上回填了建议目标（reject_target）时直接选中，驳回/回检查点无需再手选。
+    setTarget(String(gate?.reject_target ?? ""));
     setEditing(false);
     if (!gate || !kind) {
       setBody("");
@@ -95,6 +118,33 @@ export function GateCard({
     }
   };
 
+  /** 非 approve/reject 的动作统一走 /gates/{id}/decisions。 */
+  const submitAction = async (action: string) => {
+    if (!gate) return;
+    if (NEEDS_TARGET.has(action) && !target) {
+      messageApi.warning("该动作需要先指定目标节点");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.decideGateAction(gate.id, {
+        action,
+        feedback: feedback.trim() || undefined,
+        target_node: NEEDS_TARGET.has(action) && target ? target : undefined,
+        decided_by: "user",
+        artifact_kind: action === "edit_and_approve" && body !== original && kind ? kind : undefined,
+        artifact_body: action === "edit_and_approve" && body !== original && kind ? body : undefined,
+      });
+      messageApi.success(`${ACTION_LABEL[action] ?? action}已提交`);
+      onDecided();
+      client.invalidateQueries({ queryKey: ["snapshot", snapshot.run.id] });
+    } catch (error) {
+      messageApi.error((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!gate || !node) {
     const last = snapshot.gates[0];
     return (
@@ -127,6 +177,7 @@ export function GateCard({
   }
 
   const gateNo = snapshot.nodes.filter((item) => item.type === "HUMAN_GATE").findIndex((item) => item.id === node.id) + 1;
+  const requested = gate.requested_actions?.length ? gate.requested_actions : DEFAULT_ACTIONS;
 
   return (
     <section className="mc-side-sec">
@@ -175,14 +226,35 @@ export function GateCard({
             ))}
         </select>
         <div className="mc-gate-actions">
-          <Btn primary disabled={busy} onClick={() => submit("approve")}>通过</Btn>
-          <Btn
-            type="button"
-            disabled={busy || !feedback.trim() || !target}
-            onClick={() => submit("reject")}
-          >
-            驳回
-          </Btn>
+          {requested.map((action) => {
+            if (action === "approve") {
+              return (
+                <Btn key={action} primary disabled={busy} onClick={() => submit("approve")}>
+                  通过
+                </Btn>
+              );
+            }
+            if (action === "reject") {
+              return (
+                <Btn
+                  key={action}
+                  disabled={busy || !feedback.trim() || !target}
+                  onClick={() => submit("reject")}
+                >
+                  驳回
+                </Btn>
+              );
+            }
+            return (
+              <Btn
+                key={action}
+                disabled={busy || (NEEDS_TARGET.has(action) && !target)}
+                onClick={() => submitAction(action)}
+              >
+                {ACTION_LABEL[action] ?? action}
+              </Btn>
+            );
+          })}
         </div>
       </div>
 

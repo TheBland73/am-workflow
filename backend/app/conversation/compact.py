@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from app.conversation.policy import ContextPolicy
 from app.engine.usage import add_attempt_usage, consume_run_budget
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
-from app.llm.pool import ModelInfo, pool
+from app.llm.pool import PLANE_CONTROL, ModelInfo, pool
 from app.llm.types import GenParams, Message, ToolCall, Usage
 
 SUMMARIZER_PROMPT = (
@@ -241,7 +241,7 @@ def summary_of(messages: list[Message]) -> str | None:
 def make_summarizer(*, run_id: str, attempt_id: int, model: ModelInfo) -> Summarizer:
     """用同一个模型做摘要，并把这次调用的估算用量记到执行记录与运行预算上。"""
     async def summarize(text: str) -> str:
-        adapter = pool.adapter_for(model)
+        adapter = pool.adapter_for(model, plane=PLANE_CONTROL)
         messages = [Message(role="system", content=SUMMARIZER_PROMPT),
                     Message(role="user", content=text)]
         # 摘要也是一次模型调用，和正文调用一样受供应商并发数的约束

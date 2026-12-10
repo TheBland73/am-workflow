@@ -53,6 +53,33 @@ def test_create_model_returns_403_outside_allowlist(monkeypatch) -> None:
         assert allowed.json()["kind"] == "http"
 
 
+def test_patch_model_returns_403_outside_allowlist(monkeypatch) -> None:
+    """PATCH 改 model_name / kind 也是换路由，必须和建模型一样过白名单。"""
+    init_db()
+    monkeypatch.setattr(settings, "model_allowlist_strict", True)
+    with TestClient(app) as client:
+        provider_id = _provider(client, "白名单-改模型")
+        allowed = client.post("/api/models", json={
+            "provider_id": provider_id, "model_name": "gpt-4.1-mini", "kind": "http",
+        })
+        assert allowed.status_code in (200, 201), allowed.text
+        model_id = allowed.json()["id"]
+
+        denied = client.patch(f"/api/models/{model_id}", json={"model_name": "gpt-5"})
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["detail"]["code"] == "E_ROUTE_NOT_ALLOWED"
+        assert denied.json()["detail"]["route"] == "openai:gpt-5"
+
+        denied_kind = client.patch(f"/api/models/{model_id}", json={"kind": "cli"})
+        assert denied_kind.status_code == 403, denied_kind.text
+        assert denied_kind.json()["detail"]["route"] == "cli:gpt-4.1-mini"
+
+        untouched = client.patch(f"/api/models/{model_id}", json={"display_name": "改名"})
+        assert untouched.status_code == 200, untouched.text
+        assert untouched.json()["display_name"] == "改名"
+        assert untouched.json()["model_name"] == "gpt-4.1-mini"
+
+
 def test_connection_test_returns_403_for_existing_row(monkeypatch) -> None:
     """旧库里已有、之后才收紧的模型：连通性测试也要拦。"""
     init_db()

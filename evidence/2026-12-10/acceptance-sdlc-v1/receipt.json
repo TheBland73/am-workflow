@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-10/acceptance-sdlc-v1",
+  "created_at": "2026-12-10T12:03:44+08:00",
+  "git": {
+    "commit": "bf5b192",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "../.venv/Scripts/python.exe",
+      "-m",
+      "pytest",
+      "tests/test_api.py::test_provider_model_and_template_flow",
+      "tests/test_plans_api.py::test_plan_create_validate_commit_and_idempotent",
+      "tests/test_gates.py::test_reject_resets_target_and_downstream",
+      "tests/test_gates.py::test_reject_requires_feedback_and_target",
+      "tests/test_core.py::test_compute_waves_parallel_and_barrier",
+      "tests/test_gates.py::test_gate_without_description_shows_the_failure_reason",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 2933,
+    "stdout_sha256": "a759e26db106dd2dfdc39ceaa61319b951076c6b048ff746cd752b64ee4d5a0d"
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [
+    {
+      "id": "AC-01",
+      "status": "passed",
+      "evidence": ""
+    },
+    {
+      "id": "AC-02",
+      "status": "passed",
+      "evidence": ""
+    },
+    {
+      "id": "AC-03",
+      "status": "passed",
+      "evidence": ""
+    },
+    {
+      "id": "AC-04",
+      "status": "passed",
+      "evidence": ""
+    },
+    {
+      "id": "AC-05",
+      "status": "passed",
+      "evidence": ""
+    },
+    {
+      "id": "AC-06",
+      "status": "passed",
+      "evidence": ""
+    }
+  ],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ../.venv/Scripts/python.exe -m pytest tests/test_api.py::test_provider_model_and_template_flow tests/test_plans_api.py::test_plan_create_validate_commit_and_idempotent tests/test_gates.py::test_reject_resets_target_and_downstream tests/test_gates.py::test_reject_requires_feedback_and_target tests/test_core.py::test_compute_waves_parallel_and_barrier tests/test_gates.py::test_gate_without_description_shows_the_failure_reason -q",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "5a49d02f159a02740466512bc5d169fec6c98a756ac90ce647299cea7fdb0270",
+      "bytes": 1072
+    },
+    {
+      "path": "acceptance-sdlc-v1-2c5a12.patch",
+      "role": "patch",
+      "sha256": "2c5a1287910d24d4ecaec343c89e564cc65aedf8d791d05094617e28a522681a",
+      "bytes": 15663
+    }
+  ],
+  "root_sha256": "efc369b78704d314b48179054d5ae817d7092918a628940f6c3fe603c67b4101",
+  "notes": "S11 的 6 条 required AC 逐条探针实跑：6 passed（1.58s，含启动 2.9s）。把 specs/acceptance/sdlc_v1.json 的 required AC 绑定到本证据包；acceptance_check 现在交叉校验证据包里的 ac[].status=passed 与 exit_code=0。"
+}

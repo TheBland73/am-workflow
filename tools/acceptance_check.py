@@ -6,7 +6,10 @@ r"""验收清单校验器：`specs/acceptance/<template_key>.json` 的结构与�
 * 每条 required AC 必须有 `probe.cmd` 与非空的 `cases[]`；
 * 每个精确用例名必须能由 `pytest --collect-only` 收集到；
 * `cases[].sha256` 必须与 `backend/` 下的测试文件逐字节一致；
-* `requirement` 必须在同文件的 `requirements[]` 里声明。
+* `requirement` 必须在同文件的 `requirements[]` 里声明；
+* 每条 required AC 的 `evidence_packages[]` 必须指向真实证据包，且该包的
+  `receipt.json` 里有同 id、`status=passed` 的条目与 `exit_code == 0`，避免验收只靠
+  人工结论。
 
 用法（仓库根）：
     .\.venv\Scripts\python.exe tools\acceptance_check.py --check
@@ -29,6 +32,64 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from app.engine import acceptance  # noqa: E402
+
+EVIDENCE_DIR = Path("evidence")
+
+
+def binding_problems(manifest: dict, base_dir: Path) -> list[str]:
+    """required AC 必须在自己的 ``evidence_packages`` 里找到 passed 证据。"""
+    problems: list[str] = []
+    cases = manifest.get("acceptance_cases")
+    if not isinstance(cases, list):
+        return problems
+    for case in cases:
+        if not isinstance(case, dict) or case.get("required") is not True:
+            continue
+        ac_id = case.get("ac_id")
+        packages = case.get("evidence_packages")
+        if not isinstance(ac_id, str) or not isinstance(packages, list) or not packages:
+            # 结构问题由 acceptance.validate_manifest 报，这里避免重复。
+            continue
+        covered = 0
+        for package in packages:
+            if not isinstance(package, str) or not acceptance.EVIDENCE_PACKAGE_RE.match(package):
+                # 路径格式问题由 acceptance.validate_manifest 报，且不允许越出 evidence/。
+                continue
+            receipt = base_dir / EVIDENCE_DIR / package / "receipt.json"
+            if not receipt.is_file():
+                problems.append(
+                    f"{ac_id} 绑定的证据包不存在：evidence/{package}/receipt.json"
+                )
+                continue
+            try:
+                data = json.loads(receipt.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                problems.append(f"{ac_id} 的证据包 {package} 读取失败：{exc}")
+                continue
+            if not isinstance(data, dict):
+                problems.append(f"{ac_id} 的证据包 {package} receipt 不是对象")
+                continue
+            entries = data.get("ac")
+            matched = [
+                item for item in entries
+                if isinstance(item, dict) and item.get("id") == ac_id
+                and item.get("status") == "passed"
+            ] if isinstance(entries, list) else []
+            if not matched:
+                problems.append(
+                    f"{ac_id} 在证据包 {package} 里没有 status=passed 条目"
+                )
+                continue
+            exit_code = (data.get("result") or {}).get("exit_code")
+            if exit_code != 0:
+                problems.append(
+                    f"{ac_id} 的证据包 {package} 退出码 {exit_code!r} != 0"
+                )
+                continue
+            covered += 1
+        if covered == 0:
+            problems.append(f"{ac_id} 没有可用的证据包覆盖")
+    return problems
 
 
 def check_all(
@@ -56,6 +117,7 @@ def check_all(
         case_problems = acceptance.validate_manifest(
             manifest, base_dir=base_dir, collect=collect, template_key=key,
         )
+        case_problems = [*case_problems, *binding_problems(manifest, base_dir)]
         cases = manifest.get("acceptance_cases")
         count = len(cases) if isinstance(cases, list) else 0
         results.append({"template_key": key, "ok": not case_problems, "ac": count})

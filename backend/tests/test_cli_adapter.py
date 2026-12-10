@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from app.config import settings
-from app.llm.pool import ModelInfo, ProviderInfo, pool
+from app.llm.pool import PLANE_CONTROL, PLANE_EXEC, ModelInfo, ProviderInfo, pool
 from app.llm.providers.cli import CliAdapter, CliError, cli_env
 from app.llm.types import GenParams, Message
 
@@ -135,3 +135,21 @@ def test_adapter_for_dispatches_by_kind(tmp_path: Path, monkeypatch) -> None:
     )
     adapter = pool.adapter_for(http_model)
     assert adapter.protocol == "openai_chat"
+
+
+def test_adapter_for_control_plane_stays_http_for_cli_model(tmp_path: Path, monkeypatch) -> None:
+    """03 §3.8：控制面（评审/判定/会议/计划/压缩）即使绑到 cli 模型也走 HTTP。"""
+    monkeypatch.setattr(settings, "cli_routes", True)
+    model = _model(tmp_path, _script(tmp_path, "pass"))
+
+    adapter = pool.adapter_for(model, plane=PLANE_CONTROL)
+    assert not isinstance(adapter, CliAdapter)
+    assert adapter.protocol == "openai_chat"
+
+
+def test_adapter_for_exec_plane_uses_cli_model(tmp_path: Path, monkeypatch) -> None:
+    """03 §3.8：执行面（dev / specialist / 文档 Agent）走 CLI。"""
+    monkeypatch.setattr(settings, "cli_routes", True)
+    model = _model(tmp_path, _script(tmp_path, "pass"))
+
+    assert isinstance(pool.adapter_for(model, plane=PLANE_EXEC), CliAdapter)

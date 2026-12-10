@@ -105,7 +105,7 @@ class ScriptedCalls:
         self.cancelled = threading.Event()
 
     async def stream(self, model, messages, schemas, params, *, run_id, node_id,
-                     token_extra=None):
+                     token_extra=None, plane=None):
         dicts = [{"role": message.role, "content": message.content or ""}
                  for message in messages]
         text = "\n".join(item["content"] for item in dicts)

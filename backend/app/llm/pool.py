@@ -18,6 +18,11 @@ from app.llm.providers.base import ProtocolAdapter
 from app.llm.routing import guard_route
 from app.llm.types import GenParams, Message, ProviderError
 
+# 03 §3.8：执行面切 CLI，控制面留 HTTP。plane 由调用方按节点/角色声明，
+# 不再只凭模型行的 kind 猜整条链路该用哪种执行面。
+PLANE_EXEC = "exec"
+PLANE_CONTROL = "control"
+
 
 @dataclass
 class ProviderInfo:
@@ -88,11 +93,18 @@ class ModelPool:
                 price_out=m.price_out, provider=provider,
             )
 
-    def adapter_for(self, model: ModelInfo) -> ProtocolAdapter:
+    def adapter_for(self, model: ModelInfo, *, plane: str | None = None) -> ProtocolAdapter:
+        """按执行面取适配器。
+
+        ``plane`` 是调用方按节点/角色声明的意图（§3.8）：执行面传 ``PLANE_EXEC``，
+        控制面传 ``PLANE_CONTROL``。控制面即使绑到了 ``kind=cli`` 的模型也走 HTTP，
+        进程模型不能夺走控制流；``None`` 保留旧行为，按模型行 kind 分派（连通性测试等）。
+        """
         provider = model.provider or self.load_provider(model.provider_id)
         # R8：运行期也要过白名单，防「库里已有、之后才收紧」的旧行绕过。
         guard_route(provider.protocol, model.model_name, kind=model.kind)
-        if model.kind == "cli" and settings.cli_routes:
+        use_cli = model.kind == "cli" and settings.cli_routes and plane != PLANE_CONTROL
+        if use_cli:
             from app.llm.providers.cli import CliAdapter
 
             return CliAdapter(model=model, provider=provider)
