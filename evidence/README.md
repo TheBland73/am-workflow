@@ -63,7 +63,7 @@ patch 与三层 SHA 的规则不变。
 # 全量、含 patch apply（提交前）
 .\.venv\Scripts\python.exe tools\evidence_check.py --all
 
-# CI 增量：只查 git diff 命中的记录目录
+# 本地增量：只查 git diff 命中的记录目录（CI 固定用 --all）
 .\.venv\Scripts\python.exe tools\evidence_check.py --changed
 
 # 单条 / 机读 / 自检

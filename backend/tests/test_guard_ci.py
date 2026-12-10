@@ -18,7 +18,7 @@ REQUIRED_COMMANDS = (
     "tools/test_count_guard.py",
     "tools/css_prefix_guard.py --strict",
     "tools/convention_check.py --strict",
-    "tools/evidence_check.py --changed",
+    "tools/evidence_check.py --all",
     "tools/acceptance_check.py --check",
     "tools/events_snapshot.py --check",
     "tools/graph_spec_snapshot.py --check",
