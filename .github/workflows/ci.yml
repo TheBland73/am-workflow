@@ -113,7 +113,7 @@ jobs:
       # 不能只靠全量 summary 兜底——summary 绿了也看不出这两类回归是否真跑过。
       - name: P0 回归（进程树/路径边界）
         working-directory: backend
-        run: python -m pytest -q tests/test_proc_tree.py tests/test_toolbox_guard.py
+        run: python -m pytest -q tests/test_proc_tree.py && python -m pytest -q tests/test_toolbox_guard.py
       - name: 测试
         working-directory: backend
         run: python -m pytest -q

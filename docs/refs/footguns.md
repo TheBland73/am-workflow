@@ -39,3 +39,7 @@
 - **把文档里的数字当真**：`README.md` 与 `docs/guides/02-测试与质量门.md` 都写过当时正确的旧数字（测试条数、模板节点数、连接池参数）。**要数字就跑命令，不要引用文档里的数**。
 - **`config.py` 的 `AGENT_TEMPLATES_DIR`** 指向已删除的 `app/agents/templates`，是历史残留，别顺着它找文件。
 - **工作区可能已经是脏的**：动手前先 `git status` / `git diff` 看清楚，再决定改哪里。
+- **并发重算同一条 run 的记录**：`records._atomic_write` 若用固定 `<file>.tmp`，事件循环线程里的
+  `emit → mirror_records` 与线程池里的导出接口会撞 Windows `os.replace` 的 WinError 5/32，
+  被 `mirror_records` 吞成一条告警（run 仍 finished）。修法是 `tempfile.mkstemp` 唯一临时名 +
+  瞬时 `PermissionError` 退避重试 + `sync_run` 的 run 级锁；不要退回共享 `.tmp`。
