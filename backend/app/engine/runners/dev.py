@@ -7,7 +7,7 @@ from app.artifacts.store import (
 )
 from app.engine.context import build_system, build_user, dev_workspace_rules
 from app.llm.budget import ContextBudget
-from app.llm.pool import pool
+from app.llm.pool import PLANE_EXEC, pool
 from app.memory.store import memory_block
 from app.toolkit.registry import Toolbox
 
@@ -77,14 +77,19 @@ async def _run_dev(ctx: NodeContext) -> dict:
         feedback=ctx.feedback,
         budget=budget,
     )
+    # R3 的语义是「交付门或 finish」：dev 节点本来就有 finish 授权（allow_finish 默认 True），
+    # 同级的 git_commit 也应可达；否则 AM_TOOLSET_V2=1 时这个工具在生产里永远不会出现在
+    # schema 中（`_check_tool` 也会一律 E_GATE_REQUIRED）。工具的放行只影响 V2 工具面，
+    # 开关关闭时 legacy 工具集不变。
     toolbox = Toolbox(
         workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id,
+        allow_git_commit=True,
         write_isolation=None if role not in VERIFICATION_EXEMPT_ROLES else False,
     )
     result = await run_agent(
         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox,
-        max_steps=max(1, int(template["max_steps"] or 32)),
+        max_steps=max(1, int(template["max_steps"] or 32)), plane=PLANE_EXEC,
     )
     if result.stopped_by not in ("finish", "final"):
         raise NodeFailureError("Agent 没有调用 finish 声明完成，视为未完成")

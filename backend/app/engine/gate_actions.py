@@ -85,18 +85,6 @@ CONTROL_ACTIONS: dict[str, ActionSpec] = {
 }
 
 
-def decision_names() -> tuple[str, ...]:
-    return tuple(DECISION_ACTIONS)
-
-
-def control_names() -> tuple[str, ...]:
-    return tuple(CONTROL_ACTIONS)
-
-
-def spec_for(action: str) -> ActionSpec | None:
-    return DECISION_ACTIONS.get(action) or CONTROL_ACTIONS.get(action)
-
-
 def requested_actions_for(*, gate_kind: str | None, node_config: dict | None) -> list[str]:
     """一扇门可点的动作白名单（前端按它渲染，未适配的动作不返回）。
 

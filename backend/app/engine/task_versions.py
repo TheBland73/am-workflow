@@ -94,11 +94,6 @@ def changed_fields(session: Session, task: PlanTask) -> tuple[str, ...]:
     return tuple(field for field in FIELDS if now[field] != before[field])
 
 
-def differs(session: Session, task: PlanTask) -> bool:
-    """当前内容与该任务最后一版是否不同（没有历史时视为不同）。"""
-    return bool(changed_fields(session, task))
-
-
 def next_version(
     task: PlanTask, fields: tuple[str, ...], *, major: bool = False
 ) -> tuple[int, int, int]:

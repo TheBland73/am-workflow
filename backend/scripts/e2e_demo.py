@@ -30,6 +30,9 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# mock 供应商地址；与 mock_provider.py 的监听端口保持一致。
+DEMO_BASE_URL = os.environ.get("AM_DEMO_BASE_URL", "http://127.0.0.1:8100/v1")
+
 DEFAULT_IDEA = (
     "做一个面向小团队的「客户反馈收集与归类」内部工具：成员提交反馈，"
     "系统按主题聚类并给出优先级建议，支持导出周报。"
@@ -42,7 +45,7 @@ def ensure_provider(client: httpx.Client) -> tuple[int, int]:
     if row is None:
         resp = client.post("/providers", json={
             "name": "Mock 供应商", "protocol": "openai_chat",
-            "base_url": "http://127.0.0.1:8100/v1", "api_key": "sk-mock-key",
+            "base_url": DEMO_BASE_URL, "api_key": "sk-mock-key",
             "timeout_s": 60, "max_concurrency": 4, "enabled": True,
         })
         resp.raise_for_status()

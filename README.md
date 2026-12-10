@@ -449,10 +449,9 @@ cd backend
 | `AM_RUN_BUDGET_TOKENS` | `1200000` | 新建运行的默认 token 预算 |
 | `AM_STREAM_TOKENS` | `1` | 设为 `0` 关闭 token 级流式事件（`node_token`） |
 | `AM_MAX_REWORK_ROUNDS` | `3` | 预留；当前返工上限由节点 `max_attempts` / `review.max_rounds` 决定 |
-| `AM_MEMORY_EXTRACT` | `1` | 预留；记忆抽取尚未接入执行链路 |
 | `AM_PORT` | `8099` | 对外首选端口；被占自动顺延，实际值看 `am status` |
 | `AM_CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 允许的前端来源；经过网关时前后端同源，用不上 |
-| `AM_DEMO_BASE_URL` | `http://127.0.0.1:8100/v1` | 预留；`e2e_demo.py` 当前写死同一地址 |
+| `AM_DEMO_BASE_URL` | `http://127.0.0.1:8100/v1` | mock 供应商地址；`e2e_demo.py` 创建供应商时读取 |
 | `AM_API_TARGET` | `http://127.0.0.1:8099` | Vite 开发代理目标（仅 `am start` 之外单跑 `npm run dev` 时） |
 | `AM_DISABLE_DIST` | 未设置 | `1` 时不托管 `frontend/dist`，`/` 返回指路 JSON（`am start` 在 dev 模式下自动设置） |
 | `VITE_API_BASE` | `/api` | 前端构建期 API 前缀 |

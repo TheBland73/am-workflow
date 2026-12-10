@@ -84,13 +84,3 @@ def memory_block(*, role_key: str, run_id: str, limit: int = 6) -> str:
         lines.append("### 本项目已确认事实")
         lines.extend(f"- {m['subject']}：{m['content']}" for m in l2)
     return "\n".join(lines)
-
-
-def invalidate(memory_id: int) -> bool:
-    with session_scope() as s:
-        row = s.get(Memory, memory_id)
-        if not row:
-            return False
-        row.status = "archived"
-        row.valid_until = datetime.now(UTC)
-        return True

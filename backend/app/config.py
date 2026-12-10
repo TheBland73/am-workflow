@@ -55,14 +55,11 @@ class Settings:
         self.attempt_stale_s = float(os.environ.get("AM_ATTEMPT_STALE_S", "120"))
         self.default_budget_tokens = int(os.environ.get("AM_RUN_BUDGET_TOKENS", "1200000"))
         self.stream_tokens = os.environ.get("AM_STREAM_TOKENS", "1") != "0"
-        self.memory_extract = os.environ.get("AM_MEMORY_EXTRACT", "1") != "0"
         # 返工轮数的运维上限：节点 config 的 max_rounds 只能往下调，不能突破它。
         # 人显式放行的 extra_round 不受限（那是人的决定，不是配置默认值）。
         self.max_rework_rounds = int(os.environ.get("AM_MAX_REWORK_ROUNDS", "3"))
         self.secret_key_file = self.data_dir / "secret.key"
         self.secret_key_env = os.environ.get("AM_SECRET_KEY")
-        # 离线演示用本地 OpenAI 兼容 mock（不是产品内置供应商）
-        self.demo_base_url = os.environ.get("AM_DEMO_BASE_URL", "http://127.0.0.1:8100/v1")
         # 背景材料：总量上限（字），以及拼进会议章程时的预算（估算 token）
         self.materials_max_chars = int(os.environ.get("AM_MATERIALS_MAX_CHARS", "40000"))
         self.materials_context_tokens = int(os.environ.get("AM_MATERIALS_CONTEXT_TOKENS", "6000"))

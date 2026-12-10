@@ -45,7 +45,7 @@
 | 变更 | 版本动作 | 同一个 PR 必须同改 |
 | --- | --- | --- |
 | payload 增字段 | minor（不升 major） | schema 的 `properties`；前端不读新字段可不动 reducer |
-| payload 删字段 / 改字段名 / 改类型 | major | schema、前端 reducer（`frontend/src/store/runStore.ts`）、`docs/CONSTRAINTS.md` 的契约面清单 |
+| payload 删字段 / 改字段名 / 改类型 | major | schema、前端事件文案（`frontend/src/pages/run/format.ts:54~eventText`）、`docs/CONSTRAINTS.md` 的契约面清单 |
 | 事件改名 / 删除 | major | 清单重生成、payload schema 改名、前端订阅清单（`frontend/src/api/client/streams.ts`）与 reducer |
 | 新增事件 | minor | 清单重生成；若前端要消费，补 schema 与订阅 |
 
