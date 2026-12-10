@@ -109,6 +109,11 @@ jobs:
       # 数字与理由见 docs/refactor/02-执行方案.md §4 W2c。
       - name: 规范
         run: ruff check backend/app backend/tests
+      # M3/M4（进程树回收 / 路径边界）的 Linux 证据必须显式留在 CI 日志里，
+      # 不能只靠全量 summary 兜底——summary 绿了也看不出这两类回归是否真跑过。
+      - name: P0 回归（进程树/路径边界）
+        working-directory: backend
+        run: python -m pytest -q tests/test_proc_tree.py tests/test_toolbox_guard.py
       - name: 测试
         working-directory: backend
         run: python -m pytest -q
@@ -149,7 +154,11 @@ jobs:
   guards:
     runs-on: ubuntu-latest
     steps:
+      # --all 的证据闸 2 要在图表钉住的 commit 上开临时 worktree 跑 `git apply --check`，
+      # 浅克隆没有历史 commit，worktree add 会失败。故取完整历史。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -169,8 +178,9 @@ jobs:
         run: python tools/css_prefix_guard.py --strict
       - name: 工程约定
         run: python tools/convention_check.py --strict
-      - name: 证据三闸（增量）
-        run: python tools/evidence_check.py --changed
+      # 全量校验 evidence/：增量只在 diff 命中时查，漏改记录不会被拦。
+      - name: 证据三闸（全量）
+        run: python tools/evidence_check.py --all
       - name: 验收清单
         run: python tools/acceptance_check.py --check
       - name: 事件清单快照
