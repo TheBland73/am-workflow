@@ -30,7 +30,7 @@ from app.engine.roles.spec import (
     RoleSpec,
     TaskSlot,
 )
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 
 ROLE_KEYS = [spec.role_key for spec in role_catalog.ROLE_SPECS]
 
@@ -272,7 +272,7 @@ async def test_runtime_failure_is_retryable_not_fatal(monkeypatch):
 
     _patch_registry(monkeypatch, "pass", fake)
     ctx = _ctx(run_id=run_id, node_id=node_id, config={"role_key": "pass"})
-    with pytest.raises(NodeFailure) as exc:
+    with pytest.raises(NodeFailureError) as exc:
         await runtime.run(ctx)
 
     assert exc.value.fatal is False, "不通过应当可重试，重试用尽由编排器升级人工"
@@ -299,7 +299,7 @@ async def test_runtime_review_block_returns_rework_payload(monkeypatch):
 @pytest.mark.asyncio
 async def test_runtime_unknown_role_is_fatal():
     ctx = _ctx(config={"role_key": "不存在"})
-    with pytest.raises(NodeFailure) as exc:
+    with pytest.raises(NodeFailureError) as exc:
         await runtime.run(ctx)
     assert exc.value.fatal is True
 
@@ -308,7 +308,7 @@ async def test_runtime_unknown_role_is_fatal():
 async def test_runtime_human_role_refuses_to_auto_pass():
     run_id, node_id = _make_run()
     ctx = _ctx(run_id=run_id, node_id=node_id, config={"role_key": "human_gate"})
-    with pytest.raises(NodeFailure) as exc:
+    with pytest.raises(NodeFailureError) as exc:
         await runtime.run(ctx)
     assert exc.value.fatal is True
     assert "人工" in str(exc.value)
@@ -331,7 +331,7 @@ async def test_runtime_strict_mount_blocks_before_handler(monkeypatch):
         if s.mount_policy == "strict" and any(slot.required for slot in s.task_slots)
     )
     ctx = _ctx(run_id=run_id, node_id=node_id, config={"role_key": spec.role_key})
-    with pytest.raises(NodeFailure):
+    with pytest.raises(NodeFailureError):
         await runtime.run(ctx)
     assert calls == []
 

@@ -32,7 +32,7 @@ def contract_graph_spec_fields() -> list[str]:
         candidate = parent / "packages" / "py" / "contracts" / "src" / "am_contracts" / "harness.py"
         if candidate.exists():
             return _dataclass_fields(candidate, "GraphSpec")
-    pytest.skip("契约包不在仓库里")
+    raise AssertionError("契约包不在仓库里：同构守卫必须判红，不能静默跳过")
 
 
 def _dataclass_fields(path: Path, class_name: str) -> list[str]:

@@ -16,7 +16,7 @@ from app.engine.events import load_events
 from app.engine.feedback import with_feedback
 from app.engine.orchestrator import orchestrator
 from app.engine.params import apply_run_config
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -265,7 +265,7 @@ def test_a_named_reviewer_not_meant_for_review_fails_the_confirm_meeting(monkeyp
     run_id, node_id = _confirm_run({"rosters": {"reviewers": {"role_keys": ["judge"]}}},
                                    with_review=False)
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _never, idea=IDEA)
     assert "不适合参加评审" in str(excinfo.value) and "judge" in str(excinfo.value)
     assert excinfo.value.fatal is True
@@ -400,7 +400,7 @@ def test_partitioned_coverage_uses_each_checkers_own_points(monkeypatch) -> None
     install(monkeypatch, _replies(fidelity=_first_only))
     run_id2, node_id2 = _confirm_run({"params": {"confirm": {"coverage": "full"}}},
                                      participants=participants, stances=stances)
-    with pytest.raises(NodeFailure, match="模型输出不符合要求"):
+    with pytest.raises(NodeFailureError, match="模型输出不符合要求"):
         drive(run_id2, node_id2, _never, idea=IDEA)
 
 
@@ -593,7 +593,7 @@ def test_quality_reviewer_fallback_applies_min_and_max(monkeypatch) -> None:
         node.config_json = {**(node.config_json or {}),
                             "params": {"reviewers_min": 3}}
     mtg = _confirm_session(run_id, node_id, phase="prepare", state={})
-    with pytest.raises(NodeFailure, match="评审者人数不足"):
+    with pytest.raises(NodeFailureError, match="评审者人数不足"):
         protocol._quality_sources(mtg, base)
 
 
@@ -1041,7 +1041,7 @@ def test_missing_chair_fails_fatally() -> None:
     run_id, node_id = _confirm_run()
     mtg = _confirm_session(run_id, node_id, phase="intake", state={})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         confirm_module._chair(mtg)
 
     assert "需求确认会议缺少评审主席" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1053,7 +1053,7 @@ def test_prepare_fails_without_the_requirement_artifact(monkeypatch) -> None:
     run_id, node_id = _confirm_run(spec=None)
     mtg = _confirm_session(run_id, node_id, phase="prepare", state={})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         asyncio.run(confirm_module.ConfirmProtocol().step_prepare(mtg))
 
     assert "规格还没有产出" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1066,7 +1066,7 @@ def test_prepare_fails_without_a_discussion_meeting(monkeypatch) -> None:
     mtg = _confirm_session(run_id, node_id, phase="prepare", state={})
     monkeypatch.setattr(confirm_module, "_discussion", lambda _mtg: None)
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         asyncio.run(confirm_module.ConfirmProtocol().step_prepare(mtg))
 
     assert "缺少讨论会议" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1079,7 +1079,7 @@ def test_prepare_fails_when_the_role_library_has_no_chair(monkeypatch) -> None:
     mtg = _confirm_session(run_id, node_id, phase="prepare", state={})
     monkeypatch.setattr(confirm_module, "role_template", lambda _key: None)
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         asyncio.run(confirm_module.ConfirmProtocol().step_prepare(mtg))
 
     assert "没有评审主席" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1149,7 +1149,7 @@ def test_prepare_fails_without_checkers(monkeypatch) -> None:
     _replace_latest_discussion(run_id, [("facilitator", "facilitator")])
     mtg = _confirm_session(run_id, node_id, phase="prepare", state={})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         confirm_module.ConfirmProtocol()._ensure_participants(mtg)
 
     assert "没有可用的核对者" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1163,7 +1163,7 @@ def test_prepare_fails_when_no_quality_reviewer_can_be_found(monkeypatch) -> Non
     mtg = _confirm_session(run_id, node_id, phase="prepare", state={})
     monkeypatch.setattr(confirm_module, "role_library", lambda: [])
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         confirm_module.ConfirmProtocol()._ensure_participants(mtg)
 
     assert "评审者人数不足" in str(excinfo.value) and excinfo.value.fatal is True

@@ -19,10 +19,6 @@ class BudgetExceededError(RuntimeError):
     pass
 
 
-# 旧名保留：`tests/` 与第三方调用点仍在用；下个版本删
-BudgetExceeded = BudgetExceededError
-
-
 class BudgetExtensionRequiredError(BudgetExceededError):
     """美元预算超限：调度器据此开 `budget_extension` 门，payload 供前端展示。"""
 

@@ -15,8 +15,6 @@ import pytest
 
 from app.engine import harness_bridge
 
-pytest.importorskip("am_harness")
-
 
 @dataclass
 class _StubCall:
@@ -134,11 +132,15 @@ def test_selection_error_falls_back_to_legacy_name(
 
 
 def test_rollout_zero_uses_process_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """灰度比例 0 时走进程级 ``AM_HARNESS``（真注册表，不碰 langgraph）。"""
-    am_harness = pytest.importorskip("am_harness")
-    if not hasattr(am_harness, "harness_for_run"):
-        pytest.skip("已安装的 am_harness 还没有 harness_for_run（先按本分支重装）")
+    """灰度比例 0 时走进程级 ``AM_HARNESS``（真注册表，不碰 langgraph）。
+
+    缺包或陈旧安装在这里直接判红：桥接层把一切异常都吞成 ``legacy``，只断言桥接
+    输出会让「灰度生效」与「安装坏了」都显示为绿。直连注册表才能把后者暴露出来。
+    """
+    import am_harness
+
     monkeypatch.setenv("AM_HARNESS_ROLLOUT", "langgraph:0")
     monkeypatch.setenv("AM_HARNESS", "legacy")
 
+    assert am_harness.harness_for_run("run-1").name == "legacy"
     assert harness_bridge.harness_name_for_run("run-1") == "legacy"

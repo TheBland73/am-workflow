@@ -3,7 +3,8 @@
 三条约束值得钉住：
 1. 删完 ``runs`` 行就没了 —— 组会列表里不该留一个点进去 404 的空壳；
 2. 挂在它下面的会议与确认点一起走 —— 否则下次按 run_id 查会撞上半截数据；
-3. 正在推进（pending/ready/running）的一律 409 —— 后台循环还在写这些行。
+3. 推进中（created/running/paused/waiting_human）的不拒删 —— 端点先请调度器撒手，
+   再照常清干净；否则后台循环还会往已删的行上写。
 """
 
 from __future__ import annotations

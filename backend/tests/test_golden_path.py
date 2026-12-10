@@ -13,8 +13,8 @@
   的窄化补充：那条盯 round / targets / escalated 三个引擎契约，这条只钉它没盯的两点——
   返工指令（feedback 原文）真的写回目标节点、第二轮通过后 run 真的走到 finished。
 - `test_golden_manifest_ledger_records_node_outputs` 对应 ADR 里「run_manifests 表记录节点
-  产出与输入指纹」这一条前提。该账本由 W5a（feat/w5a-manifest）交付，尚未合入本基线，
-  因此用 `xfail(strict=False)` 记录：合入后自动 XPASS，届时去掉标记即可。
+  产出与输入指纹」这一条前提。该账本由 W5a（feat/w5a-manifest）交付并已合入本基线，
+  用例正常断言，无 xfail 标记。
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ class _FakePlanPool:
     def pick_role_model(self, role: str):
         return self.model
 
-    def adapter_for(self, model):
+    def adapter_for(self, model, **_kw):
         assert model is self.model
         return self.adapter
 

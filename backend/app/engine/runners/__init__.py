@@ -22,7 +22,6 @@ from app.llm.pool import pool as pool
 from .base import (
     DEFAULT_INPUTS,
     NodeContext,
-    NodeFailure,
     NodeFailureError,
     classify_failure,
     latest_artifact_info,
@@ -57,7 +56,6 @@ __all__ = [
     "_SKIP_DIRS",
     "_TEXT_SUFFIXES",
     "NodeContext",
-    "NodeFailure",
     "NodeFailureError",
     "_agent_template",
     "_artifact_body",

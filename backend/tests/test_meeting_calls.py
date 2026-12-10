@@ -480,7 +480,7 @@ def test_intervention_ack_failure_keeps_it_queued(monkeypatch) -> None:
 
 def test_a_too_large_previous_proposal_fails_instead_of_being_truncated(monkeypatch) -> None:
     """修订要看到上一版全文：放不下时致命失败，不能截短后当作全文写回。"""
-    from app.engine.runners import NodeFailure
+    from app.engine.runners import NodeFailureError
 
     install(monkeypatch, {"position": "立场"})
     small = SimpleNamespace(id=1, model_name="mock-small", display_name="Mock Small",
@@ -489,7 +489,7 @@ def test_a_too_large_previous_proposal_fails_instead_of_being_truncated(monkeypa
     mtg, (_, speaker) = _meeting()
     previous = Segment("append", "方案正文" * 2000, name="上一版方案")
 
-    with pytest.raises(NodeFailure, match="上一版建设方案"):
+    with pytest.raises(NodeFailureError, match="上一版建设方案"):
         _speak(mtg, speaker,
                segments=[Segment("frozen", "章程", name="章程"), previous], instruction="修订")
 
