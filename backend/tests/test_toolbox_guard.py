@@ -31,6 +31,11 @@ def _run(box: Toolbox, name: str, args: dict):
 
 @pytest.mark.parametrize(("raw", "code"), [
     ("C:/x.txt", "E_ABS_PATH"),
+    # POSIX 回归：Path 不认盘符/UNC，必须按原始文本拒绝（P0-2）。
+    ("C:\\x.txt", "E_ABS_PATH"),
+    ("C:", "E_ABS_PATH"),
+    ("\\\\server\\share\\evil.txt", "E_ABS_PATH"),
+    ("//server/share/evil.txt", "E_ABS_PATH"),
     ("/etc/passwd", "E_ABS_PATH"),
     ("../outside.txt", "E_PATH_ESCAPE"),
 ])
@@ -41,9 +46,15 @@ def test_path_escape_is_rejected_with_code(tmp_path, raw, code) -> None:
     assert code in outcome.output
 
 
-def test_absolute_path_has_zero_side_effect(tmp_path) -> None:
+@pytest.mark.parametrize("raw", [
+    "C:/tmp/evil.txt",
+    "C:\\tmp\\evil.txt",
+    "\\\\server\\share\\evil.txt",
+    "//server/share/evil.txt",
+])
+def test_absolute_path_has_zero_side_effect(tmp_path, raw) -> None:
     box = _box(tmp_path)
-    outcome = _run(box, "write_file", {"path": "C:/tmp/evil.txt", "content": "x"})
+    outcome = _run(box, "write_file", {"path": raw, "content": "x"})
     assert outcome.code == "E_ABS_PATH"
     assert not any(tmp_path.rglob("*"))
 

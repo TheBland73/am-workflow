@@ -26,6 +26,20 @@ POLICY_DENIED = "E_POLICY_DENIED"
 VERIFICATION_ASSET_PREFIXES = ("backend/tests/", "specs/", "evidence/")
 VERIFICATION_ASSET_DIRS = frozenset({"backend/tests", "specs", "evidence"})
 
+# 跨平台绝对路径写法（P0-2）：POSIX 上 `Path("C:/x.txt")` 既不是 absolute 也没有
+# drive，UNC 也只在 Windows 上被识别；因此必须在 `Path(...)` 解析之前按原始文本拒绝，
+# 否则会被拼成工作区内路径，读操作返回 E_NOT_FOUND、写操作产生工作区内副作用。
+_WINDOWS_DRIVE_PATH_RE = re.compile(r"^[A-Za-z]:(?:[\\/]|$)")
+_UNC_PREFIXES = ("\\\\", "//")
+
+
+def _is_foreign_absolute(raw: str) -> bool:
+    """识别当前平台 ``Path`` 可能不认的绝对路径写法（盘符 / UNC）。"""
+    text = (raw or "").strip()
+    if text.startswith(_UNC_PREFIXES):
+        return True
+    return _WINDOWS_DRIVE_PATH_RE.match(text) is not None
+
 
 class ToolError(RuntimeError):
     """带原因码的工具错误；`code` 为空表示沿用旧的中文文案语义。"""
@@ -146,6 +160,9 @@ def resolve_in_workspace(root: Path, raw: str, writable: bool = True, *,
     ``writable`` 表示本次操作是写；读操作必须传 ``True``（只读挂载的拒绝只在
     真正要写时才有意义）。``isolate_verification`` 为真时写验收资产被拒。
     """
+    # 盘符 / UNC 必须在任何 Path 解析、resolve、mkdir、write 之前拒绝，保证零副作用。
+    if _is_foreign_absolute(raw):
+        raise fail("E_ABS_PATH", f"只允许工作区内的相对路径：{raw}")
     text = (raw or ".").strip().replace("\\", "/")
     candidate = Path(text)
     # Windows 上 `Path("/etc/passwd").drive` 为空、`is_absolute()` 为假，必须单独看首字符。
