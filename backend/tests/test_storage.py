@@ -8,6 +8,9 @@
 """
 from __future__ import annotations
 
+import json
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -128,6 +131,31 @@ def test_records_sync_writes_files_once(client):
 
     again = records.sync_run("recs00000001")
     assert again["changed"] == []       # 内容没变就不重写
+
+
+def test_records_sync_is_serialized_per_run(client):
+    """回归：emit（事件循环）与导出接口（线程池）会并发重算同一条 run，不能撞共享临时名。"""
+    _seed_run("recs00000003", "并发重算记录")
+    meeting_id = _seed_meeting("recs00000003")
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            records.sync_run("recs00000003")
+        except BaseException as exc:  # 收集线程内异常，回主线程断言
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    records_dir = storage.records_dir("recs00000003")
+    index = json.loads((records_dir / ".index.json").read_text(encoding="utf-8"))
+    assert f"meeting-{meeting_id}.md" in index and "README.md" in index
+    assert not [path for path in records_dir.iterdir() if path.name.endswith(".tmp")]
 
 
 def test_read_record_guards_names(client):
