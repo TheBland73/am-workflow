@@ -188,7 +188,7 @@ CREATE INDEX ix_messages_node_seq ON messages(node_id, item_key, seq);
 - 命名 `<repo>-<run前8位>-<rand4>`，落盘 `RUNS_DIR/wt/`（`backend/app/config.py:15` 已有 `RUNS_DIR`，**不新增顶层目录**）。
 - 创建 `git worktree add --detach <path> <base_sha>`；同仓 `add/remove/prune/commit` 全部串行，锁文件 `RUNS_DIR/git.lock`（Windows `msvcrt.locking`、POSIX `fcntl.flock`），进程内再叠 `asyncio.Lock`（单进程假设，跨进程锁只防手滑）。
 - 回收：run 终态 + 24h + `git status --porcelain` 为空 → `git worktree remove --force`；`git worktree prune` 纳入 `am.cmd`——`tools/am.mjs:1045` 的 `switch (cmd)` 增 `clean`（清 run 目录）与 `prune`（清失效 worktree），`usage()`（`tools/am.mjs:1084-1086`）同步列出。
-- 与 `github_delivery.py` 共存的取舍：**默认保留 clone/force-push 路径**（`seed_workspace` 克隆 `:169-185`、`push_branch` URL 内嵌 token + `--force` `:203-215`），因为 worktree 共用主仓 `.git/config`，塞 token 会污染全局凭据；worktree 只承担"并行 run 不互踩工作树"。`AM_WORKTREE_PUSH` 默认 `1`（2026-12-10 切换），从 worktree 直接 push（`-c http.extraheader` 单次注入，不落盘）；`0` 退回 URL 内嵌 token 的旧路径。
+- 与 `github_delivery.py` 共存的取舍：配了 `delivery.repo_url` 时仍走 `seed_workspace` 克隆（`:169-185`）与 `push_branch` 的 URL 内嵌 token（`:203-215`），因为 worktree 共用主仓 `.git/config`，塞 token 会污染全局凭据；没配 `repo_url` 时从本仓 HEAD 开 worktree，只承担"并行 run 不互踩工作树"。`AM_WORKTREE_PUSH` 默认 `1`（2026-12-10 切换），从 worktree 直接 push（`-c http.extraheader` 单次注入，不落盘）；`0` 退回 URL 内嵌 token 的旧路径。
 - 灰度开关 `AM_WORKTREE_ISOLATION`，默认 `1`（2026-12-10 切换；`0` 退回旧路径）。
 
 ### 3.7 CLI adapter
@@ -247,7 +247,7 @@ ALLOWED_ROUTES = frozenset({
 })
 
 def guard_route(provider: str, model: str) -> None:
-    if not settings.model_allowlist_strict:          # AM_MODEL_ALLOWLIST_STRICT，默认 0
+    if not settings.model_allowlist_strict:          # AM_MODEL_ALLOWLIST_STRICT，默认 1
         return
     if f"{provider}:{model}" not in ALLOWED_ROUTES:
         raise HTTPException(403, detail={
@@ -342,13 +342,13 @@ A5 的真实进程半段已由
 
 | 风险 | 触发信号 | 回退动作（默认值） |
 | --- | --- | --- |
-| 工具扩容放大误写 | 出现非预期 `write_file` | `AM_TOOLSET_V2=0` 回 5 工具（默认 0） |
+| 工具扩容放大误写 | 出现非预期 `write_file` | `AM_TOOLSET_V2=0` 回 5 工具（默认 1） |
 | 树杀误伤 | 杀完主进程后 IDE/终端异常 | `AM_PROC_KILL_TREE=0` 回单 pid kill（默认 1） |
 | journal 迁移错乱 | `ux_messages_item` 建失败或 `item_key` 空串堆积 | 先备份 `am.db`；`AM_JOURNAL_V2=0`；回填 `item_key='m'||id` 可重跑 |
 | 续跑重复副作用 | 同文件写两次、commit 翻倍 | 只重放 R0，`git_commit` 不自动重放；`AM_RESUME_FROM_JOURNAL=0` 回旧补门 |
 | CLI 路由不稳 | CLI 非零退出率 > 20% | `AM_CLI_ROUTES=0` 全量回 HTTP；白名单闸单独开关 |
-| worktree 与 clone/push 冲突 | push 冲突或 token 混入 `.git/config` | 默认保留 clone；`AM_WORKTREE_PUSH=0`；`git config --unset http.extraheader` |
-| 美元预算误杀 | 单价缺失导致 USD 虚高 | `AM_BUDGET_USD=0`（默认关）；单价缺失跳过美元轨并告警 |
+| worktree 与 clone/push 冲突 | push 冲突或 token 混入 `.git/config` | 默认 `AM_WORKTREE_PUSH=1` 从 worktree 直推（extraheader 单次注入）；冲突时 `=0` 退回 clone + URL-token，再 `git config --unset http.extraheader` |
+| 美元预算误杀 | 单价缺失导致 USD 虚高 | `AM_BUDGET_USD=0`（默认开）；单价缺失跳过美元轨并告警 |
 | 单实例锁误拦 | 异常退出留陈旧锁 | 锁内 pid 探活自动接管；`am start --force-unlock` |
 | 新文件触顶 600 行 | `structure_audit.py --strict` 红 | `registry.py` 到 450 行先拆 `guard.py`/`procs.py`，不申请例外 |
 
