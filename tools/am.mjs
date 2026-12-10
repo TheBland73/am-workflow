@@ -1067,7 +1067,7 @@ function cmdPrune(dryRun, force) {
   return done.status ?? 1;
 }
 
-/** 只清 runs/ 下的 run 目录；`wt/` 交给 am prune，数据库行不动。 */
+/** 只清 AM_RUNS_DIR/默认 runs 下的 run 目录；`wt/` 交给 am prune，数据库行不动。 */
 function cmdClean(assumeYes) {
   const saved = readRun();
   // AM_SINGLE_INSTANCE=0 时没有锁，还得看 run.json 记的进程树。
@@ -1131,7 +1131,7 @@ function usage() {
   am open                     打开界面
   am logs gateway|api|web|supervisor   跟踪日志
   am prune [--dry-run] [--force]       清终态、干净且超过 TTL 的 worktree
-  am clean [--yes]            清 runs/ 下的 run 目录（不动 wt/ 与数据库）`);
+  am clean [--yes]            清 AM_RUNS_DIR/默认 runs 下的 run 目录（不动 wt/ 与数据库）`);
 }
 
 /* ---------- main ---------- */

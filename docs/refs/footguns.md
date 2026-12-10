@@ -9,8 +9,8 @@
 - **在仓库根跑 pytest**：`pytest.ini` 与 `conftest.py` 只在 `backend/` 生效，`app` 会导入失败。必须 `cd backend`。
 - **用系统 python**：可能是 3.13 而不是 `.venv`。统一 `..\.venv\Scripts\python.exe`。
 - **prod 下看不到自己的改动**：FastAPI 托管 `frontend/dist`，改完必须 `npm run build` 或 `am start --rebuild`。只有 dev 有 HMR。
-- **硬编码端口**：`am` 会顺延端口，用 `am status` / `am url`，不写死 8099 / 18099 / 15173。
-- **`tools/smoke_plan.py` 连不上**：它写死的 `BASE` 与默认端口不一致；验控制流用 `e2e_demo.py`。
+- **硬编码端口**：`am` 首选端口被占时在 49152–65535 随机重试 20 次（不顺序顺延），用 `am status` / `am url`，不写死 8099 / 18099 / 15173。
+- **`backend/scripts/smoke_plan.py` 连不上**：它写死的 `BASE`（`http://127.0.0.1:8375/api`）与默认端口不一致；验控制流用 `backend/scripts/e2e_demo.py`。
 - **把 `resolve_in_workspace(..., writable=False)` 当成「只读访问」**：它的语义是「这次要写，但挂载只读」，会直接抛 `E_READONLY_MOUNT`；读操作不要传 `False`。S17 起 `Toolbox` 内部用 `_resolve(..., write=True)` 区分写隔离，读验收资产仍然允许。
 
 ## 状态机与事件
