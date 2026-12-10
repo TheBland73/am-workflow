@@ -18,7 +18,7 @@ from app.engine.feedback import with_feedback
 from app.engine.gates import decide_gate, get_gate, request_gate
 from app.engine.materials import save_material
 from app.engine.params import apply_run_config
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -373,7 +373,7 @@ def test_a_single_participant_skips_stances_and_debate(monkeypatch) -> None:
 def test_a_fixed_headcount_is_enforced(monkeypatch) -> None:
     install(monkeypatch, _replies())                         # 主持人提了 2 名，用户要的是 3 名
     run_id, node_id = _meeting_run({"rosters": {"participants": {"count": 3}}})
-    with pytest.raises(NodeFailure, match="固定人数"):
+    with pytest.raises(NodeFailureError, match="固定人数"):
         drive(run_id, node_id, _approve, idea=IDEA)
 
 
@@ -416,7 +416,7 @@ def test_named_participants_that_no_longer_exist_fail_the_meeting_with_a_clear_m
     run_id, node_id = _meeting_run({
         "rosters": {"participants": {"role_keys": ["architect", "deleted_role"]}}})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _approve, idea=IDEA)
     assert "已不存在：deleted_role" in str(excinfo.value)
     assert excinfo.value.fatal is True                              # 重试没有意义
@@ -429,7 +429,7 @@ def test_a_named_role_that_is_not_meant_for_discussion_fails_the_meeting(monkeyp
     install(monkeypatch, _replies(), seen)
     run_id, node_id = _meeting_run({"rosters": {"participants": {"role_keys": ["judge"]}}})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _approve, idea=IDEA)
     assert "不适合参加讨论" in str(excinfo.value) and "judge" in str(excinfo.value)
     assert excinfo.value.fatal is True
@@ -521,7 +521,7 @@ def test_a_fixed_headcount_still_binds_the_roster_proposed_after_a_rejection(mon
             return "reject", {}, "换一个人"
         return "approve", {}, ""
 
-    with pytest.raises(NodeFailure, match="固定人数"):
+    with pytest.raises(NodeFailureError, match="固定人数"):
         drive(run_id, node_id, answer, idea=IDEA)
     # 第二次提议的形状校验会触发一次带 schema 的重发，取最后一次调用仍能验证提示内容
     second = [call["text"] for call in seen if call["kind"] == "roster"][-1]
@@ -680,7 +680,7 @@ def test_reopen_requires_fresh_stances_instead_of_reusing_old_ones(monkeypatch) 
     install(monkeypatch, _replies(restance=_by_round(_agree, _agree), stance=omit_reopened))
     # 意图变了：漏答不再整步失败（那会把一次形状走形变成整场讨论中断），而是按
     # 「需要更多信息」（level 4）记录——既留痕又不让决策点被判为已一致。
-    with pytest.raises(NodeFailure):
+    with pytest.raises(NodeFailureError):
         drive(run_id, node_id, _approve, idea=IDEA)
     assert _ledger(node_id)["D2"]["status"] != "agreed"
     assert all(stance["level"] == 4 for stance in _ledger(node_id)["D2"]["stances"].values())
@@ -707,7 +707,7 @@ def test_a_decided_consensus_is_not_put_back_after_a_step_failure(monkeypatch) -
             return "approve", {"option": "delegate"}, ""
         return "approve", {}, ""
 
-    with pytest.raises(NodeFailure, match="模型输出不符合要求"):
+    with pytest.raises(NodeFailureError, match="模型输出不符合要求"):
         drive(run_id, node_id, answer, idea=IDEA)
 
     install(monkeypatch, _replies(restance=_split))
@@ -1006,7 +1006,7 @@ def test_a_proposal_body_below_the_artifact_floor_is_rejected(monkeypatch) -> No
                         discussion_module.PROPOSAL_SECTIONS) + "\n\n补充说明：" + "略" * 20
     assert 100 <= len(draft) < 200          # 过了正文下限，但加两节后仍不足 200
 
-    with pytest.raises(NodeFailure, match="建设方案校验未通过"):
+    with pytest.raises(NodeFailureError, match="建设方案校验未通过"):
         discussion_module.DiscussionProtocol()._save_proposal(mtg, draft)
 
 
@@ -1404,7 +1404,7 @@ def test_positions_fail_without_participants(monkeypatch) -> None:
     run_id, node_id = _meeting_run()
     _meeting_id, mtg = _bare_meeting(run_id, node_id, "positions")
 
-    with pytest.raises(NodeFailure, match="讨论会议没有参会者"):
+    with pytest.raises(NodeFailureError, match="讨论会议没有参会者"):
         asyncio.run(discussion_module.DiscussionProtocol().step_positions(mtg))
 
 
@@ -1899,7 +1899,7 @@ def test_a_rejected_draft_is_asked_again_on_retry(monkeypatch) -> None:
                           mode="facilitator", system_prompt="你是主持人")
     protocol = discussion_module.DiscussionProtocol()
 
-    with pytest.raises(NodeFailure, match="正文过短"):
+    with pytest.raises(NodeFailureError, match="正文过短"):
         asyncio.run(protocol.step_draft(mtg))
     key = f"proposal_draft:{mtg.meeting_round()}"
     assert key not in (store.get_state(meeting_id).get("step_turns") or {})
@@ -1925,7 +1925,7 @@ def test_a_rejected_check_revision_is_asked_again_on_retry(monkeypatch) -> None:
                           mode="participant", system_prompt="你是架构师")
     protocol = discussion_module.DiscussionProtocol()
 
-    with pytest.raises(NodeFailure, match="正文过短"):
+    with pytest.raises(NodeFailureError, match="正文过短"):
         asyncio.run(protocol.step_check(mtg))
     key = f"proposal_revise:{mtg.state().get('check_round') or 1}"
     assert key not in (store.get_state(meeting_id).get("step_turns") or {})

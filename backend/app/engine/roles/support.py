@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app import storage
 from app.artifacts.store import (
     ARTIFACT_KINDS,
     artifacts_dir,
@@ -28,7 +29,7 @@ from app.artifacts.store import (
     workspace_dir,
 )
 from app.db.base import session_scope
-from app.db.models import Node, PlanNode, PlanTask, Run, Task
+from app.db.models import GateDecision, Node, PlanNode, PlanTask, Run, Task
 from app.engine.doc_read import task_rows as doc_task_rows
 from app.engine.roles.spec import RoleError
 
@@ -85,7 +86,7 @@ async def run_command(run_id: str, command: str, *, timeout_s: int = 180,
             raise RoleError(f"命令目录越界：{cwd}", hint="只能在工作区内执行")
         workspace = target
     try:
-        outcome = await Toolbox(workspace, allow_shell=True).execute(
+        outcome = await Toolbox(workspace, allow_shell=True, run_id=run_id).execute(
             "run_command", {"command": command, "timeout_s": int(timeout_s)}
         )
     except (ToolError, OSError) as exc:
@@ -285,10 +286,21 @@ def list_evidence(run_id: str) -> list[dict]:
 
 # ---------------- 快照与回滚 ----------------
 def snapshot_state(run_id: str, *, label: str = "") -> dict[str, Any]:
-    """拍一份可回放的运行快照：run + nodes + tasks + 工件版本号。"""
+    """拍一份可回放的运行快照：run + nodes + tasks + 工件版本号。
+
+    S14 起额外记录 ``git_head`` / ``epoch`` / ``test_file_sha256`` / ``decision_id``：
+    前两项让回滚能落到具体的工作区提交，后两项让「回滚前测试与最近一次门决策」可追溯。
+    """
     with session_scope() as s:
         run = s.get(Run, run_id)
         run_data = _columns(run) if run is not None else None
+        decision = (
+            s.query(GateDecision)
+            .filter(GateDecision.run_id == run_id)
+            .order_by(GateDecision.id.desc())
+            .first()
+        )
+        decision_id = decision.id if decision is not None else None
     snapshot = {
         "created_at": now_iso(),
         "label": label,
@@ -296,6 +308,10 @@ def snapshot_state(run_id: str, *, label: str = "") -> dict[str, Any]:
         "nodes": node_rows(run_id),
         "tasks": task_rows(run_id),
         "artifacts": artifact_versions(run_id),
+        "git_head": storage.workspace_git_head(run_id),
+        "epoch": int((run_data or {}).get("epoch") or 0),
+        "test_file_sha256": storage.test_files_digest(run_id),
+        "decision_id": decision_id,
     }
     snapshot["fingerprint"] = hashlib.sha256(
         json.dumps(
@@ -367,6 +383,38 @@ def load_checkpoint(run_id: str, name: str) -> dict | None:
         return None
 
 
+def commit_workspace_checkpoint(run_id: str, *, label: str, node_key: str = "") -> str | None:
+    """检查点落一次工作区提交（开关 off 时什么都不做）；返回新 HEAD。"""
+    if not storage.workspace_git_enabled():
+        return None
+    epoch = int((run_row(run_id) or {}).get("epoch") or 0)
+    return storage.workspace_commit(
+        run_id, epoch=epoch, message=f"epoch={epoch} node={node_key or '-'} {label}",
+    )
+
+
+def checkpoint_git_head(run_id: str, node_key: str, *,
+                        checkpoint_id: str = "") -> str | None:
+    """找某节点最近一次检查点记录的工作区 HEAD；显式 checkpoint_id 优先。"""
+    if checkpoint_id:
+        snapshot = load_checkpoint(run_id, checkpoint_id)
+        head = str((snapshot or {}).get("git_head") or "").strip()
+        return head or None
+    for item in reversed(list_checkpoints(run_id)):
+        name = str(item.get("name") or "")
+        if not name:
+            continue
+        label = str(item.get("label") or "")
+        recorded = str(item.get("node_key") or "")
+        if recorded != node_key and not label.startswith(f"{node_key}@"):
+            continue
+        snapshot = load_checkpoint(run_id, name)
+        head = str((snapshot or {}).get("git_head") or "").strip()
+        if head:
+            return head
+    return None
+
+
 def _doc_statuses(run_id: str, rows: Iterable[Any]) -> dict[str, str]:
     """文档优先的任务状态表：文档写了 ``status`` 就是它，没写才回落库（legacy run 即库值）。"""
     return {str(row["task_uid"]): str(row["status"]) for row in doc_task_rows(run_id, rows)}
@@ -376,7 +424,7 @@ def _write_back(run_id: str, items: list[tuple[str, str]]) -> None:
     """事务提交后把状态补进 ``task.md``：读入口以文档为准，落后就是决策读假值。"""
     if not items:
         return
-    from app.engine.runners.common import _write_status_back
+    from app.engine.runners.task_io import _write_status_back
 
     for task_uid, status in items:
         _write_status_back(run_id, task_uid, status)

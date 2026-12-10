@@ -7,7 +7,7 @@ from typing import Any
 
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import _MAX_ITEMS, _as_list, _first_artifact, _number_gaps, _trace_ids
+from .evidence_io import _MAX_ITEMS, _as_list, _first_artifact, _number_gaps, _trace_ids
 
 # ==================== 6. pre_qa_selfcheck：预检自检 ====================
 

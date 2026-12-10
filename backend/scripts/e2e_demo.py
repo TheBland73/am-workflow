@@ -18,9 +18,20 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import time
+from pathlib import Path
 
 import httpx
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# mock 供应商地址；与 mock_provider.py 的监听端口保持一致。
+DEMO_BASE_URL = os.environ.get("AM_DEMO_BASE_URL", "http://127.0.0.1:8100/v1")
 
 DEFAULT_IDEA = (
     "做一个面向小团队的「客户反馈收集与归类」内部工具：成员提交反馈，"
@@ -34,7 +45,7 @@ def ensure_provider(client: httpx.Client) -> tuple[int, int]:
     if row is None:
         resp = client.post("/providers", json={
             "name": "Mock 供应商", "protocol": "openai_chat",
-            "base_url": "http://127.0.0.1:8100/v1", "api_key": "sk-mock-key",
+            "base_url": DEMO_BASE_URL, "api_key": "sk-mock-key",
             "timeout_s": 60, "max_concurrency": 4, "enabled": True,
         })
         resp.raise_for_status()
@@ -83,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="打开 discussion.full_history（对照实验用）")
     parser.add_argument("--timeout", type=int, default=3600,
                         help="等待运行的超时时间（秒）；真实模型要留够时间，默认 3600")
+    parser.add_argument("--record-evidence", metavar="DIR",
+                        help="跑完后调用 tools/evidence_record.py，把回执写进证据根目录 DIR")
     return parser
 
 
@@ -175,7 +188,72 @@ def manual_decide(client: httpx.Client, gate: dict, ask=input, run_id: str = "")
             decide(client, gate, "approve", decided_by="human")
 
 
+def replay_argv(argv: list[str]) -> list[str]:
+    """去掉 `--record-evidence`，否则复跑命令会把记录动作再执行一遍。"""
+    kept: list[str] = []
+    skip_next = False
+    for arg in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == "--record-evidence":
+            skip_next = True
+            continue
+        if arg.startswith("--record-evidence="):
+            continue
+        kept.append(arg)
+    return kept
+
+
+def quote_arg(arg: str) -> str:
+    return f'"{arg}"' if any(char.isspace() for char in arg) else arg
+
+
+def record_evidence(
+    *, evidence_root: Path, snapshot: dict, run: dict, started_at: float,
+    demo_reject: bool = False,
+) -> int:
+    """把最终快照交给记录器；默认行为不变，只有传了 `--record-evidence` 才会走这里。"""
+    if run.get("status") != "finished":
+        print("[evidence] 运行未完成，不写证据；修好后重跑")
+        return 2
+    duration_ms = int((time.monotonic() - started_at) * 1000)
+    run_id = str(run.get("id") or "")
+    prefix = "reject" if demo_reject else "auto"
+    topic = f"e2e-{prefix}-{run_id.lower()}"
+    command = " ".join(quote_arg(arg) for arg in [sys.executable, *replay_argv(sys.argv)])
+    cwd = os.path.relpath(os.getcwd(), ROOT).replace("\\", "/")
+
+    with tempfile.TemporaryDirectory(prefix="e2e-evidence-") as tmp:
+        snapshot_path = Path(tmp) / "snapshot.json"
+        snapshot_path.write_text(
+            json.dumps(snapshot, ensure_ascii=False), encoding="utf-8",
+        )
+        cmd = [
+            sys.executable, str(ROOT / "tools" / "evidence_record.py"),
+            "--root", str(ROOT),
+            "--snapshot", str(snapshot_path),
+            "--evidence-dir", str(evidence_root),
+            "--topic", topic,
+            "--command", command,
+            "--cwd", cwd,
+            "--conclusion", "通过",
+            "--exit-code", "0",
+            "--duration-ms", str(duration_ms),
+            "--network", "mock",
+            "--provider", "mock",
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+    if proc.stdout:
+        print(proc.stdout.rstrip())
+    if proc.returncode != 0:
+        print(f"[evidence] 记录失败（exit {proc.returncode}）：{proc.stderr.strip()}", file=sys.stderr)
+        return proc.returncode
+    return 0
+
+
 def main() -> None:
+    started_at = time.monotonic()
     parser = build_parser()
     args = parser.parse_args()
 
@@ -232,6 +310,14 @@ def main() -> None:
         for node in snap["nodes"]:
             print(f"#   - {node['node_key']:<14} {node['status']:<14} attempts={node['attempts']}")
         print("#" * 66)
+        if args.record_evidence and run["status"] == "finished":
+            evidence_root = Path(args.record_evidence).resolve()
+            code = record_evidence(
+                evidence_root=evidence_root, snapshot=snap, run=run,
+                started_at=started_at, demo_reject=args.demo_reject,
+            )
+            if code != 0:
+                raise SystemExit(code)
         if run["status"] == "finished":
             changelog = client.get(f"/runs/{run_id}/artifacts/changelog").json()
             print("\n" + changelog["body"][:1200])

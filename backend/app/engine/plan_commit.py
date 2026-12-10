@@ -29,6 +29,7 @@ from app.db.models import (
     new_run_id,
     utcnow,
 )
+from app.engine import acceptance
 from app.engine import team as team_engine
 from app.engine.doc_render import render_task_doc
 from app.engine.doc_store_file import FileDocStore
@@ -76,7 +77,7 @@ class CommitResult:
 
 
 def _section_index(sections: list[dict], section: dict | None) -> int | None:
-    """与 ``app.api.plans.common._section_index`` 同义。
+    """与 ``app.api.plans.plan_payload._section_index`` 同义。
 
     领域层不反向依赖 API 层，故在这里保留一份；两处都只被各自层使用。
     """
@@ -138,6 +139,27 @@ def materialize_task_doc(run_id: str, plan_id: str) -> bool:
         return False
 
 
+def _require_acceptance_probes() -> None:
+    """开关打开时，提交前校验 sdlc_v1 的验收清单。
+
+    默认 ``off``：不读 `specs/acceptance/`，行为与 S10 之前一致。打开后任何
+    required AC 缺探针、用例收集不到或测试文件 SHA 不符，提交一律不落 committed。
+    """
+    if settings.acceptance_map != "on":
+        return
+    problems = acceptance.validate_for_commit(
+        acceptance.DEFAULT_TEMPLATE, base_dir=settings.base_dir
+    )
+    if not problems:
+        return
+    raise PlanCommitError(
+        "MISSING_RUNTIME_PROBE",
+        "验收清单缺少可执行探针，计划不能提交",
+        "为每条 required AC 补 probe.cmd 与 cases[]，并让 pytest --collect-only 能收集到。",
+        details={"problems": problems[:20]},
+    )
+
+
 def commit_plan(
     plan_id: str,
     *,
@@ -149,6 +171,7 @@ def commit_plan(
     """把计划提交成 Run/Task/Node；失败抛 :class:`PlanCommitError`。"""
     if mode not in {"save", "run"}:
         raise PlanCommitError("mode", "提交模式必须是 save 或 run")
+    _require_acceptance_probes()
     if budget_tokens is not None and not (10_000 <= budget_tokens <= 20_000_000):
         raise PlanCommitError(
             "budget",
@@ -260,6 +283,7 @@ def commit_plan(
                         f"（{len(rows)} 个任务 / {len(phase_order)} 个阶段）"
                     ),
                     budget_tokens=budget,
+                    budget_usd=settings.default_budget_usd,
                     plan_id=plan_id,
                     plan_version=published.version,
                     definition_hash=digest,

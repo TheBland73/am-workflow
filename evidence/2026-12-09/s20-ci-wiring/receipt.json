@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s20-ci-wiring",
+  "created_at": "2026-12-09T18:52:46+08:00",
+  "git": {
+    "commit": "a57abee",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "..\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 396220
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ..\\.venv\\Scripts\\python.exe -m pytest -q",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "022b44a3e2842bf05c3a4f0dd2f2d060725c83e0ce56697fcfd513c9cfc31f15",
+      "bytes": 587
+    },
+    {
+      "path": "s20-ci-wiring-4b4fff.patch",
+      "role": "patch",
+      "sha256": "4b4fff4f16d91a2607d300f65eaf61121571ce827975c0c1b283b747d0c8a1a5",
+      "bytes": 28304
+    }
+  ],
+  "root_sha256": "f55706f9043e3a2746ad9a31cd82444d1c33660ad0aeb0ba11c0ccab5f007179",
+  "notes": "S20（01 D14 + 04 A14 + 05 N9 CI 部分）：docs job 接全量 docs_check 并新增 --budget（AGENTS 80 / CONSTRAINTS 20 / CONTEXT 40 行、活文档 ≤40 篇）；guards job 追加 convention_check、evidence_check --changed、acceptance/events/graph/change_lock/bench 六条；分支名 job 维持 PR-only。全量 1315 用例通过，九道门禁加六个校验器全绿。"
+}

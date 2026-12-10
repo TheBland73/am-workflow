@@ -12,17 +12,22 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 from app.artifacts.store import parse_front_matter, read_artifact, strip_outer_fence
+from app.config import settings
 from app.db.base import session_scope
 from app.db.models import AgentTemplate, Gate, Meeting, MeetingParticipant, Node
+from app.engine import acceptance
 from app.engine.agent_loop import _extract_json, run_agent
 from app.engine.context import build_system
 from app.engine.events import emit
 from app.engine.gates import request_gate
 from app.engine.params import decider_for, definition_of, effective_params, run_of
 from app.engine.tags import call_tag
+from app.engine.verification import probes, scores
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
-from app.llm.pool import ModelInfo, pool
+from app.llm.pool import PLANE_CONTROL, ModelInfo, pool
 
 # 模型名 → 家族。认不出的家族就是模型名本身（详设 §5.3）。
 _FAMILIES = (
@@ -204,6 +209,28 @@ async def judge_gate(run_id: str, node: dict, deps: list[dict], attempt_id: int)
                              kind=checkpoint_key(config, node["node_key"]), decided_by="program",
                              count=False)
 
+    if _verification_gate(node, deps):
+        certified = await _certify_score(run_id)
+        if certified is not None:
+            mode, score = certified
+            await emit(run_id, "node_log", node["id"], {
+                "level": "warn" if score["hard_failed"] else "info",
+                "message": (f"验收判分（{mode}）：{score['total']:.1f} 分 / {score['tier']}"
+                            + (f" / 硬门失败 {','.join(score['hard_failed'])}"
+                               if score["hard_failed"] else ""))[:300],
+            })
+            decisions = _certified_decision(mode, score)
+            if decisions is not None:
+                action, feedback = decisions
+                if action == "open":
+                    return await open_(feedback)
+                kind_key = checkpoint_key(config, node["node_key"])
+                return await _decide(
+                    run_id, node["id"], gate_id, None, config, action, feedback,
+                    reasons=[feedback or "验收探针通过，程序判定放行"], concerns=[],
+                    rubric=rubric, kind=kind_key, decided_by="program",
+                    data={"score": score}, count=False)
+
     max_rejects = _max_auto_rejects(run_id)
     rejects = int(config.get("auto_rejects") or 0)
     if rejects >= max_rejects:
@@ -240,6 +267,48 @@ async def judge_gate(run_id: str, node: dict, deps: list[dict], attempt_id: int)
 
 
 # ---------------- 判定路径 ----------------
+def _verification_gate(node: dict, deps: list[dict]) -> bool:
+    """这扇门是否属于验证链路：VERIFY 节点本身、配置了 verify/review 检查点，或上游有 VERIFY。"""
+    if node.get("type") == "VERIFY":
+        return True
+    config = dict(node.get("config") or {})
+    if str(config.get("check") or "") in ("verify", "review"):
+        return True
+    return any(dep.get("type") == "VERIFY" for dep in deps or [])
+
+
+async def _certify_score(run_id: str) -> tuple[str, dict] | None:
+    """验收判分：``on`` 真跑探针；``shadow`` 只读既有 receipt、不拦门；``off`` 不做。"""
+    mode = str(getattr(settings, "verify_probe", "shadow") or "").strip().lower()
+    if mode not in ("shadow", "on"):
+        return None
+    manifest, _problems = acceptance.load_manifest(
+        acceptance.DEFAULT_TEMPLATE, settings.base_dir)
+    if manifest is None:
+        return None
+    report = await asyncio.to_thread(
+        probes.collect_report, run_id, manifest,
+        base_dir=settings.base_dir, execute=(mode == "on"))
+    return mode, scores.score_report(report["rows"])
+
+
+def _certified_decision(mode: str, score: dict) -> tuple[str, str] | None:
+    """按判分给程序结论；shadow 返回 None，交回模型/人工原路径。"""
+    if mode != "on":
+        return None
+    if score["hard_failed"] or score["total"] < scores.CONDITIONAL_LINE:
+        return "reject", _score_feedback(score)
+    if score["tier"] == scores.TIER_CONDITIONAL:
+        return "open", f"验收分数 {score['total']:.1f} 处于有条件区间（{score['tier']}），需要人工确认"
+    return "approve", ""
+
+
+def _score_feedback(score: dict) -> str:
+    gate_text = ",".join(score["hard_failed"]) or "未达到放行线"
+    return (f"验收判分未通过：{gate_text}；总分 {score['total']:.1f}（{score['tier']}）。"
+            "按探针失败项补齐后重新提交，不要改测试或放宽断言。")
+
+
 def _reuse_or_open_gate(run_id: str, node: dict) -> int:
     with session_scope() as s:
         row = (s.query(Gate).filter(Gate.node_id == node["id"], Gate.status == "open")
@@ -317,7 +386,7 @@ async def _write_points(run_id: str, node: dict, attempt_id: int, model: ModelIn
     result = await run_agent(
         run_id=run_id, node_id=node["id"], attempt_id=attempt_id, model=model,
         system_prompt=_judge_system(), user_prompt=prompt, toolbox=None,
-        max_steps=1, temperature=0.2, quiet=True)
+        max_steps=1, temperature=0.2, quiet=True, plane=PLANE_CONTROL)
     data = _extract_json(strip_outer_fence(result.content))
     points = []
     if isinstance(data, dict):
@@ -361,7 +430,7 @@ async def _verdict(run_id: str, node: dict, attempt_id: int, model: ModelInfo,
     result = await run_agent(
         run_id=run_id, node_id=node["id"], attempt_id=attempt_id, model=model,
         system_prompt=_judge_system(), user_prompt=prompt, toolbox=None,
-        max_steps=1, temperature=0.2, quiet=True)
+        max_steps=1, temperature=0.2, quiet=True, plane=PLANE_CONTROL)
     data = _extract_json(strip_outer_fence(result.content))
     if not isinstance(data, dict):
         return None
@@ -372,11 +441,12 @@ async def _decide(run_id: str, node_id: int, gate_id: int, model: ModelInfo, con
                   action: str, feedback: str, *, reasons: list[str],
                   concerns: list[str], rubric: str, kind: str,
                   decided_by: str | None = None, count: bool = True,
-                  same_family_judge: bool = False) -> dict:
+                  same_family_judge: bool = False, data: dict | None = None) -> dict:
     """落下判定并留痕。每次判定都推一条 checkpoint_decided（与程序自动通过、会议内确认点同口径）。
 
     same_family_judge：裁决模型与全部参会者同家族。决定照常生效，但在决定、事件与日志里标注，
     提示用户复核（详设 §5.3 的"异构默认"：标注并提示，不静默通过，也不阻断）。
+    data：随决定一起落库的附加证据（程序判定把 ``score`` 放在这里，见 S13 判分）。
     """
     from app.engine.orchestrator import orchestrator  # 延迟导入：避免与编排器循环导入
 
@@ -391,6 +461,7 @@ async def _decide(run_id: str, node_id: int, gate_id: int, model: ModelInfo, con
         target_node=(config.get("reject_target") if action == "reject" else None),
         decided_by=decider,
         data={"reasons": reasons, "concerns": concerns, "rubric": rubric,
+              **dict(data or {}),
               **({key: decision[key] for key in ("heterogeneity", "heterogeneity_hint")}
                  if same_family_judge else {})})
     await emit(run_id, "checkpoint_decided", node_id, {

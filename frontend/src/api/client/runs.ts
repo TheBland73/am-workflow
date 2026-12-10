@@ -3,6 +3,7 @@
 import type {
   ArtifactRecord,
   Gate,
+  GateActionBody,
   NodeActionResponse,
   NodeDetail,
   ResetNodeBody,
@@ -71,6 +72,21 @@ export const runsApi = {
   ) => request<Record<string, unknown>>(`/gates/${gateId}/${action}`, {
     method: "POST", body: JSON.stringify(body),
   }),
+  /** S13：12 个决策动作的统一入口；带 idempotency_key 时重复提交返回 replay。 */
+  decideGateAction: (gateId: number, body: GateActionBody) =>
+    request<Record<string, unknown>>(`/gates/${gateId}/decisions`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  reopenGate: (gateId: number) =>
+    request<Record<string, unknown>>(`/gates/${gateId}/reopen`, { method: "POST" }),
+  nudgeRun: (runId: string) =>
+    request<{ id: string; nudged: boolean }>(`/runs/${runId}/nudge`, { method: "POST" }),
+  setGateMode: (runId: string, mode: "auto" | "model" | "human") =>
+    request<{ id: string; gate_mode: string }>(`/runs/${runId}/gate-mode`, {
+      method: "POST", body: JSON.stringify({ mode }),
+    }),
+  runEvidence: (runId: string) =>
+    request<Record<string, unknown>>(`/runs/${runId}/evidence`),
   gates: (runId: string) => request<{ items: Gate[] }>(`/gates?run_id=${runId}`),
 
   artifacts: (runId: string) =>

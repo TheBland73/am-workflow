@@ -7,7 +7,7 @@ from typing import Any
 
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .evidence_io import (
     _MAX_ITEMS,
     _TEXT_SUFFIXES,
     _as_list,

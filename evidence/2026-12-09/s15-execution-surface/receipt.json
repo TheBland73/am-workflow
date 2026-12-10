@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s15-execution-surface",
+  "created_at": "2026-12-09T13:43:18+08:00",
+  "git": {
+    "commit": "d99143d",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "../.venv/Scripts/python.exe",
+      "scripts/e2e_demo.py",
+      "--base",
+      "http://127.0.0.1:8098/api",
+      "--auto",
+      "--demo-reject",
+      "--idea",
+      "做一个待办清单"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 47000,
+    "stdout_sha256": "d30ee39c8c87979ef0a77040dd1c9df26ca4d55e61e42724ffa07a068404ff07"
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ../.venv/Scripts/python.exe scripts/e2e_demo.py --base http://127.0.0.1:8098/api --auto --demo-reject --idea 做一个待办清单",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "c68625217249e006f339df374d6ab58a5ca92713c5a5d0d075fce645a4c0b3a3",
+      "bytes": 693
+    },
+    {
+      "path": "s15-execution-surface-7032d2.patch",
+      "role": "patch",
+      "sha256": "7032d26eed01b763ef0b9d4a16aef78dceec878e4fc6f4ec8419768d2bf21eac",
+      "bytes": 83255
+    }
+  ],
+  "root_sha256": "5ef5aa795321c04502879fca84d5872e1e9e70bced6e0456c2809ca795dc712f",
+  "notes": "S15 R1+R2+R3：工具面 5→15（R0/R1/R2/R3 过滤）、执行边界 guard（保护路径/危险命令/1MB）、进程树回收（taskkill /T /F 与 killpg）。全量 1248 用例；结构/文档/约定/导入/openapi/测试计数/CSS/事件全绿。默认开关 e2e 47s finished（run 6ce4c5096dda）。"
+}

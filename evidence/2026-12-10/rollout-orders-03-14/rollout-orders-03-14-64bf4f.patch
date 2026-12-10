@@ -1,0 +1,20 @@
+diff --git a/backend/tests/test_budget_usd.py b/backend/tests/test_budget_usd.py
+index 49b7d43..9ae1ffb 100644
+--- a/backend/tests/test_budget_usd.py
++++ b/backend/tests/test_budget_usd.py
+@@ -60,6 +60,15 @@ def _run_status(run_id: str) -> str:
+         return s.get(Run, run_id).status
+ 
+ 
++@pytest.fixture(autouse=True)
++def _pin_default_budget_off(monkeypatch):
++    """本文件默认按 ``AM_BUDGET_USD`` 未开启的语义断言；需要开的用例自行 monkeypatch。
++
++    外部环境把开关打开时（例如灰度续跑），不应把「默认关」的断言变成 True。
++    """
++    monkeypatch.setattr(settings, "budget_usd_enabled", False)
++
++
+ def test_attempt_usage_accumulates_usd_by_price() -> None:
+     _run_id, _node_id, attempt_id, model_id = _setup()
+     add_attempt_usage(attempt_id, Usage(input_tokens=2_000), model_id=model_id)

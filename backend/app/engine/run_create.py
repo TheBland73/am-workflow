@@ -27,7 +27,7 @@ from app.artifacts.store import write_artifact
 from app.config import settings
 from app.db.base import session_scope
 from app.db.models import Run, Workflow, new_run_id
-from app.engine import github_delivery
+from app.engine import github_delivery, worktree
 from app.engine.events import emit
 from app.engine.materials import check_materials, free_material_name
 from app.engine.orchestrator import orchestrator
@@ -46,17 +46,28 @@ class RunCreateError(Exception):
 
 
 def _seed_workspace(run_id: str, run_config: dict[str, Any]) -> None:
-    """配置了 delivery.repo_url 就从目标仓库克隆，交付节点才能把提交推回去。"""
+    """按开关选择工作区来源：delivery 克隆 > worktree 隔离 > 空目录（旧行为）。
+
+    - 配了 `delivery.repo_url`：仍克隆目标仓（worktree 共用主仓 `.git`，塞 token 会污染
+      全局凭据，所以不改这条路径）；
+    - `AM_WORKTREE_ISOLATION=1` 且没配仓库：从本仓 HEAD 开一棵 detached worktree；
+    - 都没开：保持旧行为，`workspace_dir()` 首次访问时建空目录。
+    """
     cfg = (run_config or {}).get("delivery") or {}
-    if not isinstance(cfg, dict):
+    repo_url = ""
+    if isinstance(cfg, dict):
+        repo_url = str(cfg.get("repo_url") or os.environ.get("AM_DELIVERY_REPO") or "").strip()
+    if repo_url:
+        try:
+            github_delivery.seed_workspace(storage.workspace_dir(run_id), repo_url)
+        except github_delivery.DeliveryError as exc:
+            raise RunCreateError("delivery", f"仓库播种失败：{exc}") from exc
         return
-    repo_url = str(cfg.get("repo_url") or os.environ.get("AM_DELIVERY_REPO") or "").strip()
-    if not repo_url:
-        return
-    try:
-        github_delivery.seed_workspace(storage.workspace_dir(run_id), repo_url)
-    except github_delivery.DeliveryError as exc:
-        raise RunCreateError("delivery", f"仓库播种失败：{exc}") from exc
+    if settings.worktree_isolation:
+        try:
+            worktree.create_worktree(run_id)
+        except worktree.WorktreeError as exc:
+            raise RunCreateError("worktree", f"worktree 创建失败：{exc}") from exc
 
 
 async def create_run(
@@ -98,6 +109,7 @@ async def create_run(
             raise RunCreateError("template", "工作流模板尚未初始化")
         s.add(Run(id=run_id, workflow_id=wf.id, status="created", idea_text=idea,
                   budget_tokens=budget_tokens or settings.default_budget_tokens,
+                  budget_usd=settings.default_budget_usd,
                   config_json=run_config))
     try:
         instantiate_nodes(run_id, definition)

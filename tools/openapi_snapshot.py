@@ -100,8 +100,8 @@ def read_snapshot() -> dict:
     }
 
 
-def compare(expected: dict, actual: dict) -> list[str]:
-    """返回人类可读差异；空列表表示一致。"""
+def diff_snapshots(expected: dict, actual: dict) -> list[str]:
+    """返回人类可读差异；空列表表示一致。守卫自测直接调这个函数。"""
     problems: list[str] = []
     exp_paths, act_paths = expected["paths"], actual["paths"]
 
@@ -123,7 +123,7 @@ def compare(expected: dict, actual: dict) -> list[str]:
 
 def check_snapshot(snapshot: dict) -> int:
     expected = read_snapshot()
-    problems = compare(expected, snapshot)
+    problems = diff_snapshots(expected, snapshot)
     if problems:
         print(f"[openapi] 不一致：快照 {expected['path_count']} 条 / 当前 "
               f"{snapshot['path_count']} 条 path")
@@ -136,6 +136,14 @@ def check_snapshot(snapshot: dict) -> int:
     return 0
 
 
+def configure_root(root: Path) -> None:
+    """把模块级 ROOT / BACKEND / SNAPSHOT 指向指定仓库根。"""
+    global ROOT, BACKEND, SNAPSHOT  # noqa: PLW0603 - 守卫自测需要把模块级根换到 tmp 目录
+    ROOT = root.resolve()
+    BACKEND = ROOT / "backend"
+    SNAPSHOT = ROOT / "specs" / "openapi.json"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="OpenAPI 路径与方法快照（不比较 schema）",
@@ -144,7 +152,9 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true", help="生成 specs/openapi.json")
     mode.add_argument("--check", action="store_true", help="比对快照，不一致 exit 1")
+    parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
+    configure_root(args.root)
 
     snapshot = load_app_snapshot()
     if args.write:

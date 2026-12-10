@@ -151,7 +151,7 @@ class RoleSpec:
 
 @dataclass
 class RoleContext:
-    """一次角色执行的上下文：节点 + 角色 + 挂载任务集。"""
+    """一次角色执行的上下文：节点 + 角色 + 挂载任务集；与 NodeContext 互斥——role 管判据，node 管输入。"""
 
     spec: RoleSpec
     node: Any                       # runners.NodeContext

@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s12-spec-snapshots",
+  "created_at": "2026-12-09T02:04:23+08:00",
+  "git": {
+    "commit": "b0125a2",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "..\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 365723
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ..\\.venv\\Scripts\\python.exe -m pytest -q",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "07c700cc7f8a750682a8e4bde842f702adb2ee58a170ce427611c2facef9c68a",
+      "bytes": 597
+    },
+    {
+      "path": "s12-spec-snapshots-be699a.patch",
+      "role": "patch",
+      "sha256": "be699a12544e71a54a0209d6ec81798c4a23bd6167c3abe945c80eb4a2241714",
+      "bytes": 549295
+    }
+  ],
+  "root_sha256": "71fcefd6da2f0dfcc26921eb5bc47a2d5fbaa96297acf97f37c6ba6bb197a3b8",
+  "notes": "S12：事件清单、工作流投影、变更包状态机、基准资产。pytest 为 3 次实测 p50（365723ms，exit 0）。注意：首次 e2e 基准误连了 data/am.db 里已绑定的真实 DeepSeek 供应商，发现后立即停 run，并改用独立数据目录 data/bench_20261209 + 本地 Mock 供应商重测。"
+}

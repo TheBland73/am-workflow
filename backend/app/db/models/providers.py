@@ -17,7 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.db.models._helpers import utcnow
+from app.db.models.defaults import utcnow
 
 
 class ProviderConfig(Base):
@@ -45,6 +45,8 @@ class ModelEntry(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     provider_id: Mapped[int] = mapped_column(ForeignKey("provider_configs.id", ondelete="CASCADE"))
     model_name: Mapped[str] = mapped_column(String(160))
+    # S18（03 R7）：模型接入位。http = 走供应商协议适配器；cli = 起本地 CLI 进程。
+    kind: Mapped[str] = mapped_column(String(10), default="http")
     display_name: Mapped[str] = mapped_column(String(160), default="")
     context_window: Mapped[int] = mapped_column(Integer, default=32768)
     max_output_tokens: Mapped[int] = mapped_column(Integer, default=4096)

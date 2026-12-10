@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.engine.events import emit
+from app.llm.pool import PLANE_CONTROL
 from app.llm.types import Message
 from app.meeting import store
 from app.meeting.prompts import BASE_SYSTEM_PROMPT
@@ -71,7 +72,7 @@ async def repair_structured(mtg: MeetingSession, participant: dict, *, model,
             model=model, system_prompt=BASE_SYSTEM_PROMPT, user_prompt="",
             toolbox=None, max_steps=1, temperature=temperature, quiet=True,
             token_extra={"meeting_id": mtg.meeting_id, "repair": True},
-            json_mode=json_mode,
+            json_mode=json_mode, plane=PLANE_CONTROL,
             extra_messages=[
                 *messages,
                 Message(role="assistant", content=previous[-4000:]),

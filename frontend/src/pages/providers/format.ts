@@ -31,6 +31,7 @@ export const NEW_PROVIDER = {
 
 export const NEW_MODEL = {
   model_name: "",
+  kind: "http" as "http" | "cli",
   display_name: "",
   context_window: "32000",
   max_output_tokens: "4096",
@@ -55,6 +56,7 @@ export type ProviderFormValues = {
 
 export type ModelFormValues = {
   model_name: string;
+  kind: "http" | "cli";
   display_name: string;
   context_window: string;
   max_output_tokens: string;

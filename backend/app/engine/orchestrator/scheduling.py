@@ -13,7 +13,7 @@ from app.db.models import Run
 from app.engine import harness_adapter, judge
 from app.engine.roles import catalog as role_catalog
 from app.engine.runners import NodeContext, classify_failure
-from app.engine.usage import BudgetExceededError
+from app.engine.usage import BudgetExceededError, BudgetExtensionRequiredError
 
 from .base import TERMINAL, _now
 from .runtime import emit, execute_node, pause_poll_s
@@ -213,6 +213,10 @@ class SchedulingMixin:
                 f"节点执行超时（{timeout:g}s，可用节点 config.timeout_s 覆盖）", False,
             )
             return
+        except BudgetExtensionRequiredError as exc:
+            # 美元预算超限不是失败：开门让人决定追加额度，run 停在 waiting_human。
+            await self._open_budget_extension(run_id, node, attempt_id, exc)
+            return
         except Exception as exc:
             message, fatal = classify_failure(exc)
             await self._handle_failure(
@@ -270,9 +274,11 @@ class SchedulingMixin:
     def _timeout_for(self, node: dict) -> float:
         raw = (node.get("config") or {}).get("timeout_s")
         try:
-            return float(raw) if raw is not None else float(settings.node_timeout_s)
+            configured = float(raw) if raw is not None else None
         except (TypeError, ValueError):
-            return float(settings.node_timeout_s)
+            configured = None
+        # 显式 config 优先；AM_RETRY_MATRIX=on 时按节点类型取矩阵（S14 · 02 C8）。
+        return settings.timeout_for(node.get("type"), configured)
 
     def _retry_delay(self, attempt_no: int) -> float:
         """指数退避 + equal jitter（Temporal/Airflow 的 retry policy 简化版）。"""

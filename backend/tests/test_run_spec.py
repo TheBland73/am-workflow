@@ -2,7 +2,7 @@
 
 守三件事：
 1. 形状与 `packages/py/contracts/src/am_contracts/harness.py` 的 `RunSpec` / `GraphSpec` 同构
-   （用 ast 读契约源码对齐键名，不装包也能跑，找不到包就 skip）；
+   （用 ast 读契约源码对齐键名，不装包也能跑；找不到包直接判红，不静默跳过）；
 2. 内容对得上库：节点、边、分层、params、budget 都来自落库的行，不臆造；
 3. **只读**：导出前后库里行数与内容都不变，两次导出结果完全相同。
 """
@@ -36,7 +36,7 @@ CONTRACT = BACKEND_DIR.parent / "packages" / "py" / "contracts" / "src" / "am_co
 def _contract_fields(name: str) -> list[str]:
     """从契约源码里取某个 class 的字段名；拿不到包就 skip。"""
     if not CONTRACT.exists():
-        pytest.skip("契约包不在本仓库里")
+        raise AssertionError("契约包不在本仓库里：同构守卫必须判红，不能静默跳过")
     tree = ast.parse(CONTRACT.read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == name:

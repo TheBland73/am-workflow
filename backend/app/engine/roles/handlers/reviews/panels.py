@@ -13,7 +13,7 @@ from .codescan import (
     _ids_in,
     _workspace_hits,
 )
-from .common import (
+from .issue_normalize import (
     _SCORE_PENALTY,
     _SEVERITY_CN,
     _SEVERITY_ORDER,

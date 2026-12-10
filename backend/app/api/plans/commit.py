@@ -7,9 +7,9 @@ from app.api.schemas import (
 )
 from app.engine import plan_commit
 
-from .common import (
+from .plan_lookup import _load_plan
+from .plan_payload import (
     _error,
-    _load_plan,
     router,
 )
 
@@ -21,6 +21,7 @@ _STATUS_BY_REASON = {
     "plan_not_valid": 400,
     "workflow_missing": 400,
     "snapshot_missing": 400,
+    "MISSING_RUNTIME_PROBE": 400,
 }
 
 

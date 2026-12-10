@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .common import field, port
+from .spec_builders import field, port
 
 EXECUTORS: dict[str, dict[str, str]] = {
     "prompt": {

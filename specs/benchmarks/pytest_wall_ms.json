@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "metric": "pytest_wall_ms",
+  "unit": "ms",
+  "direction": "lower_is_better",
+  "tolerance_pct": 25,
+  "measure": "wall_time",
+  "cwd": "backend",
+  "command": [
+    "..\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pytest",
+    "-q"
+  ],
+  "timeout_s": 1800,
+  "baseline": {
+    "p50": 365723.0,
+    "p95": 365757.0,
+    "commit": "b0125a2",
+    "measured_at": "2026-12-09"
+  },
+  "history": [
+    {
+      "commit": "b0125a2",
+      "p50": 365723.0,
+      "p95": 365757.0,
+      "measured_at": "2026-12-09",
+      "dirty": true,
+      "samples": [
+        365757.0,
+        365476.6,
+        365723.0
+      ]
+    }
+  ]
+}

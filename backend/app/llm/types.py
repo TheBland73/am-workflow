@@ -46,6 +46,9 @@ class Usage:
     cached_tokens: int = 0
     # 思考型模型的推理 token 计入 output_tokens，单列出来才能判断「预算被思考吃掉了」。
     reasoning_tokens: int = 0
+    # S18（03 R7）：CLI adapter 不回报 usage 时按字符估算。估算值只进报表，
+    # 不参与美元预算的硬门（见 engine/usage.py 的 consume_run_budget）。
+    estimated: bool = False
 
     @property
     def total(self) -> int:

@@ -26,6 +26,8 @@ jobs:
 
   # 文档门禁：docs/ 里写的每一条 `路径:行号` 都要能落到真实文件上。
   # 文档规范「论断必须可核对」由此变成硬件检查，而不是靠人复查几百条引用。
+  # --all 纳入 specs/README.md 且每篇至少 1 条引用；--anchor 校验符号锚；
+  # --cross naming 锁禁名同源；--index 锁唯一索引；--budget 锁常驻面行数与活文档篇数。
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -34,7 +36,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: 引用校验
-        run: python tools/docs_check.py --strict
+        run: >-
+          python tools/docs_check.py --strict --all --anchor --cross naming
+          --index --budget
 
   contracts:
     runs-on: ubuntu-latest
@@ -105,6 +109,11 @@ jobs:
       # 数字与理由见 docs/refactor/02-执行方案.md §4 W2c。
       - name: 规范
         run: ruff check backend/app backend/tests
+      # M3/M4（进程树回收 / 路径边界）的 Linux 证据必须显式留在 CI 日志里，
+      # 不能只靠全量 summary 兜底——summary 绿了也看不出这两类回归是否真跑过。
+      - name: P0 回归（进程树/路径边界）
+        working-directory: backend
+        run: python -m pytest -q tests/test_proc_tree.py && python -m pytest -q tests/test_toolbox_guard.py
       - name: 测试
         working-directory: backend
         run: python -m pytest -q
@@ -130,21 +139,31 @@ jobs:
       - name: 单测
         working-directory: frontend
         run: npm test
+      # 真浏览器 e2e：配置默认 channel=chrome，ubuntu-latest 自带 Google Chrome，
+      # 不用再下载 Chromium。接口由用例在浏览器侧拦截，不需要启动后端。
+      - name: 端到端
+        working-directory: frontend
+        run: npm run test:e2e
       - name: 构建
         working-directory: frontend
         run: npm run build
 
-  # 四条便宜守卫：只读、不跑用例（collect-only），几十秒内结束。
-  # 分别锁住「对外路径/方法」「测试数量」「CSS 前缀」「模块级依赖方向」，
-  # 防止契约漂移、删测试换绿与分层回潮。
+  # 收敛门禁：便宜、只读，几十秒内结束。
+  # 前四条锁「对外路径/方法」「测试数量」「CSS 前缀」「模块级依赖方向」；
+  # 后七条是 S10–S14 的过程资产/规格校验（S20 一次性接线，见 docs/guides/02）。
   guards:
     runs-on: ubuntu-latest
     steps:
+      # --all 的证据闸 2 要在图表钉住的 commit 上开临时 worktree 跑 `git apply --check`，
+      # 浅克隆没有历史 commit，worktree add 会失败。故取完整历史。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      # openapi 快照要 import app，test 计数要 collect pytest，故装 backend 依赖。
+      # openapi 快照要 import app，test 计数要 collect pytest，acceptance 要 collect，
+      # 故装 backend 依赖。
       - name: 安装
         run: |
           python -m pip install -U pip
@@ -157,5 +176,33 @@ jobs:
         run: python tools/test_count_guard.py
       - name: CSS 前缀
         run: python tools/css_prefix_guard.py --strict
+      - name: 工程约定
+        run: python tools/convention_check.py --strict
+      # 全量校验 evidence/：增量只在 diff 命中时查，漏改记录不会被拦。
+      - name: 证据三闸（全量）
+        run: python tools/evidence_check.py --all
+      - name: 验收清单
+        run: python tools/acceptance_check.py --check
+      - name: 事件清单快照
+        run: python tools/events_snapshot.py --check
+      - name: 工作流投影
+        run: python tools/graph_spec_snapshot.py --check
+      - name: 变更包冻结锁
+        run: python tools/change_lock.py --verify docs/changes/CHG-0001-spec-snapshots
+      - name: 基准
+        run: python tools/bench_check.py --check
       - name: 文档漂移（只报告）
         run: python tools/doc_drift.py --limit 20 || true
+
+  # 分支命名门禁：口径见 docs/refs/naming.md 第 4 节。
+  # 只在 pull_request 上跑——push 到 main 不需要检查，head_ref 就是源分支名。
+  branch-name:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 分支命名
+        run: python tools/branch_name_check.py "$GITHUB_HEAD_REF"

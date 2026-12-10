@@ -30,7 +30,7 @@ from sqlalchemy import DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.models._helpers import utcnow
+from app.db.models.defaults import utcnow
 
 
 class Manifest(Base):

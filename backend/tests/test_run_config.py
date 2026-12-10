@@ -23,6 +23,7 @@ from app.engine.templates import (
     seed_defaults,
     workflow_definition,
 )
+from app.llm.pool import PLANE_EXEC
 from app.main import app
 
 IDEA = "给小团队做一个反馈收集工具"
@@ -215,6 +216,24 @@ def test_doc_agent_revises_previous_version_when_feedback_is_given(monkeypatch) 
     assert result["artifact"]["version"] == 2
 
 
+def test_doc_agent_declares_execution_plane(monkeypatch) -> None:
+    """03 §3.8：文档类 Agent 是执行面，调用时声明 plane=exec（cli 模型才会起子进程）。"""
+    run_id = _template_run()
+    seen: list[dict] = []
+    model = SimpleNamespace(model_name="mock-fast", display_name="Mock Fast",
+                            context_window=32768, max_output_tokens=4096)
+    monkeypatch.setattr(runners.pool, "pick_role_model", lambda role: model)
+
+    async def fake_agent(**kwargs):
+        seen.append(kwargs)
+        return SimpleNamespace(content=REVISED)
+
+    monkeypatch.setattr(runners, "run_agent", fake_agent)
+    asyncio.run(runners.execute_node(_doc_node(run_id)))
+
+    assert seen[0]["plane"] == PLANE_EXEC
+
+
 def test_bad_config_shapes_are_400_not_500(monkeypatch) -> None:
     cases = [
         {"automation": "L2"},
@@ -295,7 +314,7 @@ def test_too_large_previous_version_fails_instead_of_truncating(monkeypatch) -> 
     _install_doc_agent(monkeypatch, [])
     ctx = _doc_node(run_id)
     ctx.feedback = "补充失败时的提示"
-    with pytest.raises(runners.NodeFailure) as caught:
+    with pytest.raises(runners.NodeFailureError) as caught:
         asyncio.run(runners.execute_node(ctx))
     assert caught.value.fatal is True
     assert "上一版太大" in str(caught.value)

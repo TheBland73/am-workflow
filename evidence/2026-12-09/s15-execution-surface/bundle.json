@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s15-execution-surface",
+  "created_at": "2026-12-09T13:43:18+08:00",
+  "receipt_sha256": "8651f67e6663d02ca9c589c046a7be35ca80215fe1b15d54028090c5181f26cc",
+  "root_sha256": "05c7568a4e6e2d7e36ecf9af08c4d9cb959e7b3c6dadb803fed6110a7fcd2854",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "c68625217249e006f339df374d6ab58a5ca92713c5a5d0d075fce645a4c0b3a3",
+      "bytes": 693
+    },
+    {
+      "path": "s15-execution-surface-7032d2.patch",
+      "role": "patch",
+      "sha256": "7032d26eed01b763ef0b9d4a16aef78dceec878e4fc6f4ec8419768d2bf21eac",
+      "bytes": 83255
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "8651f67e6663d02ca9c589c046a7be35ca80215fe1b15d54028090c5181f26cc",
+      "bytes": 1920
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/s19-isolation",
+  "created_at": "2026-12-09T18:02:06+08:00",
+  "git": {
+    "commit": "de423e6",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "..\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 439480
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && ..\\.venv\\Scripts\\python.exe -m pytest -q",
+    "expected_exit_code": 0,
+    "network": "none"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "9079d8e90987a26ad079bdbf0479f49822559b6c3c814793bfb804cb2196c2c4",
+      "bytes": 587
+    },
+    {
+      "path": "s19-isolation-11f79d.patch",
+      "role": "patch",
+      "sha256": "11f79dddc01a6c8950df426a1d1b9189d0ffeb93849b0d57a42bee7a3253b9b7",
+      "bytes": 161051
+    }
+  ],
+  "root_sha256": "13f7f4fd671f8e3045add1178faeb1c518676b4f0c8f96e4b44dcd9a35caa5ee",
+  "notes": "S19（03 R10+R11+R6+R12）：worktree 隔离、单实例锁、随机端口、阶段 1/2 回归与开关矩阵。全量 1312 用例通过；e2e 双配置 finished（全关 729b5f389a9f，全开含 worktree 4b47173b4380，均已入库）；九道门禁与 evidence_check 全绿。patch 含未提交的 S18（工作树同源）。"
+}

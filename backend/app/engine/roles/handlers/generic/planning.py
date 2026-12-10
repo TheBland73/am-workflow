@@ -7,7 +7,7 @@ import re
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .role_clone import (
     _artifact_version,
     _doc_agent,
 )

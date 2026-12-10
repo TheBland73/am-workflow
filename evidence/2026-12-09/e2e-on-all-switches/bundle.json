@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/e2e-on-all-switches",
+  "created_at": "2026-12-09T12:47:36+08:00",
+  "receipt_sha256": "186f1955ad4b612f89ae5431468a99b59403a9688518d49bbdd4b5db41bb4c0c",
+  "root_sha256": "aec7353bfaed81f1bb16988cab5cdca96e1f1d5a89e0bc51e711c24e2526e863",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "4f6cbbbdd5891e8738a1200336ec12f2d5957d323b9ff14df1cb51bc9e5c743b",
+      "bytes": 661
+    },
+    {
+      "path": "e2e-on-all-switches-6c415f.patch",
+      "role": "patch",
+      "sha256": "6c415f8d43e8cf55bad7e247ecdd070e1f3dc85a65f14aa8e3d882337341f078",
+      "bytes": 1040
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "186f1955ad4b612f89ae5431468a99b59403a9688518d49bbdd4b5db41bb4c0c",
+      "bytes": 7106
+    }
+  ]
+}

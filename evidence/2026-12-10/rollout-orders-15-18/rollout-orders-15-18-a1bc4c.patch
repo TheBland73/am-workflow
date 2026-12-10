@@ -1,0 +1,520 @@
+diff --git a/backend/app/config.py b/backend/app/config.py
+index 4f40292..618820f 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -63,25 +63,29 @@ class Settings:
+         # 背景材料：总量上限（字），以及拼进会议章程时的预算（估算 token）
+         self.materials_max_chars = int(os.environ.get("AM_MATERIALS_MAX_CHARS", "40000"))
+         self.materials_context_tokens = int(os.environ.get("AM_MATERIALS_CONTEXT_TOKENS", "6000"))
+-        # 验收清单（specs/acceptance）的规划期校验：off 退回现状，on 才拦提交。
+-        self.acceptance_map = os.environ.get("AM_ACCEPTANCE_MAP", "off").strip().lower()
+-        # S13 灰度：门决策账本与探针判分。默认 shadow —— 账本照写、分数照算，
+-        # 但不改变既有判定；off 完全退回 S12 之前的行为。
+-        self.gate_ledger = os.environ.get("AM_GATE_LEDGER", "shadow").strip().lower()
+-        self.verify_probe = os.environ.get("AM_VERIFY_PROBE", "shadow").strip().lower()
+-        # S14 灰度：工作区 git 化与节点类型重试矩阵。默认关，关掉即退回现状。
++        # 验收清单（specs/acceptance）的规划期校验：默认 on（2026-12-10 灰度闭环后切换）；
++        # 设为 off 退回现状。
++        self.acceptance_map = os.environ.get("AM_ACCEPTANCE_MAP", "on").strip().lower()
++        # S13 灰度：门决策账本与探针判分。默认 on（2026-12-10 灰度闭环后切换）：
++        # 账本幂等并按 target_hash 拦 stale_target，review 门走程序认证；
++        # shadow 只附分数，off 完全退回 S12 之前的行为。
++        self.gate_ledger = os.environ.get("AM_GATE_LEDGER", "on").strip().lower()
++        self.verify_probe = os.environ.get("AM_VERIFY_PROBE", "on").strip().lower()
++        # S14 灰度：工作区 git 化与节点类型重试矩阵。默认 git/on（2026-12-10 切换）；
++        # off 退回「只回状态」与单值 max_attempts。
+         self.workspace_rollback = os.environ.get(
+-            "AM_WORKSPACE_ROLLBACK", "off").strip().lower()
+-        self.retry_matrix = os.environ.get("AM_RETRY_MATRIX", "off").strip().lower()
++            "AM_WORKSPACE_ROLLBACK", "git").strip().lower()
++        self.retry_matrix = os.environ.get("AM_RETRY_MATRIX", "on").strip().lower()
+         # S15 灰度（03 R1/R2/R3）：工具面扩容、执行边界、进程树回收。
+-        # V2 与守卫默认关（关掉逐字退回 5 工具/旧路径逻辑）；树杀默认开，0 退回单 pid kill。
+-        self.toolset_v2 = os.environ.get("AM_TOOLSET_V2", "0") != "0"
+-        self.exec_guard = os.environ.get("AM_EXEC_GUARD", "0") != "0"
++        # V2 与守卫默认开（2026-12-10 切换）；0 逐字退回 5 工具/旧路径逻辑；
++        # 树杀默认开，0 退回单 pid kill。
++        self.toolset_v2 = os.environ.get("AM_TOOLSET_V2", "1") != "0"
++        self.exec_guard = os.environ.get("AM_EXEC_GUARD", "1") != "0"
+         self.proc_kill_tree = os.environ.get("AM_PROC_KILL_TREE", "1") != "0"
+         # S16 灰度（03 R4/R5）：条目级 journal 与读 journal 续跑。
+-        # 两个都默认关；关掉逐字退回旧的 _save_message 与「重扫三态补门」。
+-        self.journal_v2 = os.environ.get("AM_JOURNAL_V2", "0") != "0"
+-        self.resume_from_journal = os.environ.get("AM_RESUME_FROM_JOURNAL", "0") != "0"
++        # 两个默认开（2026-12-10 切换）；0 逐字退回旧的 _save_message 与「重扫三态补门」。
++        self.journal_v2 = os.environ.get("AM_JOURNAL_V2", "1") != "0"
++        self.resume_from_journal = os.environ.get("AM_RESUME_FROM_JOURNAL", "1") != "0"
+         # S17（02 C6）：写隔离默认开。dev 类节点不能写 backend/tests/**、specs/**、
+         # evidence/**；ops / docs 类角色由 Toolbox 构造时显式豁免，不靠改这个开关。
+         self.write_isolation = os.environ.get("AM_WRITE_ISOLATION", "1") != "0"
+@@ -89,27 +93,30 @@ class Settings:
+         # CLI 位默认开（模型条目的 kind=cli 才走 CLI，HTTP 模型行为不变）；
+         # AM_CLI_ROUTES=0 时所有 cli 模型退回所属供应商的 HTTP 协议。
+         self.cli_routes = os.environ.get("AM_CLI_ROUTES", "1") != "0"
+-        # 白名单默认放行三条既有演示路由；strict=0 只登记不拦截，真实联调再置 1。
++        # 白名单默认放行三条既有演示路由 + 本地 mock 演示路由；strict 默认开
++        # （2026-12-10 切换），白名单外路由在建模型/连通性/运行期三处 403。
++        # `openai:mock-fast` 只服务本地 mock 演示，生产部署可删掉并收紧 AM_MODEL_ALLOWLIST。
+         self.model_allowlist = frozenset(
+             item.strip()
+             for item in os.environ.get(
+                 "AM_MODEL_ALLOWLIST",
+-                "openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code",
++                "openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code,openai:mock-fast",
+             ).split(",")
+             if item.strip()
+         )
+         self.model_allowlist_strict = (
+-            os.environ.get("AM_MODEL_ALLOWLIST_STRICT", "0") != "0")
+-        # 美元预算轨总开关默认关；0 = 只记 token，不因美元超限开门。
+-        self.budget_usd_enabled = os.environ.get("AM_BUDGET_USD", "0") != "0"
++            os.environ.get("AM_MODEL_ALLOWLIST_STRICT", "1") != "0")
++        # 美元预算轨总开关默认开（2026-12-10 切换）；0 = 只记 token，不因美元超限开门。
++        self.budget_usd_enabled = os.environ.get("AM_BUDGET_USD", "1") != "0"
+         # 新 run 的美元预算上限；0 = 不限（等价现状）。
+         self.default_budget_usd = float(os.environ.get("AM_DEFAULT_BUDGET_USD", "0"))
+ 
+         # S19（03 R10/R11）：worktree 隔离与单实例/随机端口的后端侧开关。
+-        # worktree 默认关；开启且没配 delivery.repo_url 时，从本仓 HEAD 开一棵
+-        # 每 run 独立的 detached worktree。AM_WORKTREE_PUSH=1 才允许从 worktree 直接 push。
+-        self.worktree_isolation = os.environ.get("AM_WORKTREE_ISOLATION", "0") != "0"
+-        self.worktree_push = os.environ.get("AM_WORKTREE_PUSH", "0") != "0"
++        # worktree 默认开（2026-12-10 切换）；没配 delivery.repo_url 时，从本仓 HEAD
++        # 开一棵每 run 独立的 detached worktree。AM_WORKTREE_PUSH 默认开，
++        # 交付从 worktree 直接 push 时用 GIT_CONFIG_* 注入 extraheader。
++        self.worktree_isolation = os.environ.get("AM_WORKTREE_ISOLATION", "1") != "0"
++        self.worktree_push = os.environ.get("AM_WORKTREE_PUSH", "1") != "0"
+         # 回收 TTL：run 终态 + 干净 + 超过这个小时数，`am prune` 才会删。
+         self.worktree_ttl_hours = float(os.environ.get("AM_WORKTREE_TTL_HOURS", "24"))
+ 
+diff --git a/backend/tests/test_cli_adapter.py b/backend/tests/test_cli_adapter.py
+index 15207e3..76b6f15 100644
+--- a/backend/tests/test_cli_adapter.py
++++ b/backend/tests/test_cli_adapter.py
+@@ -15,6 +15,12 @@ from app.llm.providers.cli import CliAdapter, CliError, cli_env
+ from app.llm.types import GenParams, Message
+ 
+ 
++@pytest.fixture(autouse=True)
++def _pin_allowlist_open(monkeypatch):
++    """本文件验证 CLI 适配器分派；白名单 strict 由 test_model_allowlist.py 覆盖。"""
++    monkeypatch.setattr(settings, "model_allowlist_strict", False)
++
++
+ def _provider(tmp_path: Path, timeout_s: int = 30) -> ProviderInfo:
+     return ProviderInfo(id=1, name="cli", protocol="openai_chat",
+                         base_url=str(tmp_path), timeout_s=timeout_s)
+diff --git a/backend/tests/test_e2e_front_half.py b/backend/tests/test_e2e_front_half.py
+index e24890a..b8d1387 100644
+--- a/backend/tests/test_e2e_front_half.py
++++ b/backend/tests/test_e2e_front_half.py
+@@ -22,6 +22,7 @@ import time
+ import pytest
+ from fastapi.testclient import TestClient
+ 
++from app.config import settings
+ from app.db.base import init_db, session_scope
+ from app.db.models import AgentTemplate, Meeting, ModelEntry, Node, NodeAttempt, ProviderConfig, Run
+ from app.engine import agent_loop
+@@ -32,6 +33,13 @@ from app.llm.types import Message, Usage
+ from app.main import app
+ from scripts import mock_provider
+ 
++
++@pytest.fixture(autouse=True)
++def _pin_shadow_verify_probe(monkeypatch):
++    """本文件验证前半段编排与会议流；probe 程序认证由 test_verify_probe* 覆盖。"""
++    monkeypatch.setattr(settings, "verify_probe", "shadow")
++
++
+ IDEA = ("做一个面向小团队的「客户反馈收集与归类」内部工具：成员提交反馈，"
+         "系统按主题聚类并给出优先级建议，支持导出周报。")
+ CALL_TAG = re.compile(r"【调用类型：([a-z_]+)】")
+diff --git a/backend/tests/test_meeting_checkpoints.py b/backend/tests/test_meeting_checkpoints.py
+index 250f0c8..1d1a3fc 100644
+--- a/backend/tests/test_meeting_checkpoints.py
++++ b/backend/tests/test_meeting_checkpoints.py
+@@ -7,6 +7,7 @@ import asyncio
+ import pytest
+ from fastapi.testclient import TestClient
+ 
++from app.config import settings
+ from app.db.base import init_db, session_scope
+ from app.db.models import Gate, Node, Run, Workflow
+ from app.engine.feedback import with_feedback
+@@ -121,7 +122,20 @@ def test_checkpoint_reject_needs_no_feedback() -> None:
+     assert get_gate(gate_id)["decision"]["feedback"] == ""
+ 
+ 
+-def test_checkpoint_gate_cannot_be_decided_twice() -> None:
++def test_checkpoint_gate_duplicate_decision_replays() -> None:
++    """默认 gate_ledger=on：重复提交同一决定返回既有账本行，不再二次迁移状态。"""
++    mtg = _open_checkpoint()
++    gate_id = store.get_state(mtg.meeting_id)["awaiting_gate_id"]
++    decide_gate(gate_id=gate_id, action="approve")
++    second = decide_gate(gate_id=gate_id, action="approve")
++    assert second["replay"] is True
++    assert second["action"] == "approve"
++    assert get_gate(gate_id)["status"] == "approved"
++
++
++def test_checkpoint_gate_cannot_be_decided_twice_in_shadow(monkeypatch) -> None:
++    """shadow 下没有显式 Idempotency-Key 时仍按旧语义报「门已处理」。"""
++    monkeypatch.setattr(settings, "gate_ledger", "shadow")
+     mtg = _open_checkpoint()
+     gate_id = store.get_state(mtg.meeting_id)["awaiting_gate_id"]
+     decide_gate(gate_id=gate_id, action="approve")
+diff --git a/backend/tests/test_worktree.py b/backend/tests/test_worktree.py
+index 6f87300..184338c 100644
+--- a/backend/tests/test_worktree.py
++++ b/backend/tests/test_worktree.py
+@@ -322,12 +322,18 @@ def test_seed_workspace_prefers_delivery_clone(repo: Path, runs: Path, monkeypat
+     assert storage.workspace_ref("seeded000002") is None
+ 
+ 
+-def test_s19_switches_default_off(monkeypatch) -> None:
++def test_s19_switches_default_on_and_can_be_disabled(monkeypatch) -> None:
+     for name in ("AM_WORKTREE_ISOLATION", "AM_WORKTREE_PUSH", "AM_WORKTREE_TTL_HOURS"):
+         monkeypatch.delenv(name, raising=False)
+ 
+     fresh = Settings()
+ 
+-    assert fresh.worktree_isolation is False
+-    assert fresh.worktree_push is False
++    assert fresh.worktree_isolation is True
++    assert fresh.worktree_push is True
+     assert fresh.worktree_ttl_hours == 24
++
++    monkeypatch.setenv("AM_WORKTREE_ISOLATION", "0")
++    monkeypatch.setenv("AM_WORKTREE_PUSH", "0")
++    off = Settings()
++    assert off.worktree_isolation is False
++    assert off.worktree_push is False
+diff --git a/docs/README.md b/docs/README.md
+index 98171d9..d034aaa 100644
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -25,7 +25,7 @@
+ | L4 | [refs/frontend-routing.md](refs/frontend-routing.md) | 页面注册、令牌、SSE、状态文案 |
+ | L4 | [refs/footguns.md](refs/footguns.md) | 已经付出过代价的坑 |
+ | L4 | ADR 0001–0006：[0001](adr/0001-以本地代码为唯一基线.md)、[0002](adr/0002-执行内核边界.md)、[0003](adr/0003-文档即事实源.md)、[0004](adr/0004-交付到-github.md)、[0005](adr/0005-组会抗断裂.md)、[0006](adr/0006-组会输出修复与收敛.md) | 为什么是这个方案，否掉了什么 |
+-| L4 | ADR 0007–0015：[0007](adr/0007-存储与迁移.md)、[0008](adr/0008-事件契约版本化.md)、[0009](adr/0009-测试策略.md)、[0010](adr/0010-前端架构.md)、[0011](adr/0011-可观测性.md)、[0012](adr/0012-依赖升级.md)、[0013](adr/0013-数据保留.md)、[0014](adr/0014-认证与安全边界.md)、[0015](adr/0015-性能预算.md) | 长期取舍：存储、事件、测试、前端、观测、依赖、数据、安全、性能 |
++| L4 | ADR 0007–0016：[0007](adr/0007-存储与迁移.md)、[0008](adr/0008-事件契约版本化.md)、[0009](adr/0009-测试策略.md)、[0010](adr/0010-前端架构.md)、[0011](adr/0011-可观测性.md)、[0012](adr/0012-依赖升级.md)、[0013](adr/0013-数据保留.md)、[0014](adr/0014-认证与安全边界.md)、[0015](adr/0015-性能预算.md)、[0016](adr/0016-灰度开关默认值切换.md) | 长期取舍：存储、事件、测试、前端、观测、依赖、数据、安全、性能、灰度默认值 |
+ | L3 | [../evidence/README.md](../evidence/README.md) | 过程资产：证据记录规范、三闸与顶层索引 |
+ | L3 | 变更包：[模板](changes/_template/proposal.md)（[spec](changes/_template/spec.md)、[tasks](changes/_template/tasks.md)、[test](changes/_template/test.md)、[evidence](changes/_template/evidence.md)）、[CHG-0001](changes/CHG-0001-spec-snapshots/proposal.md)（[spec](changes/CHG-0001-spec-snapshots/spec.md)、[tasks](changes/CHG-0001-spec-snapshots/tasks.md)、[test](changes/CHG-0001-spec-snapshots/test.md)、[evidence](changes/CHG-0001-spec-snapshots/evidence.md)） | 五件套模板、冻结锁与首个真实包 |
+ | L4 | refactor：[README](refactor/README.md)、[01](refactor/01-目录映射.md)、[02](refactor/02-执行方案.md)、[W4D 评估](refactor/w4d-step3-task-copy-assessment.md) | 重构总纲、目录映射、排期 |
+diff --git "a/docs/adr/0016-\347\201\260\345\272\246\345\274\200\345\205\263\351\273\230\350\256\244\345\200\274\345\210\207\346\215\242.md" "b/docs/adr/0016-\347\201\260\345\272\246\345\274\200\345\205\263\351\273\230\350\256\244\345\200\274\345\210\207\346\215\242.md"
+new file mode 100644
+index 0000000..0231690
+--- /dev/null
++++ "b/docs/adr/0016-\347\201\260\345\272\246\345\274\200\345\205\263\351\273\230\350\256\244\345\200\274\345\210\207\346\215\242.md"
+@@ -0,0 +1,64 @@
++# ADR-0016：灰度开关默认值切换到目标值
++
++状态：现行 ｜ 校准基线：`01f397d`
++
++## 背景
++
++S13–S19 的 18 个灰度开关此前默认停在灰度初值（`shadow` / `off` / `0`）。2026-12-10 按开关矩阵
++逐个开启并补 e2e，order 1–18 全部通过（`AM_GATE_LEDGER` … `AM_PORT_RANDOM`）。运行时证据在
++`.claude/workflows/rollout-state.json`（按 `.gitignore` 不入库），缺少受版本控制的默认值决策。
++`docs/CONSTRAINTS.md` 要求 main 随时可构建、可启动、可演示；默认值若长期停在初值，新机制只在
++显式 env 下生效，CI 与新部署看不到真实默认行为。
++
++## 决策
++
++1. 把 14 个后端开关在 `backend/app/config.py` 的默认值切到灰度目标：
++   `AM_GATE_LEDGER=on`、`AM_VERIFY_PROBE=on`、`AM_ACCEPTANCE_MAP=on`、
++   `AM_WORKSPACE_ROLLBACK=git`、`AM_RETRY_MATRIX=on`、`AM_TOOLSET_V2=1`、
++   `AM_EXEC_GUARD=1`、`AM_JOURNAL_V2=1`、`AM_RESUME_FROM_JOURNAL=1`、
++   `AM_MODEL_ALLOWLIST_STRICT=1`、`AM_BUDGET_USD=1`、`AM_WORKTREE_ISOLATION=1`、
++   `AM_WORKTREE_PUSH=1`；`AM_PROC_KILL_TREE`、`AM_WRITE_ISOLATION`、`AM_CLI_ROUTES` 原本已是目标值。
++2. `tools/am.mjs` 的 `AM_PORT_RANDOM` 默认切到 `1`；`AM_SINGLE_INSTANCE` 原本已是 `1`。
++3. 保留环境变量覆盖：任何开关都能用 `AM_*=旧值` 逐项退回，不需要改代码。
++4. 默认 `AM_MODEL_ALLOWLIST` 增加本地 mock 演示路由 `openai:mock-fast`，保证 `am start` +
++   `e2e_demo.py --auto --demo-reject` 在 strict=1 下仍能跑完；生产部署可删掉该路由。
++5. 同步 `docs/guides/01` 变量表、`docs/guides/02` 灰度矩阵、`plans/02` / `plans/03` 的默认值说明；
++   不新增事件、节点类型或路由，OpenAPI 快照不变。
++
++## 为什么
++
++- 18/18 e2e 已证明每个开关单独开启与累计开启都能跑完；默认值继续停在初值会让新机制在生产与 CI
++  中不可见，也不符合「默认值即上线初值」的原计划。
++- 保留 env 覆盖让回退成本与灰度期相同：一个变量即可退回旧路径，不需要 revert 代码。
++- mock 路由是本地演示夹具；不加会让 `strict=1` 把默认 demo 拦死，违反 `docs/CONSTRAINTS.md`
++  的演示红线。
++
++## 被否掉的方案
++
++- **继续停在 `shadow` / `off`**：新机制只在显式 env 下生效，CI 与默认部署看不到真实行为。
++- **删掉开关、硬编码新路径**：失去逐项回退能力，出问题只能 revert 代码。
++- **把 mock 路由做成生产白名单默认**：会让生产默认放行一个本地演示模型；本 ADR 保留它只为 demo，
++  并在文档注明可删。
++- **在启动脚本里集中注入 env**：默认值仍不可见，且多一个必须维护的启动配置。
++
++## 后果
++
++**变好的**：默认行为与灰度目标一致；CI / 新部署直接跑新路径；回退仍是一个 env 变量。
++
++**变差的**：默认 `AM_WORKTREE_ISOLATION=1` 会让每个 run 多一棵 worktree，磁盘与 git 操作变多；
++`AM_VERIFY_PROBE=on` 会让 review 门走程序认证，模型判定类测试必须显式 pin `shadow`；
++`AM_MODEL_ALLOWLIST_STRICT=1` 要求真实部署显式登记 route。
++
++**什么时候重新审视**：若默认开启导致 e2e 时长或磁盘明显上升，按 ADR-0015 的预算门评估；
++若某项在默认下出现回归，用 `AM_*` 退回并记录新的灰度目标。
++
++## 判据
++
++1. `backend/app/config.py` 的默认值与上表一致；`tools/am.mjs` 的 `AM_PORT_RANDOM` 默认 `1`。
++2. `cd backend && ../.venv/Scripts/python.exe -m pytest -q` 全绿；`ruff check app tests` 全绿。
++3. `backend/scripts/e2e_demo.py --auto --demo-reject` 在默认 env（不显式设置 18 个开关）下跑完一轮，
++   run 状态 `finished`。
++4. `../.venv/Scripts/python.exe tools/docs_check.py --strict --all --anchor --cross naming --index --budget`
++   退出 0；`tools/convention_check.py --strict` 6/6。
++5. 任一开关用 `AM_*=旧值` 启动后，对应旧路径测试仍通过（`test_gate_judge.py` 的 shadow fixture、
++   `test_budget_usd.py` 的 default-off fixture 即为例证）。
+diff --git "a/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md" "b/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
+index 297c24f..d4a6a90 100644
+--- "a/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
++++ "b/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
+@@ -23,7 +23,7 @@ npm --prefix frontend ci
+ `AM-Workflow.bat` 只做四件事：`chcp 65001` 切 UTF-8、`cd /d "%~dp0"`、检查 `node`、把参数原样交给 `tools\am.mjs start`；启动结束后等 5 秒并打开浏览器。`am.cmd` 是同一个入口的薄壳：`node "%~dp0tools\am.mjs" %*`。
+ 
+ - 退出码：`0` 成功；`1` 启动失败，或 `AM_SINGLE_INSTANCE=1`（默认）时已有实例在跑（输出已有 pid 与端口）；`3` 另一个启动流程还在跑（可开 http://127.0.0.1:8099/ 看引导页进度）；其它值失败，尾巴在 `logs\last-error.txt`。`am start --rebuild` 是显式重启，不受单实例锁拦截。
+-- 端口：对外首选 **8099**；dev 模式下内部 API 是 18099、Vite 是 15173；prod 模式只暴露 8099（uvicorn 同源托管 `frontend\dist`）。首选被占时在 **49152–65535** 随机重试 20 次（不顺序顺延）；`AM_PORT_RANDOM=1` 直接随机。host 永远是 `127.0.0.1`，真实端口以 `am status` 为准。
++- 端口：默认 `AM_PORT_RANDOM=1`，对外/内部端口直接在 **49152–65535** 随机重试 20 次；`AM_PORT_RANDOM=0` 时对外首选 **8099**、dev 内部 API 18099、Vite 15173，被占才随机。prod 模式只暴露对外端口（uvicorn 同源托管 `frontend\dist`）。host 永远是 `127.0.0.1`，真实端口以 `am status` 为准。
+ - 模式判定：`--dev` 强制 dev、`--prod` 强制 prod；都不给时，有 `frontend\node_modules\vite\bin\vite.js` 走 dev，否则有 `frontend\dist\index.html` 走 prod，两者都没有直接报错。
+ - 就绪判定看两件事：`GET /api/health` 返回 200，且 `GET /` 的 HTML 含 `<div id="root">`（引导页没有这段）。
+ - 自动停服：页面关闭时前端发 `/__gw/bye` 信标，网关默认 30s 后执行 `am stop`；页面一直开着时前端每 15s 打一次 `/__gw/ping`，超过 300s 没有任何请求且没有常连也会停。有 run 处于 `running` / `created`、或计划处于 `generating` / `validating` 时不会停，等它结束。`am start --keep-alive`（或 `AM_AUTO_STOP=0`）关闭；`AM_BYE_GRACE_S` / `AM_IDLE_STOP_S` 可调。
+@@ -120,7 +120,7 @@ cd D:\Project\SoftwareProj\TeamWk\am-workflow\backend
+ ## 数据与目录
+ 
+ - `data/`：`am.db`（SQLite，全部业务表）、`secret.key`（供应商 Key 的 Fernet 密钥）。两者都在 `.gitignore` 里。
+-- `runs/`：默认 `<repo>/runs`，可在「存储设置」改（落 `app_settings` 的 `storage_root`，改完只影响之后的读写，老 run 不动）。一条 run 一个文件夹，内含 `artifacts/`（工件：proposal/requirement/design/task/changelog…）、`records/`（发言全文、门账本、`README.md` 索引）、`workspace/`（节点隔离工作区）、`logs/`（该 run 的附加日志）。开了 `AM_WORKTREE_ISOLATION=1` 时，`workspace/` 旁边多了 `workspace.ref`（指向 `runs/wt/` 里的 worktree）；`runs/git.lock` 是 worktree 操作的跨进程锁，`wt/` 里每棵树的元数据是旁边的 `<name>.worktree.json`。这些都在存储根下，`am clean` 只删 run 目录、不动 `wt/`，`am prune` 才回收 worktree。`am prune` 走 Python 读「存储设置」，改过根也能找对；`am clean` 是启动器侧的简单清理，只认 `AM_RUNS_DIR`/默认 `runs`，改过存储根时先设 `AM_RUNS_DIR` 或手动清。
++- `runs/`：默认 `<repo>/runs`，可在「存储设置」改（落 `app_settings` 的 `storage_root`，改完只影响之后的读写，老 run 不动）。一条 run 一个文件夹，内含 `artifacts/`（工件：proposal/requirement/design/task/changelog…）、`records/`（发言全文、门账本、`README.md` 索引）、`workspace/`（节点隔离工作区）、`logs/`（该 run 的附加日志）。默认开启 `AM_WORKTREE_ISOLATION=1` 时，`workspace/` 旁边多了 `workspace.ref`（指向 `runs/wt/` 里的 worktree）；`runs/git.lock` 是 worktree 操作的跨进程锁，`wt/` 里每棵树的元数据是旁边的 `<name>.worktree.json`。这些都在存储根下，`am clean` 只删 run 目录、不动 `wt/`，`am prune` 才回收 worktree。`am prune` 走 Python 读「存储设置」，改过根也能找对；`am clean` 是启动器侧的简单清理，只认 `AM_RUNS_DIR`/默认 `runs`，改过存储根时先设 `AM_RUNS_DIR` 或手动清。
+ - `logs/`：`run.json`（ports/pids/phase/ready）、`last-error.txt`、`.start.lock`、`supervisor.pid`、`gateway.log` 与 `gateway.err.log`、`api.log` 与 `api.err.log`、`web.log` 与 `web.err.log`、`supervisor.log`；`tools\restart-backend.ps1` 另写 `_backend.log` 与 `_backend.err.log`。单实例锁不在 `logs/`，是 `runs/instance.lock`（`{pid, port, started_at}`）。
+ - 备份、重置、清理：
+ 
+@@ -163,25 +163,25 @@ Invoke-RestMethod -Method Delete "http://127.0.0.1:8099/api/group-meetings/<run_
+ | `AM_STREAM_TOKENS` | `1` | 设为 `0` 关闭 token 流式事件 |
+ | `AM_DISABLE_DIST` | 空 | 设成 `1` 强制不托管 `frontend/dist`（dev 模式由启动器设置） |
+ | `AM_DEMO_BASE_URL` | `http://127.0.0.1:8100/v1` | mock 供应商地址（`e2e_demo.py` 读取） |
+-| `AM_ACCEPTANCE_MAP` | `off` | 设为 `on` 时计划提交前校验 `specs/acceptance/sdlc_v1.json` 的探针；缺探针返回 400 `MISSING_RUNTIME_PROBE` |
+-| `AM_GATE_LEDGER` | `shadow` | 门决策账本：`off` 只写旧 `decision_json`；`shadow` 照写账本、只有显式 `Idempotency-Key` 才重放；`on` 默认幂等并按 `target_hash` 拦 `stale_target` |
+-| `AM_VERIFY_PROBE` | `shadow` | 验收判分：`off` 只用旧子串判定；`shadow` 只附分数不拦门；`on` 真跑探针，按三条硬门与三档阈值决定 VERIFY |
+-| `AM_WORKSPACE_ROLLBACK` | `off` | 工作区 git 化：`git` 时检查点落一次提交 + rescue ref，`reject` / `rewind_checkpoint` 回滚工作区并让 `runs.epoch` +1；`off` 只回状态（现状） |
+-| `AM_RETRY_MATRIX` | `off` | 节点类型重试/超时矩阵：`on` 时按 `PASS/AGENT/MEETING/VERIFY/REVIEW/TASKGRAPH/HUMAN_GATE` 取值（`HUMAN_GATE` 永不自动重试）；`off` 沿用节点自带 `max_attempts` 与全局超时 |
+-| `AM_TOOLSET_V2` | `0` | 设为 `1` 时工具面从 5 个扩到 15 个，按 R0/R1/R2/R3 过滤 `schemas()`；`0` 逐字退回旧工具集 |
+-| `AM_EXEC_GUARD` | `0` | 设为 `1` 时启用路径保护清单、危险命令拒绝列表（`E_DENY_CMD`）与单命令 1MB 输出上限 |
++| `AM_ACCEPTANCE_MAP` | `on` | 计划提交前校验 `specs/acceptance/sdlc_v1.json` 的探针；缺探针返回 400 `MISSING_RUNTIME_PROBE`。设 `off` 退回不校验 |
++| `AM_GATE_LEDGER` | `on` | 门决策账本：默认幂等并按 `target_hash` 拦 `stale_target`；`shadow` 照写账本、只有显式 `Idempotency-Key` 才重放；`off` 只写旧 `decision_json` |
++| `AM_VERIFY_PROBE` | `on` | 验收判分：默认真跑探针，按三条硬门与三档阈值决定 VERIFY；`shadow` 只附分数不拦门；`off` 只用旧子串判定 |
++| `AM_WORKSPACE_ROLLBACK` | `git` | 工作区 git 化：`git` 时检查点落一次提交 + rescue ref，`reject` / `rewind_checkpoint` 回滚工作区并让 `runs.epoch` +1；`off` 只回状态 |
++| `AM_RETRY_MATRIX` | `on` | 节点类型重试/超时矩阵：按 `PASS/AGENT/MEETING/VERIFY/REVIEW/TASKGRAPH/HUMAN_GATE` 取值（`HUMAN_GATE` 永不自动重试）；`off` 沿用节点自带 `max_attempts` 与全局超时 |
++| `AM_TOOLSET_V2` | `1` | 工具面从 5 个扩到 15 个，按 R0/R1/R2/R3 过滤 `schemas()`；`0` 逐字退回旧工具集 |
++| `AM_EXEC_GUARD` | `1` | 启用路径保护清单、危险命令拒绝列表（`E_DENY_CMD`）与单命令 1MB 输出上限；`0` 退回旧执行边界 |
+ | `AM_PROC_KILL_TREE` | `1` | 超时/取消时回收整棵进程树（Windows `taskkill /T /F`，POSIX `killpg` + `pkill -P`）；`0` 退回单 pid kill |
+ | `AM_WRITE_ISOLATION` | `1` | 写隔离：dev / test / review / design 角色写 `backend/tests/**`、`specs/**`、`evidence/**` 被拒（`E_POLICY_DENIED`），读不受限；`0` 退回可写。ops / pm 角色在构造 `Toolbox` 时单独豁免，不受此开关影响 |
+ | `AM_CLI_ROUTES` | `1` | 设为 `0` 时所有 `kind=cli` 的模型退回所属供应商的 HTTP 协议（CLI 路由全量熔断） |
+-| `AM_MODEL_ALLOWLIST` | `openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code` | 模型路由白名单，逗号分隔；`cli:` 前缀表示命令行模型 |
+-| `AM_MODEL_ALLOWLIST_STRICT` | `0` | 设为 `1` 后建模型（`POST /models`）、连通性测试、运行期 `adapter_for()` 三处对白名单外路由返回 403 `E_ROUTE_NOT_ALLOWED`；`0` 只登记不拦截 |
+-| `AM_BUDGET_USD` | `0` | 美元预算轨总开关；`1` 时 `runs.budget_usd > 0` 超限会开 `budget_extension` 门转人工，而不是把 run 判 failed |
++| `AM_MODEL_ALLOWLIST` | `openai:gpt-4.1-mini,anthropic:claude-sonnet-4,cli:claude-code,openai:mock-fast` | 模型路由白名单，逗号分隔；`cli:` 前缀表示命令行模型。`openai:mock-fast` 只服务本地 mock 演示，生产部署可删掉 |
++| `AM_MODEL_ALLOWLIST_STRICT` | `1` | 建模型（`POST /models`）、连通性测试、运行期 `adapter_for()` 三处对白名单外路由返回 403 `E_ROUTE_NOT_ALLOWED`；`0` 只登记不拦截 |
++| `AM_BUDGET_USD` | `1` | 美元预算轨总开关；`runs.budget_usd > 0` 超限会开 `budget_extension` 门转人工，而不是把 run 判 failed；`0` 只记 token |
+ | `AM_DEFAULT_BUDGET_USD` | `0` | 新建 run 的美元预算上限；`0` = 不限。单价取自 `model_entries.price_in/price_out`（每百万 token） |
+-| `AM_WORKTREE_ISOLATION` | `0` | 设为 `1` 且 run 没配 `delivery.repo_url` 时，从本仓 HEAD 开一棵 detached worktree 当工作区（`<存储根>/wt/<repo>-<run前8位>-<rand4>`，由 `<存储根>/<id>/workspace.ref` 指向；base 可被 `AM_WORKTREE_BASE` 覆盖）；配了仓库仍走 clone，默认关 |
+-| `AM_WORKTREE_PUSH` | `0` | 设为 `1` 时交付从 worktree 直接 push，token 用 `GIT_CONFIG_*` 环境注入 `http.extraheader`，不落 `.git/config`、不进 argv；`0` 保持 URL 内嵌 token 的旧路径 |
++| `AM_WORKTREE_ISOLATION` | `1` | 且 run 没配 `delivery.repo_url` 时，从本仓 HEAD 开一棵 detached worktree 当工作区（`<存储根>/wt/<repo>-<run前8位>-<rand4>`，由 `<存储根>/<id>/workspace.ref` 指向；base 可被 `AM_WORKTREE_BASE` 覆盖）；配了仓库仍走 clone。`0` 退回空目录/旧路径 |
++| `AM_WORKTREE_PUSH` | `1` | 交付从 worktree 直接 push，token 用 `GIT_CONFIG_*` 环境注入 `http.extraheader`，不落 `.git/config`、不进 argv；`0` 保持 URL 内嵌 token 的旧路径 |
+ | `AM_WORKTREE_TTL_HOURS` | `24` | `am prune` 的回收门槛：run 终态 + 目录干净 + 超过这个小时数才删 |
+ | `AM_SINGLE_INSTANCE` | `1` | `1` 时第二次 `am start` 打印已有 pid/端口并退出 `1`；`0` 退回旧的「重复 start 幂等」行为。锁文件 `runs/instance.lock`，`am stop` 删除 |
+-| `AM_PORT_RANDOM` | `0` | `1` 时对外/内部端口直接在 49152–65535 随机（20 次重试）；`0` 仍首选 8099/18099/15173，被占才随机。host 不变 |
++| `AM_PORT_RANDOM` | `1` | 对外/内部端口直接在 49152–65535 随机（20 次重试）；`0` 仍首选 8099/18099/15173，被占才随机。host 不变 |
+ 
+ ## 故障排查
+ 
+diff --git "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md" "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+index 37b066c..1a216e1 100644
+--- "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
++++ "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+@@ -385,22 +385,23 @@ node --test tools\instance_lock.test.mjs
+ 
+ | 批次 | 开关 | 默认 | e2e 覆盖 | 单测覆盖 |
+ | --- | --- | --- | --- | --- |
+-| S13 | `AM_VERIFY_PROBE` | `shadow` | `test_verify_probe_e2e.py`（on 真跑探针并落 receipt，shadow 只算分不拦门） | `test_verify_probe.py` |
+-| S14 | `AM_WORKSPACE_ROLLBACK` | `off` | `test_workspace_rollback_e2e.py`（git 真回退 / off 只回状态） | `test_workspace_rollback.py` |
+-| S15 | `AM_TOOLSET_V2` / `AM_EXEC_GUARD` | `0` / `0` | 开/关双配置 | `test_toolbox_guard.py` |
++| S13 | `AM_VERIFY_PROBE` | `on` | `test_verify_probe_e2e.py`（on 真跑探针并落 receipt，shadow 只算分不拦门） | `test_verify_probe.py` |
++| S14 | `AM_WORKSPACE_ROLLBACK` | `git` | `test_workspace_rollback_e2e.py`（git 真回退 / off 只回状态） | `test_workspace_rollback.py` |
++| S15 | `AM_TOOLSET_V2` / `AM_EXEC_GUARD` | `1` / `1` | 开/关双配置 | `test_toolbox_guard.py` |
+ | S15 | `AM_PROC_KILL_TREE` | `1` | 开/关双配置 | `test_proc_tree.py` |
+-| S16 | `AM_JOURNAL_V2` / `AM_RESUME_FROM_JOURNAL` | `0` / `0` | 开/关双配置 | `test_journal_items.py` / `test_resume_journal.py` |
++| S16 | `AM_JOURNAL_V2` / `AM_RESUME_FROM_JOURNAL` | `1` / `1` | 开/关双配置 | `test_journal_items.py` / `test_resume_journal.py` |
+ | S17 | `AM_WRITE_ISOLATION` | `1` | 开/关双配置 | `test_toolbox_guard.py` / `test_verify_probe.py` |
+ | S18 | `AM_CLI_ROUTES` | `1` | `test_cli_routes_e2e.py`（1 真跑 CLI 子进程 / 0 退回供应商 HTTP 协议） | `test_cli_adapter.py` |
+-| S18 | `AM_MODEL_ALLOWLIST_STRICT` | `0` | `test_model_allowlist_e2e.py`（1 建模型/连通性/运行期三处拒绝；0 同路由真跑 mock HTTP） | `test_model_allowlist.py` |
+-| S18 | `AM_BUDGET_USD` | `0` | `test_budget_usd_e2e.py`（1 真跑 HTTP 回包累加美元并抛扩展异常 / 0 同用量跑完只记账） | `test_budget_usd.py` |
+-| S19 | `AM_WORKTREE_ISOLATION` | `0` | 开（全开记录实际建树）；`test_worktree.py::test_am_prune_cli_recycles_old_clean_worktree`（真跑 `am prune` CLI，旧树删、新树留） | `test_worktree.py` |
+-| S19 | `AM_WORKTREE_PUSH` | `0` | `test_worktree_push_e2e.py`（1 真推到本地交付仓，token 只在 env、共享 `.git/config` 无残留 / 0 不注入 `GIT_CONFIG_*` 仍能推送） | `test_worktree.py` |
+-| S19 | `AM_SINGLE_INSTANCE` / `AM_PORT_RANDOM` | `1` / `0` | `test_single_instance_e2e.py`（1 真启动器撞活锁退出 1 并打印 pid/端口 / 0 忽略锁复用已就绪实例）；`test_port_random_e2e.py`（1 真启动器在 49152–65535 选端口 / 0 仍首选 `AM_PORT`，host 始终 127.0.0.1） | `test_instance_lock.py` + node 套件 |
++| S18 | `AM_MODEL_ALLOWLIST_STRICT` | `1` | `test_model_allowlist_e2e.py`（1 建模型/连通性/运行期三处拒绝；0 同路由真跑 mock HTTP） | `test_model_allowlist.py` |
++| S18 | `AM_BUDGET_USD` | `1` | `test_budget_usd_e2e.py`（1 真跑 HTTP 回包累加美元并抛扩展异常 / 0 同用量跑完只记账） | `test_budget_usd.py` |
++| S19 | `AM_WORKTREE_ISOLATION` | `1` | 开（全开记录实际建树）；`test_worktree.py::test_am_prune_cli_recycles_old_clean_worktree`（真跑 `am prune` CLI，旧树删、新树留） | `test_worktree.py` |
++| S19 | `AM_WORKTREE_PUSH` | `1` | `test_worktree_push_e2e.py`（1 真推到本地交付仓，token 只在 env、共享 `.git/config` 无残留 / 0 不注入 `GIT_CONFIG_*` 仍能推送） | `test_worktree.py` |
++| S19 | `AM_SINGLE_INSTANCE` / `AM_PORT_RANDOM` | `1` / `1` | `test_single_instance_e2e.py`（1 真启动器撞活锁退出 1 并打印 pid/端口 / 0 忽略锁复用已就绪实例）；`test_port_random_e2e.py`（1 真启动器在 49152–65535 选端口 / 0 仍首选 `AM_PORT`，host 始终 127.0.0.1） | `test_instance_lock.py` + node 套件 |
+ 
+ **口径**：e2e 的两份记录证明「开关全关」与「全开（含 worktree 建树）」都能跑完；
+ `AM_WORKTREE_PUSH` 另有本地裸仓交付的 e2e（`test_worktree_push_e2e.py`）；
+ 单实例锁的真实进程行为由 `test_single_instance_e2e.py` 真跑启动器覆盖；随机端口由 `test_port_random_e2e.py` 真跑启动器覆盖（开关开/关各一次，host 仍是 127.0.0.1）。
++**默认值**：2026-12-10 灰度 18/18 闭环后，上表默认值已从灰度初值切到目标值；把对应开关设回旧值即可退回（`AM_MODEL_ALLOWLIST` 仍保留本地 mock 演示路由，生产部署可删）。
+ 
+ ## CI 收口（S20 · 01 D14 + 04 A14 + 05 N9）
+ 
+diff --git "a/docs/refactor/plans/02-\350\277\220\350\241\214\350\247\204\350\214\203\346\216\247\345\210\266.md" "b/docs/refactor/plans/02-\350\277\220\350\241\214\350\247\204\350\214\203\346\216\247\345\210\266.md"
+index 961eec5..edccf5a 100644
+--- "a/docs/refactor/plans/02-\350\277\220\350\241\214\350\247\204\350\214\203\346\216\247\345\210\266.md"
++++ "b/docs/refactor/plans/02-\350\277\220\350\241\214\350\247\204\350\214\203\346\216\247\345\210\266.md"
+@@ -248,15 +248,17 @@ epoch 只做一件事：**让旧决策失效**。`target_hash` 含 `epoch`，epo
+ 
+ ## ④ 分阶段任务
+ 
+-灰度开关（全部新增，默认值即上线初值；关掉=退回现状，表照建不删）：
++灰度开关（全部新增；2026-12-10 灰度闭环后默认值已切到目标值；关掉=退回现状，表照建不删）：
+ 
+ | 开关 | 取值 | 默认 | 关掉后的行为 |
+ |---|---|---|---|
+-| `AM_GATE_LEDGER` | `off/shadow/on` | `shadow` | 只写旧 `gates.decision_json`，账本行照写但不参与判定 |
+-| `AM_VERIFY_PROBE` | `off/shadow/on` | `shadow` | 只算分不拦门，VERIFY 仍按旧子串判定 |
+-| `AM_ACCEPTANCE_MAP` | `off/on` | `off` | 不读 `specs/acceptance/`，规划期不做探针校验 |
+-| `AM_WORKSPACE_ROLLBACK` | `off/git` | `off` | 回滚只回状态（现状） |
+-| `AM_RETRY_MATRIX` | `off/on` | `off` | 全部节点沿用单值 `max_attempts`（`backend/app/db/models/runs.py:58`） |
++| `AM_GATE_LEDGER` | `off/shadow/on` | `on` | 只写旧 `gates.decision_json`，账本行照写但不参与判定 |
++| `AM_VERIFY_PROBE` | `off/shadow/on` | `on` | 只算分不拦门，VERIFY 仍按旧子串判定 |
++| `AM_ACCEPTANCE_MAP` | `off/on` | `on` | 不读 `specs/acceptance/`，规划期不做探针校验 |
++| `AM_WORKSPACE_ROLLBACK` | `off/git` | `git` | 回滚只回状态（旧路径） |
++| `AM_RETRY_MATRIX` | `off/on` | `on` | 全部节点沿用单值 `max_attempts`（`backend/app/db/models/runs.py:58`） |
++
++> 2026-12-10 18/18 灰度通过后，默认值已从 `shadow`/`off` 切到 `on`/`git`；`off`/`shadow` 仍可逐项退回。
+ 
+ > e2e 覆盖口径：`AM_VERIFY_PROBE` 的 on / shadow 行为由
+ > `backend/tests/test_verify_probe_e2e.py` 端到端触发（真实 run → `gate_accept` →
+diff --git "a/docs/refactor/plans/03-Agent\350\277\220\350\241\214\347\216\257\345\242\203.md" "b/docs/refactor/plans/03-Agent\350\277\220\350\241\214\347\216\257\345\242\203.md"
+index 788a46e..9701399 100644
+--- "a/docs/refactor/plans/03-Agent\350\277\220\350\241\214\347\216\257\345\242\203.md"
++++ "b/docs/refactor/plans/03-Agent\350\277\220\350\241\214\347\216\257\345\242\203.md"
+@@ -67,7 +67,7 @@
+ - 只读节点（`review`/`judge` 的评审面）**只挂 R0**：过滤点在 `Toolbox.schemas()`（`backend/app/toolkit/registry.py:108-109`），靠 schema 不给，不靠提示词约束。
+ - `run_command`/`run_tests` 只进 `allow_shell` 节点；`finish` 只进 dev/doc 类节点。
+ - `run_tests` 不接任意命令：按工作区类型查固定命令表（本仓 = `cd backend` + `..\.venv\Scripts\python.exe -m pytest`），`target` 只允许填测试文件名。
+-- 灰度开关 `AM_TOOLSET_V2`，默认 `0`（关 → 5 工具，行为逐字等价）。
++- 灰度开关 `AM_TOOLSET_V2`，默认 `1`（2026-12-10 灰度闭环后切换；`0` → 5 工具，行为逐字等价）。
+ 
+ ### 3.2 执行边界：路径判定 + 拒绝列表 + 只读挂载 + 截断
+ 
+@@ -105,7 +105,7 @@ def resolve_in_workspace(root: Path, raw: str, writable: bool) -> Path:
+ 
+ 拒绝原因码（回给模型，不抛栈）：`E_ABS_PATH`、`E_PATH_ESCAPE`、`E_PROTECTED_PATH`、`E_READONLY_MOUNT`、`E_READONLY_NODE`、`E_DENY_CMD`、`E_TOOL_PERM`、`E_OUTPUT_LIMIT`、`E_TIMEOUT`、`E_PATCH_NO_MATCH`；拒绝也落 journal（`kind=tool_error`）并 `emit("tool_denied")`。
+ 
+-截断沿用头 70% + 尾 25%（`backend/app/toolkit/registry.py:27-32`），另加**单命令字节上限 1MB**（超了只读前 1MB 再截断），防一条 `cat` 读爆进程。灰度开关 `AM_EXEC_GUARD`，默认 `0`。
++截断沿用头 70% + 尾 25%（`backend/app/toolkit/registry.py:27-32`），另加**单命令字节上限 1MB**（超了只读前 1MB 再截断），防一条 `cat` 读爆进程。灰度开关 `AM_EXEC_GUARD`，默认 `1`（2026-12-10 切换；`0` 退回旧执行边界）。
+ 
+ ### 3.3 进程树回收
+ 
+@@ -165,7 +165,7 @@ CREATE INDEX ix_messages_node_seq ON messages(node_id, item_key, seq);
+ 
+ 规则：**只有 `ok` 可被重放**；`ok → superseded` 仅在"新 attempt 要求重做该条目"时发生；三个终态（`superseded`/`abandoned`/`skipped`）不再迁出。status 只活在条目域，不进 Run/Plan/Node 三个状态机。
+ 
+-灰度开关 `AM_JOURNAL_V2`，默认 `0`（关 → `_save_message`（`backend/app/engine/agent_loop.py:40-54`）走原语义，新列填默认值）。
++灰度开关 `AM_JOURNAL_V2`，默认 `1`（2026-12-10 切换；`0` → `_save_message`（`backend/app/engine/agent_loop.py:40-54`）走原语义，新列填默认值）。
+ 
+ ### 3.5 中断续跑
+ 
+@@ -181,15 +181,15 @@ CREATE INDEX ix_messages_node_seq ON messages(node_id, item_key, seq);
+ 
+ 幂等三保证：① 条目键确定性——同一步骤同一次工具调用必然同一 `item_key`，唯一索引挡重复；② 副作用只重放 `R0`，`R1/R2` 先查 journal 已 `ok` 就不重做，`git_commit` 由门控不自动重放；③ attempt 只增不改历史，旧条目永久保留。
+ 
+-灰度开关 `AM_RESUME_FROM_JOURNAL`，默认 `0`（关 → 保留现有"重扫 3 态补门"）。
++灰度开关 `AM_RESUME_FROM_JOURNAL`，默认 `1`（2026-12-10 切换；`0` → 保留现有"重扫 3 态补门"）。
+ 
+ ### 3.6 worktree 隔离
+ 
+ - 命名 `<repo>-<run前8位>-<rand4>`，落盘 `RUNS_DIR/wt/`（`backend/app/config.py:15` 已有 `RUNS_DIR`，**不新增顶层目录**）。
+ - 创建 `git worktree add --detach <path> <base_sha>`；同仓 `add/remove/prune/commit` 全部串行，锁文件 `RUNS_DIR/git.lock`（Windows `msvcrt.locking`、POSIX `fcntl.flock`），进程内再叠 `asyncio.Lock`（单进程假设，跨进程锁只防手滑）。
+ - 回收：run 终态 + 24h + `git status --porcelain` 为空 → `git worktree remove --force`；`git worktree prune` 纳入 `am.cmd`——`tools/am.mjs:1045` 的 `switch (cmd)` 增 `clean`（清 run 目录）与 `prune`（清失效 worktree），`usage()`（`tools/am.mjs:1084-1086`）同步列出。
+-- 与 `github_delivery.py` 共存的取舍：**默认保留 clone/force-push 路径**（`seed_workspace` 克隆 `:169-185`、`push_branch` URL 内嵌 token + `--force` `:203-215`），因为 worktree 共用主仓 `.git/config`，塞 token 会污染全局凭据；worktree 只承担"并行 run 不互踩工作树"。`AM_WORKTREE_PUSH=1` 才允许从 worktree 直接 push（`-c http.extraheader` 单次注入，不落盘）。
+-- 灰度开关 `AM_WORKTREE_ISOLATION`，默认 `0`。
++- 与 `github_delivery.py` 共存的取舍：**默认保留 clone/force-push 路径**（`seed_workspace` 克隆 `:169-185`、`push_branch` URL 内嵌 token + `--force` `:203-215`），因为 worktree 共用主仓 `.git/config`，塞 token 会污染全局凭据；worktree 只承担"并行 run 不互踩工作树"。`AM_WORKTREE_PUSH` 默认 `1`（2026-12-10 切换），从 worktree 直接 push（`-c http.extraheader` 单次注入，不落盘）；`0` 退回 URL 内嵌 token 的旧路径。
++- 灰度开关 `AM_WORKTREE_ISOLATION`，默认 `1`（2026-12-10 切换；`0` 退回旧路径）。
+ 
+ ### 3.7 CLI adapter
+ 
+@@ -259,7 +259,7 @@ def guard_route(provider: str, model: str) -> None:
+ 
+ 三个拒绝点（缺一处即可绕过）：① 建模型 `POST /models`（`backend/app/api/model_entries.py:40`）；② 连通性测试 `POST /providers/{id}/test`（`backend/app/api/providers.py:184`）；③ 运行期 `adapter_for()` 之前（`backend/app/llm/pool.py:87-95` 的调用方），防"库里已有、之后才收紧"的旧行。
+ 
+-配置：`AM_MODEL_ALLOWLIST`（逗号分隔 route，默认即上述 3 条）+ `AM_MODEL_ALLOWLIST_STRICT`（默认 `0`，真实联调置 `1`）。403 只拦新建/测试/调用，不删既有行。
++配置：`AM_MODEL_ALLOWLIST`（逗号分隔 route，默认上述 3 条 + 本地 mock 演示路由 `openai:mock-fast`）+ `AM_MODEL_ALLOWLIST_STRICT`（默认 `1`，2026-12-10 切换；`0` 只登记不拦截）。403 只拦新建/测试/调用，不删既有行。
+ 
+ ### 3.10 成本控制：token + 美元双轨
+ 
+@@ -267,14 +267,14 @@ def guard_route(provider: str, model: str) -> None:
+ - 记账：attempt 结束把 token 与美元都写进 `usage` 条目与 `node_attempts.usd`；美元口径复用 `analytics.cost`（`backend/app/engine/analytics.py:196-199`），单价来自 `ModelEntry.price_in/price_out`。
+ - 超限不再直接失败，改开 `budget_extension` 门（复用 `request_gate()`/`decide_gate()`）：payload 含 `used_tokens/limit_tokens/used_usd/limit_usd/requested_extra`；approve → 加额度并 `emit("budget_extended")`，reject → 走既有 pause/stop。
+ - token 轨保留原硬行为：`BudgetExceededError` 仅在美元轨关闭时保持"直接失败"。
+-- 灰度开关：`AM_DEFAULT_BUDGET_USD=0`（0 = 不限，等价现状）、`AM_BUDGET_USD=0`（美元轨总开关）。
++- 灰度开关：`AM_DEFAULT_BUDGET_USD=0`（0 = 不限）、`AM_BUDGET_USD=1`（2026-12-10 切换；`0` 只记 token）。
+ 
+ ### 3.11 可观测：单实例独占锁 + 随机私有端口
+ 
+ - 独占锁 `RUNS_DIR/instance.lock` 写 `{pid, port, started_at}`，`msvcrt.locking(LK_NBLCK)`/`fcntl.flock(LOCK_EX|LOCK_NB)` 非阻塞取锁；拿不到 → 打印已有 pid/端口后 `exit 1`；锁内 pid 已不存在视为陈旧锁自动接管。
+-- 端口：`PUBLIC_PREF=8099` 仍首选（`tools/am.mjs:61`），绑定失败或 `AM_PORT_RANDOM=1` 时 `random.randrange(49152, 65535)` 重试 20 次；**host 一律不改**，仍是 `127.0.0.1`（`tools/am.mjs:650`、`tools/am.mjs:656`、`tools/am.mjs:698`）。
++- 端口：`AM_PORT_RANDOM=1` 默认（2026-12-10 切换）直接在 `49152–65535` 随机重试 20 次；`=0` 时仍首选 `PUBLIC_PREF=8099`（`tools/am.mjs:61`），被占才随机。**host 一律不改**，仍是 `127.0.0.1`（`tools/am.mjs:650`、`tools/am.mjs:656`、`tools/am.mjs:698`）。
+ - 新事件全部走 `emit()`（`backend/app/engine/events.py:96`）：`run_resumed`、`budget_extended`、`tool_denied`、`proc_tree_killed`。
+-- 灰度开关：`AM_SINGLE_INSTANCE` 默认 `1`、`AM_PORT_RANDOM` 默认 `0`。
++- 灰度开关：`AM_SINGLE_INSTANCE` 默认 `1`、`AM_PORT_RANDOM` 默认 `1`（2026-12-10 切换）。
+ 
+ ## 4. 三阶段任务（对齐 REVIEW §6.2）
+ 
+diff --git a/specs/test-baseline.txt b/specs/test-baseline.txt
+index a3c357f..e847bdc 100644
+--- a/specs/test-baseline.txt
++++ b/specs/test-baseline.txt
+@@ -1 +1 @@
+-1363
++1364
+diff --git a/tools/am.mjs b/tools/am.mjs
+index a345ab3..5182ef5 100644
+--- a/tools/am.mjs
++++ b/tools/am.mjs
+@@ -13,7 +13,7 @@
+  *   4. 热更新：dev 下 Vite HMR 改前端浏览器自己变，supervisor 盯 backend/app 改 .py 整进程重起；
+  *      重起的那 1~2 秒里网关顶着一张引导页，不会看到白屏
+  *   5. 端口被占就在 49152–65535 随机重试，不硬撞：僵尸 socket、别的项目占着 8099
+- *      都不再让整个应用起不来；host 永远是 127.0.0.1（AM_PORT_RANDOM=1 直接随机）
++ *      都不再让整个应用起不来；host 永远是 127.0.0.1（AM_PORT_RANDOM 默认随机，=0 仍首选）
+  *   6. 启动互斥 + 单实例 + 就绪契约：logs\.start.lock 防并发启动，runs\instance.lock
+  *      防第二个实例（第二次 am start 退出 1 并打印已有 pid/端口）；
+  *      logs\run.json 是给启动器 / 引导页读的状态文件，字段见 runDoc()
+@@ -69,8 +69,8 @@ const LAST_ERROR = path.join(LOG_DIR, "last-error.txt");
+ const RUNS_DIR = path.resolve(process.env.AM_RUNS_DIR || path.join(ROOT, "runs"));
+ /** 单实例锁默认开：第二个 am start 打印已有 pid/端口后退出 1；0 退回旧的幂等行为。 */
+ const SINGLE_INSTANCE = process.env.AM_SINGLE_INSTANCE !== "0";
+-/** 随机私有端口：AM_PORT_RANDOM=1 时在 49152–65535 里挑；默认仍首选 8099。 */
+-const PORT_RANDOM = process.env.AM_PORT_RANDOM === "1";
++/** 随机私有端口默认开（2026-12-10 切换）：在 49152–65535 里挑；AM_PORT_RANDOM=0 时仍首选 8099。 */
++const PORT_RANDOM = process.env.AM_PORT_RANDOM !== "0";
+ 
+ /** 对外端口：用户只需要记这一个。AM_PORT 可覆盖首选值（仍会被占用顺延）。 */
+ const PUBLIC_PREF = Number(process.env.AM_PORT) || 8099;
+@@ -147,8 +147,8 @@ function randomPort() {
+ }
+ 
+ /**
+- * 端口分配（03 R11）：首选仍用偏好端口（默认 8099 / 18099 / 15173）；被占或
+- * `AM_PORT_RANDOM=1` 时改在 49152–65535 随机重试 20 次，不再顺序往后挪。
++ * 端口分配（03 R11）：默认 `AM_PORT_RANDOM=1` 直接在 49152–65535 随机重试 20 次；
++ * `AM_PORT_RANDOM=0` 时仍首选偏好端口（8099 / 18099 / 15173），被占才随机。
+  * host 始终是 127.0.0.1，随机化只影响端口号。
+  */
+ async function pickPort(pref) {

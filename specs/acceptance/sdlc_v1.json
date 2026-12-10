@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "template_key": "sdlc_v1",
+  "version": 1,
+  "requirements": [
+    {"id": "R1", "title": "供应商配置"},
+    {"id": "R2", "title": "创建运行"},
+    {"id": "R3", "title": "阶段推进与人工门"},
+    {"id": "R4", "title": "任务图与并行执行"},
+    {"id": "R5", "title": "验证与交付"},
+    {"id": "R6", "title": "周报导出"}
+  ],
+  "acceptance_cases": [
+    {
+      "ac_id": "AC-01",
+      "required": true,
+      "requirement": "R1",
+      "title": "供应商、模型与模板可配置并做连接检查",
+      "given": "本地服务已启动且没有预置供应商",
+      "when": "创建 openai_chat 供应商与模型并调用测试连接",
+      "then": "返回可读的连接结果，供应商与模型可从查询接口读回",
+      "probe": {
+        "cmd": [
+          "..\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest",
+          "tests/test_api.py::test_provider_model_and_template_flow",
+          "-q"
+        ],
+        "cwd": "backend",
+        "timeout_s": 180,
+        "expect_exit": 0
+      },
+      "cases": [
+        {
+          "case": "tests/test_api.py::test_provider_model_and_template_flow",
+          "sha256": "227af7b65b49f951c18c42e54b5e2959eb5e3577418b9886e4f711cc1272229c"
+        }
+      ],
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+    },
+    {
+      "ac_id": "AC-02",
+      "required": true,
+      "requirement": "R2",
+      "title": "计划创建、校验与提交幂等",
+      "given": "设计正文满足章节要求且计划处于可编辑状态",
+      "when": "创建计划、执行校验并提交两次",
+      "then": "第一次生成运行，第二次返回同一运行且不重复建节点",
+      "probe": {
+        "cmd": [
+          "..\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest",
+          "tests/test_plans_api.py::test_plan_create_validate_commit_and_idempotent",
+          "-q"
+        ],
+        "cwd": "backend",
+        "timeout_s": 180,
+        "expect_exit": 0
+      },
+      "cases": [
+        {
+          "case": "tests/test_plans_api.py::test_plan_create_validate_commit_and_idempotent",
+          "sha256": "ccccd07e4a1c367c04c6f6f7d4df48bab109cea458fbb8ec2ba3652a7a8ef845"
+        }
+      ],
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+    },
+    {
+      "ac_id": "AC-03",
+      "required": true,
+      "requirement": "R3",
+      "title": "驳回重置目标与其下游",
+      "given": "需求门处于打开状态且目标节点已 done",
+      "when": "带反馈驳回并指定 target_node=requirement",
+      "then": "目标节点及其下游回到 pending，门保持可重新打开",
+      "probe": {
+        "cmd": [
+          "..\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest",
+          "tests/test_gates.py::test_reject_resets_target_and_downstream",
+          "-q"
+        ],
+        "cwd": "backend",
+        "timeout_s": 180,
+        "expect_exit": 0
+      },
+      "cases": [
+        {
+          "case": "tests/test_gates.py::test_reject_resets_target_and_downstream",
+          "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
+        }
+      ],
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+    },
+    {
+      "ac_id": "AC-04",
+      "required": true,
+      "requirement": "R3",
+      "title": "驳回必须带反馈与退回目标",
+      "given": "一扇工件门处于打开状态",
+      "when": "只带 target_node 不带 feedback 提交驳回",
+      "then": "决策被拒绝并返回明确的反馈要求",
+      "probe": {
+        "cmd": [
+          "..\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest",
+          "tests/test_gates.py::test_reject_requires_feedback_and_target",
+          "-q"
+        ],
+        "cwd": "backend",
+        "timeout_s": 180,
+        "expect_exit": 0
+      },
+      "cases": [
+        {
+          "case": "tests/test_gates.py::test_reject_requires_feedback_and_target",
+          "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
+        }
+      ],
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+    },
+    {
+      "ac_id": "AC-05",
+      "required": true,
+      "requirement": "R4",
+      "title": "任务图按依赖计算并行波次",
+      "given": "任务图里有互不依赖的分支与汇合点",
+      "when": "计算波次",
+      "then": "并行分支同一波，汇合点在后一波，成环或缺依赖被拒绝",
+      "probe": {
+        "cmd": [
+          "..\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest",
+          "tests/test_core.py::test_compute_waves_parallel_and_barrier",
+          "-q"
+        ],
+        "cwd": "backend",
+        "timeout_s": 180,
+        "expect_exit": 0
+      },
+      "cases": [
+        {
+          "case": "tests/test_core.py::test_compute_waves_parallel_and_barrier",
+          "sha256": "dddacf230bfecd3c8d9b9aaecf81bf8a41e6592a0618043df42e3601db4bd716"
+        }
+      ],
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+    },
+    {
+      "ac_id": "AC-06",
+      "required": true,
+      "requirement": "R5",
+      "title": "验证失败要有一扇带失败原因的人工门",
+      "given": "verify 节点没有配置 description 且执行失败",
+      "when": "为失败节点请求人工门",
+      "then": "门的说明里包含失败原因，而不是空白",
+      "probe": {
+        "cmd": [
+          "..\\.venv\\Scripts\\python.exe",
+          "-m",
+          "pytest",
+          "tests/test_gates.py::test_gate_without_description_shows_the_failure_reason",
+          "-q"
+        ],
+        "cwd": "backend",
+        "timeout_s": 180,
+        "expect_exit": 0
+      },
+      "cases": [
+        {
+          "case": "tests/test_gates.py::test_gate_without_description_shows_the_failure_reason",
+          "sha256": "efb46e5ec951f5c7bb41a2be5773c5788c0b1f1a9bfafcca554f6ac8855084e7"
+        }
+      ],
+      "evidence": ["exit_code", "duration_ms"],
+      "evidence_packages": ["2026-12-10/acceptance-sdlc-v1"]
+    }
+  ]
+}

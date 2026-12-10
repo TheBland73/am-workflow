@@ -1,7 +1,7 @@
 """执行侧分发：旧 type 兼容表、type_key 优先、治理失败必须暴露。
 
 这一层的价值是「类型可扩展，但执行语义收敛到少量原语」。因此用例集中在三条：
-1. 18 个模板节点用的旧 type 全部有兼容映射，且 summary 文案与改造前逐字一致；
+1. 17 个模板节点用的旧 type 全部有兼容映射，且 summary 文案与改造前逐字一致；
 2. 节点带 type_key 时以它为准，且原语决定实现路由（评审 / 任务执行 / 文档 Agent）；
 3. 显式指定的类型不存在或被停用时直接失败，不静默退回旧分支。
 """
@@ -21,7 +21,7 @@ from app.engine.node_types.dispatch import (
     resolve,
     type_key_for,
 )
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +78,7 @@ def test_type_key_falls_back_to_config():
 
 
 def test_unknown_explicit_type_fails_loudly():
-    with pytest.raises(NodeFailure) as exc:
+    with pytest.raises(NodeFailureError) as exc:
         resolve("nope.nothing", "AGENT")
     assert exc.value.fatal
     assert "nope.nothing" in str(exc.value)
@@ -101,7 +101,7 @@ def test_disabled_type_fails_when_explicit_but_falls_back_when_implicit(monkeypa
     monkeypatch.setattr(dispatch_mod, "resolve_executor", fake_resolve)
 
     # 显式引用停用类型：治理层的问题必须暴露
-    with pytest.raises(NodeFailure):
+    with pytest.raises(NodeFailureError):
         resolve("agent.task", "AGENT")
 
     # 旧流程没写 type_key：仍按兼容表跑完，不能因为治理层改动而全线中断
@@ -150,31 +150,115 @@ async def test_dispatch_routes_task_agent_to_dev(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_dispatch_rejects_unknown_type():
-    with pytest.raises(NodeFailure) as exc:
+    with pytest.raises(NodeFailureError) as exc:
         await dispatch(_ctx(type="WHAT"))
     assert exc.value.fatal
 
 
 @pytest.mark.asyncio
-async def test_dispatch_reports_unimplemented_executor():
-    """自建类型能引用 timer 原语，但执行侧还没实现 —— 必须给出可读错误。"""
-    from app.engine.node_types import create_type, delete_type
+async def test_dispatch_reports_unimplemented_executor(monkeypatch):
+    """PENDING 表非空时仍要给出可读错误（防御后续新原语"选得到、跑不了"）。"""
+    import app.engine.node_types.dispatch as dispatch_mod
 
-    create_type(
-        {
-            "type_key": "test.delay",
-            "name": "延时",
-            "kind": "wait",
-            "executor_key": "timer",
-        }
+    assert PENDING == {}
+    monkeypatch.setattr(dispatch_mod, "handlers", lambda: {})
+    monkeypatch.setattr(dispatch_mod, "PENDING", {"timer": "定时等待"})
+    with pytest.raises(NodeFailureError) as exc:
+        await dispatch(_ctx(type="AGENT", type_key="wait.timer"))
+    assert exc.value.fatal
+    assert "定时等待" in str(exc.value)
+
+
+# ---------------- timer / http / subflow / loop 原语 ----------------
+
+@pytest.mark.asyncio
+async def test_timer_primitive_waits_and_handles_until():
+    result = await dispatch(_ctx(type="AGENT", type_key="wait.timer", config={"delay_s": 0}))
+    assert result["waited_s"] == 0
+    assert result["capped"] is False
+
+    past = await dispatch(
+        _ctx(type="AGENT", type_key="wait.timer", config={"until": "2000-01-01T00:00:00+00:00"})
     )
-    try:
-        with pytest.raises(NodeFailure) as exc:
-            await dispatch(_ctx(type="AGENT", type_key="test.delay"))
-        assert exc.value.fatal
-        assert PENDING["timer"] in str(exc.value)
-    finally:
-        delete_type("test.delay")
+    assert past["waited_s"] == 0
+
+    with pytest.raises(NodeFailureError) as exc:
+        await dispatch(_ctx(type="AGENT", type_key="wait.timer", config={"until": "not-a-time"}))
+    assert exc.value.fatal
+
+
+@pytest.mark.asyncio
+async def test_http_primitive_sends_request(monkeypatch):
+    import app.engine.node_types.dispatch as dispatch_mod
+
+    calls: list[dict] = []
+
+    async def fake_send(method, url, **kwargs):
+        calls.append({"method": method, "url": url, **kwargs})
+        return 200, '{"ok": true}'
+
+    monkeypatch.setattr(dispatch_mod, "_send_http", fake_send)
+    result = await dispatch(_ctx(
+        type="AGENT",
+        type_key="http.request",
+        config={"url": "https://example.invalid/api", "method": "post", "body": {"a": 1}},
+    ))
+    assert result["status"] == 200
+    assert result["body"] == '{"ok": true}'
+    assert calls[0]["method"] == "POST"
+    assert calls[0]["json_body"] == {"a": 1}
+
+    async def failing_send(method, url, **kwargs):
+        return 500, "boom"
+
+    monkeypatch.setattr(dispatch_mod, "_send_http", failing_send)
+    with pytest.raises(NodeFailureError) as exc:
+        await dispatch(_ctx(
+            type="AGENT", type_key="http.request", config={"url": "https://example.invalid/api"}
+        ))
+    assert exc.value.fatal is False
+    assert "500" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_subflow_primitive_validates_template():
+    result = await dispatch(_ctx(
+        type="AGENT", type_key="subflow.run", config={"template_key": "sdlc_v1"}
+    ))
+    assert result["handoff"] is True
+    assert result["template_key"] == "sdlc_v1"
+    assert result["node_count"] > 0
+
+    with pytest.raises(NodeFailureError) as exc:
+        await dispatch(_ctx(
+            type="AGENT", type_key="subflow.run", config={"template_key": "nope_v9"}
+        ))
+    assert exc.value.fatal
+    assert "nope_v9" in str(exc.value)
+
+    with pytest.raises(NodeFailureError) as missing:
+        await dispatch(_ctx(type="AGENT", type_key="subflow.run", config={}))
+    assert missing.value.fatal
+
+
+@pytest.mark.asyncio
+async def test_loop_primitive_bounded_rounds():
+    first = await dispatch(_ctx(
+        type="AGENT", type_key="loop.until", config={"max_rounds": 2}, attempt_no=1
+    ))
+    assert first["exhausted"] is False
+    assert first["rounds"] == 1
+
+    capped = await dispatch(_ctx(
+        type="AGENT", type_key="loop.until", config={"max_rounds": 2}, attempt_no=3
+    ))
+    assert capped["exhausted"] is True
+    assert capped["max_rounds"] == 2
+
+    fallback = await dispatch(_ctx(
+        type="AGENT", type_key="loop.until", config={"max_rounds": "many"}, attempt_no=1
+    ))
+    assert fallback["max_rounds"] == 3
 
 
 # ---------------- 模板对类型的引用 ----------------

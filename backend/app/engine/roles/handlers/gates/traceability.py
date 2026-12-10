@@ -10,7 +10,7 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import _MAX_ITEMS, _log, _read_artifact, _trace_ids, _unique
+from .evidence_io import _MAX_ITEMS, _log, _read_artifact, _trace_ids, _unique
 
 # ==================== 7. spec_integrity_guard：规格完整性 ====================
 

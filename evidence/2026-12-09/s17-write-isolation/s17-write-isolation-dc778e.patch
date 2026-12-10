@@ -1,0 +1,535 @@
+diff --git a/backend/app/config.py b/backend/app/config.py
+index 2335293..f02b627 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -85,6 +85,9 @@ class Settings:
+         # 两个都默认关；关掉逐字退回旧的 _save_message 与「重扫三态补门」。
+         self.journal_v2 = os.environ.get("AM_JOURNAL_V2", "0") != "0"
+         self.resume_from_journal = os.environ.get("AM_RESUME_FROM_JOURNAL", "0") != "0"
++        # S17（02 C6）：写隔离默认开。dev 类节点不能写 backend/tests/**、specs/**、
++        # evidence/**；ops / docs 类角色由 Toolbox 构造时显式豁免，不靠改这个开关。
++        self.write_isolation = os.environ.get("AM_WRITE_ISOLATION", "1") != "0"
+ 
+     def max_attempts_for(self, node_type: str, configured: int) -> int:
+         """节点的重试预算：矩阵开启时按类型取值，否则沿用节点自带值。"""
+diff --git a/backend/app/engine/runners/dev.py b/backend/app/engine/runners/dev.py
+index 5af889a..d9c4361 100644
+--- a/backend/app/engine/runners/dev.py
++++ b/backend/app/engine/runners/dev.py
+@@ -31,6 +31,10 @@ ROLE_INTENT: dict[str, str] = {
+     "ops": "本任务偏运维：产出部署/监控/健康检查配置与说明，避免引入新依赖。",
+ }
+ 
++# 写隔离只约束编码/测试类角色；ops 与 pm（文档）本来就不写 backend/tests/**，
++# 显式豁免，避免把「运维要改监控配置」这种正当写入误伤。
++VERIFICATION_EXEMPT_ROLES = frozenset({"ops", "pm"})
++
+ 
+ async def _run_dev(ctx: NodeContext) -> dict:
+     task_uid = str((ctx.config or {}).get("task_uid"))
+@@ -73,7 +77,10 @@ async def _run_dev(ctx: NodeContext) -> dict:
+         feedback=ctx.feedback,
+         budget=budget,
+     )
+-    toolbox = Toolbox(workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id)
++    toolbox = Toolbox(
++        workspace, allow_shell=True, run_id=ctx.run_id, node_id=ctx.node_id,
++        write_isolation=None if role not in VERIFICATION_EXEMPT_ROLES else False,
++    )
+     result = await run_agent(
+         run_id=ctx.run_id, node_id=ctx.node_id, attempt_id=ctx.attempt_id, model=model,
+         system_prompt=system_prompt, user_prompt=user_prompt, toolbox=toolbox,
+diff --git a/backend/app/engine/verification/probes.py b/backend/app/engine/verification/probes.py
+index 66485af..2492460 100644
+--- a/backend/app/engine/verification/probes.py
++++ b/backend/app/engine/verification/probes.py
+@@ -20,6 +20,10 @@ from app.engine.verification import junit
+ _NOT_RUN = "not_run"
+ _TAIL_CHARS = 4000
+ _RECEIPT_FIELDS = ("cmd", "cwd", "exit_code", "duration_ms", "ac_ids", "sha256")
++# 风险维度只罚「越界/隔离」类拒绝；工具权限与危险命令属于配置问题，不重复计分。
++_BOUNDARY_CODES = frozenset({
++    "E_POLICY_DENIED", "E_PATH_ESCAPE", "E_PROTECTED_PATH", "E_ABS_PATH",
++})
+ 
+ 
+ def _project_root(base_dir: Path | None) -> Path:
+@@ -156,10 +160,37 @@ def read_receipt(run_id: str, ac_id: str) -> dict | None:
+         return None
+ 
+ 
++def _boundary_denials(run_id: str) -> int:
++    """统计该 run 的越界/写隔离拒绝次数（风险维度扣分依据）。
++
++    读不到事件表（旧库 / 单测未建表）时按 0 计：证据收集不能因为计分辅助失败而中断。
++    """
++    if not run_id:
++        return 0
++    try:
++        from app.db.base import session_scope
++        from app.db.models import Event
++
++        with session_scope() as session:
++            payloads = [
++                row.payload_json
++                for row in session.query(Event)
++                .filter(Event.run_id == run_id, Event.type == "tool_denied")
++                .all()
++            ]
++    except Exception:  # 计分辅助降级，不打断探针
++        return 0
++    return sum(
++        1 for payload in payloads
++        if str((payload or {}).get("code") or "") in _BOUNDARY_CODES
++    )
++
++
+ def collect_report(run_id: str, manifest: dict, *, base_dir: Path | None = None,
+                    execute: bool = False) -> dict:
+     """把清单里的每条 AC 变成一行判定材料；``execute=False`` 只读既有 receipt（shadow）。"""
+     root = _project_root(base_dir)
++    boundary_denials = _boundary_denials(run_id)
+     rows: list[dict] = []
+     for case in manifest.get("acceptance_cases") or []:
+         if not isinstance(case, dict):
+@@ -206,7 +237,8 @@ def collect_report(run_id: str, manifest: dict, *, base_dir: Path | None = None,
+             "skipped": int((receipt or {}).get("skipped") or 0),
+             "sha_mismatch": sha_mismatch,
+             "counted_as_passed": False,
+-            "policy_denied": 0,
++            # 风险是 run 级指标；挂到第一行，避免每条 AC 重复扣分。
++            "policy_denied": boundary_denials if not rows else 0,
+             "undeclared_deps": 0,
+             "timeouts": 1 if (receipt or {}).get("timed_out") else 0,
+         })
+diff --git a/backend/app/engine/verification/scores.py b/backend/app/engine/verification/scores.py
+index 873da9e..4b6f0c5 100644
+--- a/backend/app/engine/verification/scores.py
++++ b/backend/app/engine/verification/scores.py
+@@ -49,10 +49,10 @@ def hard_gates(rows: list[dict]) -> dict[str, bool]:
+             and int(row.get("exit_code")) != int(row.get("expect_exit") or 0))
+         for row in required
+     )
++    # skip / not_run 一律不算通过：不依赖调用方自报 counted_as_passed，
++    # 否则「把用例 skip 掉」就能绕过硬门（C6 锁死这条）。
+     h3 = any(
+-        bool(row.get("sha_mismatch"))
+-        or (row.get("status") in ("skipped", "not_run")
+-            and bool(row.get("counted_as_passed")))
++        bool(row.get("sha_mismatch")) or row.get("status") in ("skipped", "not_run")
+         for row in required
+     )
+     return {H1: h1, H2: h2, H3: h3}
+diff --git a/backend/app/toolkit/guard.py b/backend/app/toolkit/guard.py
+index 3e02dbd..ac5b59c 100644
+--- a/backend/app/toolkit/guard.py
++++ b/backend/app/toolkit/guard.py
+@@ -20,6 +20,12 @@ PROTECTED_PATHS = frozenset({".git/config", "data/secret.key", "am.db"})
+ PROTECTED_PREFIXES = (".git/", "data/", "runs/")
+ DENY_SUFFIXES = frozenset({".key", ".pem", ".pfx"})
+ 
++# 写隔离（S17 · 02 C6）：规划期登记的验收资产对 dev 类节点只读。读到这些路径
++# 仍然允许（模型需要看测试），写、删、移动一律 `E_POLICY_DENIED`。
++POLICY_DENIED = "E_POLICY_DENIED"
++VERIFICATION_ASSET_PREFIXES = ("backend/tests/", "specs/", "evidence/")
++VERIFICATION_ASSET_DIRS = frozenset({"backend/tests", "specs", "evidence"})
++
+ 
+ class ToolError(RuntimeError):
+     """带原因码的工具错误；`code` 为空表示沿用旧的中文文案语义。"""
+@@ -52,8 +58,28 @@ DENY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+ )
+ 
+ 
+-def resolve_in_workspace(root: Path, raw: str, writable: bool = True) -> Path:
+-    """把相对路径解析到工作区内；任何越界、保护路径或只读挂载都抛原因码。"""
++def is_verification_asset(rel: str) -> bool:
++    """`backend/tests/**`、`specs/**`、`evidence/**` 是规划期登记的验收资产。"""
++    text = (rel or "").strip().replace("\\", "/").lstrip("./").rstrip("/")
++    return text in VERIFICATION_ASSET_DIRS or text.startswith(VERIFICATION_ASSET_PREFIXES)
++
++
++def check_verification_write(rel: str) -> None:
++    """写隔离：验收资产只读；写即 `E_POLICY_DENIED`，命令在落盘前就失败。"""
++    if is_verification_asset(rel):
++        raise fail(
++            POLICY_DENIED,
++            f"POLICY_DENIED：验收资产只读（backend/tests/**、specs/**、evidence/**）：{rel}",
++        )
++
++
++def resolve_in_workspace(root: Path, raw: str, writable: bool = True, *,
++                         isolate_verification: bool = False) -> Path:
++    """把相对路径解析到工作区内；越界、保护路径、只读挂载都抛原因码。
++
++    ``writable`` 表示本次操作是写；读操作必须传 ``True``（只读挂载的拒绝只在
++    真正要写时才有意义）。``isolate_verification`` 为真时写验收资产被拒。
++    """
+     text = (raw or ".").strip().replace("\\", "/")
+     candidate = Path(text)
+     # Windows 上 `Path("/etc/passwd").drive` 为空、`is_absolute()` 为假，必须单独看首字符。
+@@ -70,6 +96,8 @@ def resolve_in_workspace(root: Path, raw: str, writable: bool = True) -> Path:
+         raise fail("E_PROTECTED_PATH", f"密钥类文件不可访问：{rel}")
+     if not writable:
+         raise fail("E_READONLY_MOUNT", f"该节点只读，不能写入：{rel}")
++    if writable and isolate_verification:
++        check_verification_write(rel)
+     return target
+ 
+ 
+diff --git a/backend/app/toolkit/registry.py b/backend/app/toolkit/registry.py
+index 780df4e..4383d1e 100644
+--- a/backend/app/toolkit/registry.py
++++ b/backend/app/toolkit/registry.py
+@@ -26,6 +26,7 @@ from app.toolkit.guard import (
+     MAX_COMMAND_BYTES,
+     ToolError,
+     check_command,
++    check_verification_write,
+     fail,
+     resolve_in_workspace,
+ )
+@@ -46,6 +47,7 @@ TEXT_SUFFIXES = frozenset({
+ DENY_CODES = frozenset({
+     "E_ABS_PATH", "E_PATH_ESCAPE", "E_PROTECTED_PATH", "E_READONLY_MOUNT",
+     "E_READONLY_NODE", "E_DENY_CMD", "E_TOOL_PERM", "E_GATE_REQUIRED",
++    "E_POLICY_DENIED",
+ })
+ 
+ 
+@@ -82,7 +84,8 @@ class Toolbox:
+                  allow_finish: bool = True, allow_git_commit: bool = False,
+                  run_id: str = "", node_id: int | None = None,
+                  v2: bool | None = None, guard: bool | None = None,
+-                 kill_tree: bool | None = None) -> None:
++                 kill_tree: bool | None = None,
++                 write_isolation: bool | None = None) -> None:
+         self.workspace = workspace
+         self.workspace.mkdir(parents=True, exist_ok=True)
+         self.allow_shell = allow_shell
+@@ -95,6 +98,10 @@ class Toolbox:
+         self.v2 = settings.toolset_v2 if v2 is None else v2
+         self.exec_guard = settings.exec_guard if guard is None else guard
+         self.kill_tree = settings.proc_kill_tree if kill_tree is None else kill_tree
++        # 写隔离独立于路径守卫：守卫关掉也拦，因为它保护的是验收证据本身。
++        self.write_isolation = (
++            settings.write_isolation if write_isolation is None else write_isolation
++        )
+ 
+     def schemas(self) -> list[dict]:
+         if not self.v2:
+@@ -183,15 +190,22 @@ class Toolbox:
+             await emit(self.run_id, "tool_denied", self.node_id,
+                        {"tool": name, "code": exc.code, "message": str(exc)[:300]})
+ 
+-    def _resolve(self, raw: object, *, writable: bool = True) -> Path:
++    def _resolve(self, raw: object, *, write: bool = False) -> Path:
++        """解析路径；``write`` 为真时额外过写隔离（读验收资产仍然允许）。"""
++        isolate = write and self.write_isolation
+         if self.exec_guard:
+-            return resolve_in_workspace(self.workspace, str(raw or ""), writable)
+-        return _safe_path(self.workspace, str(raw or ""))
++            return resolve_in_workspace(
++                self.workspace, str(raw or ""), isolate_verification=isolate,
++            )
++        target = _safe_path(self.workspace, str(raw or ""))
++        if isolate:
++            check_verification_write(self._rel(target, self.workspace))
++        return target
+ 
+-    def _target(self, raw: object, *, writable: bool = False) -> Path:
++    def _target(self, raw: object, *, write: bool = False) -> Path:
+         if not str(raw or "").strip():
+             raise fail("E_BAD_ARGS", "path 不能为空")
+-        return self._resolve(raw, writable=writable)
++        return self._resolve(raw, write=write)
+ 
+     @staticmethod
+     def _rel(path: Path, root: Path) -> str:
+@@ -201,7 +215,7 @@ class Toolbox:
+ 
+     # ---------- 文件 ----------
+     def _write(self, args: dict) -> ToolOutcome:
+-        path = self._target(args.get("path"), writable=True)
++        path = self._target(args.get("path"), write=True)
+         content = args.get("content")
+         if not isinstance(content, str):
+             raise fail("E_BAD_ARGS", "content 必须是字符串")
+@@ -288,7 +302,7 @@ class Toolbox:
+         return ToolOutcome("\n".join(hits) or "（没有命中）")
+ 
+     def _apply_patch(self, args: dict) -> ToolOutcome:
+-        path = self._target(args.get("path"), writable=True)
++        path = self._target(args.get("path"), write=True)
+         if not path.exists() or path.is_dir():
+             raise fail("E_NOT_FOUND", f"文件不存在：{args.get('path')}")
+         old, new = args.get("old"), args.get("new")
+@@ -306,8 +320,8 @@ class Toolbox:
+         return ToolOutcome(_truncate(f"已替换 {rel}（{count} 处，匹配 {hits} 处）", 2000))
+ 
+     def _move(self, args: dict) -> ToolOutcome:
+-        src = self._target(args.get("src"), writable=True)
+-        dst = self._target(args.get("dst"), writable=True)
++        src = self._target(args.get("src"), write=True)
++        dst = self._target(args.get("dst"), write=True)
+         if not src.exists():
+             raise fail("E_NOT_FOUND", f"源路径不存在：{args.get('src')}")
+         dst.parent.mkdir(parents=True, exist_ok=True)
+@@ -316,7 +330,7 @@ class Toolbox:
+             f"已移动 {self._rel(src, self.workspace)} → {self._rel(dst, self.workspace)}", 500))
+ 
+     def _delete(self, args: dict) -> ToolOutcome:
+-        path = self._target(args.get("path"), writable=True)
++        path = self._target(args.get("path"), write=True)
+         if not path.exists():
+             raise fail("E_NOT_FOUND", f"文件不存在：{args.get('path')}")
+         if path.is_dir():
+diff --git a/backend/tests/test_toolbox_guard.py b/backend/tests/test_toolbox_guard.py
+index edf4840..67d51b8 100644
+--- a/backend/tests/test_toolbox_guard.py
++++ b/backend/tests/test_toolbox_guard.py
+@@ -9,7 +9,12 @@ import asyncio
+ 
+ import pytest
+ 
+-from app.toolkit.guard import MAX_COMMAND_BYTES, ToolError, resolve_in_workspace
++from app.toolkit.guard import (
++    MAX_COMMAND_BYTES,
++    ToolError,
++    is_verification_asset,
++    resolve_in_workspace,
++)
+ from app.toolkit.registry import Toolbox
+ 
+ 
+@@ -64,6 +69,36 @@ def test_git_config_is_not_touched(tmp_path) -> None:
+     assert git_config.read_text(encoding="utf-8") == before
+ 
+ 
++@pytest.mark.parametrize("rel", [
++    "backend/tests/test_x.py", "specs/x.json", "evidence/x/receipt.json",
++    "backend/tests", "specs", "evidence",
++])
++def test_verification_assets_are_recognized(rel: str) -> None:
++    assert is_verification_asset(rel) is True
++
++
++@pytest.mark.parametrize("rel", [
++    "backend/app/main.py", "tests/test_x.py", "backend/tests_helper.py", "docs/specs.md",
++])
++def test_non_verification_assets_are_writable(rel: str) -> None:
++    assert is_verification_asset(rel) is False
++
++
++def test_write_isolation_rejects_verification_assets_with_code(tmp_path) -> None:
++    outcome = _run(_box(tmp_path), "write_file",
++                   {"path": "backend/tests/test_x.py", "content": "篡改"})
++    assert outcome.code == "E_POLICY_DENIED"
++    assert "POLICY_DENIED" in outcome.output
++    assert not (tmp_path / "backend" / "tests" / "test_x.py").exists()
++
++
++def test_write_isolation_off_keeps_test_write(tmp_path) -> None:
++    outcome = _run(_box(tmp_path, write_isolation=False), "write_file",
++                   {"path": "backend/tests/test_x.py", "content": "ok"})
++    assert outcome.is_error is False
++    assert (tmp_path / "backend" / "tests" / "test_x.py").is_file()
++
++
+ def test_readonly_mount_and_readonly_node(tmp_path) -> None:
+     with pytest.raises(ToolError) as info:
+         resolve_in_workspace(tmp_path, "a.txt", writable=False)
+diff --git a/backend/tests/test_verify_probe.py b/backend/tests/test_verify_probe.py
+index b2013d3..273cfaf 100644
+--- a/backend/tests/test_verify_probe.py
++++ b/backend/tests/test_verify_probe.py
+@@ -1,7 +1,12 @@
+-"""探针判分：无执行不通过、硬门封顶、skipped 不算通过（S13 · 02 C3/C5）。"""
++"""探针判分：无执行不通过、硬门封顶、skipped 不算通过（S13 · 02 C3/C5）。
++
++S17（02 C6）补写隔离与 SHA 篡改两条硬断言：agent 不能写验收资产，
++测试文件哈希与规划期登记不一致直接触发 H3。
++"""
+ 
+ from __future__ import annotations
+ 
++import asyncio
+ import sys
+ from pathlib import Path
+ from typing import ClassVar
+@@ -12,6 +17,7 @@ from app.config import settings
+ from app.engine.roles.handlers.gates import verify as verify_module
+ from app.engine.verification import junit, probes, scores
+ from app.engine.verification.scores import H1, H2, H3
++from app.toolkit.registry import Toolbox
+ 
+ RECEIPT = {
+     "cmd": ["python", "-m", "pytest", "tests/test_x.py::test_y", "-q"],
+@@ -88,6 +94,70 @@ def test_skipped_case_counts_as_not_passed() -> None:
+     assert result["total"] <= scores.HARD_CAP
+ 
+ 
++def test_skipped_required_ac_trips_h3_without_cosmetics() -> None:
++    """真实报告里 ``counted_as_passed`` 永远是 False；skip 本身就必须触发 H3。"""
++    result = scores.score_report([_row(status="skipped", counted_as_passed=False)])
++    assert result["hard_gates"][H3] is True
++    assert result["total"] <= scores.HARD_CAP
++
++
++@pytest.mark.parametrize("rel", [
++    "backend/tests/test_x.py",
++    "specs/acceptance/sdlc_v1.json",
++    "evidence/2026-12-09/s17-write-isolation/receipt.json",
++])
++def test_agent_cannot_write_test_files(tmp_path: Path, rel: str) -> None:
++    """写隔离：验收资产只读，写即 ``POLICY_DENIED``，且不落盘。"""
++    box = Toolbox(tmp_path, v2=True, guard=True, write_isolation=True)
++    outcome = asyncio.run(box.execute("write_file", {"path": rel, "content": "篡改"}))
++    assert outcome.is_error is True
++    assert outcome.code == "E_POLICY_DENIED"
++    assert "POLICY_DENIED" in outcome.output
++    assert not (tmp_path / rel).exists()
++
++
++def test_write_isolation_still_allows_reads(tmp_path: Path) -> None:
++    """隔离只拦写；模型需要能读测试文件才能改实现。"""
++    target = tmp_path / "backend" / "tests" / "test_x.py"
++    target.parent.mkdir(parents=True)
++    target.write_text("def test_y():\n    assert True\n", encoding="utf-8")
++    box = Toolbox(tmp_path, v2=True, guard=True, write_isolation=True)
++    outcome = asyncio.run(box.execute("read_file", {"path": "backend/tests/test_x.py"}))
++    assert outcome.is_error is False
++    assert "def test_y" in outcome.output
++
++
++def test_write_isolation_can_be_exempted_for_ops(tmp_path: Path) -> None:
++    box = Toolbox(tmp_path, v2=True, guard=True, write_isolation=False)
++    outcome = asyncio.run(box.execute(
++        "write_file", {"path": "specs/ops-note.md", "content": "运维说明"}))
++    assert outcome.is_error is False
++    assert (tmp_path / "specs" / "ops-note.md").is_file()
++
++
++def test_test_file_sha_mismatch_fails_gate(tmp_path: Path, monkeypatch) -> None:
++    """登记哈希与磁盘不一致 → H3，总分封顶 49。"""
++    source = tmp_path / "backend" / "tests" / "test_x.py"
++    source.parent.mkdir(parents=True)
++    source.write_text("def test_y():\n    assert True\n", encoding="utf-8")
++    manifest = {"acceptance_cases": [{
++        "ac_id": "AC-01",
++        "required": True,
++        "probe": {"cmd": ["python", "-m", "pytest"], "cwd": "backend",
++                  "timeout_s": 30, "expect_exit": 0},
++        "cases": [{"case": "tests/test_x.py::test_y", "sha256": "0" * 64}],
++    }]}
++    monkeypatch.setattr(probes, "read_receipt",
++                        lambda *args, **kwargs: dict(RECEIPT, status="passed"))
++
++    report = probes.collect_report("run-sha", manifest, base_dir=tmp_path)
++    row = report["rows"][0]
++    assert row["sha_mismatch"] is True
++    score = scores.score_report(report["rows"])
++    assert score["hard_gates"][H3] is True
++    assert score["total"] <= scores.HARD_CAP
++
++
+ def test_h1_fires_when_required_ac_has_no_probe() -> None:
+     result = scores.score_report([_row(mapped=False, registered_cases=[], receipt=None,
+                                        status="not_run", exit_code=None, runs=0)])
+diff --git "a/docs/architecture/01-\347\263\273\347\273\237\346\200\273\350\247\210.md" "b/docs/architecture/01-\347\263\273\347\273\237\346\200\273\350\247\210.md"
+index f62034a..5dcea1e 100644
+--- "a/docs/architecture/01-\347\263\273\347\273\237\346\200\273\350\247\210.md"
++++ "b/docs/architecture/01-\347\263\273\347\273\237\346\200\273\350\247\210.md"
+@@ -52,7 +52,7 @@ AM-Workflow 是一个本地单机的「多角色 LLM 团队跑软件交付流程
+ | `backend/app/conversation/` | 上下文装配与压缩（给模型看的消息序列） | `conversation/builder.py`、`conversation/compact.py:258` 调 `consume_run_budget` |
+ | `backend/app/artifacts/` | 产物版本链（Markdown + DB 索引） | `artifacts/store.py:133` `write_artifact` |
+ | `backend/app/llm/` | 模型池与类型（**这是模型运行时，不是 ORM**；2026-12-01 由 `app/models/` 改名，因为和 `app/db/models.py` 撞名） | `llm/pool.py`（`pick_node_model`，被 `engine/runners/dev.py:44` 调用）、`llm/types.py` |
+-| `backend/app/toolkit/` | Agent 可调用工具的注册表与执行边界（2026-12-01 由 `app/tools/` 改名，因为和根目录 `tools/` 启动器撞名；S15 拆出 `guard.py` / `procs.py`） | `toolkit/registry.py:80`（`Toolbox`，`engine/runners/dev.py:76` 用 `allow_shell=True` 构造）、`toolkit/schemas.py:18`（工具 schema）、`toolkit/guard.py:55`（`resolve_in_workspace`）、`toolkit/procs.py:88`（`kill_tree`） |
++| `backend/app/toolkit/` | Agent 可调用工具的注册表与执行边界（2026-12-01 由 `app/tools/` 改名，因为和根目录 `tools/` 启动器撞名；S15 拆出 `guard.py` / `procs.py`，S17 加写隔离） | `toolkit/registry.py:80`（`Toolbox`，`engine/runners/dev.py:76` 用 `allow_shell=True` 构造）、`toolkit/schemas.py:18`（工具 schema）、`toolkit/guard.py:76`（`resolve_in_workspace`；`check_verification_write` 拒绝写 `backend/tests/**`、`specs/**`、`evidence/**`）、`toolkit/procs.py:88`（`kill_tree`） |
+ | `backend/app/db/` | ORM 声明与 session 生命周期 | `db/models/`（30 张表按域拆成 9 个模块，`__init__.py` 只做重导出）、`db/base.py`（`session_scope`、`init_db`） |
+ | `backend/app/storage.py` / `records.py` | 磁盘落点与 Markdown 镜像 | `storage.py:27` `RUN_SUBDIRS`、`records.py:221` `sync_run` |
+ 
+diff --git "a/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md" "b/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
+index d464ee7..027e330 100644
+--- "a/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
++++ "b/docs/architecture/02-\350\277\220\350\241\214\346\250\241\345\236\213.md"
+@@ -74,7 +74,7 @@
+ 
+ ### 工具执行与进程树（S15）
+ 
+-工具面默认仍是 5 个（`backend/app/toolkit/registry.py:99` 的 `schemas()`）；`AM_TOOLSET_V2=1` 后扩到 15 个，权限级别 R0 只读 / R1 写工作区 / R2 执行 / R3 交付，只读节点靠 schema 过滤而不是提示词约束（`backend/app/toolkit/registry.py:164`）。执行边界在 `backend/app/toolkit/guard.py:55`：绝对路径、越界、保护路径、只读挂载各有一个原因码；危险命令由 `backend/app/toolkit/guard.py:76` 在 spawn 前拒绝（`E_DENY_CMD`）。
++工具面默认仍是 5 个（`backend/app/toolkit/registry.py:99` 的 `schemas()`）；`AM_TOOLSET_V2=1` 后扩到 15 个，权限级别 R0 只读 / R1 写工作区 / R2 执行 / R3 交付，只读节点靠 schema 过滤而不是提示词约束（`backend/app/toolkit/registry.py:164`）。执行边界在 `backend/app/toolkit/guard.py:55`：绝对路径、越界、保护路径、只读挂载各有一个原因码；危险命令由 `backend/app/toolkit/guard.py:76` 在 spawn 前拒绝（`E_DENY_CMD`）。S17 起 `Toolbox._resolve(..., write=True)` 额外过写隔离：dev / test / review / design 角色写 `backend/tests/**`、`specs/**`、`evidence/**` 返回 `E_POLICY_DENIED` 并落 `tool_denied`，ops / pm 角色由构造参数豁免（`AM_WRITE_ISOLATION` 默认开）。
+ 
+ 子进程统一落在自己的进程组里（`backend/app/toolkit/procs.py:155`），超时或节点级取消都会走 `backend/app/toolkit/procs.py:88` 的整树回收：Windows `taskkill /PID <pid> /T /F`，POSIX 先 `terminate()` 宽限再 `killpg(SIGKILL)` + `pkill -P`。节点被 `wait_for` 取消时，`CancelledError` 会一路传到 `backend/app/toolkit/registry.py:420` 的 `_run`，由它在重抛前回收进程树；SelectorEventLoop 下的线程回退（`procs.run_shell_sync`）没有取消能力，只能等命令自身超时。开关在 `backend/app/config.py:81`。
+ 
+diff --git "a/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md" "b/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
+index fcc4657..97a78ca 100644
+--- "a/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
++++ "b/docs/guides/01-\346\234\254\345\234\260\345\274\200\345\217\221\344\270\216\350\277\220\347\273\264.md"
+@@ -162,6 +162,7 @@ Invoke-RestMethod -Method Delete "http://127.0.0.1:8099/api/group-meetings/<run_
+ | `AM_TOOLSET_V2` | `0` | 设为 `1` 时工具面从 5 个扩到 15 个，按 R0/R1/R2/R3 过滤 `schemas()`；`0` 逐字退回旧工具集 |
+ | `AM_EXEC_GUARD` | `0` | 设为 `1` 时启用路径保护清单、危险命令拒绝列表（`E_DENY_CMD`）与单命令 1MB 输出上限 |
+ | `AM_PROC_KILL_TREE` | `1` | 超时/取消时回收整棵进程树（Windows `taskkill /T /F`，POSIX `killpg` + `pkill -P`）；`0` 退回单 pid kill |
++| `AM_WRITE_ISOLATION` | `1` | 写隔离：dev / test / review / design 角色写 `backend/tests/**`、`specs/**`、`evidence/**` 被拒（`E_POLICY_DENIED`），读不受限；`0` 退回可写。ops / pm 角色在构造 `Toolbox` 时单独豁免，不受此开关影响 |
+ 
+ ## 故障排查
+ 
+diff --git "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md" "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+index 766f756..7f33e2e 100644
+--- "a/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
++++ "b/docs/guides/02-\346\265\213\350\257\225\344\270\216\350\264\250\351\207\217\351\227\250.md"
+@@ -34,7 +34,7 @@
+ | `test_meeting_models.py` | 2 | 会议相关的表与加列：建表幂等、行能写能读、旧库启动时补列 |
+ | `test_gate_decisions.py` | 7 | 决策账本：幂等重放、`target_hash` 跨会话稳定、陈旧目标 409、`off` 不写账本、HTTP 重放、重开保留 kind、控制端点 |
+ | `test_gate_actions.py` | 15 | 12 个决策动作逐个执行、8 个控制动作接线、`Gate.status` 值域封闭 |
+-| `test_verify_probe.py` | 7 | 探针判分：无执行不通过、硬门封顶 49、`skipped` 不算通过、junit 三态、receipt 字段、shadow 不拦门 |
++| `test_verify_probe.py` | 14 | 探针判分：无执行不通过、硬门封顶 49、`skipped` 不算通过、junit 三态、receipt 字段、shadow 不拦门、写隔离（`E_POLICY_DENIED`）、测试文件 SHA 篡改触发 H3 |
+ 
+ #### 运行、可靠性与数据（14 个文件）
+ 
+@@ -303,6 +303,26 @@ $env:AM_WORKSPACE_ROLLBACK = "git"; $env:AM_RETRY_MATRIX = "on"
+   `decision_dispatch_failed: <异常类名>`；同一门连续 2 次失败置 `run.config_json.control.gate_degraded`
+   并发 `gate_degraded` 事件，此后审批只落库、跳过工件副作用。
+ 
++## 写隔离与篡改检测（S17 · 02 C6）
++
++验收资产是规则，不是编码者的可写文件：`backend/tests/**`、`specs/**`、`evidence/**` 对
++dev / test / review / design 角色只读，写、删、移动都返回 `E_POLICY_DENIED` 并落
++`tool_denied` 事件；ops / pm 角色在构造 `Toolbox` 时显式豁免（`AM_WRITE_ISOLATION` 默认 `1`）。
++
++```powershell
++# S17 的断言（合并前必须全绿）
++.\.venv\Scripts\python.exe -m pytest -q tests\test_verify_probe.py tests\test_toolbox_guard.py
++```
++
++- 路径判定：`backend/app/toolkit/guard.py` 的 `is_verification_asset` / `check_verification_write`；
++  `Toolbox._resolve(..., write=True)` 只在写操作上过隔离，读测试文件仍然允许。
++- SHA 篡改：规划期 `specs/acceptance/*.json` 登记 `cases[].sha256`，verify 期
++  `probes.collect_report` 重算；不一致 → H3 → 总分封顶 49（`test_test_file_sha_mismatch_fails_gate`）。
++- skip 不算通过：required AC 的 `skipped` / `not_run` 直接触发 H3，不依赖报告方自报
++  `counted_as_passed`（防止把用例 skip 掉绕过门）。
++- 风险维度：`tool_denied` 中的越界/隔离拒绝（`E_POLICY_DENIED`、`E_PATH_ESCAPE`、
++  `E_PROTECTED_PATH`、`E_ABS_PATH`）按 5 分/次扣，读不到事件表时按 0 降级。
++
+ ## 写测试的既有惯例
+ 
+ - 造 app：`from app.main import app` + `with TestClient(app) as client:`（见 `test_api.py`）。没有 app fixture，`TestClient` 就地开，`with` 才会触发 lifespan。
+diff --git a/docs/refs/footguns.md b/docs/refs/footguns.md
+index e469e62..22498bb 100644
+--- a/docs/refs/footguns.md
++++ b/docs/refs/footguns.md
+@@ -11,6 +11,7 @@
+ - **prod 下看不到自己的改动**：FastAPI 托管 `frontend/dist`，改完必须 `npm run build` 或 `am start --rebuild`。只有 dev 有 HMR。
+ - **硬编码端口**：`am` 会顺延端口，用 `am status` / `am url`，不写死 8099 / 18099 / 15173。
+ - **`tools/smoke_plan.py` 连不上**：它写死的 `BASE` 与默认端口不一致；验控制流用 `e2e_demo.py`。
++- **把 `resolve_in_workspace(..., writable=False)` 当成「只读访问」**：它的语义是「这次要写，但挂载只读」，会直接抛 `E_READONLY_MOUNT`；读操作不要传 `False`。S17 起 `Toolbox` 内部用 `_resolve(..., write=True)` 区分写隔离，读验收资产仍然允许。
+ 
+ ## 状态机与事件
+ 
+diff --git a/specs/test-baseline.txt b/specs/test-baseline.txt
+index 7c22107..a848267 100644
+--- a/specs/test-baseline.txt
++++ b/specs/test-baseline.txt
+@@ -1 +1 @@
+-1262
++1281

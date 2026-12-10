@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "run_finished payload",
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "status": {"const": "finished"}
+  },
+  "additionalProperties": true
+}

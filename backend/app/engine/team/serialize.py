@@ -9,7 +9,7 @@ from app.db.models import (
     TeamConfig,
 )
 
-from .common import (
+from .model_resolve import (
     _iso,
     family_defaults,
     normalize_strategy,

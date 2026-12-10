@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-09/e2e-on-all-switches",
+  "created_at": "2026-12-09T12:47:36+08:00",
+  "git": {
+    "commit": "f91e99a",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "../.venv/Scripts/python.exe",
+      "scripts/e2e_demo.py",
+      "--base",
+      "http://127.0.0.1:8098/api",
+      "--auto",
+      "--demo-reject",
+      "--idea",
+      "做一个待办清单"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 55945,
+    "stdout_sha256": "faabad33bcb0966a0c6b4a9269815fd524a41e8f3cd1600b766f8d8b1620b52d"
+  },
+  "gates": [
+    {
+      "node_key": "gate_accept",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_tasks",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_design",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "confirm",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_requirement",
+      "kind": "gate",
+      "decision": "rejected",
+      "decided_by": "demo",
+      "target_node": "requirement",
+      "feedback_sha256": "30720a261e32a1508bf86e4a0fb066998cccf90a0bc4a6b1273b50e74762e1b0"
+    },
+    {
+      "node_key": "gate_review",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": "review",
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "gate_proposal",
+      "kind": "gate",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "roster",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    },
+    {
+      "node_key": "discuss",
+      "kind": "clarify",
+      "decision": "approved",
+      "decided_by": "demo",
+      "target_node": null,
+      "feedback_sha256": null
+    }
+  ],
+  "usage": {
+    "tokens_in": 65028,
+    "tokens_out": 4408,
+    "budget": 5000000
+  },
+  "ac": [],
+  "artifacts": [
+    {
+      "kind": "changelog",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\changelog.v1.md",
+      "status": "active",
+      "sha256": "3d6d077948fc4c2c47dfde3768719368a41e9e14151b552280e6914bad80bfea"
+    },
+    {
+      "kind": "design",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\design.v1.md",
+      "status": "active",
+      "sha256": "fee6e3833afc026b7d35e7d7aa5fcd47e63dacb252cb5a0938b2a43f44720f32"
+    },
+    {
+      "kind": "discussion",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\discussion.v1.md",
+      "status": "active",
+      "sha256": "e37acf5a3bc58d3fa2ae3d64a557ec1486a8b9d63cccd0760447b47794de88c9"
+    },
+    {
+      "kind": "idea",
+      "version": 2,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\idea.v2.md",
+      "status": "active",
+      "sha256": "9291d3639282d26d00d61455bec88f4753ce008159da6f5e52dfec287d286661"
+    },
+    {
+      "kind": "idea",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\idea.v1.md",
+      "status": "superseded",
+      "sha256": "184a2c3a1e170fd7d925ae69b9ef5a48a145a9f1a5432e2246802d9bdef4caab"
+    },
+    {
+      "kind": "proposal",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\proposal.v1.md",
+      "status": "active",
+      "sha256": "737aa4a6b78b0163b44573cf09af1a96aaf9b045f8825ad19f9d83aa4832a730"
+    },
+    {
+      "kind": "requirement",
+      "version": 2,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\requirement.v2.md",
+      "status": "active",
+      "sha256": "0c27b2d23880fc5a90dc5fe8ddac62d5924be78a6eba77e597a137d52466600b"
+    },
+    {
+      "kind": "requirement",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\requirement.v1.md",
+      "status": "superseded",
+      "sha256": "4f9408d001094770291ce06560c6a97bb7528113c06209e972162b771401b4e5"
+    },
+    {
+      "kind": "review",
+      "version": 3,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\review.v3.md",
+      "status": "active",
+      "sha256": "ef10bf14711c6de6a7dede61d4c0917744d79f6ab16fdefc6c9468dd6d9027d7"
+    },
+    {
+      "kind": "review",
+      "version": 2,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\review.v2.md",
+      "status": "superseded",
+      "sha256": "5d1ba3d2519c824d36351b2c901eef2df6317b6a9a4c4dfd5633870d4b94597c"
+    },
+    {
+      "kind": "review",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\review.v1.md",
+      "status": "superseded",
+      "sha256": "9bbd1cc47c7f99bd65cfa6bd36522378aecd86f7cba16e5a76458281e94441bb"
+    },
+    {
+      "kind": "task",
+      "version": 1,
+      "path": "runs\\bench_20261209_on\\aa92d67502a1\\artifacts\\task.md",
+      "status": "approved",
+      "sha256": "24c54df40582f2a14902b71c938aa16c2d938344384e8dbeb5458a11078f2a9b"
+    }
+  ],
+  "reproducible": {
+    "command": "cd backend && ../.venv/Scripts/python.exe scripts/e2e_demo.py --base http://127.0.0.1:8098/api --auto --demo-reject --idea 做一个待办清单",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "4f6cbbbdd5891e8738a1200336ec12f2d5957d323b9ff14df1cb51bc9e5c743b",
+      "bytes": 661
+    },
+    {
+      "path": "e2e-on-all-switches-6c415f.patch",
+      "role": "patch",
+      "sha256": "6c415f8d43e8cf55bad7e247ecdd070e1f3dc85a65f14aa8e3d882337341f078",
+      "bytes": 1040
+    }
+  ],
+  "root_sha256": "8a2a63326e1aaf5340e5be8ae1a285afe0a553ec07cfc9d77947cea35b9b4dbf",
+  "run": {
+    "run_id": "aa92d67502a1",
+    "status": "finished",
+    "error": null,
+    "records_index_sha256": "5c17cbe000331539fd21f3554ae284ef9d8d85b37c2c79e07509e93569498c83",
+    "records_index_files": 11
+  },
+  "notes": "全部新开关 on（AM_GATE_LEDGER=on、AM_VERIFY_PROBE=on、AM_ACCEPTANCE_MAP=on、AM_WORKSPACE_ROLLBACK=git、AM_RETRY_MATRIX=on）；独立数据目录 data/bench_20261209_on + runs/bench_20261209_on，预算 5,000,000；Mock 8100，后端 8098。sdlc_v1 模板的 verify 节点是 verify.command（退出码门），且图内无 CHECKPOINT 节点，因此本轮 on 配置实际覆盖账本与规划期 AC 校验，不触发探针执行与工作区 git 回滚；后两条由 test_verify_probe.py / test_workspace_rollback.py 覆盖。"
+}

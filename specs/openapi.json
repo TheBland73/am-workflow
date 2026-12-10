@@ -1,5 +1,5 @@
 {
-  "path_count": 112,
+  "path_count": 117,
   "paths": {
     "/api/agent-templates": [
       "get",
@@ -39,10 +39,16 @@
     "/api/gates/{gate_id}/approve": [
       "post"
     ],
+    "/api/gates/{gate_id}/decisions": [
+      "post"
+    ],
     "/api/gates/{gate_id}/delegate": [
       "post"
     ],
     "/api/gates/{gate_id}/reject": [
+      "post"
+    ],
+    "/api/gates/{gate_id}/reopen": [
       "post"
     ],
     "/api/group-meetings": [
@@ -246,6 +252,12 @@
     "/api/runs/{run_id}/events/history": [
       "get"
     ],
+    "/api/runs/{run_id}/evidence": [
+      "get"
+    ],
+    "/api/runs/{run_id}/gate-mode": [
+      "post"
+    ],
     "/api/runs/{run_id}/materials": [
       "get",
       "post"
@@ -279,6 +291,9 @@
     ],
     "/api/runs/{run_id}/metrics": [
       "get"
+    ],
+    "/api/runs/{run_id}/nudge": [
+      "post"
     ],
     "/api/runs/{run_id}/pause": [
       "post"

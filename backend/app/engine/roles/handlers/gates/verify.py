@@ -5,9 +5,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.config import settings
+from app.engine import acceptance
 from app.engine.roles.spec import RoleContext, RoleResult
+from app.engine.verification import probes, scores
 
-from .common import _condense, _contains, _first_artifact, _read_artifact, _unique
+from .evidence_io import _condense, _contains, _first_artifact, _read_artifact, _unique
 
 # ==================== 2. verify：结构与验收校验 ====================
 
@@ -65,7 +68,78 @@ def _schema_fields(value: Any) -> list[str]:
     return fields
 
 
+def _probe_enabled() -> str | None:
+    """探针模式：off / 非法值 → None（走旧子串判定）；shadow / on 返回模式名。"""
+    mode = str(getattr(settings, "verify_probe", "shadow") or "").strip().lower()
+    return mode if mode in ("shadow", "on") else None
+
+
+def _collect_probe(rc: RoleContext) -> dict | None:
+    """按清单收判定材料：on 真跑探针，shadow 只读既有 receipt（不拖慢既有链路）。"""
+    mode = _probe_enabled()
+    if mode is None:
+        return None
+    manifest, _problems = acceptance.load_manifest(
+        acceptance.DEFAULT_TEMPLATE, settings.base_dir)
+    if manifest is None:
+        return None
+    report = probes.collect_report(
+        rc.run_id, manifest, base_dir=settings.base_dir, execute=(mode == "on"))
+    return {"mode": mode, "report": report, "score": scores.score_report(report["rows"])}
+
+
+def _probe_result(rc: RoleContext, probe: dict) -> RoleResult:
+    """on 模式：三档阈值直接决定 VERIFY 结论（硬门优先，分数只用于分档）。"""
+    score = probe["score"]
+    rows = [row for row in probe["report"]["rows"] if row.get("required")]
+    failed = [row for row in rows if row.get("status") != "passed"]
+    details = {
+        "mode": probe["mode"],
+        "score": score,
+        "ac_results": [
+            {"ac_id": row.get("ac_id"), "status": row.get("status"),
+             "exit_code": row.get("exit_code"), "mapped": row.get("mapped")}
+            for row in rows
+        ],
+    }
+    evidences = {"verification": score}
+    metrics = {"score_total": float(score["total"]),
+               "required_passed": float(score["required_passed"]),
+               "required_total": float(score["required_total"])}
+    if score["tier"] == scores.TIER_PASS and not score["hard_failed"]:
+        return RoleResult(
+            verdict="pass",
+            summary=f"验收探针通过：{score['required_passed']}/{score['required_total']} 条"
+                    f"（{score['total']:.1f} 分，{score['tier']}）",
+            evidences=evidences, metrics=metrics, details=details,
+        )
+    reason = "硬门失败 " + ",".join(score["hard_failed"]) if score["hard_failed"] else "未达到放行线"
+    return RoleResult(
+        verdict="fail",
+        summary=f"验收探针未通过：{reason}（{score['total']:.1f} 分，{score['tier']}）",
+        evidences=evidences, metrics=metrics, details=details,
+        blocking=max(1, len(failed)),
+        targets=[str(row.get("ac_id")) for row in failed if row.get("ac_id")],
+    )
+
+
 async def verify_handler(rc: RoleContext) -> RoleResult:
+    """结构与验收校验（criteria=ac）。
+
+    默认 ``AM_VERIFY_PROBE=shadow``：仍按旧子串判定，但把探针分数附在证据里；
+    ``on`` 时改用探针退出码 + junit 三态判分；``off`` 完全退回旧行为。
+    """
+    probe = _collect_probe(rc)
+    if probe is not None and probe["mode"] == "on":
+        return _probe_result(rc, probe)
+    result = await _verify_legacy(rc)
+    if probe is not None:
+        result.details.setdefault("verification_score", probe["score"])
+        result.evidences.setdefault("verification", probe["score"])
+    return result
+
+
+async def _verify_legacy(rc: RoleContext) -> RoleResult:
     """结构与验收校验（criteria=ac）：把 AC 条目逐条对到工件正文上。
 
     没挂任何 ac 任务时直接失败：空校验会制造"已经验过了"的假象。

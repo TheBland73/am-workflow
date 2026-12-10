@@ -13,7 +13,7 @@ from app.db.models import Gate, Node, NodeAttempt, Run, Workflow, new_run_id
 from app.engine import orchestrator as orch_mod
 from app.engine.events import emit, load_events, reset_seq_cache
 from app.engine.orchestrator import Orchestrator
-from app.engine.runners import NodeFailure
+from app.engine.runners import NodeFailureError
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 
@@ -117,7 +117,7 @@ def test_retry_backoff_and_scheduled_event(monkeypatch) -> None:
     async def flaky(_ctx):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise NodeFailure("第一次失败")
+            raise NodeFailureError("第一次失败")
         return {"ok": True}
 
     monkeypatch.setattr(orch_mod, "execute_node", flaky)

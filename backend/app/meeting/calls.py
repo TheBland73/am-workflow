@@ -32,7 +32,7 @@ from app.engine.events import emit
 from app.engine.runners import NodeFailureError
 from app.engine.usage import BudgetExceededError
 from app.llm.budget import ContextBudget, estimate_tokens, truncate_to_tokens
-from app.llm.pool import ProviderError, pool
+from app.llm.pool import PLANE_CONTROL, ProviderError, pool
 from app.llm.types import Message
 from app.meeting import store
 from app.meeting.prompts import BASE_SYSTEM_PROMPT, call_tag, persona_block
@@ -114,7 +114,7 @@ async def _summarize_exchanges(mtg: MeetingSession, model, text: str) -> str:
         run_id=mtg.run_id, node_id=mtg.node_id, attempt_id=mtg.ctx.attempt_id, model=model,
         system_prompt=BASE_SYSTEM_PROMPT, user_prompt=prompt, toolbox=None,
         max_steps=1, temperature=0.2, quiet=True,
-        token_extra={"meeting_id": mtg.meeting_id})
+        token_extra={"meeting_id": mtg.meeting_id}, plane=PLANE_CONTROL)
     summary = strip_outer_fence(result.content).strip()
     if not summary:
         # 空摘要会顶掉滚动摘要里此前的内容（与 A3 的 make_summarizer 同一口径）
@@ -285,7 +285,7 @@ async def _speak_once(mtg: MeetingSession, participant: dict, *, model, temperat
             system_prompt=BASE_SYSTEM_PROMPT, user_prompt="", toolbox=None, max_steps=1,
             temperature=temperature, quiet=True,
             token_extra={"meeting_id": mtg.meeting_id},
-            extra_messages=extra_messages, json_mode=json_mode)
+            extra_messages=extra_messages, json_mode=json_mode, plane=PLANE_CONTROL)
     finally:
         heartbeat.cancel()
         await asyncio.gather(heartbeat, return_exceptions=True)

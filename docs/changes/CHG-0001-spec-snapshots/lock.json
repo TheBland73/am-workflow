@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "change_id": "CHG-0001-spec-snapshots",
+  "frozen_at": "2026-12-08T18:04:42+00:00",
+  "approved_by": "TheBland73",
+  "approval_ref": "user instruction 2026-12-09: complete S12 per docs/refactor/plans/AGENT-BRIEF.md",
+  "spec_version": "1",
+  "acceptance_ids": [
+    "AC-01",
+    "AC-02",
+    "AC-03",
+    "AC-04",
+    "AC-05"
+  ],
+  "files": [
+    {
+      "path": "evidence.md",
+      "sha256": "cc7d9f40b5c2802a426548f8349cae1de2e80974932d47e94af74be2c6a34fd0"
+    },
+    {
+      "path": "proposal.md",
+      "sha256": "6c5e0f0159220abd6270dbe829036db42df1505616806098e5130033d847fef5"
+    },
+    {
+      "path": "spec.md",
+      "sha256": "8e95ef09b0690f1a87781c9dac77cf915675e6a38703bf861a0c8b434129a1c3"
+    },
+    {
+      "path": "tasks.md",
+      "sha256": "ae448ad155a30b8a0efa52bf2d8f65b962e6ca30bc313d94f0f9c63f0947933c"
+    },
+    {
+      "path": "test.md",
+      "sha256": "b3c12b49d4a426b5e5549a4f0b44973688d512c6922054475b22aa5e5d547deb"
+    }
+  ],
+  "root_sha256": "0c05841cfe8af2944c5f9fac13c819b04fb1e67731dbacc5a6aef1805eea2156"
+}

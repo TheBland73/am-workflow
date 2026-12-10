@@ -11,7 +11,7 @@ from app.db.models import (
     TeamConfig,
 )
 
-from .common import (
+from .model_resolve import (
     _FALLBACK_RESOURCES,
     _RESOURCES,
     normalize_strategy,

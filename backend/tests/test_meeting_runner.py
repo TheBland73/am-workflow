@@ -9,7 +9,7 @@ from app.db.base import init_db, session_scope
 from app.db.models import Event, Gate, Meeting, Node, Run, Workflow
 from app.engine.gates import get_gate
 from app.engine.orchestrator import orchestrator
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 from app.engine.templates import seed_defaults
 from app.meeting import store
 from app.meeting.calls import CallOutputError
@@ -400,14 +400,14 @@ def test_reroute_self_note_reaches_the_protocol() -> None:
 
 def test_protocol_reroute_without_instruction_is_fatal() -> None:
     run_id, node_id = _run("bad_reroute")
-    with pytest.raises(NodeFailure) as caught:
+    with pytest.raises(NodeFailureError) as caught:
         asyncio.run(run_meeting(_ctx(run_id, node_id, "bad_reroute")))
     assert caught.value.fatal is True
 
 
 def test_call_output_error_becomes_a_retryable_node_failure() -> None:
     run_id, node_id = _run("output_error")
-    with pytest.raises(NodeFailure) as caught:
+    with pytest.raises(NodeFailureError) as caught:
         asyncio.run(run_meeting(_ctx(run_id, node_id, "output_error")))
     assert caught.value.fatal is False
     assert "模型输出不符合要求" in str(caught.value)

@@ -16,7 +16,7 @@ from app.db.models import (
 )
 from app.engine.gates import gate_payload
 
-from .common import (
+from .meeting_defaults import (
     _iso,
 )
 
@@ -39,10 +39,12 @@ STAGES: tuple[tuple[str, str, str], ...] = (
 DONE_STATUSES = ("done", "skipped")
 
 
-RUNNING_STATUSES = ("ready", "running", "waiting_human")
+# 节点状态（不是 run 状态）：ready 是节点被排入但尚未开跑。
+NODE_RUNNING_STATUSES = ("ready", "running", "waiting_human")
 
 
-FINISHED_RUN_STATUSES = ("finished", "completed")
+# run 状态只用七值集里的 finished；completed 从来不是合法 run 状态。
+FINISHED_RUN_STATUSES = ("finished",)
 
 
 GATE_APPROVED = "approved"
@@ -110,10 +112,10 @@ def derive_stage(*, run_status: str, node_status: dict[str, str], gate_status: d
             or node("delivery") in DONE_STATUSES
             or _tail_touched(node_status)):
         return _tail_stage(node_status)
-    if node("confirm") in RUNNING_STATUSES or requirement_ready:
+    if node("confirm") in NODE_RUNNING_STATUSES or requirement_ready:
         return "confirm"
     proposal_approved = gate("gate_proposal") == GATE_APPROVED
-    if node("review") in RUNNING_STATUSES:
+    if node("review") in NODE_RUNNING_STATUSES:
         return "review"
     if proposal_approved:
         # 方案已过：下一站是评价（评价门没过就停在评价），门也过了就进需求规格

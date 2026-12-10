@@ -12,6 +12,8 @@ export interface Run {
   created_at: string | null;
   finished_at: string | null;
   budget_tokens: number;
+  /** 美元预算上限；0 = 不限（S18） */
+  budget_usd?: number;
   error: string | null;
   nodes_total?: number;
   nodes_done?: number;
@@ -173,6 +175,23 @@ export interface Gate {
   decision?: Record<string, unknown>;
   /** 驳回时要带回的 target_node（后端能自动推断前，前端照抄这个字段）。 */
   reject_target?: string | null;
+  /** S13：决策单锚点与可点动作白名单（旧门为空，后端按配置即时算）。 */
+  epoch?: number;
+  target_hash?: string | null;
+  requested_actions?: string[];
+}
+
+/** S13 通用决策入口的请求体：action 走 12 个决策动作矩阵。 */
+export interface GateActionBody {
+  action: string;
+  feedback?: string | null;
+  target_node?: string | null;
+  decided_by?: string;
+  artifact_kind?: string | null;
+  artifact_body?: string | null;
+  data?: Record<string, unknown>;
+  idempotency_key?: string | null;
+  escalated_to?: string | null;
 }
 
 export interface ArtifactRecord {
@@ -297,6 +316,8 @@ export interface RunMetrics {
     tokens_out: number;
     total: number;
     estimated_cost: number;
+    used_usd?: number;
+    budget_usd?: number;
   };
   gates: {
     total: number;

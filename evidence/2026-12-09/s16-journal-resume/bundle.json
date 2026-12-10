@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s16-journal-resume",
+  "created_at": "2026-12-09T15:33:29+08:00",
+  "receipt_sha256": "358693d6008aa1c3d52709cf0641dcf7f85d015cfb3b216e8d9f8d116cf57dc2",
+  "root_sha256": "d1242400a54bb3b1074fdfc34f6bb20cc06d94b70ba3a2e5372fdc2c14588fca",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "ca7c9fd6374574ea9ace4bf342925a1f885b86136ccb70a740d4901e526a4d3c",
+      "bytes": 597
+    },
+    {
+      "path": "s16-journal-resume-2a92f1.patch",
+      "role": "patch",
+      "sha256": "2a92f19b837b391960c1d91982c11081d880a8e13eaa3517ac708b6bad2cacb9",
+      "bytes": 48621
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "358693d6008aa1c3d52709cf0641dcf7f85d015cfb3b216e8d9f8d116cf57dc2",
+      "bytes": 1289
+    }
+  ]
+}

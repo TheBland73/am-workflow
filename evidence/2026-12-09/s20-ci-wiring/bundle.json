@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s20-ci-wiring",
+  "created_at": "2026-12-09T18:52:46+08:00",
+  "receipt_sha256": "5d5834f7f27172d3602db0021cc4e940193771ae574d382268898b976e70435e",
+  "root_sha256": "9fe7379051628edd7e0329587e93274f8b99c64a178da4cd50f8b4f8f605f585",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "022b44a3e2842bf05c3a4f0dd2f2d060725c83e0ce56697fcfd513c9cfc31f15",
+      "bytes": 587
+    },
+    {
+      "path": "s20-ci-wiring-4b4fff.patch",
+      "role": "patch",
+      "sha256": "4b4fff4f16d91a2607d300f65eaf61121571ce827975c0c1b283b747d0c8a1a5",
+      "bytes": 28304
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "5d5834f7f27172d3602db0021cc4e940193771ae574d382268898b976e70435e",
+      "bytes": 1679
+    }
+  ]
+}

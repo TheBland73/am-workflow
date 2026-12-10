@@ -25,6 +25,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.config import settings
+
 API_ROOT = "https://api.github.com"
 TOKEN_ENV = "GITHUB_PAT"
 BOT_NAME = "am-agent"
@@ -200,10 +202,32 @@ def commit_all(workspace: Path, message: str) -> str:
     return _git(["rev-parse", "HEAD"], workspace).strip()
 
 
+def _worktree_auth_env(token_value: str) -> dict[str, str]:
+    """从 worktree push 时的单次凭据注入：只进本次 git 进程环境，不落盘、不进 argv。"""
+    raw = base64.b64encode(f"x-access-token:{token_value}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {raw}",
+    }
+
+
 def push_branch(workspace: Path, repo: Repo, branch: str, *, token_value: str) -> None:
-    # extraheader 在这台机器的 git 上会被 credential manager 覆盖（实测 push 报
-    # 「Invalid username or token」），改成把 token 放进 push 的 URL 里——
-    # 只影响这一次 push 的 argv，不写进 .git/config；报错信息里会把 token 抹掉。
+    # 默认路径：extraheader 在这台机器的 git 上会被 credential manager 覆盖（实测 push
+    # 报「Invalid username or token」），所以把 token 放进 push 的 URL 里——只影响这一次
+    # push 的 argv，不写进 .git/config；报错信息里会把 token 抹掉。
+    # AM_WORKTREE_PUSH=1 时改走 GIT_CONFIG_* 环境注入：worktree 共用主仓 .git/config，
+    # 绝不能把 token 写进去；环境变量只活在本次子进程。
+    if getattr(settings, "worktree_push", False):
+        try:
+            _git(
+                ["push", "--quiet", "--force", repo.https, f"HEAD:refs/heads/{branch}"],
+                workspace,
+                env=_worktree_auth_env(token_value),
+            )
+        except DeliveryError as exc:
+            raise DeliveryError(str(exc).replace(token_value, "***")) from exc
+        return
     auth_url = repo.https.replace("https://", f"https://x-access-token:{token_value}@", 1)
     try:
         _git(

@@ -1,6 +1,8 @@
 """请求/响应模型（设计规格 §5.5）。"""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -40,6 +42,7 @@ class ProviderPatch(BaseModel):
 class ModelIn(BaseModel):
     provider_id: int
     model_name: str = Field(min_length=1, max_length=160)
+    kind: Literal["http", "cli"] = "http"
     display_name: str = ""
     context_window: int = 32768
     max_output_tokens: int = 4096
@@ -53,6 +56,7 @@ class ModelIn(BaseModel):
 
 class ModelPatch(BaseModel):
     model_name: str | None = None
+    kind: Literal["http", "cli"] | None = None
     display_name: str | None = None
     context_window: int | None = None
     max_output_tokens: int | None = None
@@ -116,6 +120,18 @@ class GateDecision(BaseModel):
     artifact_body: str | None = None
     artifact_kind: str | None = None
     data: dict | None = None
+    idempotency_key: str | None = None
+    escalated_to: str | None = None
+
+
+class GateActionRequest(GateDecision):
+    """S13 的通用决策入口：action 走 12 个决策动作矩阵。"""
+
+    action: str
+
+
+class GateModePatch(BaseModel):
+    mode: str = Field(pattern="^(auto|model|human)$")
 
 
 class TaskIn(BaseModel):

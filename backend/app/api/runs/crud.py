@@ -24,7 +24,7 @@ from app.engine.templates import (
     phase_names,
 )
 
-from .common import (
+from .run_payload import (
     _iso,
     _run_dict,
     router,
@@ -102,7 +102,8 @@ def get_run(run_id: str) -> dict:
         )
         usage = (
             s.query(func.coalesce(func.sum(NodeAttempt.tokens_in), 0),
-                     func.coalesce(func.sum(NodeAttempt.tokens_out), 0))
+                     func.coalesce(func.sum(NodeAttempt.tokens_out), 0),
+                     func.coalesce(func.sum(NodeAttempt.usd), 0.0))
             .join(Node, Node.id == NodeAttempt.node_id)
             .filter(Node.run_id == run_id)
             .one()
@@ -136,6 +137,7 @@ def get_run(run_id: str) -> dict:
             for item in definition.get("phases", [])
         ]
         tokens_in, tokens_out = int(usage[0] or 0), int(usage[1] or 0)
+        used_usd = round(float(usage[2] or 0.0), 6)
         remaining = int(run.budget_tokens or 0)
         snapshot = {
             "run": {
@@ -155,6 +157,8 @@ def get_run(run_id: str) -> dict:
                 "total": tokens_in + tokens_out,
                 "remaining": max(0, remaining),
                 "budget": tokens_in + tokens_out + max(0, remaining),
+                "used_usd": used_usd,
+                "budget_usd": round(float(run.budget_usd or 0.0), 6),
             },
             "stats": {
                 "events": int(event_stats[0] or 0),

@@ -24,6 +24,7 @@ export function ModelSheet({
     edit
       ? {
           model_name: edit.model_name,
+          kind: edit.kind ?? "http",
           display_name: edit.display_name,
           context_window: String(edit.context_window),
           max_output_tokens: String(edit.max_output_tokens),
@@ -80,6 +81,22 @@ export function ModelSheet({
                 onChange={(event) => setValues((prev) => ({ ...prev, model_name: event.target.value }))}
               />
             </label>
+            <label className="mc-prov-block">
+              <span className="mc-label">接入位</span>
+              <select
+                className="mc-field"
+                value={values.kind}
+                onChange={(event) =>
+                  setValues((prev) => ({ ...prev, kind: event.target.value as "http" | "cli" }))
+                }
+              >
+                <option value="http">http（供应商协议）</option>
+                <option value="cli">cli（本地命令行）</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="mc-prov-fields">
             <label className="mc-prov-block">
               <span className="mc-label">显示名</span>
               <input

@@ -8,11 +8,10 @@ from typing import Any
 from app.engine.roles import support
 from app.engine.roles.spec import RoleContext, RoleResult
 
-from .common import (
+from .evidence_io import (
     _MAX_AUDIT_FILES,
     _MAX_FILE_BYTES,
     _MAX_ITEMS,
-    _SEVERITY_RANK,
     _SKIP_DIRS,
     _TEXT_SUFFIXES,
     _as_list,
@@ -20,6 +19,7 @@ from .common import (
     _first_artifact,
     _log,
 )
+from .severity_rank import _SEVERITY_RANK
 
 # ==================== 4. audit：安全审计 ====================
 

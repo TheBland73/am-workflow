@@ -16,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.models._helpers import utcnow
+from app.db.models.defaults import utcnow
 
 MEETING_ACTIVE = "active"
 

@@ -7,9 +7,13 @@
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
+import tempfile
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -46,16 +50,61 @@ def _stamp(value: datetime | None) -> str:
         return value.strftime("%m-%d %H:%M")
 
 
+#: `os.replace` 在 Windows 上遇到目标正被别的线程/进程读、或杀毒软件正扫临时文件时
+#: 会抛 PermissionError（WinError 5/32）。重试只针对这一种瞬时状态，最终仍失败则抛出。
+_REPLACE_ATTEMPTS = 5
+_REPLACE_BACKOFF_S = 0.02
+
+
 def _atomic_write(path: Path, text: str) -> int:
+    """临时文件 + ``os.replace``；临时名每次唯一，避免并发写者互相踩。
+
+    并发来源：``emit`` → ``mirror_records`` 在事件循环线程，而记录导出接口
+    ``export_records`` 是同步端点、跑在 FastAPI 线程池里；两者会同时重算同一条 run。
+    共享一个 ``.tmp`` 会让一方的 ``os.replace`` 撞上另一方正在写的文件（WinError 5/32）。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
-    return len(text.encode("utf-8"))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        last_error: PermissionError | None = None
+        for attempt in range(_REPLACE_ATTEMPTS):
+            try:
+                os.replace(tmp_name, path)
+                break
+            except PermissionError as exc:  # 目标被读句柄/扫描器短暂占住
+                last_error = exc
+                time.sleep(_REPLACE_BACKOFF_S * (attempt + 1))
+        else:
+            assert last_error is not None
+            raise last_error
+        return len(text.encode("utf-8"))
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
 
 
 def _digest(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+# 同一 run 的记录重算串行化：事件循环线程（emit → mirror_records）与线程池里的
+# 导出接口会同时进来，并发读/写 `.index.json` 既会撞 Windows 文件共享，也会互相覆盖索引。
+_sync_locks: dict[str, threading.Lock] = {}
+_sync_locks_guard = threading.Lock()
+
+
+def _sync_lock(run_id: str) -> threading.Lock:
+    with _sync_locks_guard:
+        lock = _sync_locks.get(run_id)
+        if lock is None:
+            lock = threading.Lock()
+            _sync_locks[run_id] = lock
+        return lock
 
 
 def _load_index(path: Path) -> dict:
@@ -226,37 +275,38 @@ def _readme_md(s, run: Run) -> str:
 # ---------------- 对外 ----------------
 
 def sync_run(run_id: str, *, force: bool = False) -> dict:
-    """把这条 run 的记录重算一遍（内容没变的不写盘）。"""
-    records = storage.records_dir(run_id)
-    index_path = records / ".index.json"
-    index = {} if force else _load_index(index_path)
-    written: dict[str, int] = {}
-    with session_scope() as s:
-        run = s.get(Run, run_id)
-        if run is None:
-            raise ValueError(f"没有这条运行：{run_id}")
-        meetings = s.query(Meeting).filter(Meeting.run_id == run_id).order_by(Meeting.id.asc()).all()
-        for meeting in meetings:
-            md = _meeting_md(s, meeting)
-            written[f"meeting-{meeting.id}.md"] = _save_if_changed(records / f"meeting-{meeting.id}.md", md, index)
-            jsonl = _meeting_jsonl(s, meeting)
-            # 还没有发言时不留空文件：空 jsonl 看着像写失败了
-            if jsonl:
-                written[f"meeting-{meeting.id}.jsonl"] = _save_if_changed(
-                    records / f"meeting-{meeting.id}.jsonl", jsonl, index)
-        gates_md = _gates_md(s, run_id)
-        written["gates.md"] = _save_if_changed(records / "gates.md", gates_md, index)
-        gates_json = _gates_json(s, run_id)
-        written["gates.json"] = _save_if_changed(records / "gates.json", gates_json, index)
-        readme = _readme_md(s, run)
-        written["README.md"] = _save_if_changed(records / "README.md", readme, index)
-    _atomic_write(index_path, json.dumps(index, ensure_ascii=False, indent=2) + "\n")
-    return {
-        "run_id": run_id,
-        "dir": str(records),
-        "files": [{"name": name, "bytes": size} for name, size in sorted(written.items())],
-        "changed": sorted(name for name, size in written.items() if size),
-    }
+    """把这条 run 的记录重算一遍（内容没变的不写盘）。同一 run 的重算串行执行。"""
+    with _sync_lock(run_id):
+        records = storage.records_dir(run_id)
+        index_path = records / ".index.json"
+        index = {} if force else _load_index(index_path)
+        written: dict[str, int] = {}
+        with session_scope() as s:
+            run = s.get(Run, run_id)
+            if run is None:
+                raise ValueError(f"没有这条运行：{run_id}")
+            meetings = s.query(Meeting).filter(Meeting.run_id == run_id).order_by(Meeting.id.asc()).all()
+            for meeting in meetings:
+                md = _meeting_md(s, meeting)
+                written[f"meeting-{meeting.id}.md"] = _save_if_changed(records / f"meeting-{meeting.id}.md", md, index)
+                jsonl = _meeting_jsonl(s, meeting)
+                # 还没有发言时不留空文件：空 jsonl 看着像写失败了
+                if jsonl:
+                    written[f"meeting-{meeting.id}.jsonl"] = _save_if_changed(
+                        records / f"meeting-{meeting.id}.jsonl", jsonl, index)
+            gates_md = _gates_md(s, run_id)
+            written["gates.md"] = _save_if_changed(records / "gates.md", gates_md, index)
+            gates_json = _gates_json(s, run_id)
+            written["gates.json"] = _save_if_changed(records / "gates.json", gates_json, index)
+            readme = _readme_md(s, run)
+            written["README.md"] = _save_if_changed(records / "README.md", readme, index)
+        _atomic_write(index_path, json.dumps(index, ensure_ascii=False, indent=2) + "\n")
+        return {
+            "run_id": run_id,
+            "dir": str(records),
+            "files": [{"name": name, "bytes": size} for name, size in sorted(written.items())],
+            "changed": sorted(name for name, size in written.items() if size),
+        }
 
 
 def sync_meeting(meeting_id: int, *, force: bool = False) -> None:

@@ -13,7 +13,7 @@ from app.db.models import (
 from .assign import (
     instantiate,
 )
-from .common import (
+from .model_resolve import (
     DEFAULT_STRATEGY,
     FAMILIES,
     family_defaults,

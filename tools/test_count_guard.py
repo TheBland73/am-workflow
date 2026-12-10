@@ -42,6 +42,7 @@ def collect_tests() -> tuple[int, str]:
         text=True,
         encoding="utf-8",
         errors="replace",
+        check=False,
     )
     output = (proc.stdout or "") + (proc.stderr or "")
 
@@ -87,6 +88,14 @@ def write_baseline(count: int) -> None:
     print(f"[tests] 已更新基线：{BASELINE.relative_to(ROOT).as_posix()} = {count}")
 
 
+def configure_root(root: Path) -> None:
+    """把模块级 ROOT / BACKEND / BASELINE 指向指定仓库根。"""
+    global ROOT, BACKEND, BASELINE  # noqa: PLW0603 - 守卫自测需要把模块级根换到 tmp 目录
+    ROOT = root.resolve()
+    BACKEND = ROOT / "backend"
+    BASELINE = ROOT / "specs" / "test-baseline.txt"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="pytest 用例计数守卫（防止删测试换绿）",
@@ -95,7 +104,9 @@ def main() -> int:
     parser.add_argument(
         "--update", action="store_true", help="用当前用例数重写 specs/test-baseline.txt"
     )
+    parser.add_argument("--root", type=Path, default=ROOT, help="仓库根（默认脚本所在仓库）")
     args = parser.parse_args()
+    configure_root(args.root)
 
     try:
         current, _ = collect_tests()

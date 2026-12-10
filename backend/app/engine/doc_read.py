@@ -7,7 +7,7 @@ W4d 只反转了运行详情一个读点：内容取文档，执行态（``statu
 
 - 文档里有这条任务 → 八列全取文档；空值（没写 ``design-section`` / ``wave: 0`` /
   空 ``assignee`` / 空 ``node-key``）逐列回落库，库里也没有才用默认值；
-- ``status`` 也不再保留库值：执行态由 ``SetStatus`` 写回文档（``runners.common._mark_task``
+- ``status`` 也不再保留库值：执行态由 ``SetStatus`` 写回文档（``runners.task_io._mark_task``
   改完库后尽力 patch 一行），所以文档写了什么就是什么；空 ``status`` 才回落库——那是
   legacy 六列行，文档确实"没说"；
 - 文档不存在／解析不出任务行 → 原样返回库行（legacy run 行为不变）；

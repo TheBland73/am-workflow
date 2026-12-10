@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from app.engine.node_types.catalog.common import PENDING_EXECUTORS
+from app.engine.node_types.catalog.spec_builders import PENDING_EXECUTORS
 from app.engine.node_types.registry import NodeTypeError, resolve_executor
 
 Handler = Callable[..., Awaitable[dict]]
@@ -95,7 +95,7 @@ def _build() -> dict[str, Handler]:
 def handlers() -> dict[str, Handler]:
     global _handlers
     if _handlers is None:
-        _handlers = _build()
+        _handlers = {**_build(), "timer": _timer, "http": _http, "subflow": _subflow, "loop": _loop}
     return _handlers
 
 
@@ -158,3 +158,197 @@ async def dispatch(ctx) -> dict:
             fatal=True,
         )
     raise NodeFailureError(f"未知执行器 {executor}（节点类型 {key}）", fatal=True)
+
+
+# ---------------- timer / http / subflow / loop 原语 ----------------
+#
+# 新增原语一律追加在文件末尾：本文件被文档按行号引用，在既有分支之间插入会让一批
+# `path:line` 整体失效。`handlers()` 负责把这里的实现并进 handler 表，`_build()` 不必再改。
+
+# 单次等待上限：定时节点不是无限沉睡的入口，超长等待交给节点超时与重试策略。
+TIMER_MAX_DELAY_S = 3600.0
+HTTP_TIMEOUT_S = 30.0
+HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
+# loop 的终止判据：轮数预算。默认值与 `loop.until` 的 config 默认保持一致，
+# 上限防住"模板作者把 max_rounds 写成极大值，把一张图钉死在一个节点上"。
+LOOP_DEFAULT_MAX_ROUNDS = 3
+LOOP_MAX_ROUNDS_CAP = 50
+
+
+def timer_seconds(config: dict) -> float:
+    """定时节点的等待秒数：``until`` 优先于 ``delay_s``，负数按 0 处理。"""
+    from datetime import UTC, datetime
+
+    from app.engine.runners import NodeFailureError
+
+    raw_until = str(config.get("until") or "").strip()
+    if raw_until:
+        try:
+            target = datetime.fromisoformat(raw_until)
+        except ValueError as exc:
+            raise NodeFailureError(f"定时节点的 until 不是合法 ISO 时间：{raw_until}", fatal=True) from exc
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=UTC)
+        seconds = (target - datetime.now(UTC)).total_seconds()
+    else:
+        try:
+            seconds = float(config.get("delay_s", 0) or 0)
+        except (TypeError, ValueError) as exc:
+            raise NodeFailureError("定时节点的 delay_s 必须是数字", fatal=True) from exc
+    return max(0.0, seconds)
+
+
+async def _timer(ctx, legacy, summary, key) -> dict:
+    """定时等待：到点继续，不判定成败（与角色层 ``timer_wait`` 同一语义）。"""
+    import asyncio
+
+    requested = timer_seconds(dict(getattr(ctx, "config", None) or {}))
+    waited = min(requested, TIMER_MAX_DELAY_S)
+    if waited > 0:
+        await asyncio.sleep(waited)
+    return {
+        "summary": f"已等待 {waited:.0f}s" + ("（被上限截断）" if requested > waited else ""),
+        "requested_s": requested,
+        "waited_s": waited,
+        "capped": requested > waited,
+    }
+
+
+async def _send_http(method: str, url: str, *, headers: dict, timeout_s: float,
+                     json_body: object = None, text_body: str | None = None) -> tuple[int, str]:
+    """单次 HTTP 往返；单独成函数方便测试替换，不在实现里直接摸 httpx。"""
+    import httpx
+
+    kwargs: dict = {}
+    if json_body is not None:
+        kwargs["json"] = json_body
+    if text_body is not None:
+        kwargs["content"] = text_body
+    async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=True) as client:
+        response = await client.request(method, url, headers=headers, **kwargs)
+    return response.status_code, response.text
+
+
+def _render_body_template(ctx, template: str) -> str:
+    """把 ``{{ input }}`` 换成当前阶段的上游产物正文；没有产物就替换成空串。"""
+    placeholder = "{{ input }}"
+    if placeholder not in template:
+        return template
+    from app.engine.runners import DEFAULT_INPUTS, _input_artifacts
+
+    kinds = DEFAULT_INPUTS.get(str(getattr(ctx, "phase", "") or ""), [])
+    body = "\n\n".join(text for _kind, text in _input_artifacts(ctx.run_id, kinds))
+    return template.replace(placeholder, body)
+
+
+async def _http(ctx, legacy, summary, key) -> dict:
+    """HTTP / webhook：发起一次请求，非 2xx/3xx 视为可重试失败。"""
+    from app.engine.runners import NodeFailureError
+
+    config = dict(getattr(ctx, "config", None) or {})
+    url = str(config.get("url") or "").strip()
+    method = str(config.get("method") or "GET").strip().upper()
+    if not url:
+        raise NodeFailureError(f"节点类型 {key} 缺少 config.url", fatal=True)
+    if method not in HTTP_METHODS:
+        raise NodeFailureError(
+            f"不支持的 HTTP 方法：{method}（可选：{', '.join(sorted(HTTP_METHODS))}）",
+            fatal=True,
+        )
+    headers = config.get("headers") or {}
+    if not isinstance(headers, dict):
+        raise NodeFailureError("HTTP 节点的 config.headers 必须是对象", fatal=True)
+    try:
+        timeout_s = float(config.get("timeout_s", HTTP_TIMEOUT_S) or HTTP_TIMEOUT_S)
+    except (TypeError, ValueError):
+        timeout_s = HTTP_TIMEOUT_S
+
+    json_body = None
+    text_body = None
+    body_template = config.get("body_template")
+    if body_template:
+        text_body = _render_body_template(ctx, str(body_template))
+    elif config.get("body") is not None:
+        body = config["body"]
+        if isinstance(body, (dict, list)):
+            json_body = body
+        else:
+            text_body = str(body)
+
+    try:
+        status, response_text = await _send_http(
+            method, url, headers=headers, timeout_s=timeout_s,
+            json_body=json_body, text_body=text_body,
+        )
+    except Exception as exc:  # 网络错误统一转成可重试失败，保留原因
+        raise NodeFailureError(f"HTTP 请求失败：{method} {url} - {exc}") from exc
+
+    if not 200 <= status < 400:
+        raise NodeFailureError(f"HTTP 请求失败：{method} {url} 返回 {status}")
+    return {
+        "summary": f"HTTP {method} {url} -> {status}",
+        "ok": True,
+        "status": status,
+        "body": response_text[:4000],
+    }
+
+
+async def _subflow(ctx, legacy, summary, key) -> dict:
+    """子流程：校验目标工作流定义存在并记录交接参数，展开交给编排器。
+
+    与角色层 ``subflow`` 处理器口径一致：本节点只负责"目标可达 + 参数已带上"，
+    不在这里递归驱动另一张图；模板缺失或不可读属于配置错误，直接 fatal。
+    """
+    from app.engine.runners import NodeFailureError
+    from app.engine.templates import WORKFLOW_FILES, workflow_definition
+
+    config = dict(getattr(ctx, "config", None) or {})
+    template_key = str(config.get("template_key") or "").strip()
+    if not template_key:
+        raise NodeFailureError("子流程节点缺少 config.template_key", fatal=True)
+    try:
+        definition = workflow_definition(template_key)
+    except (ValueError, FileNotFoundError) as exc:
+        available = "、".join(sorted(WORKFLOW_FILES))
+        raise NodeFailureError(
+            f"子流程模板不可用：{template_key}（内置可选：{available}）", fatal=True
+        ) from exc
+
+    raw_inputs = config.get("pass_inputs")
+    pass_inputs = dict(raw_inputs) if isinstance(raw_inputs, dict) else {}
+    node_count = len(definition.get("nodes") or [])
+    return {
+        "summary": f"子流程 {template_key} 交接就绪（{node_count} 个节点）",
+        "template_key": template_key,
+        "pass_inputs": pass_inputs,
+        "node_count": node_count,
+        "handoff": True,
+    }
+
+
+def loop_budget(ctx) -> int:
+    """循环节点的轮数预算：配置缺失或非法回落到默认值，越界截到上限。"""
+    raw = (getattr(ctx, "config", None) or {}).get("max_rounds", LOOP_DEFAULT_MAX_ROUNDS)
+    try:
+        rounds = int(raw)
+    except (TypeError, ValueError):
+        rounds = LOOP_DEFAULT_MAX_ROUNDS
+    return max(1, min(rounds, LOOP_MAX_ROUNDS_CAP))
+
+
+async def _loop(ctx, legacy, summary, key) -> dict:
+    """循环原语：只回答"这一轮之后还跑不跑"，不自己执行内部子图。
+
+    终止判据是轮数：同一节点每被调度一次就多一条 attempt（``attempt_no`` 从 1 递增），
+    超过预算即触达上限、产出 ``exhausted=true``；子图由编排器沿回边重跑。
+    ``condition`` 表达式与 ``condition`` 原语同阶段，本层暂不求值。
+    """
+    budget = loop_budget(ctx)
+    rounds = max(1, int(getattr(ctx, "attempt_no", 1) or 1))
+    exhausted = rounds > budget
+    text = (
+        f"循环触达上限（{budget} 轮），走 exhausted"
+        if exhausted
+        else f"循环第 {rounds}/{budget} 轮，走 done"
+    )
+    return {"summary": text, "rounds": rounds, "max_rounds": budget, "exhausted": exhausted}

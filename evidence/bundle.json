@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-10T19:04:21+08:00",
+  "records": [
+    {
+      "dir": "2026-12-08/doc-drift-report",
+      "root_sha256": "fc4dc561bc9dd0a1b1835b6a289864993760f6eee96db50b3e9fe01eeff857d5",
+      "bundle_sha256": "0ffc8073a75b871b2eb5d6461d2c575a82b8f55b163142df1581e60a8d02d07c",
+      "verified_at": "2026-12-08T23:43:20+08:00"
+    },
+    {
+      "dir": "2026-12-08/e2e-reject-f05bf0dba0e4",
+      "root_sha256": "fbcfcfea7e629d822b9e04edc69bd3de920d0aad2e2feb825c133a1c251720d5",
+      "bundle_sha256": "c887b7c7b41dd85ee8ae9549f8a870cd094d02033cf7e144dce53471cbb01de4",
+      "verified_at": "2026-12-08T23:42:08+08:00"
+    },
+    {
+      "dir": "2026-12-08/structure-exception-tighten",
+      "root_sha256": "9012b68271980214a92fadb082a55f6f185d236864ce1a04aa7e35d0c4e3a5e1",
+      "bundle_sha256": "f82e3e7a6c079ee2974fe5dc2e5604d365bc566b316c13513b72f235b4ea2bf1",
+      "verified_at": "2026-12-08T23:44:08+08:00"
+    },
+    {
+      "dir": "2026-12-09/e2e-off-all-switches",
+      "root_sha256": "7198a4dbe9c7c3db2f80873614ef2a6bef7370606e475980c0462010cc6d9331",
+      "bundle_sha256": "5512cc0705e6aff9470785371917621651c3b504a158a79cc4d868506c2a13c6",
+      "verified_at": "2026-12-09T12:47:25+08:00"
+    },
+    {
+      "dir": "2026-12-09/e2e-on-all-switches",
+      "root_sha256": "aec7353bfaed81f1bb16988cab5cdca96e1f1d5a89e0bc51e711c24e2526e863",
+      "bundle_sha256": "3bfe43e404e47baff8188cc3b1a9f03fdd7dc76aae1d45e71c14b266634ebd0e",
+      "verified_at": "2026-12-09T12:47:36+08:00"
+    },
+    {
+      "dir": "2026-12-09/e2e-reject-4b47173b4380",
+      "root_sha256": "0342ea6211c0c64c2037a67c1262628808fa8a2fac2e4c04ec4d8e5a72ee6015",
+      "bundle_sha256": "dfb8fc7d9edc8e3058f20c5b4367439c5d5b348a9e4da9cced1611f2323fb4ed",
+      "verified_at": "2026-12-09T17:49:30+08:00"
+    },
+    {
+      "dir": "2026-12-09/e2e-reject-729b5f389a9f",
+      "root_sha256": "84b3b1f1c86837dbfd8f8c33fca5260409b5f8283e31d18f8e23a8528d2f0172",
+      "bundle_sha256": "3a530e0bf3508846ccd3e31cb4f390a884c97fc29bc4070385fa434f64e6eef2",
+      "verified_at": "2026-12-09T17:46:56+08:00"
+    },
+    {
+      "dir": "2026-12-09/s12-spec-snapshots",
+      "root_sha256": "726782a77960d2ce8f9d1be8ea8fb61047229523dd10494808d55adf420467e5",
+      "bundle_sha256": "847ae6f1abd1fe467655b5b4c9f64d5f2abd91569adeffba21bbd4323d341926",
+      "verified_at": "2026-12-09T02:04:23+08:00"
+    },
+    {
+      "dir": "2026-12-09/s13-gate-scoring",
+      "root_sha256": "f247ce62da5bbd9f6bc33bd6540c1f1622dc7f737a679c68d0d8d1b3cfd313a5",
+      "bundle_sha256": "6bc72adef08da1b5660dcfeb75835e7657c9de51b5df7ba129572564390dc517",
+      "verified_at": "2026-12-09T10:58:57+08:00"
+    },
+    {
+      "dir": "2026-12-09/s14-rollback-retry",
+      "root_sha256": "79504158fe4fe580262475621a4e409bc31704d9d3af4bad86a4fbe71f346964",
+      "bundle_sha256": "253bef9c3b023a754de14fe01021aee9e261b7596c99bdee48e75f958a6883b7",
+      "verified_at": "2026-12-09T11:53:04+08:00"
+    },
+    {
+      "dir": "2026-12-09/s15-execution-surface",
+      "root_sha256": "05c7568a4e6e2d7e36ecf9af08c4d9cb959e7b3c6dadb803fed6110a7fcd2854",
+      "bundle_sha256": "3b14821f96a7ef5afe5dca50ef43a2f9bc6a5fd686e747f799e7265d6d7865b8",
+      "verified_at": "2026-12-09T13:43:18+08:00"
+    },
+    {
+      "dir": "2026-12-09/s16-journal-resume",
+      "root_sha256": "d1242400a54bb3b1074fdfc34f6bb20cc06d94b70ba3a2e5372fdc2c14588fca",
+      "bundle_sha256": "81e743853fdbb5800dfca0606686d8d747c5212f9eaaac44f9e83b97208010e5",
+      "verified_at": "2026-12-09T15:33:29+08:00"
+    },
+    {
+      "dir": "2026-12-09/s17-write-isolation",
+      "root_sha256": "202e9cbefbd343efb96d78f6ea3aefeafe58bdabacca86feddeca3c605ec3502",
+      "bundle_sha256": "0c16cf38b175c72a478cf1008c1bab54a788fc6df81e0016f36c24541d4dc0ed",
+      "verified_at": "2026-12-09T15:59:39+08:00"
+    },
+    {
+      "dir": "2026-12-09/s18-cli-budget",
+      "root_sha256": "95fb7fcf79d1e767f04586b8e0e69ef11537cee3ae16404fe73310b75a247ce0",
+      "bundle_sha256": "4720d82ae13849289ee2bd8516456370c8df1c0b79bfddf481541f231c4b8f13",
+      "verified_at": "2026-12-09T16:59:46+08:00"
+    },
+    {
+      "dir": "2026-12-09/s19-isolation",
+      "root_sha256": "98fa868b916332ababd9b03388ac84f147341cecbad18c5ab00961122c926515",
+      "bundle_sha256": "71a5d7f0d7c2b29b7ff2aff3bb09b1ae88d7f70b9ed2fb61be284484707829b3",
+      "verified_at": "2026-12-09T18:02:06+08:00"
+    },
+    {
+      "dir": "2026-12-09/s20-ci-wiring",
+      "root_sha256": "9fe7379051628edd7e0329587e93274f8b99c64a178da4cd50f8b4f8f605f585",
+      "bundle_sha256": "c53febd774bdcf82a481c65516bb479641e8587fd33d9fa8284cb65a90f249c9",
+      "verified_at": "2026-12-09T18:52:46+08:00"
+    },
+    {
+      "dir": "2026-12-10/acceptance-sdlc-v1",
+      "root_sha256": "e0d5a40226b8dfe84384c7a9c03589bd1b991d606fb55e86415ce7d0e025bd2c",
+      "bundle_sha256": "143376f7b30ce245c166819e3c63a224c8e512b9f195688867fa067358c6bd32",
+      "verified_at": "2026-12-10T12:03:44+08:00"
+    },
+    {
+      "dir": "2026-12-10/rollout-orders-01-02",
+      "root_sha256": "6242fbd93ba1fcd691e265a3971b92aec8107ae2cc6b0f88de4d2de3bde506c4",
+      "bundle_sha256": "74f7718cd302ac661458563e4605e2bd5947d13e80a8bac478fffae49f7003f1",
+      "verified_at": "2026-12-10T19:04:05+08:00"
+    },
+    {
+      "dir": "2026-12-10/rollout-orders-03-14",
+      "root_sha256": "b13ae9c06e13745573bf593527b30efd9dd9ad32f702274b3d2fe48cf1008835",
+      "bundle_sha256": "e17058255bcf8d38829402e9dfe3648ca895b30cc54893b8f56e71383424d9af",
+      "verified_at": "2026-12-10T19:04:12+08:00"
+    },
+    {
+      "dir": "2026-12-10/rollout-orders-15-18",
+      "root_sha256": "b99803efc9c74dc1a94cc5719e2d71e720a7e00a44322aa3fa2c20d678c33424",
+      "bundle_sha256": "578f7b537e5db5796fcbfa26c673118a2635ea444addca96d87eeef40f015ec2",
+      "verified_at": "2026-12-10T19:04:21+08:00"
+    }
+  ]
+}

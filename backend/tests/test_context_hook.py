@@ -18,7 +18,7 @@ from app.db.models import Event, Node, NodeAttempt, Run, Workflow
 from app.engine import agent_loop, events
 from app.engine.agent_loop import run_agent
 from app.engine.templates import seed_defaults
-from app.engine.usage import BudgetExceeded
+from app.engine.usage import BudgetExceededError
 from app.llm.budget import ContextBudget
 from app.llm.types import GenParams, Message, ProviderError, StreamEvent, ToolCall, Usage
 from app.toolkit.registry import Toolbox
@@ -62,7 +62,8 @@ def _node_logs(run_id: str) -> list[tuple[str, str]]:
 def _install_fake_stream(monkeypatch, seen: list[list[Message]], tool_calls: int) -> None:
     """替换模型调用：前 tool_calls 次请求都调工具，之后给出最终答复。"""
 
-    async def fake_stream(model, messages, schemas, params, *, run_id, node_id, token_extra=None):
+    async def fake_stream(model, messages, schemas, params, *, run_id, node_id,
+                          token_extra=None, plane=None):
         seen.append(list(messages))
         if len(seen) <= tool_calls:
             message = Message(role="assistant", content="",
@@ -262,10 +263,10 @@ def test_budget_exhausted_during_summarization_still_stops_the_run(monkeypatch) 
     _install_fake_stream(monkeypatch, [], tool_calls=5)
 
     async def over_budget(text: str) -> str:
-        raise BudgetExceeded("运行 token 预算已耗尽")
+        raise BudgetExceededError("运行 token 预算已耗尽")
 
     monkeypatch.setattr(agent_loop, "make_summarizer", lambda **kwargs: over_budget)
-    with pytest.raises(BudgetExceeded):
+    with pytest.raises(BudgetExceededError):
         asyncio.run(run_agent(
             run_id="hook-i", node_id=node_id, attempt_id=attempt_id, model=SimpleNamespace(**_MODEL),
             system_prompt="系统", user_prompt="字" * 900, toolbox=toolbox, max_steps=6, quiet=True))
@@ -287,7 +288,7 @@ def test_token_extra_rides_on_streamed_tokens(monkeypatch) -> None:
         return asyncio.Semaphore(1)
 
     monkeypatch.setattr(agent_loop, "emit_token", fake_emit_token)
-    monkeypatch.setattr(agent_loop.pool, "adapter_for", lambda model: Adapter())
+    monkeypatch.setattr(agent_loop.pool, "adapter_for", lambda model, **_kw: Adapter())
     monkeypatch.setattr(agent_loop.pool, "slot", slot)
     monkeypatch.setattr(agent_loop.settings, "stream_tokens", True)    # 不依赖运行环境的开关
 
@@ -372,7 +373,7 @@ def test_run_agent_requests_the_model_max_output(monkeypatch) -> None:
     async def slot(provider):
         return asyncio.Semaphore(1)
 
-    monkeypatch.setattr(agent_loop.pool, "adapter_for", lambda model: Adapter())
+    monkeypatch.setattr(agent_loop.pool, "adapter_for", lambda model, **_kw: Adapter())
     monkeypatch.setattr(agent_loop.pool, "slot", slot)
     for run_id, window, output_cap in (("hook-p", 128_000, 8192),
                                        ("hook-q", 32768, 4096)):

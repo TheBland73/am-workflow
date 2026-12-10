@@ -1,0 +1,26 @@
+{
+  "record_id": "2026-12-09/s12-spec-snapshots",
+  "created_at": "2026-12-09T02:04:23+08:00",
+  "receipt_sha256": "20f7024967ca993e4c76f83a54e67e45ec6b1d67e74c0ca9ae4d1e019b0100e0",
+  "root_sha256": "726782a77960d2ce8f9d1be8ea8fb61047229523dd10494808d55adf420467e5",
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "07c700cc7f8a750682a8e4bde842f702adb2ee58a170ce427611c2facef9c68a",
+      "bytes": 597
+    },
+    {
+      "path": "s12-spec-snapshots-be699a.patch",
+      "role": "patch",
+      "sha256": "be699a12544e71a54a0209d6ec81798c4a23bd6167c3abe945c80eb4a2241714",
+      "bytes": 549295
+    },
+    {
+      "path": "receipt.json",
+      "role": "receipt",
+      "sha256": "20f7024967ca993e4c76f83a54e67e45ec6b1d67e74c0ca9ae4d1e019b0100e0",
+      "bytes": 1633
+    }
+  ]
+}

@@ -109,7 +109,7 @@ def _sync_task_status(s: Session, run_id: str, node_key: str, status: str) -> No
     )
     if row is not None:
         row.status = status
-        from app.engine.runners.common import _write_status_back
+        from app.engine.runners.task_io import _write_status_back
 
         _write_status_back(run_id, task_uid, status)
 

@@ -16,7 +16,7 @@ from app.engine.events import load_events
 from app.engine.feedback import with_feedback
 from app.engine.orchestrator import orchestrator
 from app.engine.params import apply_run_config
-from app.engine.runners import NodeContext, NodeFailure
+from app.engine.runners import NodeContext, NodeFailureError
 from app.engine.templates import instantiate_nodes, seed_defaults, workflow_definition
 from app.main import app
 from app.meeting import store
@@ -879,7 +879,7 @@ def test_a_named_reviewer_that_no_longer_exist_fails_the_meeting(monkeypatch) ->
     install(monkeypatch, _replies(), seen)
     run_id, node_id = _review_run({"rosters": {"reviewers": {"role_keys": ["deleted_role"]}}})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _never, idea=IDEA)
     assert "已不存在：deleted_role" in str(excinfo.value)
     assert excinfo.value.fatal is True
@@ -891,7 +891,7 @@ def test_a_named_reviewer_not_meant_for_review_fails_the_meeting(monkeypatch) ->
     install(monkeypatch, _replies(), seen)
     run_id, node_id = _review_run({"rosters": {"reviewers": {"role_keys": ["judge"]}}})
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _never, idea=IDEA)
     assert "不适合参加评审" in str(excinfo.value) and "judge" in str(excinfo.value)
     assert excinfo.value.fatal is True
@@ -1030,7 +1030,7 @@ def test_review_prepare_fails_without_a_ledger(monkeypatch) -> None:
         s.query(DecisionPoint).filter(
             DecisionPoint.meeting_id.in_(meeting_ids)).delete(synchronize_session=False)
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _never, idea=IDEA)
 
     assert "账本是空的" in str(excinfo.value)
@@ -1112,9 +1112,9 @@ def test_missing_chair_or_author_fails_fatally() -> None:
     run_id, node_id = _review_run()
     mtg = _bare_review_meeting(run_id, node_id)
 
-    with pytest.raises(NodeFailure) as chair:
+    with pytest.raises(NodeFailureError) as chair:
         review_module._chair(mtg)
-    with pytest.raises(NodeFailure) as author:
+    with pytest.raises(NodeFailureError) as author:
         review_module._author(mtg)
 
     assert "评审会议缺少评审主席" in str(chair.value) and chair.value.fatal is True
@@ -1242,7 +1242,7 @@ def test_reviewers_max_limits_the_panel_and_min_shortage_fails(monkeypatch) -> N
 
     install(monkeypatch, _replies(), None)
     run_id, node_id = _review_run(config={"params": {"review": {"reviewers_min": 99}}})
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         drive(run_id, node_id, _never, idea=IDEA)
 
     assert "评审者人数不足" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1338,7 +1338,7 @@ def test_review_prepare_fails_without_a_proposal(monkeypatch) -> None:
     run_id, node_id = _review_run(proposal=False)
     mtg = _review_session(run_id, node_id, phase="prepare")
 
-    with pytest.raises(NodeFailure) as excinfo:
+    with pytest.raises(NodeFailureError) as excinfo:
         asyncio.run(review_module.ReviewProtocol().step_prepare(mtg))
 
     assert "方案还没有产出" in str(excinfo.value) and excinfo.value.fatal is True
@@ -1415,7 +1415,7 @@ def test_a_rejected_revision_is_asked_again_on_retry(monkeypatch) -> None:
 
     monkeypatch.setattr(review_module, "validate_artifact", flaky_validate)
 
-    with pytest.raises(NodeFailure, match="第一次校验不通过"):
+    with pytest.raises(NodeFailureError, match="第一次校验不通过"):
         asyncio.run(protocol._revise(mtg, targets))
     assert key not in (store.get_state(mtg.meeting_id).get("step_turns") or {})
 

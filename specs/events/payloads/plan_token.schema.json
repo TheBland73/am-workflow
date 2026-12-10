@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "plan_token payload（传输事件，不落库）",
+  "type": "object",
+  "required": ["text"],
+  "properties": {
+    "text": {"type": "string"},
+    "token": {"type": "string"}
+  },
+  "additionalProperties": true
+}

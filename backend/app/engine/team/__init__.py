@@ -14,7 +14,7 @@
 
 拆分后的分工（``_iso`` 等私有函数也一并再导出，调用方一律走包属性）：
 
-- ``common.py``  策略与家族常量、模型解析、家族默认值；
+- ``model_resolve.py``  策略与家族常量、模型解析、家族默认值；
 - ``picker.py``  候选池、打分器 ``_Picker``、同质度；
 - ``assign.py``  装配：``instantiate`` / ``_assignment_for_node`` / ``apply``；
 - ``serialize.py`` 面向前端的分配与团队摘要形状；
@@ -24,12 +24,12 @@
 from __future__ import annotations
 
 from . import assign as assign
-from . import common as common
+from . import model_resolve as model_resolve
 from . import picker as picker
 from . import plan as plan
 from . import serialize as serialize
 from .assign import _assignment_for_node, apply, instantiate
-from .common import (
+from .model_resolve import (
     _FALLBACK_RESOURCES,
     _FAMILY_BY_TYPE,
     _RESOURCES,

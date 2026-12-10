@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "record_id": "2026-12-10/rollout-orders-03-14",
+  "created_at": "2026-12-10T19:04:12+08:00",
+  "git": {
+    "commit": "8ee05be",
+    "dirty": true,
+    "branch": "refactor/s4-s9-guards-docs"
+  },
+  "env": {
+    "os": "Windows 11",
+    "python": "3.13.9",
+    "provider": "mock",
+    "node": "24.20.0"
+  },
+  "command": {
+    "argv": [
+      "AM_GATE_LEDGER=on",
+      "AM_VERIFY_PROBE=on",
+      "AM_ACCEPTANCE_MAP=on",
+      "AM_WORKSPACE_ROLLBACK=git",
+      "AM_RETRY_MATRIX=on",
+      "AM_TOOLSET_V2=1",
+      "AM_EXEC_GUARD=1",
+      "AM_PROC_KILL_TREE=1",
+      "AM_JOURNAL_V2=1",
+      "AM_RESUME_FROM_JOURNAL=1",
+      "AM_WRITE_ISOLATION=1",
+      "AM_CLI_ROUTES=1",
+      "AM_MODEL_ALLOWLIST_STRICT=1",
+      "AM_BUDGET_USD=1",
+      "../.venv/Scripts/python.exe",
+      "-m",
+      "pytest",
+      "-q",
+      "tests/test_budget_usd_e2e.py",
+      "tests/test_budget_usd.py"
+    ],
+    "cwd": "backend",
+    "timeout_s": 900
+  },
+  "result": {
+    "exit_code": 0,
+    "duration_ms": 3470,
+    "stdout_sha256": "e715a1927b50929621a43b55c2b17f950d167c41cefc3d0c9d6605cadbfba713"
+  },
+  "gates": [],
+  "usage": {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "budget": null
+  },
+  "ac": [],
+  "artifacts": [],
+  "reproducible": {
+    "command": "cd backend && AM_GATE_LEDGER=on AM_VERIFY_PROBE=on AM_ACCEPTANCE_MAP=on AM_WORKSPACE_ROLLBACK=git AM_RETRY_MATRIX=on AM_TOOLSET_V2=1 AM_EXEC_GUARD=1 AM_PROC_KILL_TREE=1 AM_JOURNAL_V2=1 AM_RESUME_FROM_JOURNAL=1 AM_WRITE_ISOLATION=1 AM_CLI_ROUTES=1 AM_MODEL_ALLOWLIST_STRICT=1 AM_BUDGET_USD=1 ../.venv/Scripts/python.exe -m pytest -q tests/test_budget_usd_e2e.py tests/test_budget_usd.py",
+    "expected_exit_code": 0,
+    "network": "mock"
+  },
+  "files": [
+    {
+      "path": "README.md",
+      "role": "readme",
+      "sha256": "f75e10a56296e241e9dbe9ee043067b47f61d7a4fb06482ee4362ee51d227af0",
+      "bytes": 13964
+    },
+    {
+      "path": "rollout-orders-03-14-64bf4f.patch",
+      "role": "patch",
+      "sha256": "64bf4fdd9f25592f4f23afec3c272ee28b5dfe7b13d00b893c1f008bdb0761f6",
+      "bytes": 863
+    }
+  ],
+  "root_sha256": "8686e4c35a3cc7c0b7a5538f0b6e6463063b5d01bfbb5a0d71972675ac4a2daf",
+  "notes": "order 3-14 按轮落盘；order 14 真实复跑 8 passed/exit 0（logs: runs/rollout-logs/14-AM_BUDGET_USD.rerun.log）；order 3 run 522c68559243 的 os.replace WinError 5 已由本 PR records.py（mkstemp+重试+per-run 锁）修复，run 仍 finished/exit 0；日期 2026-12-10"
+}

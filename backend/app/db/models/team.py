@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.models._helpers import new_run_id, utcnow
+from app.db.models.defaults import new_run_id, utcnow
 
 
 class TeamConfig(Base):

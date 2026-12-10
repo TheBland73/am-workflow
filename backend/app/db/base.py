@@ -119,7 +119,8 @@ def _ensure_columns() -> None:
     tables = set(inspector.get_table_names())
     additions: dict[str, dict[str, str]] = {
         "agent_templates": {"builtin_hash": "VARCHAR(64)", "meta_json": "JSON"},
-        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER"},
+        "node_attempts": {"heartbeat_at": "DATETIME", "cached_tokens": "INTEGER",
+                          "usd": "REAL DEFAULT 0"},
         "plans": {"layout_json": "JSON"},
         # 计划节点的角色：空 = 跟随 type_key 的默认角色，不写回避免与目录漂移。
         "plan_nodes": {"role_key": "VARCHAR(32)", "description": "TEXT"},
@@ -161,6 +162,10 @@ def _ensure_columns() -> None:
             "definition_hash": "VARCHAR(64)",
             # PR16 D3：模板顶层 params 落到运行级配置，PATCH /runs/{id}/config 改它
             "config_json": "JSON",
+            # S14：运行代次。回滚后 +1，让旧门决策的 target_hash 失效。
+            "epoch": "INTEGER DEFAULT 0",
+            # S18（03 R9）：美元预算上限；0 = 不限。
+            "budget_usd": "REAL DEFAULT 0",
         },
         # 计划级模型分配：默认模型 + 族默认（judge/exec/plan）分层继承，节点覆盖走 pinned。
         "team_configs": {
@@ -176,7 +181,23 @@ def _ensure_columns() -> None:
             "payload_json": "JSON",
             "decision_json": "JSON",
             "meeting_id": "INTEGER",
+            # S13：决策单锚点。epoch 用来让旧决策失效；target_hash 是被审对象的规范化哈希；
+            # requested_actions 是前端可点的动作白名单。
+            "epoch": "INTEGER DEFAULT 0",
+            "target_hash": "VARCHAR(64)",
+            "decision_id": "INTEGER",
+            "requested_actions": "JSON",
         },
+        # S16 条目级 journal（03 R4）：4 列。默认值让旧库老行照常可读；
+        # 唯一索引是部分索引（item_key <> ''），默认关的旧写入路径不会被空键卡住。
+        "messages": {
+            "item_key": "VARCHAR(120) NOT NULL DEFAULT ''",
+            "kind": "VARCHAR(40) NOT NULL DEFAULT 'assistant_text'",
+            "status": "VARCHAR(20) NOT NULL DEFAULT 'ok'",
+            "seq": "INTEGER NOT NULL DEFAULT 0",
+        },
+        # S18（03 R7）：模型接入位。老模型一律按 http 处理。
+        "model_entries": {"kind": "VARCHAR(10) NOT NULL DEFAULT 'http'"},
     }
     # 先在事务之外把已有列读出来：SQLite 连接池 size=1，事务内再 inspect 会自锁。
     existing_by_table = {
@@ -193,6 +214,27 @@ def _ensure_columns() -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+        # S16 journal 索引：先把历史行回填成唯一 item_key，再建部分唯一索引。
+        # 回填可重跑；对已经是 journal 写法的行（item_key 非空）不动。
+        if "messages" in existing_by_table:
+            conn.execute(
+                text(
+                    "UPDATE messages SET item_key = 'm' || id "
+                    "WHERE item_key IS NULL OR item_key = ''"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_messages_item "
+                    "ON messages(node_id, attempt_id, item_key) WHERE item_key <> ''"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_messages_node_seq "
+                    "ON messages(node_id, item_key, seq)"
+                )
+            )
         dropped_legacy_group_tables = _drop_legacy_group_tables(
             conn, tables, existing_by_table
         )
