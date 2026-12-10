@@ -7,6 +7,7 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.db.base import init_db, session_scope
 from app.db.models import Gate, Node, Run, Workflow
 from app.engine.feedback import with_feedback
@@ -121,7 +122,20 @@ def test_checkpoint_reject_needs_no_feedback() -> None:
     assert get_gate(gate_id)["decision"]["feedback"] == ""
 
 
-def test_checkpoint_gate_cannot_be_decided_twice() -> None:
+def test_checkpoint_gate_duplicate_decision_replays() -> None:
+    """默认 gate_ledger=on：重复提交同一决定返回既有账本行，不再二次迁移状态。"""
+    mtg = _open_checkpoint()
+    gate_id = store.get_state(mtg.meeting_id)["awaiting_gate_id"]
+    decide_gate(gate_id=gate_id, action="approve")
+    second = decide_gate(gate_id=gate_id, action="approve")
+    assert second["replay"] is True
+    assert second["action"] == "approve"
+    assert get_gate(gate_id)["status"] == "approved"
+
+
+def test_checkpoint_gate_cannot_be_decided_twice_in_shadow(monkeypatch) -> None:
+    """shadow 下没有显式 Idempotency-Key 时仍按旧语义报「门已处理」。"""
+    monkeypatch.setattr(settings, "gate_ledger", "shadow")
     mtg = _open_checkpoint()
     gate_id = store.get_state(mtg.meeting_id)["awaiting_gate_id"]
     decide_gate(gate_id=gate_id, action="approve")

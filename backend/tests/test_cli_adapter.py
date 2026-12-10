@@ -15,6 +15,12 @@ from app.llm.providers.cli import CliAdapter, CliError, cli_env
 from app.llm.types import GenParams, Message
 
 
+@pytest.fixture(autouse=True)
+def _pin_allowlist_open(monkeypatch):
+    """本文件验证 CLI 适配器分派；白名单 strict 由 test_model_allowlist.py 覆盖。"""
+    monkeypatch.setattr(settings, "model_allowlist_strict", False)
+
+
 def _provider(tmp_path: Path, timeout_s: int = 30) -> ProviderInfo:
     return ProviderInfo(id=1, name="cli", protocol="openai_chat",
                         base_url=str(tmp_path), timeout_s=timeout_s)

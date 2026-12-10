@@ -25,7 +25,7 @@
 | L4 | [refs/frontend-routing.md](refs/frontend-routing.md) | 页面注册、令牌、SSE、状态文案 |
 | L4 | [refs/footguns.md](refs/footguns.md) | 已经付出过代价的坑 |
 | L4 | ADR 0001–0006：[0001](adr/0001-以本地代码为唯一基线.md)、[0002](adr/0002-执行内核边界.md)、[0003](adr/0003-文档即事实源.md)、[0004](adr/0004-交付到-github.md)、[0005](adr/0005-组会抗断裂.md)、[0006](adr/0006-组会输出修复与收敛.md) | 为什么是这个方案，否掉了什么 |
-| L4 | ADR 0007–0015：[0007](adr/0007-存储与迁移.md)、[0008](adr/0008-事件契约版本化.md)、[0009](adr/0009-测试策略.md)、[0010](adr/0010-前端架构.md)、[0011](adr/0011-可观测性.md)、[0012](adr/0012-依赖升级.md)、[0013](adr/0013-数据保留.md)、[0014](adr/0014-认证与安全边界.md)、[0015](adr/0015-性能预算.md) | 长期取舍：存储、事件、测试、前端、观测、依赖、数据、安全、性能 |
+| L4 | ADR 0007–0016：[0007](adr/0007-存储与迁移.md)、[0008](adr/0008-事件契约版本化.md)、[0009](adr/0009-测试策略.md)、[0010](adr/0010-前端架构.md)、[0011](adr/0011-可观测性.md)、[0012](adr/0012-依赖升级.md)、[0013](adr/0013-数据保留.md)、[0014](adr/0014-认证与安全边界.md)、[0015](adr/0015-性能预算.md)、[0016](adr/0016-灰度开关默认值切换.md) | 长期取舍：存储、事件、测试、前端、观测、依赖、数据、安全、性能、灰度默认值 |
 | L3 | [../evidence/README.md](../evidence/README.md) | 过程资产：证据记录规范、三闸与顶层索引 |
 | L3 | 变更包：[模板](changes/_template/proposal.md)（[spec](changes/_template/spec.md)、[tasks](changes/_template/tasks.md)、[test](changes/_template/test.md)、[evidence](changes/_template/evidence.md)）、[CHG-0001](changes/CHG-0001-spec-snapshots/proposal.md)（[spec](changes/CHG-0001-spec-snapshots/spec.md)、[tasks](changes/CHG-0001-spec-snapshots/tasks.md)、[test](changes/CHG-0001-spec-snapshots/test.md)、[evidence](changes/CHG-0001-spec-snapshots/evidence.md)） | 五件套模板、冻结锁与首个真实包 |
 | L4 | refactor：[README](refactor/README.md)、[01](refactor/01-目录映射.md)、[02](refactor/02-执行方案.md)、[W4D 评估](refactor/w4d-step3-task-copy-assessment.md) | 重构总纲、目录映射、排期 |

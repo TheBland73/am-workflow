@@ -322,12 +322,18 @@ def test_seed_workspace_prefers_delivery_clone(repo: Path, runs: Path, monkeypat
     assert storage.workspace_ref("seeded000002") is None
 
 
-def test_s19_switches_default_off(monkeypatch) -> None:
+def test_s19_switches_default_on_and_can_be_disabled(monkeypatch) -> None:
     for name in ("AM_WORKTREE_ISOLATION", "AM_WORKTREE_PUSH", "AM_WORKTREE_TTL_HOURS"):
         monkeypatch.delenv(name, raising=False)
 
     fresh = Settings()
 
-    assert fresh.worktree_isolation is False
-    assert fresh.worktree_push is False
+    assert fresh.worktree_isolation is True
+    assert fresh.worktree_push is True
     assert fresh.worktree_ttl_hours == 24
+
+    monkeypatch.setenv("AM_WORKTREE_ISOLATION", "0")
+    monkeypatch.setenv("AM_WORKTREE_PUSH", "0")
+    off = Settings()
+    assert off.worktree_isolation is False
+    assert off.worktree_push is False

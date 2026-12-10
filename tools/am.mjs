@@ -13,7 +13,7 @@
  *   4. 热更新：dev 下 Vite HMR 改前端浏览器自己变，supervisor 盯 backend/app 改 .py 整进程重起；
  *      重起的那 1~2 秒里网关顶着一张引导页，不会看到白屏
  *   5. 端口被占就在 49152–65535 随机重试，不硬撞：僵尸 socket、别的项目占着 8099
- *      都不再让整个应用起不来；host 永远是 127.0.0.1（AM_PORT_RANDOM=1 直接随机）
+ *      都不再让整个应用起不来；host 永远是 127.0.0.1（AM_PORT_RANDOM 默认随机，=0 仍首选）
  *   6. 启动互斥 + 单实例 + 就绪契约：logs\.start.lock 防并发启动，runs\instance.lock
  *      防第二个实例（第二次 am start 退出 1 并打印已有 pid/端口）；
  *      logs\run.json 是给启动器 / 引导页读的状态文件，字段见 runDoc()
@@ -69,8 +69,8 @@ const LAST_ERROR = path.join(LOG_DIR, "last-error.txt");
 const RUNS_DIR = path.resolve(process.env.AM_RUNS_DIR || path.join(ROOT, "runs"));
 /** 单实例锁默认开：第二个 am start 打印已有 pid/端口后退出 1；0 退回旧的幂等行为。 */
 const SINGLE_INSTANCE = process.env.AM_SINGLE_INSTANCE !== "0";
-/** 随机私有端口：AM_PORT_RANDOM=1 时在 49152–65535 里挑；默认仍首选 8099。 */
-const PORT_RANDOM = process.env.AM_PORT_RANDOM === "1";
+/** 随机私有端口默认开（2026-12-10 切换）：在 49152–65535 里挑；AM_PORT_RANDOM=0 时仍首选 8099。 */
+const PORT_RANDOM = process.env.AM_PORT_RANDOM !== "0";
 
 /** 对外端口：用户只需要记这一个。AM_PORT 可覆盖首选值（仍会被占用顺延）。 */
 const PUBLIC_PREF = Number(process.env.AM_PORT) || 8099;
@@ -147,8 +147,8 @@ function randomPort() {
 }
 
 /**
- * 端口分配（03 R11）：首选仍用偏好端口（默认 8099 / 18099 / 15173）；被占或
- * `AM_PORT_RANDOM=1` 时改在 49152–65535 随机重试 20 次，不再顺序往后挪。
+ * 端口分配（03 R11）：默认 `AM_PORT_RANDOM=1` 直接在 49152–65535 随机重试 20 次；
+ * `AM_PORT_RANDOM=0` 时仍首选偏好端口（8099 / 18099 / 15173），被占才随机。
  * host 始终是 127.0.0.1，随机化只影响端口号。
  */
 async function pickPort(pref) {

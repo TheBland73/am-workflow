@@ -67,7 +67,7 @@
 - 只读节点（`review`/`judge` 的评审面）**只挂 R0**：过滤点在 `Toolbox.schemas()`（`backend/app/toolkit/registry.py:108-109`），靠 schema 不给，不靠提示词约束。
 - `run_command`/`run_tests` 只进 `allow_shell` 节点；`finish` 只进 dev/doc 类节点。
 - `run_tests` 不接任意命令：按工作区类型查固定命令表（本仓 = `cd backend` + `..\.venv\Scripts\python.exe -m pytest`），`target` 只允许填测试文件名。
-- 灰度开关 `AM_TOOLSET_V2`，默认 `0`（关 → 5 工具，行为逐字等价）。
+- 灰度开关 `AM_TOOLSET_V2`，默认 `1`（2026-12-10 灰度闭环后切换；`0` → 5 工具，行为逐字等价）。
 
 ### 3.2 执行边界：路径判定 + 拒绝列表 + 只读挂载 + 截断
 
@@ -105,7 +105,7 @@ def resolve_in_workspace(root: Path, raw: str, writable: bool) -> Path:
 
 拒绝原因码（回给模型，不抛栈）：`E_ABS_PATH`、`E_PATH_ESCAPE`、`E_PROTECTED_PATH`、`E_READONLY_MOUNT`、`E_READONLY_NODE`、`E_DENY_CMD`、`E_TOOL_PERM`、`E_OUTPUT_LIMIT`、`E_TIMEOUT`、`E_PATCH_NO_MATCH`；拒绝也落 journal（`kind=tool_error`）并 `emit("tool_denied")`。
 
-截断沿用头 70% + 尾 25%（`backend/app/toolkit/registry.py:27-32`），另加**单命令字节上限 1MB**（超了只读前 1MB 再截断），防一条 `cat` 读爆进程。灰度开关 `AM_EXEC_GUARD`，默认 `0`。
+截断沿用头 70% + 尾 25%（`backend/app/toolkit/registry.py:27-32`），另加**单命令字节上限 1MB**（超了只读前 1MB 再截断），防一条 `cat` 读爆进程。灰度开关 `AM_EXEC_GUARD`，默认 `1`（2026-12-10 切换；`0` 退回旧执行边界）。
 
 ### 3.3 进程树回收
 
@@ -165,7 +165,7 @@ CREATE INDEX ix_messages_node_seq ON messages(node_id, item_key, seq);
 
 规则：**只有 `ok` 可被重放**；`ok → superseded` 仅在"新 attempt 要求重做该条目"时发生；三个终态（`superseded`/`abandoned`/`skipped`）不再迁出。status 只活在条目域，不进 Run/Plan/Node 三个状态机。
 
-灰度开关 `AM_JOURNAL_V2`，默认 `0`（关 → `_save_message`（`backend/app/engine/agent_loop.py:40-54`）走原语义，新列填默认值）。
+灰度开关 `AM_JOURNAL_V2`，默认 `1`（2026-12-10 切换；`0` → `_save_message`（`backend/app/engine/agent_loop.py:40-54`）走原语义，新列填默认值）。
 
 ### 3.5 中断续跑
 
@@ -181,15 +181,15 @@ CREATE INDEX ix_messages_node_seq ON messages(node_id, item_key, seq);
 
 幂等三保证：① 条目键确定性——同一步骤同一次工具调用必然同一 `item_key`，唯一索引挡重复；② 副作用只重放 `R0`，`R1/R2` 先查 journal 已 `ok` 就不重做，`git_commit` 由门控不自动重放；③ attempt 只增不改历史，旧条目永久保留。
 
-灰度开关 `AM_RESUME_FROM_JOURNAL`，默认 `0`（关 → 保留现有"重扫 3 态补门"）。
+灰度开关 `AM_RESUME_FROM_JOURNAL`，默认 `1`（2026-12-10 切换；`0` → 保留现有"重扫 3 态补门"）。
 
 ### 3.6 worktree 隔离
 
 - 命名 `<repo>-<run前8位>-<rand4>`，落盘 `RUNS_DIR/wt/`（`backend/app/config.py:15` 已有 `RUNS_DIR`，**不新增顶层目录**）。
 - 创建 `git worktree add --detach <path> <base_sha>`；同仓 `add/remove/prune/commit` 全部串行，锁文件 `RUNS_DIR/git.lock`（Windows `msvcrt.locking`、POSIX `fcntl.flock`），进程内再叠 `asyncio.Lock`（单进程假设，跨进程锁只防手滑）。
 - 回收：run 终态 + 24h + `git status --porcelain` 为空 → `git worktree remove --force`；`git worktree prune` 纳入 `am.cmd`——`tools/am.mjs:1045` 的 `switch (cmd)` 增 `clean`（清 run 目录）与 `prune`（清失效 worktree），`usage()`（`tools/am.mjs:1084-1086`）同步列出。
-- 与 `github_delivery.py` 共存的取舍：**默认保留 clone/force-push 路径**（`seed_workspace` 克隆 `:169-185`、`push_branch` URL 内嵌 token + `--force` `:203-215`），因为 worktree 共用主仓 `.git/config`，塞 token 会污染全局凭据；worktree 只承担"并行 run 不互踩工作树"。`AM_WORKTREE_PUSH=1` 才允许从 worktree 直接 push（`-c http.extraheader` 单次注入，不落盘）。
-- 灰度开关 `AM_WORKTREE_ISOLATION`，默认 `0`。
+- 与 `github_delivery.py` 共存的取舍：**默认保留 clone/force-push 路径**（`seed_workspace` 克隆 `:169-185`、`push_branch` URL 内嵌 token + `--force` `:203-215`），因为 worktree 共用主仓 `.git/config`，塞 token 会污染全局凭据；worktree 只承担"并行 run 不互踩工作树"。`AM_WORKTREE_PUSH` 默认 `1`（2026-12-10 切换），从 worktree 直接 push（`-c http.extraheader` 单次注入，不落盘）；`0` 退回 URL 内嵌 token 的旧路径。
+- 灰度开关 `AM_WORKTREE_ISOLATION`，默认 `1`（2026-12-10 切换；`0` 退回旧路径）。
 
 ### 3.7 CLI adapter
 
@@ -259,7 +259,7 @@ def guard_route(provider: str, model: str) -> None:
 
 三个拒绝点（缺一处即可绕过）：① 建模型 `POST /models`（`backend/app/api/model_entries.py:40`）；② 连通性测试 `POST /providers/{id}/test`（`backend/app/api/providers.py:184`）；③ 运行期 `adapter_for()` 之前（`backend/app/llm/pool.py:87-95` 的调用方），防"库里已有、之后才收紧"的旧行。
 
-配置：`AM_MODEL_ALLOWLIST`（逗号分隔 route，默认即上述 3 条）+ `AM_MODEL_ALLOWLIST_STRICT`（默认 `0`，真实联调置 `1`）。403 只拦新建/测试/调用，不删既有行。
+配置：`AM_MODEL_ALLOWLIST`（逗号分隔 route，默认上述 3 条 + 本地 mock 演示路由 `openai:mock-fast`）+ `AM_MODEL_ALLOWLIST_STRICT`（默认 `1`，2026-12-10 切换；`0` 只登记不拦截）。403 只拦新建/测试/调用，不删既有行。
 
 ### 3.10 成本控制：token + 美元双轨
 
@@ -267,14 +267,14 @@ def guard_route(provider: str, model: str) -> None:
 - 记账：attempt 结束把 token 与美元都写进 `usage` 条目与 `node_attempts.usd`；美元口径复用 `analytics.cost`（`backend/app/engine/analytics.py:196-199`），单价来自 `ModelEntry.price_in/price_out`。
 - 超限不再直接失败，改开 `budget_extension` 门（复用 `request_gate()`/`decide_gate()`）：payload 含 `used_tokens/limit_tokens/used_usd/limit_usd/requested_extra`；approve → 加额度并 `emit("budget_extended")`，reject → 走既有 pause/stop。
 - token 轨保留原硬行为：`BudgetExceededError` 仅在美元轨关闭时保持"直接失败"。
-- 灰度开关：`AM_DEFAULT_BUDGET_USD=0`（0 = 不限，等价现状）、`AM_BUDGET_USD=0`（美元轨总开关）。
+- 灰度开关：`AM_DEFAULT_BUDGET_USD=0`（0 = 不限）、`AM_BUDGET_USD=1`（2026-12-10 切换；`0` 只记 token）。
 
 ### 3.11 可观测：单实例独占锁 + 随机私有端口
 
 - 独占锁 `RUNS_DIR/instance.lock` 写 `{pid, port, started_at}`，`msvcrt.locking(LK_NBLCK)`/`fcntl.flock(LOCK_EX|LOCK_NB)` 非阻塞取锁；拿不到 → 打印已有 pid/端口后 `exit 1`；锁内 pid 已不存在视为陈旧锁自动接管。
-- 端口：`PUBLIC_PREF=8099` 仍首选（`tools/am.mjs:61`），绑定失败或 `AM_PORT_RANDOM=1` 时 `random.randrange(49152, 65535)` 重试 20 次；**host 一律不改**，仍是 `127.0.0.1`（`tools/am.mjs:650`、`tools/am.mjs:656`、`tools/am.mjs:698`）。
+- 端口：`AM_PORT_RANDOM=1` 默认（2026-12-10 切换）直接在 `49152–65535` 随机重试 20 次；`=0` 时仍首选 `PUBLIC_PREF=8099`（`tools/am.mjs:61`），被占才随机。**host 一律不改**，仍是 `127.0.0.1`（`tools/am.mjs:650`、`tools/am.mjs:656`、`tools/am.mjs:698`）。
 - 新事件全部走 `emit()`（`backend/app/engine/events.py:96`）：`run_resumed`、`budget_extended`、`tool_denied`、`proc_tree_killed`。
-- 灰度开关：`AM_SINGLE_INSTANCE` 默认 `1`、`AM_PORT_RANDOM` 默认 `0`。
+- 灰度开关：`AM_SINGLE_INSTANCE` 默认 `1`、`AM_PORT_RANDOM` 默认 `1`（2026-12-10 切换）。
 
 ## 4. 三阶段任务（对齐 REVIEW §6.2）
 
