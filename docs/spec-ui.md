@@ -254,6 +254,7 @@ Idempotency-Key: <uuid-v4>
 | `TASK_DONE` | 目标任务项已 `DONE`，拒绝重跑 |
 | `NOT_NEEDS_HUMAN` | `adjudicate` 目标任务项不是 `NEEDS_HUMAN` |
 | `FAILED_DRIFT_ACCEPT` | `FAILED_DRIFT` 隔离区不允许 `accept` |
+| `MERGE_FAILED` | `adjudicate accept` 合入隔离区失败（如冲突）；任务保持 `NEEDS_HUMAN`、隔离区保留、run 不封存，可在修复后重新提交（被拒不占幂等键） |
 | `BUDGET_EXHAUSTED` | `rerun-ticket` 目标任务项当前预算已耗尽，只能 `adjudicate retry` |
 | `INVALID_COMMAND` | 编排器侧解析失败 |
 

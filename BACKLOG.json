@@ -574,8 +574,9 @@
       "34"
     ],
     "estimate": 400,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_35a.py",
-    "verify_placeholder": true,
+    "verify_placeholder_fixed": true,
     "acceptance": [
       "解析 type=adjudicate、task_id、decision（accept | reject | retry）、reason；非法类型/缺失/未知 decision/空 reason 按 INVALID_COMMAND 处理；只对 NEEDS_HUMAN 任务项生效：存在 RUNNING 票 → TASK_RUNNING；非 NEEDS_HUMAN → NOT_NEEDS_HUMAN；失败原因为 FAILED_DRIFT 且 decision=accept → FAILED_DRIFT_ACCEPT；合并失败 → MERGE_FAILED；非法情况写 reason 到 control/rejected/",
       "accept：编码票先把隔离区当前全部改动提交为可合并提交，再以 --no-ff 合入当前 main，不重跑 probe；合并成功后任务 DONE、下游解锁、changelog 与 events 标记 human_accept（state 相应记录）；隔离区保留；合并失败保留可恢复状态、不误封存 run",

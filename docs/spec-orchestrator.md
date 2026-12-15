@@ -91,7 +91,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 一张票只对应一个执行器调用；`role`、`executor`、`ticket_kind` 在派发时确定。
 - 票 ID 规则：`<task-id>-a<attempt>-<node-id>`，例如 `T2.1-a1-N_code`；同一任务项的不同尝试不复用票 ID（`attempt_no = len(attempts) + 1` 单调递增）。
 - 任务项结构性字段（进 `graph.json.tasks[]`）：`id`、`phase`、`kind`、`playbook`、`deps`、`allowed_files`、`anchors`、`retry_limit`。
-- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`status`（编排器派生视图）。
+- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`human_accept?`、`retry_reasons?`、`status`（编排器派生视图）。
 - 尝试字段：`attempt_no`、`entry_node`、`ticket_ids[]`、`outcome`、`started_at`、`finished_at`、`quarantine?`。
 - 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`。
 
@@ -152,7 +152,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - 顶层字段：`run_id`、`seq`、`status`、`project_path`、`graph_ref`、`config`、`versions`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`。
 - `seq`：单调递增整数，从 1 开始；每次原子写 `state.json` 递增一次。`events.jsonl` 每行带同源 `seq`（D-070）。
-- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`，以及编排器派生并写入的 `status`（G-56 的 7 值）。
+- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`、`human_accept?`（`adjudicate accept` 生效后的标记）、`retry_reasons?`（人工 `adjudicate retry` 理由，注入后续 `prior_evidence`），以及编排器派生并写入的 `status`（G-56 的 7 值）。
 - `tickets[]`：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`（7 值）、`input_hash`、`worktree?`、`evidence`、`error?`。
 - `spec-runtime.md` §4.7 只是示例；两处不一致时以本节为准。
 
@@ -325,13 +325,16 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `pause` | 停止派发新票；运行中的票默认跑完；`kill_running: true` 才杀进程树 |
 | `resume` | 恢复派发；全局双杀暂停后也必须显式 resume |
 | `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE` 或存在 `RUNNING` 票时拒绝，文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
-| `adjudicate` | `task_id` + `accept` / `reject` / `retry`，只对 `NEEDS_HUMAN` 任务项有效 |
+| `adjudicate` | `task_id` + `decision`（`accept` / `reject` / `retry`）+ 非空 `reason`，只对 `NEEDS_HUMAN` 任务项有效；未知字段忽略 |
 
 **裁决语义**：
 
-- `accept`：编码票把隔离区 `--no-ff` 合并进 `main`，不重跑探针（人工覆盖）；文档票只在最后产物已过 C 校验时接受；任务 `DONE`，下游解锁；状态、事件、changelog 记 `human_accept`。`FAILED_DRIFT` 的隔离区**不允许** accept，只能 retry / reject。
-- `reject`：丢弃隔离区，任务 `FAILED`，下游 `BLOCKED`，run `failed`；改输入只能新开 run（`task.md` 只读，D-018）。
-- `retry`：丢弃隔离区，attempt 归零，从当前 `main` 重开干净票；人工理由注入 `prior_evidence`。
+- **前置校验与拒绝码**：解析层非法（缺字段 / 未知 decision / 空 reason / 未知 type）→ `INVALID_COMMAND`；目标存在 `RUNNING` 票 → `TASK_RUNNING`；目标不是 `NEEDS_HUMAN` → `NOT_NEEDS_HUMAN`；最后一次尝试为 `FAILED_DRIFT` 且 `decision = accept` → `FAILED_DRIFT_ACCEPT`；合并失败 → `MERGE_FAILED`。所有拒绝都写 `control/rejected/<uuid>.reason.json`，不占幂等键，不写 `adjudication_received`；前置校验拒绝不改变任务 / run / 隔离区；accept 合并失败按下一项保留可恢复隔离区。
+- `accept`：编码票先把隔离区当前全部改动提交为可合并提交（若隔离区已因前一次失败的 accept 提交过则为干净工作树，复用其 `HEAD`；隔离区无任何新改动 / `HEAD` 仍在 base 上时拒绝为 `MERGE_FAILED`，不伪造合并），再以 `--no-ff` 合入当前 `main`，**不重跑探针**（人工覆盖）；文档票只在最后产物已过 C 校验时接受；任务 `DONE`、下游解锁、隔离区保留；事件 `adjudication_received`、`human_accept`（`merged=true`）、`merge_completed`（`human_accept=true`）、`changelog_appended`（`status=HUMAN_ACCEPT`），状态记 `human_accept`。合并失败（冲突等）可能在隔离区留下已提交 `HEAD`，但保留 `NEEDS_HUMAN`、隔离区与未封存 run，修复后可用同一文件名重新提交 accept。`FAILED_DRIFT` 的隔离区**不允许** accept，只能 retry / reject。
+- `reject`：丢弃隔离区，任务 `FAILED`，下游 `BLOCKED`，run `failed`，事件 `run_failed` 的 `phase = human_reject`，按终态规则封存并让常驻进程退出；`reject` 为终态，优先于 `paused`；若 `reject` 在另一独立票 `RUNNING` 窗口被消费，当前票中止为 `FAILED`、清空 `state.running`，不再跑探针 / 审查 / 合并 / 写 changelog，状态一致后才封存；改输入只能新开 run（`task.md` 只读，D-018）。
+- `retry`：丢弃隔离区，`task.attempt` 归零，`tasks[].attempts[]` 旧历史原样保留，下一次 `attempt_no = len(attempts) + 1`；从当前 `main` 重开干净票，人工理由作为附加说明注入新轮 `prior_evidence`；成功后正常合并 `DONE`，再次耗尽则再次 `NEEDS_HUMAN` 并重建隔离区。
+- 裁决 resolving 一个任务项时不得留下陈旧的 `NEEDS_HUMAN` 票：`retry` / `reject` 将旧 `NEEDS_HUMAN` 票转为 `FAILED`；`accept` 将拥有票置 `DONE`（其余陈旧 `NEEDS_HUMAN` 票转 `FAILED`）。
+- **与暂停的关系**：非 `paused` 时单任务裁决若使任务可派发则恢复 `running` 并重入调度；显式 `pause` 或双 `NEEDS_HUMAN` 全局 `paused` 条件下，裁决只更新任务状态 / 隔离区 / changelog，不派发新票、不解除 `paused`，必须显式 `resume` 后才继续派发。
 
 **命令文件处理**：
 - 编排器只扫描 `control/` 直接子级 `*.json`，按文件名升序处理；处理完成 → `control/done/`；请求被拒 → `control/rejected/`，并写 `control/rejected/<uuid>.reason.json`（`{code, message, at}`，字段见 [spec-ui.md](spec-ui.md) §5.4）。编排器侧解析失败统一使用 `INVALID_COMMAND`。
