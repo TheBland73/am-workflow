@@ -1010,6 +1010,24 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 v2 补齐 A1–A7 / B1–B5 规矩文件与按项目选择性启用边界
+- 日期：2026-12-15
+- 域：C 文档契约（跨 A / E / G）
+- 决策：以 `docs/spec-artifacts.md`（A5）补齐 D-005 与 D-067 推迟的 A1–A7 / B1–B5 规矩文件（G-82）体系：输出完整 12 份文件盘点与取舍说明，并为每份文件定义用途、应用阶段、模板、命名规则、校验规则与引用关系。`spec-doc-contracts.md` 仍为运行层 9 类契约产物的唯一契约（保留 D-060 无审批闸门、D-061 文档三态 `draft/approved/frozen`、D-062 `requirement.md` 唯一命名、D-065 `task.md` 静态清单）。其余被推迟项（分形 `AGENTS.md` + `refs/`、`TASKS.md`、`TEST.md`、`PROPOSAL.md`、`PRD.md`、`DESIGN.md`、`EVIDENCE.md`、`HANDOFF.md`）统一作为开发层可选规矩文件，由 `se.toml` 的 `[rules]`（G-83：`enabled` / `dir` / `strict`）按项目选择性启用；`enabled` 默认为空数组 `[]`，不开启时不改变任何旧 run 契约行为或现有 v1 路径与术语。
+- 背景：Issue #152 要求梳理并补齐被推迟的 A1–A7 / B1–B5 规矩文件，给出模板、校验与示例并支持按项目选择性启用，同时不得破坏 v1 现有路径、术语及角色提示词，也不得静默改变旧 run 契约。
+- 放弃方案：① 默认强制对所有项目启用全部 12 份规矩文件——把 B2 EARS/B3 PoC/B4/B5 强塞进每次 v1 `se run` 会推翻 D-005/D-067 并破坏旧 run 与既有测试；② 将 A5 原案六态（含 `in_review` / `stale` / `archived`）回流进运行层 `doc_status`——违背 D-061 且污染 `check-vocab`；③ 在 `spec-artifacts.md` 中重新定义 9 类运行层产物字段——制造与 `spec-doc-contracts.md` 的双真源。
+- 影响：`docs/spec-artifacts.md`（新）、`docs/AGENTS.md`、`docs/CONSTRAINTS.md`、`docs/refs/rule-files.md`、`docs/glossary.md`（G-82–G-86）、`se.config`（`[rules]` 配置校验）、`templates/rules/` 与 `examples/rules/`。
+- 状态：accepted
+
+## D-106 规矩文件校验独立落入 `se.contracts`，保持 `doc_contracts.py` 与角色加载器向后兼容
+- 日期：2026-12-15
+- 域：C 文档契约 / G 工程基建
+- 决策：新增领域包 `src/se/contracts/`（`spec-infra.md` §2.1 已预留包位），通过公开入口 `check_rules()`、`validate_rule_file()`、`RULE_FILE_KEYS`、`RULE_SPECS` 承担 A1–A7 / B1–B5 规矩文件校验，并通过 CLI 子命令 `se check-rules` 暴露；`src/se/orchestrator/_internal/doc_contracts.py`（运行层 `task.md` 解析与文档三态推进）与 `src/se/roles/_internal/loader.py`（`roles/<role>/` 封闭 schema 及冻结的规划系统提示词）保持 v1 契约行为不变。
+- 背景：Issue #152 要求纳入的文件具备校验与示例且「旧 run 契约行为不被静默改变」，同时需保证 `roles/*/prompt.md` 与 `ticket_23.py` 冻结哈希及现有端到端流水线零回归。
+- 放弃方案：① 把开发层规矩文件校验塞进 `doc_contracts.py`——混淆开发层与运行层边界，增加误触旧 run 行为的风险；② 修改 `roles/<role>/role.yaml` 封闭字段或 `prompt.md` 规划块——触发 D-041 校验失败并破坏 `ticket_23.py` 冻结基线；③ 不提供可执行代码校验、只写 Markdown 文字规则——不满足「有模板、校验和示例」的硬验收标准。
+- 影响：`src/se/contracts/`（新）、`src/se/config/__init__.py`（`[rules]` 节）、`src/se/cli/__init__.py`（`check-rules` 子命令）、`docs/CONTEXT.md`、`tests/unit/` 与 `tests/contract/`。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1086,3 +1104,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-15 | 响应 Issue #152（v2）：新增 D-105（补齐 A1–A7 / B1–B5 规矩文件与 `[rules]` 按项目选择性启用边界）、D-106（校验落入 `se.contracts`，不改写运行层 `doc_contracts.py`）；glossary 登记 G-82 ~ G-86；产出 `spec-artifacts.md` |

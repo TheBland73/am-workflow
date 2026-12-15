@@ -1,0 +1,10 @@
+# v1-minimal：未开启 [rules] 的旧项目配置，默认保持 v1 兼容行为
+
+[run]
+max_concurrency = 3
+attempt_limit = 3
+
+[rules]
+enabled = []
+dir = "docs"
+strict = false

@@ -373,7 +373,7 @@ discussion → proposal → requirement → spec → {design, test} → task →
 | `/docs/DECISIONS.md` | 每条 ADR 三段：决策 / 背景 / 放弃方案 | 只追加；放弃方案必填 |
 | `/docs/CONTEXT.md` | 模块 → 路径 → 一句话职责 → 公开入口 | 全篇 ≤30 行；只存指针 |
 
-- A1–A7 / B1–B5 的其余内容一律标 v2，不再合并进 `AGENTS.md`（D-067）。
+- 本节与 §1–§8 的运行层契约不被修改；A1–A7 / B1–B5 的其余被推迟内容、模板、命名、校验与 `[rules]` 按项目选择性启用规范见 [spec-artifacts.md](spec-artifacts.md)（D-067、D-105）。
 - 开发层四份全大写；运行层产物除 `CHANGELOG.md` 外全小写；`docs/` 下 `spec-*.md`、`README.md`、域文件保持现有命名（D-067）。
 - 权限：这四份文件由人 `write`；编排器与七个运行层角色只 `read`；运行层不得写 `docs/`。
 
@@ -403,3 +403,5 @@ discussion → proposal → requirement → spec → {design, test} → task →
 | D-067 | 开发层四份全大写、运行层产物全小写；`tasks.md` ≠ `task.md` |
 | D-068 | `changelog.ndjson` 真源 + `CHANGELOG.md` 派生物 |
 | D-069 | 版本 = 内容哈希前 8 位，三处同一算法 |
+| D-105 | v2 补齐 A1–A7 / B1–B5 规矩文件与 `[rules]` 按项目选择性启用边界 |
+| D-106 | 规矩文件校验落入 `se.contracts`，不改写运行层 `doc_contracts.py` |

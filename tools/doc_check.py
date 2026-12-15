@@ -29,13 +29,11 @@ DOCS = ROOT / "docs"
 RUN_ARTIFACTS = {
     "requirement.md", "design.md", "spec.md", "task.md", "test.md",
     "review.md", "proposal.md", "discussion.md", "CHANGELOG.md",
-    "AGENTS.md", "DEVLOG.md", "changelog.md",
+    "DEVLOG.md", "changelog.md",
 }
 
-# 已知「计划中、v1 有意不创建」的文档：引用它们不算错，只做提示
-PLANNED_FILES = {
-    "spec-artifacts.md",  # D-005 明确列入「其余七份留 v2」
-}
+# 已知「计划中、暂未创建」的文档：引用它们不算错，只做提示
+PLANNED_FILES: set[str] = set()
 
 errors: list[str] = []
 warns: list[str] = []

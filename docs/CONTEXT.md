@@ -24,10 +24,12 @@
 | git 适配 | `src/se/vcs/` | worktree / diff / rebase / merge / reset | `GitAdapter` |
 | 探针 | `src/se/probe/` | 跑测试、看退出码，只认客观结果 | `ProbeRunner` |
 | 变更日志 | `src/se/changelog/` | 从 git diff 生成 changelog | `ChangelogWriter` |
-| 契约 | `src/se/contracts/` | pydantic / JSON Schema / C 检查器 | `check_schema` |
-| 配置 | `src/se/config/` | `se.toml` 加载与默认值 | `load_config()` |
+| 契约与规则 | `src/se/contracts/` | 规矩文件 A1–A7/B1–B5 契约校验 | `check_rules` / `validate_rule_file` |
+| 角色加载 | `src/se/roles/` | 扫描并校验七角色目录 | `load_roles()` |
+| 配置 | `src/se/config/` | `se.toml` 加载与默认值（含 `[rules]`） | `load_config()` |
 | 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |
 | 角色配置 | `roles/` | 七角色 `role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
+| 规则模板与示例 | `templates/rules/` | A1–A7 / B1–B5 标准模板与 `examples/rules/` 示例 | `templates/rules/*.md` |
 | 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
 | 运行产物 | `runs/<run-id>/` | `artifacts/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
 
@@ -50,3 +52,4 @@ Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
 |---|---|
 | 2026-12-11 | 建立；先填文档体系与运行产物，代码模块留 TBD |
 | 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
+| 2026-12-15 | 补齐 v2 A1–A7 / B1–B5：新增 `src/se/contracts/`、`src/se/roles/`、`templates/rules/` 与 `examples/rules/`（D-105 / D-106） |

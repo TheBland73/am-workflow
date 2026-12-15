@@ -60,7 +60,7 @@
 - 作用：给下一个 agent 当上下文（省 token），并让后人知道"踩了什么坑、为什么这么改"。
 
 ### 开发层规矩文件（v1 四份）— L320-322、L858-876
-> **已被 D-067 取代**：v1 只保留四份开发层规矩文件：`docs/AGENTS.md`、`docs/CONSTRAINTS.md`、`docs/DECISIONS.md`、`docs/CONTEXT.md`，全大写、人写。A1–A7 / B1–B5 的其余内容（含 A3 的活地图、A5 的规格件模板、B4 `evidence.md`、B5 `HANDOFF.md`）只作素材，标 v2，不再全量合并进 `AGENTS.md`。
+> **已被 D-067 取代**：v1 只保留四份开发层规矩文件：`docs/AGENTS.md`、`docs/CONSTRAINTS.md`、`docs/DECISIONS.md`、`docs/CONTEXT.md`，全大写、人写。A1–A7 / B1–B5 的其余被推迟内容（含 A4 分形路由、A5 规格件模板规范、B4 `evidence.md`、B5 `HANDOFF.md` 等）已在 v2 补齐至 [spec-artifacts.md](spec-artifacts.md)（D-105），不再全量合并进 `AGENTS.md`。
 - `AGENTS.md`：门禁命令 + 铁律 + 内链；根文件 ≤30 行，细节下推 `refs/`。
 - `CONSTRAINTS.md`：≤10 条编号红线，每条可判定。
 - `DECISIONS.md`：每条 ADR 三段（决策 / 背景 / 放弃方案）。

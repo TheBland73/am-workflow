@@ -105,6 +105,11 @@
 | G-79 | 失败分类 | failure kind | 真 provider 调用失败的可判定分类，封闭四值 `retryable` / `fatal` / `timeout` / `contract`；只有 `retryable` 重试到 `max_attempts`，其余不重试 | 错误原因（太泛）、HTTP 状态码（≠） | D-097、spec-execution §4.5 | 已定 |
 | G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
+| G-82 | 规矩文件 | rule file | 仓库或项目目录中用于约束智能体行为与工程交付的规范/契约文件（涵盖 A1–A7 / B1–B5）；开发层全大写放 `docs/`，与运行层 `runs/<run-id>/artifacts/` 产物物理隔离 | 规约文档（太泛）、运行层产物（G-62，≠） | D-005、D-067、D-105 | 已定 |
+| G-83 | 规则开关 | rules config | `se.toml` 的 `[rules]` 配置节（`enabled` / `dir` / `strict`），控制项目按需启用哪些可选规矩文件；默认 `enabled = []`，关闭时 100% 保持 v1 行为不变 | 硬开关（≠）、角色权限（G-47，≠） | D-105、spec-artifacts.md §3 | 已定 |
+| G-84 | 证据回执 | evidence receipt | B4 规矩文件 `EVIDENCE.md`：由确定性校验器签发（`signed_by`）、只认退出码 / SHA-256 / 探针输出的客观回执，禁止以模型自述替代证据 | 自述（G-39，≠）、review 产物（≠） | D-105、spec-artifacts.md §4.11 | 已定 |
+| G-85 | 交接单 | handoff | B5 规矩文件 `HANDOFF.md`：落盘保存的跨会话压缩上下文、已定/未决项与下一步指针，解决智能体跨会话无持久记忆的缺口 | 现场包（G-08，≠，后者用于 run 内返工） | D-105、spec-artifacts.md §4.12 | 已定 |
+| G-86 | 分形上下文路由 | fractal AGENTS | A4 扩展机制：根目录 `AGENTS.md`（≤30 行）配合目录级就近 `AGENTS.md` 与 `refs/` 专题文档按需下发规则，不占用常驻上下文 | 单文件全量规则（≠） | D-067、D-105、spec-artifacts.md §4.5 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 

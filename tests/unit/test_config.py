@@ -274,3 +274,45 @@ def test_load_config_rejects_empty_model_override(tmp_path: Path, key: str) -> N
 
     with pytest.raises(ValueError, match=f"model.{key}"):
         load_config(config_path)
+
+
+def test_rules_defaults_disable_optional_v2_rules(tmp_path: Path) -> None:
+    rules = load_config(tmp_path / "missing.toml").rules
+
+    assert rules.enabled == ()
+    assert rules.dir == "docs"
+    assert rules.strict is False
+
+
+def test_load_config_accepts_selective_rules_block(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        '[rules]\nenabled = ["constraints", "handoff"]\ndir = "rules"\nstrict = true\n',
+        encoding="utf-8",
+    )
+
+    rules = load_config(config_path).rules
+
+    assert rules.enabled == ("constraints", "handoff")
+    assert rules.dir == "rules"
+    assert rules.strict is True
+
+
+def test_load_config_rejects_unknown_and_duplicate_rule_keys(tmp_path: Path) -> None:
+    bad_key = tmp_path / "bad.toml"
+    bad_key.write_text('[rules]\nenabled = ["constraints", "unknown"]\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="未知规矩文件键"):
+        load_config(bad_key)
+
+    dup_key = tmp_path / "dup.toml"
+    dup_key.write_text('[rules]\nenabled = ["handoff", "handoff"]\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="重复规矩文件键"):
+        load_config(dup_key)
+
+
+def test_load_config_rejects_non_bool_rules_strict(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text("[rules]\nstrict = 1\n", encoding="utf-8")
+
+    with pytest.raises(TypeError, match="rules.strict"):
+        load_config(config_path)
