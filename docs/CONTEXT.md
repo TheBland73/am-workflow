@@ -27,7 +27,7 @@
 | 契约 | `src/se/contracts/` | pydantic / JSON Schema / C 检查器 | `check_schema` |
 | 配置 | `src/se/config/` | `se.toml` 加载与默认值 | `load_config()` |
 | 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |
-| 角色配置 | `roles/` | 七角色 `role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
+| 角色配置 | `roles/` | 七角色 `role.yaml` + prompt + payload schema（v2 变体见 `examples/role-variants/`） | `roles/<role>/role.yaml` |
 | 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
 | 运行产物 | `runs/<run-id>/` | `artifacts/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
 
@@ -50,3 +50,4 @@ Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
 |---|---|
 | 2026-12-11 | 建立；先填文档体系与运行产物，代码模块留 TBD |
 | 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
+| 2026-12-15 | #144：补充 v2 角色变体文档与示例目录指向，详见 [spec-role-variants.md](spec-role-variants.md) |

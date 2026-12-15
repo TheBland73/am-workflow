@@ -166,7 +166,12 @@ def _design_section_text(run_dir: Path, anchors: Mapping[str, Any]) -> str:
 
 
 def _render_review_artifact(
-    run_dir: Path, task: Mapping[str, Any], attempt_no: int, payload: Mapping[str, Any]
+    run_dir: Path,
+    task: Mapping[str, Any],
+    attempt_no: int,
+    payload: Mapping[str, Any],
+    *,
+    author_role: str = "reviewer",
 ) -> str:
     """Render ``review/<task-id>.md`` with §2 frontmatter and §3.7 headings."""
     task_id = str(task["id"])
@@ -201,7 +206,7 @@ def _render_review_artifact(
         "doc_status: approved",
         placeholder,
         f"depends_on: [{', '.join(depends)}]",
-        "author_role: reviewer",
+        f"author_role: {author_role}",
         f"created_at: {_now()}",
         f"task_id: {task_id}",
         f"attempt: {attempt_no}",
@@ -262,8 +267,12 @@ class Orchestrator:
 
     def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
         """Create the run directory; optionally seed QUEUED tickets (G-50)."""
+        role_snapshot = self._validate_roles()
         run_dir = self._store.create_run(
-            idea=idea, config=dataclasses.asdict(self._config), versions=self._versions, roles=[]
+            idea=idea,
+            config=dataclasses.asdict(self._config),
+            versions=self._versions,
+            roles=role_snapshot,
         )
         self._run_dir = run_dir
         if tickets:
@@ -283,7 +292,11 @@ class Orchestrator:
         last, so nothing is appended to an already-sealed directory (G-35).
         """
         run_dir = self.start(idea)
-        graph = json.loads(GraphBuilder(run_dir).freeze_template().read_text(encoding="utf-8"))
+        graph = json.loads(
+            GraphBuilder(run_dir, role_overrides=self._role_overrides())
+            .freeze_template()
+            .read_text(encoding="utf-8")
+        )
         state = self._read_state(run_dir)
         self._adopt_planning_tasks(state, graph)
         run_config, workflow = state.get("config", {}).get("run", {}), graph["workflow"]
@@ -727,7 +740,8 @@ class Orchestrator:
             reason_parts.extend(str(case) for case in test_cases)
         reason = "; ".join(reason_parts) or f"task {task['id']} passed its gate"
         role = str(ticket.get("role", "coder"))
-        if role not in {"coder", "fixer", "reviewer", "orchestrator"}:
+        known = set(self._roles()) | {"orchestrator"}
+        if role not in known:
             role = "coder"
         files_modified = [
             {"path": str(item.get("path", "")), "change": str(item.get("change", "modified"))}
@@ -975,13 +989,23 @@ class Orchestrator:
                 pass
             raise
         entry_node = nodes.get(node_id, code_node)
+        role_name = str(
+            task.get("role") or entry_node.get("role") or ("coder" if attempt_no == 1 else "fixer")
+        )
+        role_def = self._roles().get(role_name)
+        if role_def is None:
+            raise attempts.DispatchConfigError(f"unknown role {role_name!r}")
+        if role_def.executor != "cli":
+            raise attempts.DispatchConfigError(
+                f"role {role_name!r} executor must be 'cli', got {role_def.executor!r}"
+            )
         ticket: dict[str, Any] = {
             "id": ticket_id,
             "task_id": task_id,
             "attempt_no": attempt_no,
             "node_id": node_id,
             "kind": kind,
-            "role": str(entry_node.get("role", "coder" if attempt_no == 1 else "fixer")),
+            "role": role_name,
             "executor": "cli",
             "status": "QUEUED",
             "input_hash": "",
@@ -990,6 +1014,11 @@ class Orchestrator:
             "allowed_files": list(task.get("allowed_files", [])),
             "anchors": dict(task.get("anchors", {})),
         }
+        if role_def.extends is not None:
+            ticket["role_version"] = role_def.version
+            ticket["model"] = role_def.model
+            ticket["capabilities"] = list(role_def.capabilities)
+            ticket["system"] = role_def.prompt
         if attempt_no > 1:
             ticket["prior_evidence"] = list(task.get("attempts", []))
         ticket["input_hash"] = hashlib.sha256(
@@ -1047,12 +1076,46 @@ class Orchestrator:
     def _roles(self) -> Mapping[str, Any]:
         """Load and cache role definitions once per orchestrator."""
         if self._role_cache is None:
-            self._role_cache = dict(load_roles())
+            rc = self._config.roles
+            root_dir = (
+                self._config.paths.roles_dir if self._config.paths.roles_dir != "roles" else None
+            )
+            self._role_cache = dict(
+                load_roles(
+                    root=root_dir,
+                    default_harness=self._config.harness.default,
+                    variants_root=rc.variants_dir,
+                    enabled_variants=rc.enabled,
+                )
+            )
         return self._role_cache
+
+    def _role_overrides(self) -> dict[str, str]:
+        rc = self._config.roles
+        pairs = (
+            ("coding", rc.coding_role),
+            ("rework", rc.rework_role),
+            ("reviewer", rc.review_role),
+        )
+        return {slot: name for slot, name in pairs if name is not None}
+
+    def _validate_roles(self) -> list[dict[str, Any]]:
+        roles = self._roles()
+        expected_exec = {"coding": "cli", "rework": "cli", "reviewer": "direct"}
+        for slot, role_name in self._role_overrides().items():
+            role = roles.get(role_name)
+            if role is None:
+                raise ValueError(f"roles.{slot}_role 引用了未定义角色：{role_name!r}")
+            if role.executor != expected_exec[slot]:
+                raise ValueError(
+                    f"角色 {role_name!r} 的 executor 必须是 {expected_exec[slot]!r}，"
+                    f"当前为 {role.executor!r}"
+                )
+        return [role.to_manifest() for role in roles.values()]
 
     @staticmethod
     def _review_node(workflow: Mapping[str, Any], playbook_name: str) -> Mapping[str, Any] | None:
-        """Return the coding playbook's review node (type review, reviewer role)."""
+        """Return the coding playbook's review node (type review with role)."""
         playbook = workflow.get("playbooks", {}).get(playbook_name)
         if not isinstance(playbook, Mapping):
             return None
@@ -1066,7 +1129,7 @@ class Orchestrator:
             if (
                 isinstance(node, Mapping)
                 and node.get("type") == "review"
-                and node.get("role") == "reviewer"
+                and bool(node.get("role"))
             ):
                 return node
         return None
@@ -1124,7 +1187,8 @@ class Orchestrator:
         node_id = _safe_component(str(node["id"]), "节点 id")
         task_id = _safe_component(str(task["id"]), "任务 id")
         review_id = _safe_component(f"{task_id}-a{attempt_no}-{node_id}", "票 id")
-        role = self._roles().get("reviewer")
+        role_name = str(node.get("role") or "reviewer")
+        role = self._roles().get(role_name)
         worktree = str(coder_ticket.get("worktree") or "")
         diff = ""
         if worktree:
@@ -1137,7 +1201,7 @@ class Orchestrator:
             "attempt_no": attempt_no,
             "node_id": node_id,
             "kind": str(node.get("ticket_kind") or "doc"),
-            "role": "reviewer",
+            "role": role_name,
             "executor": "direct",
             "status": "RUNNING",
             "input_hash": "",
@@ -1146,7 +1210,7 @@ class Orchestrator:
         }
         contract_error: str | None = None
         if role is None:
-            contract_error = "roles/reviewer is not configured"
+            contract_error = f"roles/{role_name} is not configured"
             review_ticket.update(model="", system="", prompt="", schema={})
         else:
             review_ticket.update(
@@ -1156,7 +1220,7 @@ class Orchestrator:
                 schema=dict(role.output_schema),
             )
             if role.executor != "direct":
-                contract_error = f"reviewer role executor must be direct, got {role.executor!r}"
+                contract_error = f"{role_name} role executor must be direct, got {role.executor!r}"
         review_ticket["input_hash"] = hashlib.sha256(
             json.dumps(review_ticket, sort_keys=True, ensure_ascii=False, default=str).encode(
                 "utf-8"
@@ -1170,7 +1234,7 @@ class Orchestrator:
             "ticket": review_id,
             "node": node_id,
             "kind": review_ticket["kind"],
-            "role": "reviewer",
+            "role": role_name,
             "executor": "direct",
             "reason": "review node after gate PASS",
         }
@@ -1180,7 +1244,7 @@ class Orchestrator:
             "ticket": review_id,
             "node": node_id,
             "kind": review_ticket["kind"],
-            "role": "reviewer",
+            "role": role_name,
             "executor": "direct",
             "attempt": attempt_no,
             "input_hash": review_ticket["input_hash"],
@@ -1267,7 +1331,10 @@ class Orchestrator:
             }
         review_path = run_dir / "artifacts" / "review" / f"{task_id}.md"
         review_path.parent.mkdir(parents=True, exist_ok=True)
-        _write_artifact(review_path, _render_review_artifact(run_dir, task, attempt_no, payload))
+        _write_artifact(
+            review_path,
+            _render_review_artifact(run_dir, task, attempt_no, payload, author_role=role_name),
+        )
         return {
             "ticket_id": review_id,
             "outcome": "PASS",

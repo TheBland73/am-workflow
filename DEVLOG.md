@@ -1182,3 +1182,50 @@ MUTATION_B_RED_EXIT=1
 
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 380ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `114 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 29 source files` / exit 0；`uv run pytest -q` → `269 passed, 2 deselected in 64.80s` / exit 0。生产代码改动 0（verify-only）；verify 脚本 649 行不计入 D-096 的 `src/` 生产行数预算（D-089），规模与 #30（830 行）/ #31（750 行）同一验收脚本模式。**Reviewer / QA Auditor（只读独立子代理）**：审计通过，BLOCKING 无；文档追加且旧行未改；未 push。**记录**：本段随 `feat/32-closed-loop-verify` 提交并 squash 合入 main。
 
+## #144 可扩展角色变体与角色包机制（feat/144-role-variants）
+
+**任务目标**：在不改核心编排器调度/判定逻辑的前提下，支持通过独立目录与配置显式启用角色变体及角色包，实现单跳继承、字段合并与兼容性校验、图与票级引用、`manifest.json` 快照与 UI 只读展示，并保持 v1 七角色与历史已封存 run 100% 向后兼容。
+
+**文档与术语落地**：
+- 新增规范 `docs/spec-role-variants.md`（覆盖目录发现、`role.yaml` 继承/合并表、SemVer 与 `min_se_version` 兼容性校验、安全边界、`[roles]` 配置开关、图冻结与任务引用、`manifest.json` 与 UI 只读展示及示例）；在 `docs/glossary.md` 登记 `G-82`（`角色变体`）与 `G-83`（`角色包`）；在 `docs/DECISIONS.md` 追加 `D-105` / `D-106`；同步索引 `docs/README.md`、`docs/CONTEXT.md`、`docs/spec-execution.md`。
+
+**实现与示例/测试**：
+- `src/se/config/__init__.py`：新增 `_RolesConfig`（`variants_dir`、`enabled`、`coding_role`、`rework_role`、`review_role`，默认全部关闭/未设置），并校验 `enabled` 非空时必须配置 `variants_dir`。
+- `src/se/roles/_internal/loader.py`：`Role` 扩展 `extends`、`version` 与 `to_manifest()`；`load_roles()` 默认行为完全不变，仅在显式配置或传参时加载独立变体目录，执行目录命名小写与防重名检查、单跳 `extends` 基础角色校验、`version`/`min_se_version` 校验、`executor` 防越权、模型命名空间/能力/切片/产物/技能词表校验，以及可选 `prompt.md`（`replace`/`append`）和 `output.schema.json` 继承合并。
+- `src/se/orchestrator/_internal/graph.py`、`src/se/orchestrator/_internal/orchestrator.py`、`src/se/__init__.py`、`src/ui/src/main.tsx`：`GraphBuilder` 支持节点 `role_overrides` 与可选任务级 `role`；`Orchestrator.start()` 在启动阶段校验角色覆盖与执行器匹配并写入 `manifest.roles[]` 快照，`_dispatch_coding_attempt` / `_run_review` / `_append_changelog` / `_harness_executor` 统一按名解析变体，未配置变体时零改动；UI `src/ui/src/main.tsx` 从 `/data/manifest.json` 只读展示角色与变体版本。
+- 新增 `examples/role-variants/`（`reviewer-strict` 与 `coder-python`，默认不混入 `roles/`）；新增 `tests/unit/test_role_variants.py`、`tests/e2e/test_role_variants_e2e.py` 及扩充 `tests/unit/test_config.py`。
+
+**门禁与验收实测（均在最终代码定稿后执行，exit code 0）**：
+```text
+py_touched=5 ['src/se/__init__.py', 'src/se/config/__init__.py', 'src/se/orchestrator/_internal/graph.py', 'src/se/orchestrator/_internal/orchestrator.py', 'src/se/roles/_internal/loader.py']
+all_src_touched=['src/se/__init__.py', 'src/se/config/__init__.py', 'src/se/orchestrator/_internal/graph.py', 'src/se/orchestrator/_internal/orchestrator.py', 'src/se/roles/_internal/loader.py', 'src/ui/src/main.tsx']
+TOTAL_SRC_NET=357 (tracked=357, untracked=0)
+
+$ npm --prefix src/ui run build
+✓ built in 443ms
+
+$ uv run ruff check .
+All checks passed!
+
+$ uv run ruff format --check .
+120 files already formatted
+
+$ uv run mypy src/se
+Success: no issues found in 29 source files
+
+$ uv run python tools/doc_check.py
+结论：0 个 ERROR，1 个 WARN
+
+$ uv run pytest -q tests/unit/test_se_run_wiring.py tests/unit/test_role_variants.py tests/e2e/test_role_variants_e2e.py
+36 passed in 36.79s
+
+$ uv run pytest -q
+299 passed, 2 deselected in 187.25s (0:03:07)
+
+$ uv run python tools/verify/ticket_23.py -> OK #23 roles=7 prompts=7
+$ uv run python tools/verify/ticket_26.py -> OK #26 calls=1 tool_flag=--allowedTools permission=--permission-mode acceptEdits denials=0 run_id=20261215T070531241244Z-b132a7e1
+$ uv run python tools/verify/ticket_27.py -> OK #27 calls=1 model=deepseek-v4.1-flash env_clean=ANTHROPIC_DEFAULT_HAIKU_MODEL,ANTHROPIC_DEFAULT_OPUS_MODEL,ANTHROPIC_DEFAULT_SONNET_MODEL run_id=20261215T070542449373Z-87f882ec
+$ uv run python tools/verify/ticket_29.py -> OK #29 model=deepseek-v4.1-flash run_id=20261215T070553576230Z-1dbde281
+$ uv run python tools/verify/ticket_30.py -> OK #30 runs=20261215T070624550674Z-e5b70619,20261215T070636218813Z-913addbe,20261215T070648638084Z-e9d90031 review_requests=2,3,2 model=claude-opus-5-5
+$ uv run python tools/verify/ticket_32.py -> OK #32 run_id=20261215T070701516619Z-d5b7015b merge=0258dd0e6a541da1afb119c738955eec3404c926 review_requests=2 planning_requests=7
+```

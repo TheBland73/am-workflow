@@ -1,0 +1,4 @@
+extends: reviewer
+version: "1.0.0"
+min_se_version: "0.1.0"
+prompt_mode: append

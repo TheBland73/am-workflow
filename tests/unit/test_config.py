@@ -274,3 +274,54 @@ def test_load_config_rejects_empty_model_override(tmp_path: Path, key: str) -> N
 
     with pytest.raises(ValueError, match=f"model.{key}"):
         load_config(config_path)
+
+
+def test_roles_defaults_are_disabled(tmp_path: Path) -> None:
+    roles = load_config(tmp_path / "missing.toml").roles
+
+    assert roles.variants_dir is None
+    assert roles.enabled == ()
+    assert roles.coding_role is None
+    assert roles.rework_role is None
+    assert roles.review_role is None
+
+
+def test_load_config_accepts_roles_block(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        "\n".join(
+            [
+                "[roles]",
+                'variants_dir = "examples/role-variants"',
+                'enabled = ["reviewer-strict", "coder-python"]',
+                'coding_role = "coder-python"',
+                'review_role = "reviewer-strict"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    roles = load_config(config_path).roles
+
+    assert roles.variants_dir == "examples/role-variants"
+    assert roles.enabled == ("reviewer-strict", "coder-python")
+    assert roles.coding_role == "coder-python"
+    assert roles.rework_role is None
+    assert roles.review_role == "reviewer-strict"
+
+
+def test_load_config_rejects_enabled_variants_without_dir(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text('[roles]\nenabled = ["reviewer-strict"]\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="roles.variants_dir"):
+        load_config(config_path)
+
+
+def test_load_config_rejects_bad_roles_types(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text('[roles]\nenabled = "reviewer-strict"\n', encoding="utf-8")
+
+    with pytest.raises(TypeError, match="roles.enabled"):
+        load_config(config_path)
