@@ -595,8 +595,9 @@
       "35a"
     ],
     "estimate": 200,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_35b.py",
-    "verify_placeholder": true,
+    "verify_placeholder_fixed": true,
     "acceptance": [
       "规划流为文档票补齐尝试循环：失败按尝试上限重试并记录 attempts/事件；耗尽后任务与最后失败票置 NEEDS_HUMAN（不再直接抛错/置 run failed），常驻模式保持存活等待 adjudicate",
       "文档票 accept 仅在最后产物通过 C 校验/doc_verify 时生效：任务 DONE、下游解锁、events 记录 adjudication_received/human_accept/run_status_changed，state 记录 human_accept；按用户确认文档票无 commit 不写 changelog，同步修订 spec 说明例外；C 校验失败 → rejected + DOC_VALIDATION_FAILED，任务保持 NEEDS_HUMAN 且不产生合并/changelog",

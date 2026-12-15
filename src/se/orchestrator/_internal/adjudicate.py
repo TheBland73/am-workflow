@@ -14,7 +14,6 @@ from typing import Any
 #: Closed decision vocabulary for ``type=adjudicate`` (spec-ui §5.2).
 DECISIONS = frozenset({"accept", "reject", "retry"})
 _DRIFT_OUTCOMES = frozenset({"FAIL_DRIFT", "FAILED_DRIFT"})
-_CODING_KINDS = frozenset({"coding", "test-code"})
 _MUTABLE_STATUSES = frozenset({"READY", "TODO", "BLOCKED"})
 _BLOCKING_STATUSES = frozenset({"NEEDS_HUMAN", "FAILED", "BLOCKED"})
 
@@ -137,23 +136,27 @@ def retry_prior_evidence(task: Mapping[str, Any]) -> list[Any]:
 
 
 def recompute_downstream(state: dict[str, Any]) -> None:
-    """Re-derive coding task statuses from their deps after an adjudication.
+    """Re-derive task statuses (planning and coding) from deps after an adjudication.
 
     Only ``READY`` / ``TODO`` / ``BLOCKED`` tasks move; ``DONE``, ``RUNNING``,
     ``NEEDS_HUMAN`` and ``FAILED`` keep their adjudication-derived meaning.
     """
     tasks = [task for task in state.get("tasks") or [] if isinstance(task, dict)]
-    done = {task.get("id") for task in tasks if task.get("status") == "DONE"}
-    blocking = {task.get("id") for task in tasks if task.get("status") in _BLOCKING_STATUSES}
-    for task in tasks:
-        if task.get("kind") not in _CODING_KINDS:
-            continue
-        if task.get("status") not in _MUTABLE_STATUSES:
-            continue
-        deps = task.get("deps") or []
-        if any(dep in blocking for dep in deps):
-            task["status"] = "BLOCKED"
-        elif all(dep in done for dep in deps):
-            task["status"] = "READY"
-        else:
-            task["status"] = "TODO"
+    changed = True
+    while changed:
+        changed = False
+        done = {task.get("id") for task in tasks if task.get("status") == "DONE"}
+        blocking = {task.get("id") for task in tasks if task.get("status") in _BLOCKING_STATUSES}
+        for task in tasks:
+            if task.get("status") not in _MUTABLE_STATUSES:
+                continue
+            deps = task.get("deps") or []
+            if any(dep in blocking for dep in deps):
+                target = "BLOCKED"
+            elif all(dep in done for dep in deps):
+                target = "READY"
+            else:
+                target = "TODO"
+            if task.get("status") != target:
+                task["status"] = target
+                changed = True

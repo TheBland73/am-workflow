@@ -555,7 +555,8 @@
 - 决策：任务项耗尽 3 次后，最后一次失败的 worktree 不删，转为只读 `quarantine/<task-id>`，并继续持有其 `allowed_files` 预留，直到裁决结束。`accept`：编码票把隔离区 `--no-ff` 合并进 `main`，不重跑探针，任务 `DONE`，下游解锁；文档票只在最后产物已过 C 校验时接受；事件与 changelog 记 `human_accept`。`accept` 不允许用于 `FAILED_DRIFT`（越界不能由人覆盖，只能 retry / reject）。`reject`：丢弃隔离区，任务 `FAILED`，下游 `BLOCKED`，run `failed`；改输入只能新开 run（`task.md` 只读）。`retry`：丢弃隔离区，attempt 归零，从当前 `main` 重开干净票，人工理由注入 `prior_evidence`。
 - 背景：Q18 A；Q7 A；D-017 的白名单边界；D-018 的 `task.md` 只读；Q9 / Q17 / Q22 的裁决与 run 状态。
 - 放弃方案：① 失败即删、不留隔离区——`accept` 没有可合并对象，编码票的裁决变成空操作；② `accept` 只对文档票有效——编码失败是最常见情形，人反而无法裁决；③ 保留 worktree 继续打补丁——违反 D-052 的干净重写；④ `retry` 只加 1 次不归零——人工介入后往往立刻再次耗尽；⑤ `reject` 保持 `NEEDS_HUMAN`——留下僵尸任务。
-- 影响：`GitAdapter` 增加 quarantine / no-ff 合并；`state.json` 记录隔离区路径；F 展示隔离区与裁决；changelog 记 `human_accept`；`allowed_files` 锁持有到裁决。
+- 影响：`GitAdapter` 增加 quarantine / no-ff 合并；`state.json` 记录隔离区路径；F 展示隔离区与裁决；changelog 记 `human_accept`（仅编码票）；`allowed_files` 锁持有到裁决。
+- 补充（#35b，用户确认的文档票例外）：文档 / 讨论票没有 worktree，耗尽后不创建隔离区；其 `accept` 仅当最后产物通过 C 校验时生效，通过则状态与事件记 `human_accept`（`merged=false`）并解封下游，但**不产生 commit、不写 changelog，也不发 `merge_completed` / `changelog_appended`**；C 校验失败 → `DOC_VALIDATION_FAILED`，任务保持 `NEEDS_HUMAN` 且 state / events / changelog 不变。上面 D-056 的编码票裁决语义保持不变。
 - 状态：accepted
 
 ## D-057 run 状态语义
