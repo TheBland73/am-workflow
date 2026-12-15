@@ -20,7 +20,7 @@ from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
-from . import attempts
+from . import attempts, control
 from .doc_contracts import coding_tasks_from_task_md, freeze_documents
 from .graph import GraphBuilder
 from .outcome import derive, finished_event
@@ -259,6 +259,8 @@ class Orchestrator:
         self._direct_executor, self._doc_verify = direct_executor, doc_verify
         self._run_dir: Path | None = None
         self._role_cache: dict[str, Any] | None = None
+        self._wait_for_control = False
+        self._paused = False
 
     def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
         """Create the run directory; optionally seed QUEUED tickets (G-50)."""
@@ -266,11 +268,12 @@ class Orchestrator:
             idea=idea, config=dataclasses.asdict(self._config), versions=self._versions, roles=[]
         )
         self._run_dir = run_dir
+        self._paused = False
         if tickets:
             self._seed(run_dir, tickets)
         return run_dir
 
-    def run_to_completion(self, idea: str = "") -> Path:
+    def run_to_completion(self, idea: str = "", *, wait_for_control: bool = False) -> Path:
         """Create one run, freeze its graph (D-043), and drive the ticket chain.
 
         One ticket per planning task item is dispatched at a time; each task becomes
@@ -281,7 +284,12 @@ class Orchestrator:
         run has reached ``completed`` (D-061). The terminal state and
         ``run_completed`` are persisted before ``manifest.sealed_at`` is written
         last, so nothing is appended to an already-sealed directory (G-35).
+
+        With ``wait_for_control=True`` (#33) the run is resident: paused or
+        needs-human runs poll ``control/`` and stay alive instead of returning.
         """
+        self._wait_for_control = wait_for_control
+        self._paused = False
         run_dir = self.start(idea)
         graph = json.loads(GraphBuilder(run_dir).freeze_template().read_text(encoding="utf-8"))
         state = self._read_state(run_dir)
@@ -315,7 +323,8 @@ class Orchestrator:
             for task in state["tasks"]
         ]
         self._persist(run_dir, state, events)
-        self._run_planning_flow(run_dir, state, graph, idea)
+        if not self._run_planning_flow(run_dir, state, graph, idea):
+            return run_dir
         try:
             # D-061 step ②: every planning task PASSed; documents move draft -> approved.
             _, approved_events = freeze_documents(run_dir, "approved")
@@ -351,17 +360,30 @@ class Orchestrator:
             ],
         )
         if self._direct_executor is not None and self._executor is not None:
-            try:
-                stopped = self._run_coding_phase(run_dir, state, sealed_tasks, graph["workflow"])
-            except Exception as error:
-                # D-058: a worktree / persist failure must not leave the run
-                # permanently ``running``; terminalize it as failed.
-                self._fail(run_dir, state, error, documents_approved=True)
-                raise
-            if stopped:
+            adopted = False
+            while True:
+                try:
+                    stopped = self._run_coding_phase(
+                        run_dir,
+                        state,
+                        sealed_tasks,
+                        graph["workflow"],
+                        adopted=adopted,
+                    )
+                except Exception as error:
+                    # D-058: a worktree / persist failure must not leave the run
+                    # permanently ``running``; terminalize it as failed.
+                    self._fail(run_dir, state, error, documents_approved=True)
+                    raise
+                adopted = True
+                if not stopped:
+                    break
                 # D-053: exhausted attempts / a tripped circuit breaker stop the
                 # run unsealed at ``needs_human`` / ``paused`` for adjudication.
-                return run_dir
+                if not self._wait_for_control:
+                    return run_dir
+                if not self._wait_resident(run_dir, state):
+                    return run_dir
         try:
             changelog_path = ChangelogWriter(run_dir).write(state["run_id"]).relative_to(run_dir)
         except Exception as error:
@@ -406,12 +428,13 @@ class Orchestrator:
 
     def _run_planning_flow(
         self, run_dir: Path, state: dict[str, Any], graph: Mapping[str, Any], idea: str = ""
-    ) -> None:
+    ) -> bool:
         """Dispatch a ticket per frozen planning task in dependency order (D-047).
 
         15e: every planning ticket carries its system prompt, user prompt and
         ``{artifact, content}`` schema, so a real provider produces the C-domain
-        document instead of echoing the ticket JSON.
+        document instead of echoing the ticket JSON. Returns ``False`` when a
+        pause gate stops the flow without waiting (#33).
         """
         # Ticket type picks the carrier (D-092): planning tickets are ``direct``
         # and stay in-process even when a CLI carrier is injected for coding.
@@ -428,6 +451,8 @@ class Orchestrator:
         done: set[str] = set()
         pending = list(state["tasks"])
         while pending:
+            if not self._control_gate(run_dir, state):
+                return False
             task = next(
                 (item for item in pending if all(dep in done for dep in item["deps"])), None
             )
@@ -461,6 +486,7 @@ class Orchestrator:
             if task["status"] != "DONE":
                 raise RuntimeError(f"planning task {task['id']} did not pass: {task['status']}")
             done.add(task["id"])
+        return self._control_gate(run_dir, state)
 
     @staticmethod
     def _adopt_planning_tasks(state: dict[str, Any], graph: Mapping[str, Any]) -> None:
@@ -525,21 +551,27 @@ class Orchestrator:
         state: dict[str, Any],
         sealed_tasks: Sequence[Mapping[str, Any]],
         workflow: Mapping[str, Any],
+        *,
+        adopted: bool = False,
     ) -> bool:
         """Run sealed coding tasks through the rework loop (D-052 / D-053).
 
         Returns True when the run must stop unsealed: a task exhausted its
         attempts, hit a dispatch configuration error, or two ``NEEDS_HUMAN``
         tasks tripped the global circuit breaker. A single failure blocks only
-        its downstream; independent branches keep running (D-053).
+        its downstream; independent branches keep running (D-053). #34: a
+        resident rerun re-enters with ``adopted=True`` so task adoption and
+        graph validation happen only once.
         """
-        self._adopt_coding_tasks(run_dir, state, sealed_tasks)
+        if not adopted:
+            self._adopt_coding_tasks(run_dir, state, sealed_tasks)
         coding = [task for task in state["tasks"] if task["kind"] in {"coding", "test-code"}]
         if not coding:
             return False
-        # D-058: a cyclic / unknown-dependency graph is a configuration error,
-        # not something the attempt budget should pay for.
-        attempts.validate_task_graph(coding)
+        if not adopted:
+            # D-058: a cyclic / unknown-dependency graph is a configuration
+            # error, not something the attempt budget should pay for.
+            attempts.validate_task_graph(coding)
         default_limit = int(
             state.get("config", {}).get("run", {}).get("attempt_limit")
             or self._config.run.attempt_limit
@@ -547,14 +579,31 @@ class Orchestrator:
         worktrees_root = self._worktrees_root(run_dir)
         repo = self._git or CliGit(run_dir / "project", git_bin=self._config.git.bin)
         repo.ensure_repo()
-        done = {task["id"] for task in state["tasks"] if task["status"] == "DONE"}
-        blocking = {
-            task["id"]
-            for task in state["tasks"]
-            if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
-        }
-        pending = [task for task in coding if task["status"] in {"READY", "TODO"}]
-        while pending:
+        # #33 keeps the scheduler re-entrant across a pause/resume wait: each
+        # round recomputes done/blocking/pending from state instead of holding
+        # a stale local work list across the gate.
+        while True:
+            done = {task["id"] for task in state["tasks"] if task["status"] == "DONE"}
+            blocking = {
+                task["id"]
+                for task in state["tasks"]
+                if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
+            }
+            # #34: a downstream task that was blocked by an upstream failure can
+            # resume once that dependency becomes DONE (e.g. after a rerun).
+            unblocked = False
+            for task in coding:
+                if task["status"] != "BLOCKED":
+                    continue
+                if any(dep in blocking for dep in task["deps"]):
+                    continue
+                task["status"] = "READY" if all(dep in done for dep in task["deps"]) else "TODO"
+                unblocked = True
+            if unblocked:
+                continue
+            pending = [task for task in coding if task["status"] in {"READY", "TODO"}]
+            if not pending:
+                break
             needs_human = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
             if needs_human >= 2:
                 break  # D-053 global double kill: dispatch nothing new
@@ -564,8 +613,6 @@ class Orchestrator:
             if newly_blocked:
                 for task in newly_blocked:
                     task["status"] = "BLOCKED"
-                    blocking.add(task["id"])
-                    pending.remove(task)
                 continue
             # ``task.md`` order is not topological, so rescan after every task.
             task = next(
@@ -573,14 +620,23 @@ class Orchestrator:
             )
             if task is None:
                 break
-            pending.remove(task)
             limit = int(task.get("retry_limit") or default_limit)
-            self._run_coding_task(run_dir, state, task, repo, worktrees_root, workflow, limit)
-            if task["status"] == "DONE":
-                done.add(task["id"])
-            elif task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}:
-                blocking.add(task["id"])
-        for task in pending:
+            finished = self._run_coding_task(
+                run_dir, state, task, repo, worktrees_root, workflow, limit
+            )
+            if not finished:
+                # #33: a dispatch gate paused the task with wait_for_control=False;
+                # pause already persisted the run status, so stop unsealed.
+                return True
+        done = {task["id"] for task in state["tasks"] if task["status"] == "DONE"}
+        blocking = {
+            task["id"]
+            for task in state["tasks"]
+            if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
+        }
+        for task in coding:
+            if task["status"] not in {"READY", "TODO"}:
+                continue
             if any(dep in blocking for dep in task["deps"]):
                 task["status"] = "BLOCKED"
             elif all(dep in done for dep in task["deps"]):
@@ -628,12 +684,28 @@ class Orchestrator:
         worktrees_root: Path,
         workflow: Mapping[str, Any],
         limit: int,
-    ) -> None:
-        """Drive one task item through ``attempts.run_attempts`` (D-052 / D-053)."""
+    ) -> bool:
+        """Drive one task item through ``attempts.run_attempts`` (D-052 / D-053).
+
+        Returns ``False`` when a pause gate stopped the attempt loop without
+        waiting (#33); ``True`` means the task reached a derived end state.
+        """
+        stopped = False
+
+        def before_dispatch(attempt_no: int) -> bool:
+            nonlocal stopped
+            del attempt_no
+            if not self._control_gate(run_dir, state):
+                stopped = True
+                return False
+            return True
 
         def dispatch(attempt_no: int) -> attempts.AttemptOutcome:
+            # #34: ``task["attempt"]`` is the budget round; ``attempt_no`` is the
+            # monotonic attempt id (``len(attempts) + 1``) used for ticket ids.
+            round_no = int(task.get("attempt", 0)) + 1
             return self._dispatch_coding_attempt(
-                run_dir, state, task, attempt_no, repo, worktrees_root, workflow, limit
+                run_dir, state, task, attempt_no, round_no, repo, worktrees_root, workflow, limit
             )
 
         def on_retry(attempt_no: int, result: attempts.AttemptOutcome) -> None:
@@ -691,7 +763,9 @@ class Orchestrator:
             on_retry=on_retry,
             on_exhausted=on_exhausted,
             on_config_error=on_config_error,
+            before_dispatch=before_dispatch,
         )
+        return not stopped
 
     def _append_changelog(
         self,
@@ -938,6 +1012,7 @@ class Orchestrator:
         state: dict[str, Any],
         task: dict[str, Any],
         attempt_no: int,
+        round_no: int,
         repo: GitAdapter,
         worktrees_root: Path,
         workflow: Mapping[str, Any],
@@ -956,9 +1031,10 @@ class Orchestrator:
         code_node = _execute_node(playbook, nodes)
         code_node_id = _safe_component(code_node["id"], "节点 id")
         # spec-orchestrator §4.1: ``<task-id>-a<attempt>-<node-id>``; a rework
-        # attempt enters the playbook's ``retry_entry`` (D-052).
+        # attempt enters the playbook's ``retry_entry`` (D-052). #34 decouples
+        # the budget round (node selection) from the monotonic attempt id.
         node_id = _safe_component(
-            attempts.rework_node_id(playbook, attempt_no, code_node_id), "节点 id"
+            attempts.rework_node_id(playbook, round_no, code_node_id), "节点 id"
         )
         task_id = _safe_component(task["id"], "任务 id")
         ticket_id = _safe_component(f"{task_id}-a{attempt_no}-{node_id}", "票 id")
@@ -1014,10 +1090,11 @@ class Orchestrator:
                 task,
                 executor,
                 probe,
-                terminal=attempt_no >= limit,
+                terminal=round_no >= limit,
                 emit_run_status=False,
                 drift_check=drift_check,
                 review={"workflow": workflow, "repo": repo},
+                round_no=round_no,
             )
         except Exception:
             try:
@@ -1382,14 +1459,241 @@ class Orchestrator:
         except Exception as bookkeeping_error:
             error.add_note(f"failed to persist the run-level failed status: {bookkeeping_error}")
 
+    def _tick_interval_s(self, state: Mapping[str, Any]) -> float:
+        """Run.tick_interval_ms from the state snapshot, fallback to config (#33)."""
+        config = state.get("config")
+        run = config.get("run") if isinstance(config, Mapping) else None
+        raw = run.get("tick_interval_ms") if isinstance(run, Mapping) else None
+        if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+            raw = self._config.run.tick_interval_ms
+        # Clamp so a tiny/zero tick can never busy-spin the resident loop.
+        return max(0.01, raw / 1000.0)
+
+    def _consume_control(self, run_dir: Path, state: dict[str, Any]) -> None:
+        """Process every current ``control/*.json`` in ascending filename order."""
+        for path in control.pending_files(run_dir):
+            if control.already_done(run_dir, path.name):
+                try:
+                    control.discard(path)
+                except OSError:
+                    pass
+                continue
+            try:
+                command = control.parse_command(path)
+            except control.InvalidCommand as error:
+                try:
+                    control.reject(run_dir, path, str(error))
+                except OSError:
+                    pass
+                continue
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                try:
+                    control.reject(run_dir, path, f"cannot read command: {error}")
+                except OSError:
+                    pass
+                continue
+            if command.kind == "pause":
+                self._apply_pause(run_dir, state, command)
+            elif command.kind == "resume":
+                self._apply_resume(run_dir, state)
+            elif command.kind == "rerun-ticket":
+                rejection = self._apply_rerun(run_dir, state, command)
+                if rejection is not None:
+                    code, message = rejection
+                    try:
+                        control.reject(run_dir, path, message, code=code)
+                    except OSError:
+                        pass
+                    continue
+            try:
+                control.complete(run_dir, path)
+            except OSError:
+                pass
+
+    def _apply_rerun(
+        self, run_dir: Path, state: dict[str, Any], command: control.Command
+    ) -> tuple[str, str] | None:
+        """Validate and requeue one ``rerun-ticket`` request (#34).
+
+        Returns ``(code, message)`` for a semantic rejection, or ``None`` when
+        the task item was requeued as READY. Only the task status changes: the
+        attempt budget and the attempts history stay intact.
+        """
+        task_id = str(command.payload.get("task_id", ""))
+        task = next(
+            (item for item in state.get("tasks", []) if item.get("id") == task_id),
+            None,
+        )
+        if task is None:
+            return ("INVALID_COMMAND", f"rerun-ticket: unknown task_id {task_id!r}")
+        tickets = [
+            ticket for ticket in state.get("tickets", []) if ticket.get("task_id") == task_id
+        ]
+        if task.get("status") == "RUNNING" or any(
+            ticket.get("status") == "RUNNING" for ticket in tickets
+        ):
+            return ("TASK_RUNNING", f"{task_id} still has a RUNNING ticket")
+        attempts_list = task.get("attempts") or []
+        last_attempt = attempts_list[-1] if attempts_list else None
+        last_passed = isinstance(last_attempt, Mapping) and last_attempt.get("outcome") == "PASS"
+        if task.get("status") == "DONE" or last_passed:
+            return ("TASK_DONE", f"{task_id} is already DONE")
+        default_limit = int(
+            state.get("config", {}).get("run", {}).get("attempt_limit")
+            or self._config.run.attempt_limit
+        )
+        limit = int(task.get("retry_limit") or default_limit)
+        used = int(task.get("attempt", 0))
+        if used >= limit:
+            return (
+                "BUDGET_EXHAUSTED",
+                f"{task_id} retry budget exhausted ({used}/{limit}); "
+                "only adjudicate retry can start another attempt",
+            )
+        status_changed = task.get("status") != "READY"
+        task["status"] = "READY"
+        events: list[dict[str, Any]] = []
+        if (
+            state.get("status") == "needs_human"
+            and not self._paused
+            and self._resume_target(state) == "running"
+        ):
+            previous = state["status"]
+            state["status"] = "running"
+            needs_human_count = sum(
+                1
+                for item in state.get("tasks", [])
+                if isinstance(item, Mapping) and item.get("status") == "NEEDS_HUMAN"
+            )
+            events.append(
+                {
+                    "event": "run_status_changed",
+                    "from": previous,
+                    "to": "running",
+                    "reason": "rerun-ticket command re-queued a task",
+                    "needs_human_count": needs_human_count,
+                }
+            )
+            status_changed = True
+        if status_changed:
+            self._persist(run_dir, state, events)
+        return None
+
+    def _apply_pause(self, run_dir: Path, state: dict[str, Any], command: control.Command) -> None:
+        # #36 adds kill_running:true process-tree handling; #33 pauses gracefully.
+        del command
+        self._paused = True
+        status = state.get("status")
+        if status in {"completed", "failed", "paused"}:
+            return
+        state["status"] = "paused"
+        needs_human_count = sum(1 for task in state["tasks"] if task.get("status") == "NEEDS_HUMAN")
+        self._persist(
+            run_dir,
+            state,
+            [
+                {
+                    "event": "run_status_changed",
+                    "from": status,
+                    "to": "paused",
+                    "reason": "pause command received",
+                    "needs_human_count": needs_human_count,
+                }
+            ],
+        )
+
+    def _apply_resume(self, run_dir: Path, state: dict[str, Any]) -> None:
+        self._paused = False
+        if state.get("status") != "paused":
+            return
+        target = self._resume_target(state)
+        if target == "paused":
+            return
+        state["status"] = target
+        needs_human_count = sum(1 for task in state["tasks"] if task.get("status") == "NEEDS_HUMAN")
+        self._persist(
+            run_dir,
+            state,
+            [
+                {
+                    "event": "run_status_changed",
+                    "from": "paused",
+                    "to": target,
+                    "reason": "resume command received",
+                    "needs_human_count": needs_human_count,
+                }
+            ],
+        )
+
+    @staticmethod
+    def _resume_target(state: Mapping[str, Any]) -> str:
+        tasks = [task for task in state.get("tasks", []) if isinstance(task, Mapping)]
+        needs_human = sum(1 for task in tasks if task.get("status") == "NEEDS_HUMAN")
+        if needs_human >= 2:
+            return "paused"
+        done = {task.get("id") for task in tasks if task.get("status") == "DONE"}
+        dispatchable = any(
+            task.get("status") in {"READY", "TODO"}
+            and all(dep in done for dep in task.get("deps", []))
+            for task in tasks
+        )
+        if dispatchable:
+            return "running"
+        if needs_human:
+            return "needs_human"
+        return "running"
+
+    def _control_gate(self, run_dir: Path, state: dict[str, Any]) -> bool:
+        """Consume control; block until resumed in resident mode, else stop dispatch."""
+        self._consume_control(run_dir, state)
+        while self._paused or state.get("status") == "paused":
+            if state.get("status") in {"completed", "failed"}:
+                return False
+            if not self._wait_for_control:
+                return False
+            time.sleep(self._tick_interval_s(state))
+            self._consume_control(run_dir, state)
+        return True
+
+    @staticmethod
+    def _has_dispatchable_coding(state: Mapping[str, Any]) -> bool:
+        """Return whether a coding task is ready to dispatch right now (#34)."""
+        tasks = [task for task in state.get("tasks", []) if isinstance(task, Mapping)]
+        done = {task.get("id") for task in tasks if task.get("status") == "DONE"}
+        return any(
+            task.get("kind") in {"coding", "test-code"}
+            and task.get("status") in {"READY", "TODO"}
+            and all(dep in done for dep in task.get("deps", []))
+            for task in tasks
+        )
+
+    def _wait_resident(self, run_dir: Path, state: dict[str, Any]) -> bool:
+        """Poll control at needs_human/paused; return True to re-enter dispatch (#33/#34).
+
+        A paused run (including the two-``NEEDS_HUMAN`` latch) never resumes on
+        its own; only an explicit ``resume`` clears it. Returns False once the
+        run reaches ``completed`` / ``failed``.
+        """
+        while True:
+            status = state.get("status")
+            if status in {"completed", "failed"}:
+                return False
+            if status != "paused" and not self._paused and self._has_dispatchable_coding(state):
+                return True
+            time.sleep(self._tick_interval_s(state))
+            self._consume_control(run_dir, state)
+
     def run_once(self) -> Mapping[str, Any] | None:
         """Pick one ticket, run its child + probe, and persist the verdict."""
         if self._run_dir is None or self._executor is None or self._probe is None:
             raise RuntimeError("start() with an executor and probe is required")
         run_dir = self._run_dir
         state = self._read_state(run_dir)
+        self._consume_control(run_dir, state)
         # D-053 / D-057: a paused run (or any non-running run) must not dispatch.
-        if state.get("status") != "running":
+        if self._paused or state.get("status") != "running":
             return None
         ticket = next((item for item in state["tickets"] if item["status"] == "QUEUED"), None)
         if ticket is None:
@@ -1411,6 +1715,7 @@ class Orchestrator:
         record_attempt: bool = True,
         drift_check: Callable[[Mapping[str, Any]], str | None] | None = None,
         review: Mapping[str, Any] | None = None,
+        round_no: int | None = None,
     ) -> Mapping[str, Any]:
         """Run one ticket through the executor + probe and persist its verdict.
 
@@ -1418,10 +1723,12 @@ class Orchestrator:
         schedule another clean attempt; ``emit_run_status=False`` keeps the
         attempt loop in charge of the run-level status; ``drift_check`` runs
         after a contract-valid result and turns an out-of-whitelist diff into
-        ``FAILED_DRIFT`` / ``FAIL_DRIFT`` (D-017 / §4.5).
+        ``FAILED_DRIFT`` / ``FAIL_DRIFT`` (D-017 / §4.5). ``round_no`` is the
+        budget round for a coding attempt (#34); planning / seeded callers keep
+        the ticket's attempt number.
         """
         ticket["status"] = task["status"] = "RUNNING"
-        task["attempt"] = ticket["attempt_no"]
+        task["attempt"] = round_no if round_no is not None else ticket["attempt_no"]
         started_at = _now()
         state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
         selected = {
@@ -1465,6 +1772,7 @@ class Orchestrator:
         outcome_name: str = "FAIL_CONTRACT"
         evidence: list[Mapping[str, Any]] = []
         error: str | None = "internal error"
+        executor_error: str | None = None
         try:
             if self._accepts_on_start(executor.run):
                 raw = executor.run(ticket, run_dir, on_start=on_start)
@@ -1493,7 +1801,22 @@ class Orchestrator:
                     # A git failure is infrastructure, not an agent contract
                     # failure: do not burn an attempt by mislabelling it.
                     git_error = exc
-            if git_error is None:
+        except Exception as exc:
+            # A raising executor must still leave a persisted, reconcilable verdict.
+            executor_error = f"{type(exc).__name__}: {exc}"
+        if git_error is not None:
+            raise git_error
+        # #34: consume control outside the executor error capture. The ticket is
+        # still RUNNING in state here, before its outcome is derived, so a
+        # ``rerun-ticket`` sees TASK_RUNNING and a pending pause takes effect
+        # before the next dispatch boundary. A control exception must not be
+        # misread as an executor FAIL_CONTRACT.
+        self._consume_control(run_dir, state)
+        if executor_error is not None:
+            ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
+            error = executor_error
+        else:
+            try:
                 gate = self._gate_probe(probe, ticket)
                 ticket_status, outcome_name, evidence, error = derive(
                     ticket, outcome, gate, run_dir
@@ -1504,12 +1827,9 @@ class Orchestrator:
                 elif drift_error is not None and outcome_name != "FAIL_CONTRACT":
                     ticket_status, outcome_name, evidence = "FAILED_DRIFT", "FAIL_DRIFT", []
                     error = drift_error
-        except Exception as exc:
-            # A raising executor must still leave a persisted, reconcilable verdict.
-            ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
-            error = f"{type(exc).__name__}: {exc}"
-        if git_error is not None:
-            raise git_error
+            except Exception as exc:
+                ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
+                error = f"{type(exc).__name__}: {exc}"
         finished_at = _now()
         if not spawn_seen:
             # A direct executor has no child process, so pid stays null; the
@@ -1627,6 +1947,10 @@ class Orchestrator:
     @staticmethod
     def _run_status_event(state: dict[str, Any]) -> dict[str, Any] | None:
         """Derive run status from queue + needs_human tasks (D-053 / D-057)."""
+        if state.get("status") == "paused":
+            # #34: a pause consumed while the ticket was still RUNNING must not
+            # be undone by the outcome-derived status of that same dispatch.
+            return None
         needs_human_count = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
         target = attempts.run_status_for(state["tasks"], state["queue"])
         previous = state["status"]

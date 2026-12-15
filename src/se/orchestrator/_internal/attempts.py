@@ -94,21 +94,32 @@ def run_attempts(
     on_retry: Callable[[int, AttemptOutcome], None] | None = None,
     on_exhausted: Callable[[int, AttemptOutcome], None] | None = None,
     on_config_error: Callable[[DispatchConfigError], None] | None = None,
+    before_dispatch: Callable[[int], bool] | None = None,
 ) -> None:
     """Drive one task item until PASS, a config error, or budget exhaustion.
 
     ``dispatch`` is expected to have recorded the attempt (``task["attempt"]``
     and ``task["attempts"]``) and set the derived status. A
     ``DispatchConfigError`` marks the task NEEDS_HUMAN without consuming an
-    attempt (D-058). The terminal state lives on ``task``; callers read that,
-    not a return value, so no unregistered outcome names leak out of here.
+    attempt (D-058). ``before_dispatch`` is the per-dispatch gate (#33): it
+    runs before each attempt number is computed and returning ``False`` stops
+    the loop without spending an attempt. The terminal state lives on ``task``;
+    callers read that, not a return value, so no unregistered outcome names
+    leak out of here.
+
+    #34: ``task["attempt"]`` counts the budget round in use, while the new
+    attempt number is ``len(task["attempts"]) + 1`` so a rerun never reuses a
+    ticket id or rewrites old attempts history.
     """
     if int(task.get("attempt", 0)) >= limit:
         # A resumed task already at its budget must not spend another attempt.
         task["status"] = "NEEDS_HUMAN"
         return
     while True:
-        attempt_no = int(task.get("attempt", 0)) + 1
+        round_no = int(task.get("attempt", 0)) + 1
+        if before_dispatch is not None and not before_dispatch(round_no):
+            return
+        attempt_no = len(task.get("attempts", [])) + 1
         try:
             result = dispatch(attempt_no)
         except DispatchConfigError as error:
@@ -124,7 +135,7 @@ def run_attempts(
         if result.outcome == "PASS":
             task["status"] = "DONE"
             return
-        if attempt_no >= limit:
+        if round_no >= limit:
             task["status"] = "NEEDS_HUMAN"
             if on_exhausted is not None:
                 on_exhausted(attempt_no, result)

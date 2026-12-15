@@ -1182,3 +1182,85 @@ MUTATION_B_RED_EXIT=1
 
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 380ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `114 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 29 source files` / exit 0；`uv run pytest -q` → `269 passed, 2 deselected in 64.80s` / exit 0。生产代码改动 0（verify-only）；verify 脚本 649 行不计入 D-096 的 `src/` 生产行数预算（D-089），规模与 #30（830 行）/ #31（750 行）同一验收脚本模式。**Reviewer / QA Auditor（只读独立子代理）**：审计通过，BLOCKING 无；文档追加且旧行未改；未 push。**记录**：本段随 `feat/32-closed-loop-verify` 提交并 squash 合入 main。
 
+
+## #33 控制通道 + pause/resume + 常驻控制等待（feat/33-control-pause-resume）
+
+**工单登记**：`BACKLOG.json` 新增 #33–#37 五条（#33 control-pause-resume deps []；#34 rerun-ticket deps ["33"]；#35 adjudicate deps ["34"]；#36 kill-running deps ["33"]；#37 hitl-integration deps ["33","34","35","36"]），未写 verify 的条目先标 `verify_placeholder: true`；JSON 校验通过（43 项）。
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_33.py`（原 1594 行；交付后仅由主流程执行 `ruff format` 格式化至 1572 行，断言未改）。全程离线：本机假 OpenAI 兼容 provider（规划请求可被阻塞/放行，支持自定义 3 任务 T1.1/T2.1/T3.1 task.md 与单任务 runner）+ 脚本化假 claude（等待 release 文件制造 RUNNING 窗口），经公开 CLI `uv run --project <worktree> se run` 子进程与公开 `se.run` / `Orchestrator.run_to_completion` 入口测试；清理真实 key 环境变量，设置 `SE_PROVIDER=1` / `SE_MODEL_PROVIDER=openai` / `SE_FAKE_KEY=offline-test-key`。覆盖：规划阶段 pause（阻塞 discussion）不派发 P-PROPOSAL、state paused、进程存活、命令进 done、manifest 未封存；resume 后完成规划；T1.1 RUNNING 时 pause、当前票完成且 T2.1 attempt=0/无派发/无 harness 调用、state paused、tick_interval_ms=50、1s CPU delta <0.7s 防空转；非法命令（坏 JSON、缺 type、非 bool kill_running、未知 type、rerun-ticket 缺/非字符串 task_id）全部进 rejected/ + `<uuid>.reason.json`（code INVALID_COMMAND、message/at 非空）；嵌套目录与 `.txt` 不扫描；被拒同名重提可接受进 done；done 同名重复 pending 被丢弃且不执行（仍 paused）；返工边界 T2.1-a1 失败后 pause 阻止 attempt2；同批 a1 pause + a2 resume 按文件名升序处理最终恢复并派发 T2.1-a2；三任务完成、completed + manifest.sealed_at、进程 exit 0、stdout 末行 run-id；兼容旧默认无 wait 的 se.run / Orchestrator 在 needs_human 立即返回未封存；常驻 needs_human 场景保持存活不封存。当前 main（实现前）初始红：
+```text
+AssertionError: #33 规划阶段写入 pause.json 后仍派发了下一张规划票：artifacts=['discussion.md', 'proposal.md']
+EXIT=1
+```
+
+**implementer（独立子代理）**：仅改 5 个 src `.py`（新增 `src/se/orchestrator/_internal/control.py` 167 行；`orchestrator.py` +194/−25；`attempts.py` +9/−2；`src/se/__init__.py` +5/−1；`src/se/cli/__init__.py` +1/−1；总变更 405 行 ≤500、文件 5 ≤5，D-096/D-102）：control.py 只扫 `control/` 直接 `*.json` 按文件名升序、done 幂等（重复 pending 丢弃）、rejected 原文件 + `<stem>.reason.json`（`INVALID_COMMAND`/message/UTC `at`）原子写与 Windows 锁重试、pause kill_running 类型校验、未识别字段忽略；orchestrator.py 新增 `run_to_completion(..., wait_for_control=False)`、规划/编码/返工 retry 派发前 `_control_gate` 消费控制、pause 置 `_paused` 并落 `run_status_changed` 事件、resume 清暂停并推导状态、常驻模式按 state 快照 `tick_interval_ms`（下限 0.01s）sleep 轮询且在 needs_human 保持存活、可重入 coding 调度循环跨 pause 重算 done/blocking/pending、run_once 派发前消费控制、`_run_planning_flow` 可早退返回未封存 run_dir；attempts.py `run_attempts` 增加可选 `before_dispatch` 钩子在每次 attempt 前调用；`se.run` 增加 `wait_for_control: bool=False` 且仅 True 时传关键字（保留既有 `_Capture.run_to_completion(self, idea)` 测试桩），CLI `se run` 传 True。新增 `tests/unit/test_control_pause_resume.py`（178 行，只经包根公开入口，不改既有测试断言）。实现期口径：`kill_running:true` 本票按普通 pause（完整杀进程树留 #36）；单 NEEDS_HUMAN 无 adjudicate 时保持存活不退出（#35 补）；发布后 `attempts.py` 的重复局部变量/`_wait_resident` 重入与编码尾部门控作为 non-blocking 留档（#34/#35 会重构 attempts 与等待循环）。
+
+**verify 绿态**（worktree，先格式化 verify 脚本后）：
+```text
+$ cd D:/Project/SE/.se/worktrees/33 && UV_CACHE_DIR=D:/Project/SE/.se/uv-cache UV_OFFLINE=1 uv run --project D:/Project/SE/.se/worktrees/33 python tools/verify/ticket_33.py
+OK #33 control pause/resume planning_requests=42 review_requests=5
+EXIT=0
+```
+
+**D-098 变异验证 A（破坏 pause 命令解析分支）**：基线 `sha256sum`：`control.py a2026b936f150dbfcd5cc1fd44f0beef60bade46d9b4bad9d7a1f9e4bee28fec`、`orchestrator.py 6498cc084db15095961c2d50ee131b3e0c3d955104576bb3c3f6e2c8f2f2f556`、`attempts.py 17c045808acde32112d1ae35988e29256adce66a69603ee5d2930224abfa6786`。临时把 `control.py` 的 `if kind == "pause":` 改为 `if kind == "__pause_mutation__":`：
+```text
+$ UV_CACHE_DIR=D:/Project/SE/.se/uv-cache UV_OFFLINE=1 uv run --project D:/Project/SE/.se/worktrees/33 python tools/verify/ticket_33.py
+...
+AssertionError: #33 规划阶段写入 pause.json 后仍派发了下一张规划票：artifacts=['discussion.md', 'proposal.md', 'requirement.md']
+STATE {"status": "running", ...
+DONE [] REJECTED ["4e09769e-51ed-45a6-906a-d5ed00de54b7.json", "4e09769e-51ed-45a6-906a-d5ed00de54b7.reason.json"]
+MUTATION_RED_EXIT=1
+```
+恢复原行后 `sha256sum -c` 三文件全部 OK，复跑：
+```text
+MUTATION_GREEN_EXIT=0
+OK #33 control pause/resume planning_requests=42 review_requests=5
+```
+
+**reviewer（独立只读子代理）**：BLOCKING 无。核对控制协议/幂等/拒收 reason/规划与编码与返工门控/常驻等待 CPU/公开入口兼容/生产预算/既有测试；NON-BLOCKING 留档：① attempts.py `next_attempt` 与 `attempt_no` 重复计算（无功能影响，#34 重构 attempts 时清理）；② `_wait_resident` 当前只在 stopped 后轮询、不会重入调度（#33 路径不可达恢复 running；#35 必须改造）；③ 编码循环末尾缺少与规划对称的尾部门控（最后一张编码票期间写入的 pause 可能滞留；多任务场景与 verify 已覆盖）；④ `reject`/`complete` 的 OSError 静默吞掉（6 次退避，失败路径健壮性）；⑤ `kill_running:true` 按普通 pause（#36 接）；⑥ `_paused` 在终态也置位（入口重置，无害）；⑦ `.foo.json` 隐藏点文件会被扫描（不影响当前 UI temp 与 verify）；⑧ 收尾证据缺口（本段与 PROGRESS/BACKLOG 已补齐）。
+
+**worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 386ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `117 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run pytest -q` → `272 passed, 2 deselected in 62.93s` / exit 0。
+
+**文档同步**：`docs/spec-orchestrator.md` §4.7（控制文件处理/幂等/常驻模式/消费点）；`docs/spec-runtime.md` §4.4（控制面文件通道细目 + 常驻模式）；`docs/spec-infra.md` §1.4（`se run` 常驻等待）；`docs/glossary.md` 新增 G-82 常驻模式；`BACKLOG.json` #33 `status=done`、去掉 placeholder 标 `verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。**QA / 收口**：待独立只读 qa-auditor 复核后本地 squash 合入 main（未 push）。
+
+## #34 指定任务项重跑 rerun-ticket（feat/34-rerun-ticket）
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_34.py`（原 1543 行；主流程仅 `ruff format` 至 1537 行，断言未改）。离线假 OpenAI provider + 假 claude，经公开 `uv run --project <worktree> se run` 子进程 + 真实 git 仓库覆盖三个运行：Run A（T1.1→T2.1）：T1.1 RUNNING 时投递 rerun-ticket → rejected + reason `code=TASK_RUNNING`（原文件保留、非 done、不派发新票/尝试）；pause 后 T1.1 成功进入 paused；对 DONE 的 T1.1 投递 → `TASK_DONE` 且状态/attempts/票不变；缺 task_id/非字符串/不存在任务/票 ID → `INVALID_COMMAND`；resume 后 T2.1 完成封存。Run B（单任务三次失败耗尽隔离区）：投递 rerun → rejected `BUDGET_EXHAUSTED`、message 含预算耗尽/adjudicate retry，attempts/票/harness 调用均不增加；同名被拒文件再次投入仍被处理为 BUDGET_EXHAUSTED（验证不占幂等键）。Run C（T1.1→T2.1）：T1.1-a1 RUNNING 时同名 rerun 被拒 TASK_RUNNING；失败后暂停在 attempt2 前；同名重提合法 rerun（带 `attempt:99`/`extra` 未识别字段）被接受原样入 done/ 且 paused 期间不派发；resume 后只产生 attempt_no=已有 attempts+1=2 的新尝试、旧 attempt 1 记录逐字段保留、无重复票/无 99 编号、harness 调用恰 [1,2]；下游 T2.1 解锁完成、completed/sealed、exit 0、末行 run-id。当前 main（#33 合入后、#34 未实现）初始红：
+```text
+AssertionError: #34 rejected/00000000-0000-4000-8434-00000000a001.reason.json code='INVALID_COMMAND'，期望 'TASK_RUNNING'：{'code': 'INVALID_COMMAND', 'message': "unsupported command type: 'rerun-ticket'", 'at': '2026-12-15T01:56:30.143006Z'}
+EXIT=1
+```
+
+**implementer（独立子代理）**：仅改 3 个 src `.py`（`git diff --numstat`：`attempts.py +8/−4`、`control.py +10/−4`、`orchestrator.py +187/−32`，共 +205/−40 ≤500；文件 3 ≤5）：`control.py` 解析 `rerun-ticket` 必填非空字符串 `task_id`、忽略未识别字段（含 attempt/extra）、`reject(..., code=...)` 写语义 code；`attempts.py` 区分预算轮 `round_no = task["attempt"]+1` 与尝试编号 `attempt_no = len(attempts)+1`（`before_dispatch(round_no)` 先于编号计算、预算耗尽用 `round_no >= limit`，回调仍传 attempt_no）；`orchestrator.py` 增加 `_apply_rerun`（未知任务项 INVALID_COMMAND；RUNNING 票/任务 RUNNING → TASK_RUNNING；DONE 或最后 attempt PASS → TASK_DONE；`attempt >= retry_limit` → BUDGET_EXHAUSTED；合法仅置 task READY、保留 attempt/attempts，非 paused needs_human 且出现可派发任务时置 running 并写 reason 含 rerun-ticket 的 `run_status_changed`）；`run_to_completion` coding 阶段可重入循环 + `_run_coding_phase(adopted=True)` 跳过重复 adopt/validate、`_wait_resident` 返回 bool 在可派发 coding 任务出现时重入；`_run_coding_phase` 重算并解除可恢复的 BLOCKED 下游（依赖仍含 FAILED 等保持阻塞）；`_dispatch` 在 executor 返回后、状态派生前（票仍 RUNNING）消费控制并移出 executor 异常捕获，`_run_status_event` paused 不覆盖回 running；`_dispatch_coding_attempt` 传 round_no/attempt_no（节点入口按 round_no，票 ID 按 attempt_no）。新增 `tests/unit/test_rerun_ticket.py`（430 行，公开入口；含 `_MergeConflictThenPassCoder` 真实 MERGE_CONFLICT 预算未耗尽 → needs_human 常驻 → 合法 rerun 恢复 running 派发 attempt 2 → completed/sealed 回归）。未改既有测试断言/verify/BACKLOG/docs。
+
+**reviewer（独立只读子代理）首轮 BLOCKING（1 条）**：非 paused 状态下任务 `NEEDS_HUMAN` 且预算未耗尽（如 attempt 1 MERGE_CONFLICT/派发配置错误）时，coding 循环已退出进入 `_wait_resident`；合法 rerun 只把 task 置 READY，不改变 run 状态、不重入调度，命令被接受但永不派发。**修复**：上述可重入循环 + `_wait_resident` bool + `_apply_rerun` 恢复 running 与事件 + 新增回归单测；reviewer 复核确认 **BLOCKING 无**，并留档 NON-BLOCKING：① pause 叠加最后 attempt 的 paused/终态覆盖边缘一致性；② paused 期间对 READY 任务 rerun 无 event；③ BLOCKED 下游解除分支尚无直接用例（逻辑已复核）；④ `control.complete` OSError 边缘重复消费；⑤ 收口记录（本段与 PROGRESS 已补齐）。
+
+**verify 绿态（最终实现）**：
+```text
+$ cd D:/Project/SE/.se/worktrees/34 && UV_CACHE_DIR=D:/Project/SE/.se/uv-cache UV_OFFLINE=1 uv run --project D:/Project/SE/.se/worktrees/34 python tools/verify/ticket_34.py
+OK #34 rerun-ticket planning_requests=21 review_requests=4
+VERIFY34=0
+$ ... python tools/verify/ticket_33.py
+OK #33 control pause/resume planning_requests=42 review_requests=5
+VERIFY33=0
+```
+
+**D-098 变异验证 A（破坏 rerun-ticket 解析分支，最终实现上复跑）**：基线 `sha256sum`：`control.py 4705df9d4faeb8e0ac120f916acfab173f93db984f45c31fc5cb8abbaff352c1`、`orchestrator.py 8f65e37ea7e115e5d785afe614f936bc743920d7e7c90d40b8d13fd9df5562c6`、`attempts.py 8cdcac93efbbdbdc24587b4a7cf10652c979dee95ad08bbfc0285515addca04e`。临时把 `control.py:141` `if kind == "rerun-ticket":` 改为 `if kind == "__rerun_mutation__":`：
+```text
+AssertionError: #34 rejected/00000000-0000-4000-8434-00000000a001.reason.json code='INVALID_COMMAND'，期望 'TASK_RUNNING'：{'code': 'INVALID_COMMAND', 'message': "unsupported command type: 'rerun-ticket'", 'at': '2026-12-15T02:29:20.815608Z'}
+MUTATION_RED_EXIT=1
+```
+恢复原行后 `sha256sum -c` 三文件全部 OK，复跑：
+```text
+MUTATION_GREEN_EXIT=0
+OK #34 rerun-ticket planning_requests=21 review_requests=4
+```
+
+**worktree 门禁（先 build，最终实现）**：`npm --prefix src/ui run build` → `✓ built in 393ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `119 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run pytest -q` → `277 passed, 2 deselected in 71.18s` / exit 0。关键既有测试回归（implementer 报告）：51 passed in 28.52s；全量门禁最终主流程原始输出如上。
+
+**文档同步**：`docs/spec-ui.md` §5.2（rerun-ticket 忽略 attempt 等未识别字段）与 §5.4 新增 `BUDGET_EXHAUSTED`；`docs/spec-orchestrator.md` §4.1/§4.7（attempt 预算轮与 attempt_no 口径、执行器返回后 RUNNING 期消费控制、合法 rerun 恢复调度/保持 paused 等）；`docs/spec-runtime.md` §4.4（忽略 attempt 字段）；`BACKLOG.json` #34 `status=done`、`verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。**QA / 收口**：待独立只读 qa-auditor 复核后本地 squash 合入 main（未 push）。
+
+## #33 / #34 QA 收口补记（Wave 0，2026-12-15）
+
+**QA Auditor（独立只读子代理）复核 #33**：审计通过，BLOCKING 无。验收（控制扫描/拒收 reason/幂等/pause-resume/规划编码返工门控/常驻等待与 wait_for_control 公开开关）、初始红与绿态、D-098 变异红→恢复三文件 sha256 与基线一致→复跑绿、reviewer non-blocking 留档、worktree 门禁与 docs/PROGRESS/BACKLOG 同步均核实；未改既有断言，无 `# type: ignore`，文档仅追加。
+**QA Auditor（独立只读子代理）复核 #34**：审计通过，BLOCKING 无。TASK_RUNNING/TASK_DONE/BUDGET_EXHAUSTED/INVALID_COMMAND 与 paused 边界合法重跑（attempt_no=已有 attempts+1、旧历史保留、无重复票/派发、下游解锁）均有 verify 覆盖，初始红与绿态、D-098 变异红→恢复 sha256 与 f40da50 基线一致→复跑绿、reviewer 首轮 blocking 修复复核与 non-blocking 留档、门禁及 ticket_33 回归、docs/PROGRESS/BACKLOG 同步均核实；未改既有断言，无 `# type: ignore`。

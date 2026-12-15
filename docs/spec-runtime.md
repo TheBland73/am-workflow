@@ -128,7 +128,8 @@
 
 - **父进程唯一权威**：超时、重试、杀进程树只由编排器执行；子进程不得自行续跑。（D-009）
 - **进程树绑定**：Windows 用 job object，Unix 用 process group；父进程退出时杀整棵树；启动时清理状态中记录的孤儿 PID。（D-013）
-- **控制面 = 文件通道**：编排器只认文件；F 的本地页面服务可 `POST /control` 把命令写成 `runs/<run-id>/control/<uuid>.json`，并 `PUT /layout` 写布局。UI 其余只读运行目录中的只读文件（`state.json` / `events.jsonl` / `graph.json` / `artifacts/` / `logs/` / `manifest.json` / `quarantine/` / `control/rejected/`）。编排器每个调度 tick 扫描并消费命令；处理完成移入 `control/done/`，请求被拒移入 `control/rejected/`。（D-019、D-073、D-074）
+- **控制面 = 文件通道**：编排器只认文件；F 的本地页面服务可 `POST /control` 把命令写成 `runs/<run-id>/control/<uuid>.json`，并 `PUT /layout` 写布局。UI 其余只读运行目录中的只读文件（`state.json` / `events.jsonl` / `graph.json` / `artifacts/` / `logs/` / `manifest.json` / `quarantine/` / `control/rejected/`）。编排器只扫描 `control/` 直接子级 `*.json`（文件名升序）并消费命令；处理完成移入 `control/done/`，请求被拒移入 `control/rejected/` 并写 `<uuid>.reason.json`；`done/` 同名文件构成唯一幂等键，被拒不占幂等键。（D-019、D-073、D-074）
+- **常驻模式（#33）**：真实 `se run` 在 run 为 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`；只有 `completed` / `failed` 才封存并退出；`wait_for_control=False` 的库调用保持原立即返回语义。
 - **控制命令**（v1 定稿）：
 
   ```json
@@ -143,7 +144,7 @@
   **`rerun-ticket` 字段与语义（A14）**：
   - 类型名保留 `rerun-ticket`，这是历史命名，**不代表填票 ID**。
   - 字段为 `task_id`，值填任务项 ID（例如 `T2.1`）；票 ID 是 `<task-id>-a<attempt>-<node-id>`，不得填进 `task_id`。
-  - 轮次由编排器计算：`attempt = 该任务项已有 attempts 数量 + 1`，人不需要填写，也不接受 `attempt` 字段。
+  - 轮次由编排器计算：`attempt = 该任务项已有 attempts 数量 + 1`，人不需要填写；`attempt` 等未识别字段忽略（不使用）。
   - 前置检查：若该任务项存在处于 `RUNNING` 的票，拒绝该请求——文件移入 `control/rejected/`，写日志说明原因，**不占用幂等键**；可直接重新提交（改文件名亦可）。
   - 同一任务项同一时刻只允许一个活跃票。
   - 未识别字段忽略，不报错（为后续扩展留余地）。

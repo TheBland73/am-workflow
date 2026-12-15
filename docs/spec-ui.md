@@ -216,7 +216,7 @@ Idempotency-Key: <uuid-v4>
 |---|---|---|---|
 | `pause` | `type` | `kill_running`（boolean，默认 `false`） | `kill_running` 非 boolean → `400 INVALID_BODY` |
 | `resume` | `type` | — | 多余字段忽略 |
-| `rerun-ticket` | `type`、`task_id` | — | `task_id` 必须是字符串；不接受 `attempt` |
+| `rerun-ticket` | `type`、`task_id` | — | `task_id` 必须是非空字符串；`attempt` 等未识别字段忽略（轮次由编排器计算） |
 | `adjudicate` | `type`、`task_id`、`decision`、`reason` | — | `decision` ∈ `accept` / `reject` / `retry`；`reason` 非空字符串 |
 
 - 未知 `type` / 缺失 `type` → `400 INVALID_TYPE`，不落文件。
@@ -254,6 +254,7 @@ Idempotency-Key: <uuid-v4>
 | `TASK_DONE` | 目标任务项已 `DONE`，拒绝重跑 |
 | `NOT_NEEDS_HUMAN` | `adjudicate` 目标任务项不是 `NEEDS_HUMAN` |
 | `FAILED_DRIFT_ACCEPT` | `FAILED_DRIFT` 隔离区不允许 `accept` |
+| `BUDGET_EXHAUSTED` | `rerun-ticket` 目标任务项当前预算已耗尽，只能 `adjudicate retry` |
 | `INVALID_COMMAND` | 编排器侧解析失败 |
 
 - 界面只读 `control/rejected/`，按 `uuid` 分组显示原命令与原因；缺原因文件显示 `rejected (no reason)`。
