@@ -90,6 +90,12 @@ _TREE_DRAIN_TIMEOUT_S = 2.0
 
 #: One wait/cancel slice: how often control is polled while a ticket runs (#36).
 _POLL_SLICE_S = 0.05
+#: Bounded grace after ``on_poll`` requests cancellation for the leader to
+#: finish an exit already in progress. On Windows a callback can observe the
+#: leader as gone (psutil) a few milliseconds before the kernel signals the
+#: leader's process handle, so killing immediately would misclassify a valid
+#: normal completion at the boundary as interrupted (#36 reopen).
+_CANCEL_EXIT_GRACE_S = 0.5
 #: Tighter slice while no Windows job tracks the tree, so a short-lived
 #: launcher's children are attributed before it exits.
 _JOBLESS_POLL_SLICE_S = 0.01
@@ -850,9 +856,16 @@ class CliAgentExecutor:
                             if len(identities) > 1 or time.monotonic() >= tight_until:
                                 poll_s = _POLL_SLICE_S
                         if on_poll is not None and on_poll():
-                            # The callback may consume control with slow I/O;
-                            # if the leader already exited normally meanwhile,
-                            # keep its valid result instead of interrupting it.
+                            # The callback may consume control with slow I/O or
+                            # observe the leader as already gone/exiting at the
+                            # completion boundary; give the in-flight exit a
+                            # short bounded grace so a normal result is kept.
+                            if process.poll() is not None:
+                                break
+                            try:
+                                process.wait(timeout=_CANCEL_EXIT_GRACE_S)
+                            except subprocess.TimeoutExpired:
+                                pass
                             if process.poll() is not None:
                                 break
                             interrupted = True

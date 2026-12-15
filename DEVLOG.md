@@ -1369,3 +1369,21 @@ OK #36 kill_running acceptance planning_requests=56 review_requests=7
 **QA Auditor（独立只读子代理）复核 #36**：审计通过，BLOCKING 无。验收（运行中 pause kill_running:true 及时消费并杀父/子/孙树且宿主不受影响、INTERRUPTED/FAIL_INTERRUPTED 与 attempt 计次不回退、state.running/worktree 清理、paused 常驻未封存与 resume 剩余预算续跑/耗尽隔离区、false 优雅暂停、空闲 pause、异常退出 FAIL_CONTRACT、完成边界不误判、运行中 reject 先杀树后清理封存且无封存后写入、正常完成后代 drain、paused 下游 BLOCKED 持久化）由 ticket_36.py A–J 与 test_kill_running.py 覆盖；初始红、最终绿、D-098 变异红→三文件 sha256 与基线一致→复跑绿、门禁 build/ruff/format/mypy/全量 pytest 293 passed（含 e2e，2 live deselected）及 docs/PROGRESS/BACKLOG 同步核实。
 **规则核对**：src 3 文件净 +469（+548/−79）≤500；公开 API 仅新增可选 on_poll；测试仅包根入口；未改既有测试/verify 断言；无 `# type: ignore`；PROGRESS/DEVLOG 相对 516428e 纯追加；无临时物与残留进程。
 **非阻断留档**：ctx 原始 verify/mutation 日志未落字面 exit code；reviewer APPROVE 与 ticket_33/34/35a/35b 回归原始输出仅 DEVLOG 记述；POSIX 分支已实现但本机 Windows 仅实测 Windows 路径；gate.log 早于最终变异日志，恢复后 sha256 与基线一致。
+
+## #36 reopen 完成边界竞态修复（fix/36-boundary-race，2026-12-15）
+
+**现象（#37 verify-only 全量门禁暴露）**：`tests/unit/test_kill_running.py::test_on_poll_completion_boundary_keeps_normal_result` 在 #37 worktree 约 6/10 次失败，`AssertionError: assert not True`（`outcome["interrupted"]` 为 True；结果已写出 `self_report=normal-completion`，returncode 或 0 或 1）。本 worktree 复现约 5/10 次失败。
+
+**根因（实测时间线）**：`CliAgentExecutor.run` 在 `on_poll()` 返回 True 后只复查一次 `process.poll()`；Windows 边界脚本写完结果进入退出收尾时，psutil 已报 `NoSuchProcess`（on_poll 因此返回 True），但内核尚未 signal leader 的 process handle（实测窗口约 10ms），`process.poll()` 仍为 None → 被标 `interrupted=True` 并杀树，正常完成被误判。真实暂停取消路径（父/子/孙存活 60s）不受影响。
+
+**修复**：`src/se/runtime/_internal/cli_agent.py` 新增 `_CANCEL_EXIT_GRACE_S = 0.5`（cli_agent.py:93-98）；`on_poll()` 返回 True 且 `process.poll()` 仍为 None 时，先 `process.wait(timeout=_CANCEL_EXIT_GRACE_S)` 给已在退出中的 leader 有界宽限，再复查 `poll()`：已退出则按正常完成保留结果，超时仍存活才标 interrupted 并 `_kill_tree_and_wait`（cli_agent.py:858-871）。仅改生产文件 1 个，`git diff --stat`：1 file changed, 16 insertions(+), 3 deletions(-)，净 +13；未改测试/verify 脚本/公开 API，树杀语义不变。
+
+**验证（本 worktree，python=D:/Project/SE/.venv/Scripts/python.exe）**：
+- 单测 10 连：`pytest -q tests/unit/test_kill_running.py::test_on_poll_completion_boundary_keeps_normal_result` → 10/10 `1 passed`（2.06-2.23s，均 exit 0）。
+- `pytest -q tests/unit/test_kill_running.py` → `8 passed in 3.72s` / exit 0。
+- `python tools/verify/ticket_36.py` → 场景 A–J 全 OK，A elapsed 0.56s、D elapsed 0.56s（+0.5s 宽限仍远低于 TIMELY_S=20s）、F `returncode=0 interrupted=False grandchild_dead=True`，末行 `OK #36 kill_running acceptance planning_requests=56 review_requests=7` / verify_exit=0。
+- 复制 `ticket_37.py` 至本 worktree `tools/verify/` 运行（REPO 指向 36fix；运行后删除）→ `OK #37 HITL integration planning_requests=42 review_requests=9` / verify37_exit=0。
+- ruff check/format `--check`、mypy src：`All checks passed!` / `126 files already formatted` / `Success: no issues found in 31 source files` 均 exit 0。
+- 日志：`D:/Project/SE/.se/ctx/2b/36/reopen-fix.log`。
+- coordinator 复核：单测 5 连 `1 passed`（2.13-3.43s，均 exit 0）；全量门禁（先 build）build `✓ built in 366ms`、ruff `All checks passed!`、format `126 files already formatted`、mypy `Success: no issues found in 31 source files`、pytest `293 passed, 2 deselected in 82.72s` 均 exit 0（日志 `D:/Project/SE/.se/ctx/2b/36/reopen-gate.log`）。
+- 说明：#36 src 最终净行 469+13=482 ≤500、仍 3 个 src 文件；本修复由 #37 verify-only 全量门禁暴露后按重开 #36 处理，未在 #37 改生产代码。
