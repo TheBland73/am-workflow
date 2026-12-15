@@ -1010,6 +1010,24 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 基准任务与 v1 验收样本物理隔离且核心不硬编码外部套件名
+- 日期：2026-12-15
+- 域：G 工程基建 / Benchmark 任务库
+- 决策：基准任务库置于仓库独立目录 `benchmarks/internal/`，与 v1 验收样本（教务管理系统，D-002）物理隔离；核心模块 `src/se/benchmark/` 只定义版本化任务 schema、只读初始化/评分流程与通用 `BenchmarkAdapter` 端口（及 `internal` 默认适配器），禁止在核心代码硬编码任何外部评测套件名。外部数据集通过独立适配器实现并向注册表注册接入。
+- 背景：Issue #139 要求构建可版本化的基准任务库并评估 SWE-bench Verified 等外部套件接入，同时防止系统退化为特定 benchmark 的专用脚手架（延续 D-002 / D-012 边界）。
+- 放弃方案：① 把 benchmark 任务放进 `tests/fixtures/` 或与教务系统验收样本混放——任务库与测试夹具、v1 验收样本边界混淆，无法独立版本化与维护；② 在核心加载器按外部套件名写 `if/elif` 分支——每次接新套件都要改核心代码，违反端口抽象；③ 把外部开源数据集直接拷贝进主仓库——存在许可证聚合风险与仓库膨胀。
+- 影响：`src/se/benchmark/`、`benchmarks/internal/`、`docs/spec-benchmark-tasks.md`、`docs/CONTEXT.md`。
+- 状态：accepted
+
+## D-106 基准任务版本化、污染标记与只读工作区隔离规则
+- 日期：2026-12-15
+- 域：G 工程基建 / Benchmark 任务库
+- 决策：每个基准任务必须显式声明 `schema_version`、`version`、`source`（含 `verified` 来源可核验标记）、`license`、`contamination_risk`、`availability`（`active` / `unavailable` / `contaminated` / `deprecated`）、`network`（默认 `allow_network: false`）、`initial_repo` 与可执行 `probe`。初始化只将任务只读资产复制到调用方指定的独立目标目录（若 `init_git: true` 则初始化独立 `main` git 仓库，沿用 D-016 主仓零污染约定），评分在目标工作区执行且通过 `PYTHONDONTWRITEBYTECODE=1` 与内容哈希守卫保证任务源目录零改动；不可验证来源必须在 `source.verified = false` 与 `contamination_risk` 显式标记，标记为 `unavailable` 或 `contaminated` 的任务默认被初始化与评分入口拒绝。
+- 背景：没有版本快照、只读隔离与污染标记机制，多次评测会互相污染任务源或把不可用/已泄题任务混入基线指标。
+- 放弃方案：① 原地初始化并在任务目录跑测试——会改写任务源状态导致不可复现；② 默认允许联网或忽略不可验证来源——破坏干净环境复现与溯源；③ 直接删除失效或已污染任务——破坏历史 run 的任务 ID 溯源。
+- 影响：`src/se/benchmark/` 校验/快照/初始化/评分实现、`benchmarks/internal/` 清单、`docs/spec-benchmark-tasks.md`。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1086,3 +1104,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-15 | 新增 D-105 / D-106（基准任务库与 v1 验收样本物理隔离、核心不硬编码外部套件名、版本化快照/污染标记/只读隔离规则）；glossary 登记 G-82 ~ G-85；产出 `spec-benchmark-tasks.md` |

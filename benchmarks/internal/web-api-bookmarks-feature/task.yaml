@@ -1,0 +1,47 @@
+schema_version: "1.0"
+id: web-api-bookmarks-feature
+version: "1.0.0"
+title: Add DELETE /bookmarks/<id>, ?tag= filter, and URL validation (400) to bookmarks HTTP API
+idea: >
+  Extend `src/bookmarks_api/server.py`:
+  (1) `DELETE /bookmarks/<id>`: delete the bookmark and return HTTP 200 JSON `{"deleted": id}`,
+  or HTTP 404 JSON `{"error": ...}` if not found;
+  (2) `GET /bookmarks?tag=<tag>`: filter returned bookmarks to those whose `tags` list includes `<tag>`;
+  (3) `POST /bookmarks`: validate that `url` is a non-empty `http://` or `https://` URL with a host,
+  returning HTTP 400 JSON `{"error": ...}` when invalid. Keep existing endpoints passing.
+source:
+  kind: internal
+  origin: se-benchmark-internal
+  verified: true
+license: MIT
+contamination_risk:
+  level: none
+  reason: Authored internally for SE benchmark suite; never published in external pretraining corpora.
+  checked_at: "2026-12-15"
+availability: active
+initial_repo:
+  kind: directory
+  path: initial_repo
+  init_git: true
+  base_branch: main
+environment:
+  python: ">=3.13"
+  os:
+    - linux
+    - windows
+  tools:
+    - git
+  packages: []
+network:
+  allow_network: false
+  dependency_policy: offline
+probe:
+  probe_cmd: "{python} {probe_dir}/grade.py"
+  assets_dir: probe
+  timeout_s: 30
+  expected_exit_code: 0
+difficulty: medium
+domain: web-api
+tags:
+  - web-api
+  - feature
