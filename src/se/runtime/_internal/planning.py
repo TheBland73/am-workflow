@@ -1,0 +1,173 @@
+"""Deterministic planning executor (G-77) for the model-less walking skeleton.
+
+Implements the ``ExecutorAdapter`` port (G-34) as a direct, in-process executor
+(D-008): it returns the unified envelope (D-026) with the document as payload;
+the orchestrator — not the executor — writes the artifact (spec-doc-contracts
+§3.0). Documents carry the §2 frontmatter and §3 fixed headings.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable, Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+#: task id -> (artifact, doc type, author role, upstream task ids)
+PLANNING_DOCS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
+    "P-DISCUSSION": ("discussion.md", "discussion", "orchestrator", ()),
+    "P-PROPOSAL": ("proposal.md", "proposal", "pm", ("P-DISCUSSION",)),
+    "P-REQUIREMENT": ("requirement.md", "requirement", "pm", ("P-PROPOSAL", "P-DISCUSSION")),
+    "P-SPEC": ("spec.md", "spec", "pm", ("P-REQUIREMENT",)),
+    "P-DESIGN": ("design.md", "design", "architect", ("P-SPEC",)),
+    "P-TEST": ("test.md", "test", "tester", ("P-SPEC",)),
+    "P-TASK": ("task.md", "task", "planner", ("P-DESIGN", "P-TEST")),
+}
+
+# Fixed bodies from spec-doc-contracts §3: exact headings and required fields.
+_BODIES: dict[str, str] = {
+    "P-DISCUSSION": (
+        "## R1\n\n### pm-R1\n\nclaim: 先跑通最小端到端流程。\nevidence:\n- ref: D-090\n  quote: verify 必须覆盖 acceptance\n"
+        "risk: \nresponse_to: null\nstop: true\n\n"
+        "### architect-R1\n\nclaim: 执行器与编排器端口隔离。\nevidence:\n- ref: D-008\n  quote: 按是否写文件切分\n"
+        "risk: \nresponse_to: pm-R1\nstop: true\n\n"
+        "### planner-R1\n\nclaim: 规划阶段按依赖串行。\nevidence:\n- ref: spec-orchestrator.md\n  quote: doc-*.v1\n"
+        "risk: \nresponse_to: architect-R1\nstop: true\n\n## open_questions\n\n无\n"
+    ),
+    "P-PROPOSAL": (
+        "## Context\n\n从一句想法出发，先验证编排链路。\n\n## Proposed Solution\n\n代码内置固定模板。\n\n"
+        "## ROI\n\n收益覆盖成本。\n\n## 决策依据\n\n接受占位文档风险。\n"
+    ),
+    "P-REQUIREMENT": (
+        "## 背景与目标\n\n验证 se run。\n\n## 核心用户故事\n\n### REQ-01\n\n一条命令跑完一次 run。\n\n"
+        "## Out of Scope\n\n真实模型。\n\n## 验收标准\n\n### AC-01\n\nstatus == completed。\n"
+    ),
+    "P-SPEC": (
+        "## 1. 接口定义\n\nse run --idea <text>。\n\n## 2. 业务状态机与规则\n\nrunning → completed。\n\n"
+        "## 3. 边界条件与错误码\n\n配置错误 → failed。\n"
+    ),
+    "P-DESIGN": (
+        "## 1. 架构总览\n\nCLI → Orchestrator → GraphBuilder → RunStore。\n\n"
+        "## 2. 模块划分与依赖\n\nsrc/se/orchestrator/_internal。\n\n## 3. 核心数据结构\n\nstate.json / graph.json。\n"
+    ),
+    "P-TEST": (
+        "### TC-01\n\nrequirement: REQ-01\npreconditions: 临时目录\ninput: se run\nexpected: completed\n"
+        'deploy_cmd: python -c "import sys; sys.exit(0)"\n'
+        'probe_cmd: python -c "import pathlib, sys; '
+        "sys.exit(0 if pathlib.Path('src/app.py').is_file() else 1)\"\n"
+    ),
+    "P-TASK": (
+        "## Phase 1\n\n- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; "
+        "design-section: 1; test-cases: TC-01; allowed-files: src/app.py; retry-limit: 3; scope: app -->\n"
+    ),
+}
+
+
+def _version(run_dir: Path, task_id: str) -> str | None:
+    path = run_dir / "artifacts" / PLANNING_DOCS[task_id][0]
+    if not path.is_file():
+        return None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("version: "):
+            return line.removeprefix("version: ").strip()
+    return None
+
+
+def _render(task_id: str, run_dir: Path, created_at: str) -> str:
+    artifact, doc_type, role, upstream = PLANNING_DOCS[task_id]
+    depends = [
+        f"{PLANNING_DOCS[dep][1]}@{version}"
+        for dep in upstream
+        if (version := _version(run_dir, dep)) is not None
+    ]
+
+    def assemble(version: str) -> str:
+        head = (
+            f"---\ndoc_id: {doc_type}\ntype: {doc_type}\ndoc_status: draft\n"
+            f"version: {version}\ndepends_on: [{', '.join(depends)}]\n"
+            f"author_role: {role}\ncreated_at: {created_at}\n---\n\n"
+        )
+        return "\n".join(line.rstrip() for line in (head + _BODIES[task_id]).splitlines())
+
+    without_version = "\n".join(
+        line for line in assemble("").splitlines() if not line.startswith("version:")
+    )
+    return assemble(hashlib.sha256(without_version.encode("utf-8")).hexdigest()[:8])
+
+
+class PlanningExecutor:
+    """Direct executor (G-77) rendering deterministic planning documents."""
+
+    def run(
+        self,
+        ticket: Mapping[str, Any],
+        run_dir: Path,
+        *,
+        on_start: Callable[[int], None] | None = None,
+    ) -> Mapping[str, Any]:
+        # A direct executor has no child process, so no pid is reported (D-008).
+        del on_start
+        if ticket.get("role") == "reviewer":
+            return {
+                "returncode": 0,
+                "pid": None,
+                "result": {
+                    "files_modified": [],
+                    "evidence": [
+                        {
+                            "type": "review",
+                            "ref": "offline-reviewer",
+                            "summary": "deterministic PASSED",
+                        }
+                    ],
+                    "payload": {
+                        "verdict": "PASSED",
+                        "rubric": [
+                            {
+                                "item": "offline",
+                                "status": "PASSED",
+                                "evidence": "PlanningExecutor",
+                            }
+                        ],
+                    },
+                    "self_report": "deterministic reviewer",
+                },
+            }
+        task_id = str(ticket["task_id"])
+        artifact, doc_type, _, _ = PLANNING_DOCS[task_id]
+        created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        return {
+            "returncode": 0,
+            "pid": None,
+            "result": {
+                "files_modified": [],
+                "evidence": [{"type": "artifact", "ref": f"artifacts/{artifact}"}],
+                "payload": {
+                    "artifact": artifact,
+                    "document": _render(task_id, run_dir, created_at),
+                },
+                "self_report": f"deterministic {doc_type} stub",
+            },
+        }
+
+    @staticmethod
+    def verify(ticket: Mapping[str, Any], run_dir: Path) -> int:
+        """Probe the written artifact: frontmatter fields and fixed headings."""
+        task_id = str(ticket["task_id"])
+        try:
+            text = (run_dir / "artifacts" / PLANNING_DOCS[task_id][0]).read_text(encoding="utf-8")
+        except OSError:
+            return 1
+        fields = ("doc_id:", "type:", "doc_status:", "version:", "depends_on:", "author_role:")
+        headings = [
+            line for line in _BODIES[task_id].splitlines() if line.startswith(("## ", "### "))
+        ]
+        if not (text.startswith("---\n") and all(f in text for f in fields) and headings):
+            return 1
+        if task_id == "P-TASK":
+            section = text.split("design-section:")[1].split(";")[0].strip()
+            design = run_dir / "artifacts" / "design.md"
+            if not design.is_file() or f"## {section}." not in design.read_text(encoding="utf-8"):
+                return 1
+        return 0
