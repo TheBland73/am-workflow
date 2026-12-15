@@ -1421,3 +1421,24 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 **文档同步**：`BACKLOG.json` #37 `status=done`、`verify_placeholder_fixed=true`（#36 reopen 已完成）；`PROGRESS.md` 追加本票行。
 
 **QA Auditor（独立只读子代理）复核 #37 与 #36 reopen**：审计通过，BLOCKING 无。verify-only 边界成立（相对 main eea12a4 生产改动 0，仅新增 `tools/verify/ticket_37.py` 与 DEVLOG/PROGRESS/BACKLOG 记录）；脚本经公开 `se run`、离线 fake provider/harness、真实临时 git，场景 A–F 覆盖 accept/pause+resume/rerun/reject/retry/kill_running 及控制文件/状态/事件/quarantine/worktree/main/changelog/manifest，初始红、绿、D-098 变异红→三文件 sha256 与基线一致→绿、恢复后全量门禁 293 passed 及 #36 reopen 修复（净 +13、482≤500）与单测/verify 证据核实。#36 reopen 修复有界且未改变树杀语义；非阻断留档：pause/resume→耗尽→accept 单进程组合未测、ctx 原始 verify/mutation 日志缺字面 exit code、reviewer/5 连原始输出仅 DEVLOG 记述。
+
+## 2026-12-16 · #38 discussion-contracts-and-roles（DONE）
+
+**实现**（分支 `feat/38-discussion-contracts-and-roles`；src 净 +233 行 / 2 个 `.py`，符合 D-096/D-102）：
+- `roles/pm/role.yaml:8-9`（既有）、`roles/architect/role.yaml:8-9`、`roles/planner/role.yaml:8-9`：声明 `discussion_transcript` 输入，`only_for: discussion`；保留原 `ticket` / `upstream` 与 `outputs`、`executor: direct`、`model.direct`。
+- `roles/pm/prompt.md:209-221`、`roles/architect/prompt.md:47-59`、`roles/planner/prompt.md:47-59`：新增独立 `<!-- se-discussion-prompt: discussion -->` 块（隔离于文档提示词），固定视角分别为 提案/用户价值/范围取舍、可行性/架构/边界风险、可执行性/依赖顺序/拆票代价，并写明统一信封（`files_modified: []`、信封 `evidence: []`、payload 字段）、claim 非空且有可定位证据、无新风险 risk 空字符串、response_to 为 null 或已有发言 ID、stop 布尔。旧单次 P-DISCUSSION 模板保留到 #39a 替换（按计划）。
+- `roles/{pm,architect,planner}/output.schema.json`：根 `type: object` + 严格 `oneOf`（文档 `{artifact,content}` / 兼容 legacy `{document}` / 讨论发言五字段，各分支 `additionalProperties: false`，claim/ref/quote 带 `minLength` + `pattern: "\\S"` 拒绝空白）。
+- `src/se/runtime/_internal/discussion_contract.py`（新，223 行）：`DISCUSSION_OUTPUT_SCHEMA`（:29）、`discussion_system_prompt`（:60，从角色 prompt 标记块提取）、`validate_role_payload(role, ticket_kind, payload)`（:179，严格 JSON-Schema 子集校验：type/properties/required/additionalProperties/items/minItems/minLength/pattern/oneOf，讨论票同时强制 canonical schema 与角色 schema）。
+- `src/se/runtime/__init__.py:7-14,19-26`：包根公开导出 `DISCUSSION_OUTPUT_SCHEMA` / `DISCUSSION_ROLES` / `discussion_system_prompt` / `validate_role_payload`；内部实现位于 `_internal/`。
+- `docs/spec-execution.md:291-292`：角色矩阵同步 architect/planner 的 `discussion_transcript`（discussion）。
+- 测试：`tests/unit/test_discussion_contract.py`（新增，仅 import `se.roles` / `se.runtime` 包根公开入口）。
+
+**Verify（D-098，独立 Verify Author）**：`tools/verify/ticket_38.py`（由独立 verify-author 子代理编写/格式化；实现方只读；最终 390 行，sha256 `deb184c5de96de677a389c9f2462ecc4d3bc83e7d9663342553148a10c79b40c`）。
+- 初始红（verify-author 对 clean HEAD 基线同一脚本，日志 `.se/ctx/stage3/logs/38_verify_red_initial.log`）：
+  `AssertionError: #38 未实现：se.roles/se.runtime 缺少本票公开 API（load_roles / discussion_system_prompt / DISCUSSION_OUTPUT_SCHEMA / validate_role_payload）：cannot import name 'DISCUSSION_OUTPUT_SCHEMA' from 'se.runtime'` / exit 1。
+- 实现后绿（`.se/ctx/stage3/logs/38_verify_green.log`）：`OK #38 roles=3 discussion_prompts=3 schema=strict payload_cases=111 pytest='19 passed in 2.15s'` / exit 0。
+- 变异验证（D-098）：备份 `src/se/runtime/_internal/discussion_contract.py` sha256 `4f47a943d12c72f64b3715b26e8a30ef2b26a77b762fc4e90213427425d12f77`；把 `DISCUSSION_OUTPUT_SCHEMA["additionalProperties"]` 改 `True` → `uv run python tools/verify/ticket_38.py` 打红：`AssertionError: #38 schema.additionalProperties 必须为 false` / exit 1（日志 `.se/ctx/stage3/logs/38_verify_mutation_red.log`）；恢复备份后 sha256 与基线一致，复跑绿 `OK #38 roles=3 discussion_prompts=3 schema=strict payload_cases=111 pytest='19 passed in 3.26s'` / exit 0（日志 `.se/ctx/stage3/logs/38_verify_mutation_green.log`）。（首次尝试改 `minItems` 未打红，因角色 schema 仍兜底；改用根 `additionalProperties` 变异后红，按证据重做。）
+
+**门禁（worktree，先 build）**：`npm --prefix src/ui run build` → `✓ built in 354ms`（worktree 无 node_modules/dist，从主 checkout 复制未跟踪依赖目录后构建，源码未改）；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `130 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 32 source files`；`uv run pytest -q` → `300 passed, 2 deselected in 75.66s`（全量含 e2e；日志 `.se/ctx/stage3/logs/38_pytest.log`）。
+
+**Reviewer（独立只读）**：首轮 BLOCK 两项均为记账缺失（DEVLOG/PROGRESS/BACKLOG 记录未落），已补齐；非阻断留档：① `validate_role_payload` 对非讨论/非规划角色（coder 等）doc 分支仍可能透传宽松旧 schema，后续如需扩展再按角色白名单收紧；② legacy `{document}` 分支不覆盖 `{artifact, document}` 混用，规划实际走 `PLANNING_OUTPUT_SCHEMA`；③ `DirectModelExecutor._check_schema` 不识别 `oneOf`，#39a 讨论票需显式传 `DISCUSSION_OUTPUT_SCHEMA` 或在编排器调用 `validate_role_payload`；④ 额外导出 `DISCUSSION_ROLES` 便于 runner 复用（非验收必需但无副作用）。

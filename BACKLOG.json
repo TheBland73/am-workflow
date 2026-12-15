@@ -646,5 +646,23 @@
       "本票按 verify-only 流程记录，无需改 src；仍需完整门禁和 DEVLOG/PROGRESS 记录及 D-098 变异验证"
     ],
     "note": "verify-only，不新增生产代码；预估 verify 脚本约 500–750 行。"
+  },
+  {
+    "no": 38,
+    "slug": "discussion-contracts-and-roles",
+    "title": "三角色讨论契约、提示词与输入切片",
+    "deps": [],
+    "estimate": 180,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_38.py",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "pm / architect / planner 的 role.yaml 均声明 discussion_transcript 输入且 only_for: discussion，保留原有文档输入/输出、executor=direct 与同一模型配置",
+      "三角色 prompt.md 各有独立讨论发言提示块（隔离于文档提示词），包含固定视角（pm 提案/用户价值/范围取舍；architect 可行性/架构/边界风险；planner 可执行性/依赖顺序/拆票代价）与统一信封发言契约（files_modified: []、信封 evidence: []、payload {claim, evidence[{ref,quote}], risk, response_to, stop}；claim 非空且需可定位证据；无新风险 risk 为空字符串；response_to 为 null 或已有发言 ID；stop 布尔）",
+      "se.runtime 包根公开 API 暴露 DISCUSSION_OUTPUT_SCHEMA、discussion_system_prompt、validate_role_payload；三角色 output.schema.json 收紧为严格 oneOf（additionalProperties: false），文档载荷与讨论发言载荷均被有效约束且非法载荷抛 ValueError",
+      "P-PROPOSAL / P-REQUIREMENT / P-SPEC / P-DESIGN / P-TEST / P-TASK 既有文档提示词与输出契约回归通过；现有角色启动校验回归通过",
+      "执行 `uv run python tools/verify/ticket_38.py` 退出 0 并输出 OK 行；verify 由独立 Verify Author 编写并记录初始红与 D-098 变异验证"
+    ],
+    "note": "预估 src 净约 170 行、2 个 src `.py` 文件：src/se/runtime/_internal/discussion_contract.py（新）、src/se/runtime/__init__.py；roles/* 数据文件按 D-102 不计入。"
   }
 ]

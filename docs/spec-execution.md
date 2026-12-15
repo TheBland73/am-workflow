@@ -288,8 +288,8 @@ skills: [...]               # 可选；缺省为空集
 | 角色 | executor | harness | model | capabilities | inputs | outputs | skills |
 |---|---|---|---|---|---|---|---|
 | `pm` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `proposal` / `requirement` / `spec` | `[]` |
-| `architect` | `direct` | — | `model.direct` | `[]` | `ticket`；`upstream`（doc） | `design` | `[]` |
-| `planner` | `direct` | — | `model.direct` | `[]` | `ticket`；`upstream`（doc） | `task` | `[]` |
+| `architect` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `design` | `[]` |
+| `planner` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `task` | `[]` |
 | `tester` | `direct` | — | `model.direct` | `[]` | `ticket`；`upstream`（doc） | `test` | `[]` |
 | `reviewer` | `direct` | — | `model.direct`（强） | `[]` | `ticket`；`design_section`；`test_cases`；`diff` | `review` | `[]` |
 | `coder` | `cli` | `claude`（v1） | `model.cli` | `fs:read` / `fs:write` / `shell` | `ticket`（含 `allowed_files`）；`design_section`；`test_cases`（test-code） | `[]` | `[]` |

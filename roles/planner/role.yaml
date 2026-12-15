@@ -5,6 +5,8 @@ capabilities: []
 inputs:
   - name: ticket
   - name: upstream
+  - name: discussion_transcript
+    only_for: discussion
 outputs:
   - task
 skills: []
