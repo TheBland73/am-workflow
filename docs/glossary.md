@@ -82,7 +82,7 @@
 | G-56 | 任务状态 | task status | 由票链与依赖派生、由编排器写入 `state.json.tasks[].status` 的任务项状态；取值 `TODO/READY/RUNNING/BLOCKED/DONE/FAILED/NEEDS_HUMAN`（7 值，封闭集合） | 票状态（≠）、文档 status（≠） | D-046；A7 | 已定 |
 | G-57 | 运行状态 | run status | 编排器“现在还能不能派活”的汇总：`running/paused/needs_human/completed/failed`；不等同于票状态或任务状态 | 票状态（≠）、任务状态（≠） | D-057 | 待确认 |
 | G-58 | 配置错误 | config error | 因输入 / 配置不满足可派发条件而无法开跑的错误；不消耗尝试；启动期致命、派发期置 `NEEDS_HUMAN` | 执行失败（≠）、票失败（≠） | D-058 | 待确认 |
-| G-59 | 人工接受 | human accept | `adjudicate accept` 的人工覆盖：编码票合并隔离区、文档票接受已校验产物，记入事件与 changelog | 通过、approve（≠，本系统无审批闸门） | D-056 | 待确认 |
+| G-59 | 人工接受 | human accept | `adjudicate accept` 的人工覆盖：编码票合并隔离区、文档票接受已校验产物；记入状态与事件，编码票另记入 changelog（文档票不产生 commit、不写 changelog） | 通过、approve（≠，本系统无审批闸门） | D-056 | 待确认 |
 | G-60 | 内容哈希版本 | content-hash version | 文档版本 = 规范化正文的 SHA-256 前 8 位小写十六进制；`depends_on`、`upstream` 引用、输入包哈希三处同一算法，不引入递增计数器 | 版本号（≠，不是递增整数）、revision | D-069 | 待确认 |
 | G-61 | 文档三态 | doc status | 文档状态只取 `draft` / `approved` / `frozen`，序列化为 `doc:draft` 等；只有编排器按写入校验、审查通过、run 封存推进，人不直接改 | 文档状态机、六态（v1 已删减）、票状态（≠） | D-061 | 待确认 |
 | G-62 | 产物布局 | artifact layout | 运行层产物固定在 `runs/<run-id>/artifacts/`：九类文件平铺 + `review/<task-id>.md` 子目录；除 `CHANGELOG.md` 外全小写，不得新增其他子目录 | 文档目录、输出目录 | D-063 | 待确认 |

@@ -59,7 +59,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 31. 作为人工裁决者，我想要 `accept` 对 `FAILED_DRIFT` 无效，以便文件边界不能被人覆盖。
 32. 作为人工裁决者，我想要 `reject` 让任务失败、run 失败，以便被拒绝的交付物不会被报告为完成。
 33. 作为人工裁决者，我想要 `retry` 把 attempt 归零并重新开始，以便我的介入买到完整的重试预算。
-34. 作为审计者，我想要 `human_accept` 写进状态、事件和 changelog，以便覆盖是可见的。
+34. 作为审计者，我想要 `human_accept` 写进状态与事件（编码票另进 changelog；文档票按例外不写 changelog），以便覆盖是可见的。
 35. 作为操作员，我想要运行中唯一强制 HITL 是 `needs_human`，以便无人值守的 run 也能跑完。
 36. 作为操作员，我想要没有 proposal 审批与合并前审批，以便 3 槽并行和自动 merge 不被串行化。
 37. 作为操作员，我想要其他分支还能派票时 run 保持 `running`，以便界面显示编排器实际在做什么。
@@ -91,7 +91,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 一张票只对应一个执行器调用；`role`、`executor`、`ticket_kind` 在派发时确定。
 - 票 ID 规则：`<task-id>-a<attempt>-<node-id>`，例如 `T2.1-a1-N_code`；同一任务项的不同尝试不复用票 ID（`attempt_no = len(attempts) + 1` 单调递增）。
 - 任务项结构性字段（进 `graph.json.tasks[]`）：`id`、`phase`、`kind`、`playbook`、`deps`、`allowed_files`、`anchors`、`retry_limit`。
-- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`status`（编排器派生视图）。
+- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`human_accept?`、`retry_reasons?`、`status`（编排器派生视图）。
 - 尝试字段：`attempt_no`、`entry_node`、`ticket_ids[]`、`outcome`、`started_at`、`finished_at`、`quarantine?`。
 - 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`。
 
@@ -152,7 +152,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - 顶层字段：`run_id`、`seq`、`status`、`project_path`、`graph_ref`、`config`、`versions`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`。
 - `seq`：单调递增整数，从 1 开始；每次原子写 `state.json` 递增一次。`events.jsonl` 每行带同源 `seq`（D-070）。
-- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`，以及编排器派生并写入的 `status`（G-56 的 7 值）。
+- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`、`human_accept?`（`adjudicate accept` 生效后的标记）、`retry_reasons?`（人工 `adjudicate retry` 理由，注入后续 `prior_evidence`），以及编排器派生并写入的 `status`（G-56 的 7 值）。
 - `tickets[]`：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`（7 值）、`input_hash`、`worktree?`、`evidence`、`error?`。
 - `spec-runtime.md` §4.7 只是示例；两处不一致时以本节为准。
 
@@ -300,9 +300,10 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 1. 不开 worktree，不产生 git 改动。
 2. 派 `execute` 票（`doc` / 对应角色）或由 `DiscussionRunner` 逐轮派 `discussion` 票。
-3. 校验信封 → payload schema →（文档票）C 域写入校验；任一失败 → 票 `FAILED`，尝试 `FAIL_CONTRACT`。
+3. 校验信封 → payload schema →（文档票）C 域写入校验；任一失败 → 票 `FAILED`，尝试 `FAIL_CONTRACT`（C 校验失败不按 `FAIL_GATE` 处理）。
 4. 全部通过 → 编排器原子写入 `artifacts/`；讨论产物缺 `open_questions` 一节即不合格。
 5. 尝试 `PASS`，任务 `DONE`。
+6. 失败且当前预算轮尚有尝试额度 → 记录 `retry_scheduled`（`attempt` 为下一尝试编号，`retry_limit` 为任务上限），保留 `attempts[]` 历史并派下一张规划票；耗尽 → 任务与最后一张失败票 `NEEDS_HUMAN`（更早失败票 `FAILED`），不创建隔离区 / worktree，不抛错也不置 run `failed`；独立规划分支继续运行，全部可派发分支结束后 run 进入 `needs_human`（双 `NEEDS_HUMAN` 则 `paused`）且不封存，常驻模式等待裁决。人工 `retry` 后 `attempt` 归零、旧 `attempts[]` 原样保留，下一 `attempt_no = len(attempts) + 1`，新规划票以带人工理由的 `prior_evidence` 重新尝试。
 
 **门 / 审查 / 合并不是票**：它们没有独立的执行器调用，结果记在尝试记录与事件里。`review` 是票，因为 Review 是一次模型调用；`gate` 和 `merge` 是工具节点，不是票。
 
@@ -312,7 +313,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - **尝试上限**：每任务项 3 次（1 次初始 + 2 次返工，可配置）；门 / 探针不单独计次；配置错误不消耗；超时算一次失败；`INTERRUPTED` 算一次失败（D-053、D-059）。
 - **局部阻塞**：单个 `NEEDS_HUMAN` 只阻塞该任务项及其下游；其他独立分支继续跑。
 - **全局双杀**：同时 2 个任务项 `NEEDS_HUMAN` → run `paused`，停止派发新票；运行中的票跑完；人工裁决后需显式 `resume`。
-- **隔离区**：耗尽尝试后，最后一次失败的 worktree 转为只读 `quarantine/<task-id>`，继续持有 `allowed_files` 预留，直到裁决结束；拥有该 worktree 的执行票（或最后一次失败的文档票）状态记 `NEEDS_HUMAN`（D-056）。
+- **隔离区**：耗尽尝试后，最后一次失败的 worktree 转为只读 `quarantine/<task-id>`，继续持有 `allowed_files` 预留，直到裁决结束；拥有该 worktree 的执行票（或最后一次失败的文档票）状态记 `NEEDS_HUMAN`（D-056）。文档 / 讨论票没有 worktree，耗尽后不创建隔离区，仅将任务与最后失败票置 `NEEDS_HUMAN`。
 
 ### 4.7 人工裁决与 run 状态
 
@@ -325,13 +326,16 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `pause` | 停止派发新票；运行中的票默认跑完；`kill_running: true` 才杀进程树 |
 | `resume` | 恢复派发；全局双杀暂停后也必须显式 resume |
 | `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE` 或存在 `RUNNING` 票时拒绝，文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
-| `adjudicate` | `task_id` + `accept` / `reject` / `retry`，只对 `NEEDS_HUMAN` 任务项有效 |
+| `adjudicate` | `task_id` + `decision`（`accept` / `reject` / `retry`）+ 非空 `reason`，只对 `NEEDS_HUMAN` 任务项有效；未知字段忽略 |
 
 **裁决语义**：
 
-- `accept`：编码票把隔离区 `--no-ff` 合并进 `main`，不重跑探针（人工覆盖）；文档票只在最后产物已过 C 校验时接受；任务 `DONE`，下游解锁；状态、事件、changelog 记 `human_accept`。`FAILED_DRIFT` 的隔离区**不允许** accept，只能 retry / reject。
-- `reject`：丢弃隔离区，任务 `FAILED`，下游 `BLOCKED`，run `failed`；改输入只能新开 run（`task.md` 只读，D-018）。
-- `retry`：丢弃隔离区，attempt 归零，从当前 `main` 重开干净票；人工理由注入 `prior_evidence`。
+- **前置校验与拒绝码**：解析层非法（缺字段 / 未知 decision / 空 reason / 未知 type）→ `INVALID_COMMAND`；目标存在 `RUNNING` 票 → `TASK_RUNNING`；目标不是 `NEEDS_HUMAN` → `NOT_NEEDS_HUMAN`；最后一次尝试为 `FAILED_DRIFT` 且 `decision = accept` → `FAILED_DRIFT_ACCEPT`；文档 / 讨论票 `accept` 时最后产物未通过 C 校验 → `DOC_VALIDATION_FAILED`（校验先于任何 state / events / changelog 变更，任务保持 `NEEDS_HUMAN`）；合并失败 → `MERGE_FAILED`。所有拒绝都写 `control/rejected/<uuid>.reason.json`，不占幂等键，不写 `adjudication_received`；前置校验拒绝不改变任务 / run / 隔离区；accept 合并失败按下一项保留可恢复隔离区。
+- `accept`：编码票先把隔离区当前全部改动提交为可合并提交（若隔离区已因前一次失败的 accept 提交过则为干净工作树，复用其 `HEAD`；隔离区无任何新改动 / `HEAD` 仍在 base 上时拒绝为 `MERGE_FAILED`，不伪造合并），再以 `--no-ff` 合入当前 `main`，**不重跑探针**（人工覆盖）；任务 `DONE`、下游解锁、隔离区保留；事件 `adjudication_received`、`human_accept`（`merged=true`）、`merge_completed`（`human_accept=true`）、`changelog_appended`（`status=HUMAN_ACCEPT`），状态记 `human_accept`。合并失败（冲突等）可能在隔离区留下已提交 `HEAD`，但保留 `NEEDS_HUMAN`、隔离区与未封存 run，修复后可用同一文件名重新提交 accept。`FAILED_DRIFT` 的隔离区**不允许** accept，只能 retry / reject。文档 / 讨论票 `accept` 例外：先读取磁盘上最后产物做 C 校验，通过后才生效——任务 `DONE`、下游（规划与编码）解锁、拥有票置 `DONE`（其余陈旧 `NEEDS_HUMAN` 票转 `FAILED`）、状态记 `human_accept`；事件 `adjudication_received`、`human_accept`（`merged=false`，无 `commit`）与恢复非 `paused` 时的 `run_status_changed`；按用户确认文档票**不产生 commit、不写 changelog，也不发 `merge_completed` / `changelog_appended`**。
+- `reject`：丢弃隔离区（文档票无隔离区可丢），任务 `FAILED`，下游（规划与编码）`BLOCKED`，run `failed`，事件 `run_failed` 的 `phase = human_reject`，按终态规则封存并让常驻进程退出；`reject` 为终态，优先于 `paused`；若 `reject` 在另一独立票 `RUNNING` 窗口被消费，当前票中止为 `FAILED`、清空 `state.running`，不再跑探针 / 审查 / 合并 / 写 changelog，状态一致后才封存；改输入只能新开 run（`task.md` 只读，D-018）。
+- `retry`：丢弃隔离区，`task.attempt` 归零，`tasks[].attempts[]` 旧历史原样保留，下一次 `attempt_no = len(attempts) + 1`；从当前 `main` 重开干净票（文档票重开新的规划票），人工理由作为附加说明注入新轮 `prior_evidence`；成功后正常合并 `DONE`，再次耗尽则再次 `NEEDS_HUMAN` 并重建隔离区（文档票不再创建隔离区）。
+- 裁决 resolving 一个任务项时不得留下陈旧的 `NEEDS_HUMAN` 票：`retry` / `reject` 将旧 `NEEDS_HUMAN` 票转为 `FAILED`；`accept` 将拥有票置 `DONE`（其余陈旧 `NEEDS_HUMAN` 票转 `FAILED`）。
+- **与暂停的关系**：非 `paused` 时单任务裁决若使任务可派发则恢复 `running` 并重入调度；显式 `pause` 或双 `NEEDS_HUMAN` 全局 `paused` 条件下，裁决只更新任务状态 / 隔离区 / changelog，不派发新票、不解除 `paused`，必须显式 `resume` 后才继续派发。
 
 **命令文件处理**：
 - 编排器只扫描 `control/` 直接子级 `*.json`，按文件名升序处理；处理完成 → `control/done/`；请求被拒 → `control/rejected/`，并写 `control/rejected/<uuid>.reason.json`（`{code, message, at}`，字段见 [spec-ui.md](spec-ui.md) §5.4）。编排器侧解析失败统一使用 `INVALID_COMMAND`。
@@ -398,7 +402,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 8. 审查失败 → `FAIL_REVIEW` → 重试。
 9. 单任务耗尽 → `NEEDS_HUMAN` + 隔离区；其他独立分支继续跑。
 10. 同时 2 个 `NEEDS_HUMAN` → run `paused`；`resume` 后恢复。
-11. `accept` 隔离区 → `--no-ff` 合并、不重跑探针、`human_accept` 进状态 / 事件 / changelog；下游解锁。
+11. `accept` 隔离区 → `--no-ff` 合并、不重跑探针、`human_accept` 进状态 / 事件 / changelog；下游解锁。文档 / 讨论票 `accept` 例外：仅最后产物通过 C 校验时生效（`human_accept` `merged=false`，无 commit、不写 changelog）；C 校验失败 → `DOC_VALIDATION_FAILED` 且任务保持 `NEEDS_HUMAN`。
 12. `reject` → 任务 `FAILED`、下游 `BLOCKED`、run `failed`。
 13. `retry` → attempt 归零、干净 worktree、人工理由进 `prior_evidence`。
 14. 对 `FAILED_DRIFT` 隔离区 `accept` → 被拒绝，任务仍 `NEEDS_HUMAN`。

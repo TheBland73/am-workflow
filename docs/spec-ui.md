@@ -44,7 +44,7 @@
 | 8 | `retry_scheduled` | 还有预算、安排下一次尝试 | `task_id`、`attempt`（下一次）、`reason`、`retry_limit` | 左树显示 attempt `n/N`；时间线标记“将重试” |
 | 9 | `quarantine_created` | 尝试耗尽，最后一次失败 worktree 转入隔离区 | `task_id`、`attempt`、`quarantine_path`、`outcome` | 任务进入 `NEEDS_HUMAN`；隔离区面板出现条目 |
 | 10 | `adjudication_received` | 编排器消费到 `adjudicate` 命令 | `task_id`、`decision`（accept/reject/retry）、`reason`、`command_file` | 裁决面板显示“已收到”；时间线记录人工动作 |
-| 11 | `human_accept` | `accept` 实际生效并合并 / 接受 | `task_id`、`attempt`、`ticket?`、`commit?`、`merged`、`reason` | 任务 `DONE`；显示 `human_accept` 标记；changelog 高亮 |
+| 11 | `human_accept` | `accept` 实际生效并合并 / 接受 | `task_id`、`attempt`、`ticket?`、`commit?`、`merged`、`reason` | 任务 `DONE`；显示 `human_accept` 标记；编码票 changelog 高亮（文档票 `merged=false`、无 `commit`、不写 changelog） |
 | 12 | `merge_completed` | rebase / merge 完成 | `task_id`、`ticket`、`attempt`、`commit`、`files_modified[]`、`human_accept` | 右图对应任务完成；changelog 追加；显示合并提交 |
 | 13 | `changelog_appended` | 一条 changelog 写入 `changelog.ndjson` | `task_id`、`ticket`、`attempt`、`changelog_seq`、`commit`、`status`（SUCCESS/FAILED/FIXED/ROLLBACK/HUMAN_ACCEPT）、`files_modified[]` | 底部 changelog 面板追加一行；任务详情可跳转 |
 | 14 | `task_graph_sealed` | `task.md` 校验通过、coding / test-code 任务项追加后 | `task_graph_sealed_at`、`task_count`、`coding_task_count`、`test_code_task_count` | 左树停止新增任务；显示“任务区已封存”；右图标记冻结 |
@@ -254,6 +254,8 @@ Idempotency-Key: <uuid-v4>
 | `TASK_DONE` | 目标任务项已 `DONE`，拒绝重跑 |
 | `NOT_NEEDS_HUMAN` | `adjudicate` 目标任务项不是 `NEEDS_HUMAN` |
 | `FAILED_DRIFT_ACCEPT` | `FAILED_DRIFT` 隔离区不允许 `accept` |
+| `MERGE_FAILED` | `adjudicate accept` 合入隔离区失败（如冲突）；任务保持 `NEEDS_HUMAN`、隔离区保留、run 不封存，可在修复后重新提交（被拒不占幂等键） |
+| `DOC_VALIDATION_FAILED` | 文档 / 讨论票 `adjudicate accept` 时最后产物未通过 C 校验；任务保持 `NEEDS_HUMAN`、state / events / changelog 不变，修复产物后可用同一文件名重新提交 |
 | `BUDGET_EXHAUSTED` | `rerun-ticket` 目标任务项当前预算已耗尽，只能 `adjudicate retry` |
 | `INVALID_COMMAND` | 编排器侧解析失败 |
 

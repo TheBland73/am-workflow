@@ -1264,3 +1264,68 @@ OK #34 rerun-ticket planning_requests=21 review_requests=4
 
 **QA Auditor（独立只读子代理）复核 #33**：审计通过，BLOCKING 无。验收（控制扫描/拒收 reason/幂等/pause-resume/规划编码返工门控/常驻等待与 wait_for_control 公开开关）、初始红与绿态、D-098 变异红→恢复三文件 sha256 与基线一致→复跑绿、reviewer non-blocking 留档、worktree 门禁与 docs/PROGRESS/BACKLOG 同步均核实；未改既有断言，无 `# type: ignore`，文档仅追加。
 **QA Auditor（独立只读子代理）复核 #34**：审计通过，BLOCKING 无。TASK_RUNNING/TASK_DONE/BUDGET_EXHAUSTED/INVALID_COMMAND 与 paused 边界合法重跑（attempt_no=已有 attempts+1、旧历史保留、无重复票/派发、下游解锁）均有 verify 覆盖，初始红与绿态、D-098 变异红→恢复 sha256 与 f40da50 基线一致→复跑绿、reviewer 首轮 blocking 修复复核与 non-blocking 留档、门禁及 ticket_33 回归、docs/PROGRESS/BACKLOG 同步均核实；未改既有断言，无 `# type: ignore`。
+
+## #35a 人工裁决（编码票 accept / reject / retry）（feat/35a-adjudicate）
+
+**拆分登记**：原 #35 按行数预算拆为 #35a（编码票裁决核心）与 #35b（文档票规划重试 + C 校验），Wave 0 已在 `BACKLOG.json` 登记 `35a -> 34`、`35b -> 35a`、#37 deps `33/34/35a/35b/36`。
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_35a.py`（2983 行；ruff check/format clean），离线假 OpenAI provider + 假 claude + 真实临时 git 仓库，经公开 CLI `se run` + 公开入口覆盖 A–I：A 校验/拒绝码（含 malformed decision list/object/null/int、RUNNING、非 NEEDS_HUMAN、FAILED_DRIFT、未知字段、重复 done）+ accept `--no-ff`/隔离区保留/探针计数证明未重跑/changelog/下游封存；B retry 成功（隔离区丢弃、旧 attempts 保留、`attempt_no=4` 从 main 重开、prior_evidence 人工理由、无陈旧 NEEDS_HUMAN 票）；C FAILED_DRIFT accept 被拒 + pause 下 reject 终态优先/`run_failed.phase=human_reject`/封存退出；D 合并冲突 `MERGE_FAILED` 可恢复 + 修复后同名重提 accept；E 双 NEEDS_HUMAN paused 下 accept 不派发、resume 后继续、reject 终态；F retry 再耗尽 `NEEDS_HUMAN`（attempts 1..6、attempt=3、隔离区重建、旧票不残留）；G reject 命中另一独立票 RUNNING 窗口（无封存后写入、无 RUNNING 票残留、无 T2 合并/changelog）；H 空/无改动隔离区 accept 拒绝 `MERGE_FAILED`；I paused 下 retry 不派发、resume 后完成。初始红（实现前 main）：
+```text
+AssertionError: #35a rejected/00000000-0000-4000-8435-000000000007.reason.json code='INVALID_COMMAND'，期望 'TASK_RUNNING'：{'code': 'INVALID_COMMAND', 'message': "unsupported command type: 'adjudicate'", 'at': '2026-12-15T03:59:32.833750Z"}
+```
+（exit code 1）
+
+**implementer（独立子代理，首轮 + reviewer 修复）**：改 4 个 src 生产 `.py`：`control.py +12/-2`、`orchestrator.py +311/-9`、新增 `adjudicate.py` 159 行、`git.py +8/-0`；合计 src +490/-11，净 +479（4 文件 ≤5，净行 ≤500，D-096/D-102）。要点：adjudicate 解析与拒绝码、`MERGE_FAILED`、accept 提交/合并隔离区且容忍恢复后的干净 HEAD、空隔离区拒绝、reject 终态中止运行中票的 `_RunTerminated` 路径、retry 归零与 `prior_evidence`/旧票 `settle_tickets`、双杀 paused 闸门与常驻重入；新增 `tests/unit/test_adjudicate.py`（414 行、4 条，全经包根公开入口）。attempt 归零实现依据：`task.attempt` 只计当前预算轮（retry 置 0 后按 0→3 计预算），`tasks[].attempts[]` 旧历史完整保留，新票编号 `attempt_no = len(attempts)+1` 单调递增（重跑后为 4..6），人工理由存 `task.retry_reasons` 并注入新轮 `prior_evidence`。
+
+**D-098 变异验证（最终实现）**：基线 sha256：`adjudicate.py a053d54d...a65c`、`orchestrator.py 3cf60612...3a9`、`control.py 1045e8f2...988b`、`git.py 255a5ff3...9981`。临时把 `control.py:152` `if not isinstance(decision, str) or decision not in {"accept", "reject", "retry"}:` 改为 `if decision not in {"accept", "reject", "retry"}:`：
+```text
+AssertionError: #35a 等待 rejected/00000000-0000-4000-8435-000000000009.json（期望 INVALID_COMMAND）时 run 已进入 failed（疑似崩溃/误终态）
+TypeError: unhashable type: 'list'
+MUTATION_FINAL_RED_EXIT=1
+```
+恢复原行后四文件 sha256 与基线逐字节一致（`control.py` 仍为 `1045e8f2...988b`），复跑：
+```text
+MUTATION_FINAL_GREEN_EXIT=0
+OK #35a adjudicate planning_requests=63 review_requests=8
+```
+
+**reviewer（独立只读子代理）**：首轮发现 4 个 code BLOCKING（unhashable decision 崩溃、reject 在另一票 RUNNING 窗口封存后仍写入、空隔离区伪造 merge、retry 后旧 NEEDS_HUMAN 票残留）并留档非阻断项；implementer 修复后复核：**code BLOCKING 无**。NON-BLOCKING 留档：① `_RunTerminated` 路径中 T2 worktree 目录/注册清理未走异常分支（终态一致，仅磁盘/注册残留）；② `run_once` 罕见同窗口路径异常未捕获；③ reject 封存后同批后续控制文件留在 pending；④ 文档字段/措辞已补；⑤ verify 对 aborted worktree 清理/mtime 粒度覆盖有限（既有状态/事件断言覆盖顺序）。
+
+**worktree 门禁（先 build，最终实现）**：build `✓ built in 412ms` / exit 0；ruff `All checks passed!` / exit 0；format `122 files already formatted` / exit 0；mypy `Success: no issues found in 31 source files` / exit 0；pytest `281 passed, 2 deselected in 77.96s` / exit 0（全量含 e2e；worktree 以忽略的 `src/ui/node_modules` junction 复用主仓依赖完成 build，不提交）。回归：ticket_33 `OK #33 control pause/resume planning_requests=42 review_requests=5` / exit 0；ticket_34 `OK #34 rerun-ticket planning_requests=21 review_requests=4` / exit 0。
+
+**文档同步**：`docs/spec-ui.md` §5.4 新增 `MERGE_FAILED`；`docs/spec-orchestrator.md` §4.1/§4.7（运行时字段 `human_accept?`/`retry_reasons?`、adjudicate 拒绝码/隔离区/空隔离区/并发 reject 中止/陈票结算/暂停关系）；`docs/spec-runtime.md` §4.4；`BACKLOG.json` #35a `status=done`、`verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。
+
+**QA Auditor（独立只读子代理）复核 #35a**：审计通过，BLOCKING 无。验收 A–I（解析/拒绝码/幂等、accept `--no-ff` 不重跑探针/隔离区保留/事件与 changelog `human_accept`、reject 终态 `human_reject`/封存退出、retry 归零/旧 attempts 保留/prior_evidence/陈票清理、`MERGE_FAILED` 可恢复、空隔离区拒绝、双 `NEEDS_HUMAN` paused 显式 resume、并发 reject 无封存后写入）由 `tools/verify/ticket_35a.py` 与 `tests/unit/test_adjudicate.py` 覆盖；初始红、最终绿、D-098 变异红→四文件 sha256 与基线一致（a053d54d/3cf60612/1045e8f2/255a5ff3）→复跑绿、reviewer 4 blocking 修复复核、门禁（build+ruff/format/mypy+全量 pytest 281 passed 含 e2e，2 live deselected）与 ticket_33/34 回归均核实。
+**规则核对**：src 4 文件（control/orchestrator/git+新增 adjudicate.py 159 行）净 +479 ≤500、4≤5；测试仅包根公开入口，未改既有测试/verify 断言，无 `# type: ignore`；DEVLOG/PROGRESS 相对 e2735c3 仅追加；docs 三处同步准确；BACKLOG #35a `status=done`、`verify_placeholder_fixed=true`；无 `.claude`/临时物，无残留进程。
+**非阻断留档**：证据日志文件本身未落字面 exit code（1/0 记于 DEVLOG 文本）；`verify-review-gaps-red.log` 实际内容为绿；verify 脚本在初始红后由 2288 行扩展至 2983 行（最终变异基于 2983 行版本）。
+
+## #35b 文档票规划重试与人工裁决（C 校验）（feat/35b-doc-adjudicate）
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_35b.py`（2749 行，ruff check/format clean），离线假 OpenAI provider + 假 claude + 公开 CLI `se run` 覆盖 A–I：A 文档票 P-DESIGN 3 次 C 校验失败→task+末票 NEEDS_HUMAN、attempts 1..3 FAIL_CONTRACT、tickets FAILED/FAILED/NEEDS_HUMAN、独立 P-TEST 继续 DONE、P-TASK BLOCKED 且零票零尝试、无隔离区、常驻存活未封存；B P-TASK 无效产物 accept→`DOC_VALIDATION_FAILED` rejected/状态事件 changelog 不变/常驻存活，修复 frontmatter 仍缺锚点再拒，补锚点后同名重提 accept 成功→task DONE、下游 T1.1 完成封存、state human_accept、事件 adjudication_received/human_accept(merged=false)/run_status_changed、无 merge_completed/changelog_appended/文档 changelog/commit、accept 前后 provider/fake-claude 请求数不变；C P-DISCUSSION reject→FAILED/下游 BLOCKED/run failed 封存/`run_failed.phase=human_reject`/常驻 rc0/无封存后写入与 changelog/无隔离区；D retry 成功（a1..a3 坏、a4 好）→attempts 1..4 保留、attempt=1、新票 a4、prior_evidence 含人工 reason、旧票结算、provider 4 次、封存；E retry 再耗尽→attempts 1..6、attempt=3、末票 a6 NEEDS_HUMAN、无隔离区、存活未封存；F 双 NEEDS_HUMAN paused 下 accept P-DESIGN/retry P-TEST 仅改状态不派发，显式 resume 后 a4 完成 P-TASK/T1.1 封存；G paused 裁决幂等、被拒文件名复用、done 同名重复跳过；H P-TEST 在 RUNNING 窗口收到 P-DESIGN reject→无 traceback rc0、failed 封存一致、无 RUNNING 残留、P-TASK BLOCKED、无封存后写入；I 显式 pause 后 reject→终态优先 failed/封存/rc0。初始红（实现前，main 5f501dc）：
+```text
+AssertionError: #35b A P-DESIGN 应重试 3 次进入 NEEDS_HUMAN、独立分支 P-TEST 继续 DONE 且常驻存活（当前 main 首次文档失败会抛 RuntimeError 退出）；但常驻进程已提前退出 rc=1（疑似规划流仍抛错/run failed）
+```
+日志尾：`RuntimeError: planning task P-DESIGN did not pass: NEEDS_HUMAN` / `EXIT_CODE=1`（exit 1）。
+
+**implementer（独立子代理，首轮 + reviewer 修复）**：改 2 个 src 生产 `.py`：`orchestrator.py +256/-32`、`adjudicate.py +19/-16`，合计 src +275/-48，净 +227（2 文件 ≤5，≤500 net）。要点：规划流 doc/discussion 尝试循环（retry_limit、retry_scheduled、独立分支继续、耗尽置 NEEDS_HUMAN 末票且无隔离区）、doc C 校验失败映射 FAILED/FAIL_CONTRACT、`_accept_doc`（先校验后变更、DOC_VALIDATION_FAILED、通过后 DONE/human_accept merged=false/无 commit/changelog/无 merge 事件、下游解锁与封存）、reject/retry 规划下游固定点重算与陈票结算、双杀 paused 闸门/常驻规划重入、`_RunTerminated` 在规划流正确收敛为封存 failed/rc0；新增 `tests/unit/test_doc_adjudicate.py`（410 行、4 条，仅包根公开入口）。attempt 归零依据同 #35a：`task.attempt` 重置只作用于当前预算轮，`attempts[]` 旧历史保留、新 `attempt_no=len(attempts)+1` 单调递增（重试后 4..6），人工 reason 存 `retry_reasons` 并注入新轮 `prior_evidence`。
+
+**D-098 变异验证（最终实现）**：基线 sha256：`orchestrator.py 6b08b9bf...0588`、`adjudicate.py 07c34fca...34ab`。临时把 `_accept_doc` 的 `if exit_code != 0:` 改为 `if exit_code == -999:`（跳过 C 校验拒绝）：
+```text
+AssertionError: #35b 等待 rejected/00000000-0000-4000-843b-000000000101.json（期望 DOC_VALIDATION_FAILED）时 run 已进入 failed（疑似误终态）
+MUTATION_FINAL_RED_EXIT=1
+```
+恢复原行后两文件 sha256 与基线逐字节一致（orchestrator 仍为 `6b08b9bf...0588`），复跑：
+```text
+MUTATION_FINAL_GREEN_EXIT=0
+OK #35b doc-adjudicate planning_requests=72 review_requests=3
+```
+
+**reviewer（独立只读子代理）**：首轮 1 code blocking（`_RunTerminated` 在规划流未捕获，并发 planning reject 会 traceback 非零退出并可能封存后写入）及文档矛盾/verify 缺口留档；implementer 修复并补测试后复核 **APPROVE，code BLOCKING 无**。NON-BLOCKING 留档：`_has_dispatchable_task` 的 `kinds` 形参已无调用方传入；verify I 覆盖显式 pause reject，未直接覆盖双 NEEDS_HUMAN latch+reject（代码无 paused 分支，风险低）；`DECISIONS.md:555` 历史措辞已由后续行限定。
+
+**worktree 门禁（先 build，最终实现）**：build `✓ built in 339ms` / exit 0；ruff `All checks passed!` / exit 0；format `124 files already formatted` / exit 0；mypy `Success: no issues found in 31 source files` / exit 0；pytest `285 passed, 2 deselected in 77.68s` / exit 0（全量含 e2e）。回归：ticket_35a `OK #35a adjudicate planning_requests=63 review_requests=8`、ticket_33 `OK #33 control pause/resume planning_requests=42 review_requests=5`、ticket_34 `OK #34 rerun-ticket planning_requests=21 review_requests=4` 均 exit 0。
+
+**文档同步**：`docs/spec-orchestrator.md` §4.5/§4.6/§4.7 与故事 34/验收 11（文档票尝试循环/NEEDS_HUMAN/无隔离区、accept 无 commit/changelog、`merged=false`、`DOC_VALIDATION_FAILED`、下游重算）、`docs/spec-ui.md` §5.4 新增 `DOC_VALIDATION_FAILED` 与事件说明、`docs/spec-runtime.md` 裁决摘要、`docs/spec-doc-contracts.md` changelog 例外、`docs/glossary.md` G-59、`docs/DECISIONS.md` D-056 #35b 澄清；`BACKLOG.json` #35b `status=done`、`verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。
+
+**QA Auditor（独立只读子代理）复核 #35b**：审计通过，BLOCKING 无。验收点（规划文档票重试/耗尽 NEEDS_HUMAN、独立分支继续、无隔离区、常驻存活；accept C 校验 DOC_VALIDATION_FAILED 与同名重提成功且无 commit/changelog；reject 终态封存 rc0 无后写；retry 归零保留历史 prior_evidence 与重入/再耗尽；双 NEEDS_HUMAN paused 显式 resume；paused reject 终态优先；并发 RUNNING reject；done/rejected 幂等）由 `tools/verify/ticket_35b.py` A–I 与 `tests/unit/test_doc_adjudicate.py` 覆盖；初始红、最终绿、D-098 变异红→两文件 sha256 与基线一致→复跑绿、reviewer blocking 修复复核、门禁（build+ruff/format/mypy+全量 pytest 285 passed 含 e2e，2 live deselected）及 ticket_35a/33/34 回归核实（回归输出与 reviewer APPROVE 仅 DEVLOG 记录）。
+**规则核对**：src 2 文件 +275/−48 净 +227 ≤500；未改既有测试/verify 断言；无 `# type: ignore`；PROGRESS/DEVLOG 相对 5f501dc 仅追加；BACKLOG/docs 同步；无临时物与残留进程。
+**非阻断留档**：文档 retry 的 prior_evidence 未渲染进直连 provider prompt（`planning_prompts.py`）；既有 `PlanningExecutor.verify` 标题校验偏弱（`planning.py`）；verify-green/mutation 日志未落字面 exit code，回归原始输出未入 ctx；`DECISIONS.md:555` 历史措辞已由后续行限定。

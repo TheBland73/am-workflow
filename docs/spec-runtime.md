@@ -150,7 +150,7 @@
   - 未识别字段忽略，不报错（为后续扩展留余地）。
   - 「精确重跑某一轮」不在 v1 范围内，归 v2。
 
-  **`adjudicate` 的 `task_id` 同理**：填任务项 ID，不填票 ID；`NEEDS_HUMAN` 是任务项状态，不是票 ID。
+  **`adjudicate` 的 `task_id` 同理**：填任务项 ID，不填票 ID；`NEEDS_HUMAN` 是任务项状态，不是票 ID。字段 `decision` ∈ `accept|reject|retry`、`reason` 非空；未知字段忽略。语义拒绝码：`TASK_RUNNING`（存在 RUNNING 票）、`NOT_NEEDS_HUMAN`、`FAILED_DRIFT_ACCEPT`（漂移隔离区不允许 accept）、`DOC_VALIDATION_FAILED`（文档 / 讨论票 accept 时最后产物未过 C 校验，校验先于任何状态变更）、`MERGE_FAILED`（合并失败可恢复）；解析失败统一 `INVALID_COMMAND`。编码票 `accept` 将隔离区以 `--no-ff` 合入 `main` 且不重跑探针；文档 / 讨论票 `accept` 仅当最后产物通过 C 校验时生效，记 `human_accept`（`merged=false`）但不产生 commit、不写 changelog；`reject` 为终态（优先于 `paused`），封存 run 并退出常驻进程；`retry` 归零 `attempt`、保留旧 `attempts[]`、从当前 `main` 重开并在 `prior_evidence` 注入人工理由。`paused` 下的裁决不自动派发，须显式 `resume`。
 - **一个编排器进程只服务一个 run**：要并行对比就起多个进程，各自受自己的 `max_concurrency` 约束；状态、控制、事件锁在各自 run 目录下。（D-021）
 
 ### 4.5 崩溃恢复

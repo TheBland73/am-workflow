@@ -232,7 +232,7 @@ runs/<run-id>/artifacts/
 | `review_evidence` | string | 否 | 引用 review 文件的证据定位 | 无审查时缺省 |
 | `source` | string | 是 | 固定 `code` | 防止模型伪造 |
 
-- 只有已合并的票、`human_accept` 与 `ROLLBACK` 才进入；未合并的失败尝试不写 changelog（D-052、D-056）。
+- 只有已合并的编码票、编码票 `human_accept` 与 `ROLLBACK` 才进入；未合并的失败尝试与文档票 `accept` 不写 changelog（D-052、D-056、#35b）。
 
 ### 3.10 `CHANGELOG.md`
 

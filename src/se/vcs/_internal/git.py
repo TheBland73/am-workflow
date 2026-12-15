@@ -87,6 +87,8 @@ class GitAdapter(Protocol):
 
     def head_commit(self, worktree: str | Path) -> str: ...
 
+    def has_pending_changes(self, worktree: str | Path) -> bool: ...
+
     def commit_all(self, worktree: str | Path, message: str) -> str: ...
 
     def base_commit(self, worktree: str | Path) -> str: ...
@@ -617,6 +619,12 @@ class CliGit:
             "-c",
             "commit.gpgsign=false",
         )
+
+    def has_pending_changes(self, worktree: str | Path) -> bool:
+        """Return whether *worktree* has staged, unstaged or untracked changes."""
+        target = _absolute_path(worktree, what="worktree path")
+        proc = self._run("-c", "core.quotepath=false", "status", "--porcelain", cwd=target)
+        return bool(proc.stdout.strip())
 
     def commit_all(self, worktree: str | Path, message: str) -> str:
         """Stage every change (including untracked files) and commit it (#31)."""

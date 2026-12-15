@@ -144,8 +144,18 @@ def parse_command(path: Path) -> Command:
             raise InvalidCommand("rerun-ticket.task_id must be a non-empty string")
         # Unknown fields (including ``attempt``) are ignored (spec-ui §5.2).
         return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
-    # ``adjudicate`` (#35) and unknown types are not executable yet; every one
-    # is rejected as INVALID_COMMAND in this ticket.
+    if kind == "adjudicate":
+        task_id = payload.get("task_id")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise InvalidCommand("adjudicate.task_id must be a non-empty string")
+        decision = payload.get("decision")
+        if not isinstance(decision, str) or decision not in {"accept", "reject", "retry"}:
+            raise InvalidCommand("adjudicate.decision must be accept, reject or retry")
+        reason = payload.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise InvalidCommand("adjudicate.reason must be a non-empty string")
+        # Unknown fields (``operator`` etc.) are ignored (spec-ui §5.2).
+        return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
     raise InvalidCommand(f"unsupported command type: {kind!r}")
 
 
