@@ -1,0 +1,1761 @@
+"""Internal orchestrator (G-22, D-021); public entry is ``se.orchestrator.Orchestrator``."""
+
+from __future__ import annotations
+import dataclasses
+import hashlib
+import inspect
+import json
+import os
+import re
+import tempfile
+import time
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from ...changelog import ChangelogWriter
+from ...config import Config, load_config
+from ...probe import ProbeRunner
+from ...roles import load_roles
+from ...runtime import ExecutorAdapter, planning_request
+from ...vcs import CliGit, GitAdapter
+from ...vcs._internal.git import GitCommandError
+from . import attempts
+from .doc_contracts import coding_tasks_from_task_md, freeze_documents
+from .graph import GraphBuilder
+from .outcome import derive, finished_event
+from .run_store import RunStore
+
+
+#: Task / node / ticket ids become one path component under
+#: ``.se/worktrees/<run>/`` and ``logs/``. ``..``, separators, or Windows's
+#: ``:*?"<>|`` would escape the isolation area or make ``mkdir`` fail mid-run.
+_SAFE_COMPONENT = re.compile(r"[A-Za-z0-9._-]+")
+
+#: Unified envelope keys every executor result carries (D-026).
+_ENVELOPE_KEYS = frozenset({"files_modified", "evidence", "payload", "self_report"})
+
+#: Closed verdict vocabulary (spec-doc-contracts §3.7).
+_REVIEW_VERDICTS = frozenset({"PASSED", "NOT_CONFIRMED"})
+
+
+def _safe_component(value: object, what: str) -> str:
+    """Return *value* when it is safe as one path component, else raise (D-017)."""
+    if (
+        not isinstance(value, str)
+        or _SAFE_COMPONENT.fullmatch(value) is None
+        or value in {".", ".."}
+    ):
+        raise ValueError(f"不安全的{what}：{value!r}（只允许 [A-Za-z0-9._-]）")
+    return value
+
+
+def _now() -> str:
+    """Return the current UTC instant in the event/state timestamp format."""
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _pid_of(outcome: Mapping[str, Any]) -> int | None:
+    pid = outcome.get("pid")
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+
+
+def _fill_created_at(text: str) -> str:
+    """Backfill an empty frontmatter ``created_at`` with the current instant.
+
+    The planning prompts tell the model to leave ``created_at`` empty because it
+    cannot know the orchestration time; the orchestrator fills it so the
+    artifact satisfies spec-doc-contracts §2. A non-empty value is untouched.
+    """
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return text
+    for index in range(1, len(lines)):
+        line = lines[index]
+        if line.strip() == "---":
+            break
+        if line.startswith("created_at:"):
+            if line.partition(":")[2].strip().strip('"'):
+                return text
+            lines[index] = f"created_at: {_now()}"
+            suffix = "\n" if text.endswith("\n") else ""
+            return "\n".join(lines) + suffix
+    return text
+
+
+def _missing_worktree_gate(ticket: Mapping[str, Any], run_dir: Path) -> int:
+    """Fail a coding gate that has no worktree to run in (spec-orchestrator §4.5).
+
+    Falling back to the run directory would make the gate vacuous: ``state.json``
+    exists there from the moment the run starts, so a probe that looks for it
+    would pass without ever checking the ticket's artifacts.
+    """
+    del ticket, run_dir
+    return 1
+
+
+def _write_artifact(path: Path, text: str) -> None:
+    """Unique temp + flush + fsync + rename, with the state.json retry rule (D-063)."""
+    for attempt in range(6):
+        fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, path)
+            return
+        except PermissionError:
+            Path(temp_name).unlink(missing_ok=True)
+            if attempt == 5:
+                raise
+            time.sleep(0.01 * 2**attempt)
+        except BaseException:
+            Path(temp_name).unlink(missing_ok=True)
+            raise
+
+
+def _execute_node(
+    playbook: Mapping[str, Any], nodes: Mapping[str, Mapping[str, Any]]
+) -> Mapping[str, Any]:
+    """Return the actor node of a playbook (``execute`` / ``discussion``)."""
+    return next(
+        nodes[node_id]
+        for node_id in playbook["nodes"]
+        if nodes[node_id]["type"] in {"execute", "discussion"}
+    )
+
+
+def _review_doc_id(task_id: str) -> str:
+    """Lower-case ``review-<sanitized-task-id>`` (spec-doc-contracts §2)."""
+    sanitized = re.sub(r"[^a-z0-9]+", "-", task_id.lower()).strip("-") or "task"
+    return f"review-{sanitized}"
+
+
+def _artifact_version(run_dir: Path, stem: str) -> str | None:
+    """Return the ``version`` frontmatter value of ``<stem>.md`` if present."""
+    try:
+        lines = (run_dir / "artifacts" / f"{stem}.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.startswith("version:"):
+            value = line.removeprefix("version:").strip()
+            return value or None
+    return None
+
+
+def _design_section_text(run_dir: Path, anchors: Mapping[str, Any]) -> str:
+    """Extract the anchored design heading and body up to the next ``## ``."""
+    section = anchors.get("design_section")
+    if not isinstance(section, str) or not section.strip():
+        return ""
+    try:
+        lines = (run_dir / "artifacts" / "design.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    pattern = re.compile(rf"^##\s+{re.escape(section.strip())}(?:\.(?!\d)|\s|$)")
+    start = next((index for index, line in enumerate(lines) if pattern.match(line)), None)
+    if start is None:
+        return ""
+    end = next(
+        (index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")),
+        len(lines),
+    )
+    return "\n".join(lines[start:end]).strip()
+
+
+def _render_review_artifact(
+    run_dir: Path, task: Mapping[str, Any], attempt_no: int, payload: Mapping[str, Any]
+) -> str:
+    """Render ``review/<task-id>.md`` with §2 frontmatter and §3.7 headings."""
+    task_id = str(task["id"])
+    depends = [
+        f"{stem}@{version}"
+        for stem in ("task", "test")
+        if (version := _artifact_version(run_dir, stem)) is not None
+    ]
+    raw_rubric = payload.get("rubric")
+    rubric: list[Any] = raw_rubric if isinstance(raw_rubric, list) else []
+    rubric_lines: list[str] = []
+    for entry in rubric:
+        if isinstance(entry, Mapping):
+            item = entry.get("item", "rubric")
+            status = entry.get("status", "PASSED")
+            evidence = entry.get("evidence", "")
+            rubric_lines.append(f"- {item}: {status} — {evidence}")
+        else:
+            rubric_lines.append(f"- {entry}")
+    suggestions = payload.get("suggestions")
+    if isinstance(suggestions, str) and suggestions.strip():
+        fix_lines = [f"- {suggestions.strip()}"]
+    elif isinstance(suggestions, Sequence) and not isinstance(suggestions, (str, bytes)):
+        fix_lines = [f"- {item}" for item in suggestions] or ["- 无"]
+    else:
+        fix_lines = ["- 无"]
+    placeholder = "version: __VERSION__"
+    header = [
+        "---",
+        f"doc_id: {_review_doc_id(task_id)}",
+        "type: review",
+        "doc_status: approved",
+        placeholder,
+        f"depends_on: [{', '.join(depends)}]",
+        "author_role: reviewer",
+        f"created_at: {_now()}",
+        f"task_id: {task_id}",
+        f"attempt: {attempt_no}",
+        "---",
+    ]
+    body = [
+        "",
+        "## 结论",
+        "",
+        str(payload.get("verdict", "PASSED")),
+        "",
+        "## Rubric",
+        "",
+        *(rubric_lines or ["- 无"]),
+        "",
+        "## 修复建议",
+        "",
+        *fix_lines,
+    ]
+    lines = [*header, *body]
+    without_version = "\n".join(line.rstrip() for line in lines if line != placeholder)
+    digest = hashlib.sha256(without_version.encode("utf-8")).hexdigest()[:8]
+    return "\n".join(f"version: {digest}" if line == placeholder else line for line in lines) + "\n"
+
+
+class Orchestrator:
+    """Runs one run (G-29, D-021) and the fake-ticket loop: pick, dispatch, derive, persist."""
+
+    def __init__(
+        self,
+        runs_dir: str | Path | None = None,
+        *,
+        config: Config | None = None,
+        versions: Mapping[str, Any] | None = None,
+        store: RunStore | None = None,
+        executor: ExecutorAdapter | None = None,
+        probe: Callable[[Mapping[str, Any], Path], int] | None = None,
+        direct_executor: ExecutorAdapter | None = None,
+        doc_verify: Callable[[Mapping[str, Any], Path], int] | None = None,
+        git: GitAdapter | None = None,
+    ) -> None:
+        self._config = config if config is not None else load_config()
+        self._versions = dict(versions or {})
+        # Resolve the run store root once: every worktree path handed to the
+        # VCS port must be absolute, never resolved through the process cwd at
+        # cut time (B3).
+        base_dir = runs_dir if runs_dir is not None else self._config.paths.runs_dir
+        self._store = store or RunStore(Path(base_dir).resolve())
+        self._git = git
+        # ``executor`` is the CLI carrier for coding tickets; ``direct_executor``
+        # is the in-process planning executor (G-77 / D-092). A direct executor
+        # is also what opts the run into the coding phase, so existing callers
+        # that only inject ``executor`` keep the planning-only skeleton.
+        self._executor, self._probe = executor, probe
+        self._direct_executor, self._doc_verify = direct_executor, doc_verify
+        self._run_dir: Path | None = None
+        self._role_cache: dict[str, Any] | None = None
+
+    def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
+        """Create the run directory; optionally seed QUEUED tickets (G-50)."""
+        run_dir = self._store.create_run(
+            idea=idea, config=dataclasses.asdict(self._config), versions=self._versions, roles=[]
+        )
+        self._run_dir = run_dir
+        if tickets:
+            self._seed(run_dir, tickets)
+        return run_dir
+
+    def run_to_completion(self, idea: str = "") -> Path:
+        """Create one run, freeze its graph (D-043), and drive the ticket chain.
+
+        One ticket per planning task item is dispatched at a time; each task becomes
+        ``DONE`` only when its last attempt derives ``outcome = PASS`` (D-046 /
+        spec-orchestrator §4.1). Documents move ``draft -> approved`` after all
+        planning tasks pass, ``task.md`` is then parsed into the sealed task area
+        (D-043), and ``approved -> frozen`` happens only as the seal action once the
+        run has reached ``completed`` (D-061). The terminal state and
+        ``run_completed`` are persisted before ``manifest.sealed_at`` is written
+        last, so nothing is appended to an already-sealed directory (G-35).
+        """
+        run_dir = self.start(idea)
+        graph = json.loads(GraphBuilder(run_dir).freeze_template().read_text(encoding="utf-8"))
+        state = self._read_state(run_dir)
+        self._adopt_planning_tasks(state, graph)
+        run_config, workflow = state.get("config", {}).get("run", {}), graph["workflow"]
+        planning_ids = [task["id"] for task in graph["tasks"]]
+        events: list[dict[str, Any]] = [
+            {
+                "event": "run_started",
+                "project_path": state["project_path"],
+                "max_concurrency": run_config.get("max_concurrency"),
+                "template_frozen_at": graph["template_frozen_at"],
+            },
+            {
+                "event": "template_frozen",
+                "template_frozen_at": graph["template_frozen_at"],
+                "node_count": len(workflow["nodes"]),
+                "edge_count": len(workflow["edges"]),
+                "planning_task_ids": planning_ids,
+            },
+        ]
+        events += [
+            {
+                "event": "task_created",
+                "task_id": task["id"],
+                "phase": task["phase"],
+                "kind": task["kind"],
+                "deps": task["deps"],
+                "playbook": task["playbook"],
+            }
+            for task in state["tasks"]
+        ]
+        self._persist(run_dir, state, events)
+        self._run_planning_flow(run_dir, state, graph, idea)
+        try:
+            # D-061 step ②: every planning task PASSed; documents move draft -> approved.
+            _, approved_events = freeze_documents(run_dir, "approved")
+        except Exception as error:
+            self._fail(run_dir, state, error)
+            raise
+        # Record the approval before touching ``task.md`` so the event log always
+        # agrees with the artifacts on disk if phase two fails.
+        self._persist(run_dir, state, approved_events)
+        try:
+            # D-043 phase two: ``task.md`` passed validation, so seal the task area.
+            tasks = coding_tasks_from_task_md(run_dir)
+            sealed = json.loads(GraphBuilder(run_dir).seal_tasks(tasks).read_text(encoding="utf-8"))
+        except Exception as error:
+            # D-043 / D-058: an invalid ``task.md`` is a config error; the run must
+            # end ``failed`` instead of lingering forever in ``running``. The
+            # approved pass already happened, so the seal still freezes the docs
+            # (G-61 / spec-doc-contracts §4).
+            self._fail(run_dir, state, error, documents_approved=True)
+            raise
+        sealed_tasks = sealed["tasks"]
+        self._persist(
+            run_dir,
+            state,
+            [
+                {
+                    "event": "task_graph_sealed",
+                    "task_graph_sealed_at": sealed["task_graph_sealed_at"],
+                    "task_count": len(sealed_tasks),
+                    "coding_task_count": sum(t.get("kind") == "coding" for t in sealed_tasks),
+                    "test_code_task_count": sum(t.get("kind") == "test-code" for t in sealed_tasks),
+                },
+            ],
+        )
+        if self._direct_executor is not None and self._executor is not None:
+            try:
+                stopped = self._run_coding_phase(run_dir, state, sealed_tasks, graph["workflow"])
+            except Exception as error:
+                # D-058: a worktree / persist failure must not leave the run
+                # permanently ``running``; terminalize it as failed.
+                self._fail(run_dir, state, error, documents_approved=True)
+                raise
+            if stopped:
+                # D-053: exhausted attempts / a tripped circuit breaker stop the
+                # run unsealed at ``needs_human`` / ``paused`` for adjudication.
+                return run_dir
+        try:
+            changelog_path = ChangelogWriter(run_dir).write(state["run_id"]).relative_to(run_dir)
+        except Exception as error:
+            self._fail(run_dir, state, error, documents_approved=True)
+            raise
+        completed_at = _now()
+        previous = state["status"]
+        state["status"], state["queue"] = "completed", []
+        try:
+            # D-061 step ③: the run reached ``completed``; freezing is the seal action.
+            _, frozen_events = freeze_documents(run_dir, "frozen")
+        except Exception as error:
+            state["status"] = previous
+            self._fail(run_dir, state, error, documents_approved=True)
+            raise
+        # G-35 / spec-infra §1.4: persist the terminal state and the closing event
+        # *before* ``manifest.sealed_at`` is written, so no write follows the seal.
+        self._persist(
+            run_dir,
+            state,
+            [
+                *frozen_events,
+                {
+                    "event": "run_status_changed",
+                    "from": previous,
+                    "to": "completed",
+                    "reason": "all tasks DONE; changelog generated; run sealed",
+                    "needs_human_count": 0,
+                },
+                {
+                    "event": "run_completed",
+                    "completed_at": completed_at,
+                    "sealed_at": completed_at,
+                    "task_count": len(state["tasks"]),
+                    "changelog_path": changelog_path.as_posix(),
+                    "sealed": True,
+                },
+            ],
+        )
+        self._seal(run_dir, completed_at)
+        return run_dir
+
+    def _run_planning_flow(
+        self, run_dir: Path, state: dict[str, Any], graph: Mapping[str, Any], idea: str = ""
+    ) -> None:
+        """Dispatch a ticket per frozen planning task in dependency order (D-047).
+
+        15e: every planning ticket carries its system prompt, user prompt and
+        ``{artifact, content}`` schema, so a real provider produces the C-domain
+        document instead of echoing the ticket JSON.
+        """
+        # Ticket type picks the carrier (D-092): planning tickets are ``direct``
+        # and stay in-process even when a CLI carrier is injected for coding.
+        executor = self._direct_executor or self._executor
+        probe = (
+            self._doc_verify
+            if self._direct_executor is not None and self._doc_verify is not None
+            else self._probe
+        )
+        if executor is None or probe is None:
+            raise RuntimeError("run_to_completion() requires an executor and a probe")
+        nodes = {node["id"]: node for node in graph["workflow"]["nodes"]}
+        playbooks = graph["workflow"]["playbooks"]
+        done: set[str] = set()
+        pending = list(state["tasks"])
+        while pending:
+            task = next(
+                (item for item in pending if all(dep in done for dep in item["deps"])), None
+            )
+            if task is None:
+                raise RuntimeError("planning task graph has unresolvable dependencies")
+            pending.remove(task)
+            node = _execute_node(playbooks[task["playbook"]], nodes)
+            attempt_no = task["attempt"] + 1
+            ticket: dict[str, Any] = {
+                "id": f"{task['id']}-a{attempt_no}-{node['id']}",
+                "task_id": task["id"],
+                "attempt_no": attempt_no,
+                "node_id": node["id"],
+                "kind": task["kind"],
+                "role": node.get("role", "pm"),
+                "executor": "direct",
+                "status": "QUEUED",
+                "input_hash": "",
+                "evidence": {},
+            }
+            # 15e: attach the planning prompt contract before hashing/dispatch,
+            # so the provider receives system + prompt + schema instead of the
+            # ticket JSON fallback in ``_ticket_request``.
+            ticket.update(planning_request(task["id"], idea=idea, run_dir=run_dir))
+            ticket["input_hash"] = hashlib.sha256(
+                json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+            ).hexdigest()
+            state["tickets"].append(ticket)
+            state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+            self._dispatch(run_dir, state, ticket, task, executor, probe)
+            if task["status"] != "DONE":
+                raise RuntimeError(f"planning task {task['id']} did not pass: {task['status']}")
+            done.add(task["id"])
+
+    @staticmethod
+    def _adopt_planning_tasks(state: dict[str, Any], graph: Mapping[str, Any]) -> None:
+        """Mirror ``graph.json.tasks[]`` into the runtime view with derived status (D-046)."""
+        state["tasks"] = [
+            {
+                **{key: raw[key] for key in ("id", "phase", "kind", "playbook")},
+                "deps": list(raw["deps"]),
+                "allowed_files": list(raw["allowed_files"]),
+                "anchors": dict(raw["anchors"]),
+                "retry_limit": raw["retry_limit"],
+                "attempt": 0,
+                "attempts": [],
+                "status": "READY" if not raw["deps"] else "TODO",
+            }
+            for raw in graph["tasks"]
+        ]
+        state["queue"] = []
+
+    def _adopt_coding_tasks(
+        self, run_dir: Path, state: dict[str, Any], sealed_tasks: Sequence[Mapping[str, Any]]
+    ) -> None:
+        """Mirror the sealed coding tasks into the runtime view (spec-orchestrator §4.1)."""
+        known = {task["id"] for task in state["tasks"]}
+        # B1: validate every id before mutating state, so a bad later id cannot
+        # leave adopted tasks whose ``task_created`` events were never persisted.
+        pending = [raw for raw in sealed_tasks if raw.get("kind") in {"coding", "test-code"}]
+        for raw in pending:
+            attempts.validate_coding_task_id(raw.get("id"), known)
+            known.add(raw["id"])
+        done = {task["id"] for task in state["tasks"] if task["status"] == "DONE"}
+        events: list[dict[str, Any]] = []
+        for raw in pending:
+            task = {
+                **{key: raw[key] for key in ("id", "phase", "kind", "playbook")},
+                "deps": list(raw.get("deps", [])),
+                "allowed_files": list(raw.get("allowed_files", [])),
+                "anchors": dict(raw.get("anchors", {})),
+                "retry_limit": int(raw.get("retry_limit", self._config.run.attempt_limit)),
+                "attempt": 0,
+                "attempts": [],
+                "status": "READY" if all(dep in done for dep in raw.get("deps", [])) else "TODO",
+            }
+            state["tasks"].append(task)
+            known.add(task["id"])
+            events.append(
+                {
+                    "event": "task_created",
+                    "task_id": task["id"],
+                    "phase": task["phase"],
+                    "kind": task["kind"],
+                    "deps": task["deps"],
+                    "playbook": task["playbook"],
+                }
+            )
+        if events:
+            self._persist(run_dir, state, events)
+
+    def _run_coding_phase(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        sealed_tasks: Sequence[Mapping[str, Any]],
+        workflow: Mapping[str, Any],
+    ) -> bool:
+        """Run sealed coding tasks through the rework loop (D-052 / D-053).
+
+        Returns True when the run must stop unsealed: a task exhausted its
+        attempts, hit a dispatch configuration error, or two ``NEEDS_HUMAN``
+        tasks tripped the global circuit breaker. A single failure blocks only
+        its downstream; independent branches keep running (D-053).
+        """
+        self._adopt_coding_tasks(run_dir, state, sealed_tasks)
+        coding = [task for task in state["tasks"] if task["kind"] in {"coding", "test-code"}]
+        if not coding:
+            return False
+        # D-058: a cyclic / unknown-dependency graph is a configuration error,
+        # not something the attempt budget should pay for.
+        attempts.validate_task_graph(coding)
+        default_limit = int(
+            state.get("config", {}).get("run", {}).get("attempt_limit")
+            or self._config.run.attempt_limit
+        )
+        worktrees_root = self._worktrees_root(run_dir)
+        repo = self._git or CliGit(run_dir / "project", git_bin=self._config.git.bin)
+        repo.ensure_repo()
+        done = {task["id"] for task in state["tasks"] if task["status"] == "DONE"}
+        blocking = {
+            task["id"]
+            for task in state["tasks"]
+            if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
+        }
+        pending = [task for task in coding if task["status"] in {"READY", "TODO"}]
+        while pending:
+            needs_human = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
+            if needs_human >= 2:
+                break  # D-053 global double kill: dispatch nothing new
+            newly_blocked = [
+                task for task in pending if any(dep in blocking for dep in task["deps"])
+            ]
+            if newly_blocked:
+                for task in newly_blocked:
+                    task["status"] = "BLOCKED"
+                    blocking.add(task["id"])
+                    pending.remove(task)
+                continue
+            # ``task.md`` order is not topological, so rescan after every task.
+            task = next(
+                (item for item in pending if all(dep in done for dep in item["deps"])), None
+            )
+            if task is None:
+                break
+            pending.remove(task)
+            limit = int(task.get("retry_limit") or default_limit)
+            self._run_coding_task(run_dir, state, task, repo, worktrees_root, workflow, limit)
+            if task["status"] == "DONE":
+                done.add(task["id"])
+            elif task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}:
+                blocking.add(task["id"])
+        for task in pending:
+            if any(dep in blocking for dep in task["deps"]):
+                task["status"] = "BLOCKED"
+            elif all(dep in done for dep in task["deps"]):
+                task["status"] = "READY"
+            else:
+                task["status"] = "TODO"
+        if all(task["status"] == "DONE" for task in coding):
+            return False
+        self._drop_empty_quarantine(run_dir)
+        target = attempts.run_status_for(state["tasks"], state["queue"])
+        if target == "running":
+            # B4 / D-058: a coding phase that cannot finish must not leave the
+            # run silently ``running`` with no dispatchable work.
+            target = "needs_human"
+        previous = state["status"]
+        state["status"] = target
+        needs_human_count = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
+        self._persist(
+            run_dir,
+            state,
+            [
+                {
+                    "event": "run_status_changed",
+                    "from": previous,
+                    "to": target,
+                    "reason": "attempt budget exhausted or dispatch blocked; awaiting adjudication",
+                    "needs_human_count": needs_human_count,
+                }
+            ],
+        )
+        return True
+
+    def _worktrees_root(self, run_dir: Path) -> Path:
+        """Return the absolute per-run worktree directory (B3 / spec-infra §2)."""
+        configured = Path(self._config.paths.worktrees_dir)
+        base = configured if configured.is_absolute() else run_dir.parent.parent / configured
+        return (base / run_dir.name).resolve()
+
+    def _run_coding_task(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        repo: GitAdapter,
+        worktrees_root: Path,
+        workflow: Mapping[str, Any],
+        limit: int,
+    ) -> None:
+        """Drive one task item through ``attempts.run_attempts`` (D-052 / D-053)."""
+
+        def dispatch(attempt_no: int) -> attempts.AttemptOutcome:
+            return self._dispatch_coding_attempt(
+                run_dir, state, task, attempt_no, repo, worktrees_root, workflow, limit
+            )
+
+        def on_retry(attempt_no: int, result: attempts.AttemptOutcome) -> None:
+            # D-052: discard the failed worktree before the next clean cut. The
+            # next ``add_worktree`` re-cuts the same fixed path even if this
+            # best-effort cleanup is defeated by a Windows lock.
+            if result.worktree is not None:
+                try:
+                    repo.remove_worktree(result.worktree)
+                except Exception:
+                    pass
+            # spec-ui §1.2 #8: the event names the attempt the retry will run,
+            # the failure that caused it and the limit actually in force for
+            # this task (``task.md`` may override ``config.run.attempt_limit``).
+            self._persist(
+                run_dir,
+                state,
+                [
+                    {
+                        "event": "retry_scheduled",
+                        "task_id": task["id"],
+                        "attempt": attempt_no + 1,
+                        "reason": result.error or result.outcome,
+                        "retry_limit": limit,
+                    }
+                ],
+            )
+
+        def on_exhausted(attempt_no: int, result: attempts.AttemptOutcome) -> None:
+            # D-056: the last failed worktree is preserved read-only for human
+            # adjudication; earlier attempts were already discarded in on_retry.
+            self._quarantine_exhausted(run_dir, state, task, repo, result, attempt_no)
+
+        def on_config_error(error: attempts.DispatchConfigError) -> None:
+            # D-058: NEEDS_HUMAN without spending an attempt; leave a record
+            # that explains the dead end (spec-orchestrator §4.9).
+            self._persist(
+                run_dir,
+                state,
+                [
+                    {
+                        "event": "config_error",
+                        "phase": "dispatch",
+                        "code": "dispatch_config_error",
+                        "message": f"{type(error).__name__}: {error}",
+                        "task_id": task["id"],
+                    }
+                ],
+            )
+
+        attempts.run_attempts(
+            task,
+            dispatch,
+            limit,
+            on_retry=on_retry,
+            on_exhausted=on_exhausted,
+            on_config_error=on_config_error,
+        )
+
+    def _append_changelog(
+        self,
+        run_dir: Path,
+        task: Mapping[str, Any],
+        ticket: Mapping[str, Any],
+        changes: Sequence[Mapping[str, str]],
+        commit: str,
+    ) -> int:
+        """Append one merged coding ticket to ``artifacts/changelog.ndjson``.
+
+        The ndjson is the truth source for the derived ``CHANGELOG.md`` (D-068)
+        and only code writes it. #31: the entry is written only after the
+        ticket's commit is merged into ``main``; ``commit`` is that merge commit
+        and ``files_modified`` mirrors the real merge diff. The file is append
+        only and fsynced, matching the event log contract (spec-doc-contracts
+        §3.9).
+        """
+        changelog = run_dir / "artifacts" / "changelog.ndjson"
+        changelog.parent.mkdir(parents=True, exist_ok=True)
+        existing = (
+            [line for line in changelog.read_text(encoding="utf-8").splitlines() if line.strip()]
+            if changelog.is_file()
+            else []
+        )
+        anchors = task.get("anchors") or {}
+        reason_parts: list[str] = []
+        design_section = anchors.get("design_section")
+        if design_section:
+            reason_parts.append(f"design §{design_section}")
+        test_cases = anchors.get("test_cases")
+        if isinstance(test_cases, Sequence) and not isinstance(test_cases, (str, bytes)):
+            reason_parts.extend(str(case) for case in test_cases)
+        reason = "; ".join(reason_parts) or f"task {task['id']} passed its gate"
+        role = str(ticket.get("role", "coder"))
+        if role not in {"coder", "fixer", "reviewer", "orchestrator"}:
+            role = "coder"
+        files_modified = [
+            {"path": str(item.get("path", "")), "change": str(item.get("change", "modified"))}
+            for item in changes
+        ]
+        review_path = run_dir / "artifacts" / "review" / f"{task['id']}.md"
+        entry: dict[str, Any] = {
+            "seq": len(existing) + 1,
+            "ts": _now(),
+            "task_id": task["id"],
+            "ticket_id": ticket["id"],
+            "attempt": ticket["attempt_no"],
+            "agent_role": role,
+            "status": "SUCCESS",
+            "files_modified": files_modified,
+            "reason": reason,
+            "commit": commit,
+            "source": "code",
+        }
+        if review_path.is_file():
+            entry["review_evidence"] = review_path.relative_to(run_dir).as_posix()
+        with changelog.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        return int(entry["seq"])
+
+    def _merge_back(
+        self,
+        run_dir: Path,
+        task: Mapping[str, Any],
+        ticket: Mapping[str, Any],
+        repo: GitAdapter,
+    ) -> dict[str, Any]:
+        """Commit, rebase/probe if main moved, and ``--no-ff`` merge (#31).
+
+        A conflict or a failing post-rebase probe returns ``MERGE_CONFLICT``
+        and leaves the worktree in place for adjudication. The project's main
+        working tree stays clean (``merge_no_ff`` aborts on failure).
+        """
+        worktree = str(ticket.get("worktree") or "")
+        task_id = str(task["id"])
+        attempt_no = int(ticket["attempt_no"])
+        message = f"feat({task_id}): attempt {attempt_no}"
+        if not worktree:
+            return {
+                "outcome": "MERGE_CONFLICT",
+                "error": "merge back failed: ticket has no worktree",
+                "events": [],
+            }
+        try:
+            repo.commit_all(worktree, message)
+            if repo.base_commit(worktree) != repo.main_head():
+                try:
+                    repo.rebase_onto_main(worktree)
+                except GitCommandError as error:
+                    return {
+                        "outcome": "MERGE_CONFLICT",
+                        "error": f"rebase onto main failed: {error}",
+                        "events": [],
+                    }
+                gate = ProbeRunner(
+                    timeout_s=float(self._config.timeouts.probe_s), cwd=Path(worktree)
+                )(ticket, run_dir)
+                if gate != 0:
+                    return {
+                        "outcome": "MERGE_CONFLICT",
+                        "error": f"probe exit {gate} after rebase",
+                        "events": [],
+                    }
+            head = repo.head_commit(worktree)
+            merge_sha = repo.merge_no_ff(head, message)
+        except GitCommandError as error:
+            return {
+                "outcome": "MERGE_CONFLICT",
+                "error": f"merge back failed: {error}",
+                "events": [],
+            }
+        changes = repo.merged_changes(merge_sha)
+        seq = self._append_changelog(run_dir, task, ticket, changes, merge_sha)
+        events: list[dict[str, Any]] = [
+            {
+                "event": "merge_completed",
+                "task_id": ticket["task_id"],
+                "ticket": ticket["id"],
+                "attempt": attempt_no,
+                "commit": merge_sha,
+                "files_modified": changes,
+                "human_accept": False,
+            },
+            {
+                "event": "changelog_appended",
+                "task_id": ticket["task_id"],
+                "ticket": ticket["id"],
+                "attempt": attempt_no,
+                "changelog_seq": seq,
+                "commit": merge_sha,
+                "status": "SUCCESS",
+                "files_modified": changes,
+            },
+        ]
+        try:
+            repo.remove_worktree(worktree)
+        except Exception:
+            pass
+        return {"outcome": "PASS", "error": None, "events": events}
+
+    def _quarantine_exhausted(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        repo: GitAdapter,
+        result: attempts.AttemptOutcome,
+        attempt_no: int,
+    ) -> None:
+        """Preserve the exhausted attempt's worktree as a read-only quarantine (D-056).
+
+        Isolation is a fail-closed operation: if the move or the read-only pass
+        fails, the task stays ``NEEDS_HUMAN`` and the run is left unsealed so a
+        human can inspect the worktree. It must never bubble out to
+        ``run_to_completion``'s ``_fail`` path, which would seal the run and set
+        ``manifest.sealed_at`` (spec-infra §1.4 / G-35), contradicting the
+        needs-human terminal state.
+        """
+        if result.worktree is None:
+            return
+        # spec-orchestrator §4.1: the ticket that owns the preserved worktree is
+        # the execution ticket awaiting adjudication. Its status must say so and
+        # its ``worktree`` must point at the isolated copy; otherwise a human (or
+        # the UI) looking up the ticket three months later sees FAILED and a path
+        # that no longer exists (D-056).
+        ticket = self._owning_ticket(state, result)
+        if ticket is not None:
+            ticket["status"] = "NEEDS_HUMAN"
+        try:
+            destination = repo.quarantine_worktree(
+                result.worktree, run_dir / "quarantine", str(task["id"])
+            )
+        except Exception as error:
+            # Isolation failure is an I/O / internal error, not a configuration
+            # error: G-58 limits ``config_error`` to input/config that fails the
+            # dispatch precondition, and spec-ui §1.2 event 16 only allows the
+            # ``startup`` / ``dispatch`` phases. The spec-defined record is the
+            # ticket's ``error`` field (§4.1); ``tasks[]`` has no ``error`` field,
+            # so writing one there would drift from the state schema. The run
+            # stays unsealed either way.
+            detail = f"quarantine failed: {type(error).__name__}: {error}"
+            if ticket is not None:
+                prior = ticket.get("error")
+                ticket["error"] = f"{prior}; {detail}" if prior else detail
+            return
+        try:
+            relative = destination.relative_to(run_dir).as_posix()
+        except ValueError:
+            relative = Path(destination).as_posix()
+        task["quarantine"] = relative
+        if ticket is not None:
+            # The dispatch path is now empty; keep the ticket pointing at the
+            # isolated worktree so adjudication can find it (D-056).
+            ticket["worktree"] = str(destination)
+        attempt_records = task.get("attempts")
+        if isinstance(attempt_records, list) and attempt_records:
+            attempt_records[-1]["quarantine"] = relative
+        quarantined = state.get("quarantine")
+        if not isinstance(quarantined, list):
+            quarantined = state["quarantine"] = []
+        quarantined.append({"task_id": task["id"], "path": relative})
+        # spec-ui §1.2 #9: only a successful isolation is announced. A failed
+        # move keeps the fail-closed path above and emits no event, so the UI
+        # never shows a quarantine entry the filesystem does not have.
+        self._persist(
+            run_dir,
+            state,
+            [
+                {
+                    "event": "quarantine_created",
+                    "task_id": task["id"],
+                    "attempt": attempt_no,
+                    "quarantine_path": relative,
+                    "outcome": result.outcome,
+                }
+            ],
+        )
+
+    @staticmethod
+    def _owning_ticket(
+        state: dict[str, Any], result: attempts.AttemptOutcome
+    ) -> dict[str, Any] | None:
+        """Return the execution ticket that ran in the exhausted attempt's worktree."""
+        record_ids = result.record.get("ticket_ids")
+        wanted = (
+            {str(ticket_id) for ticket_id in record_ids}
+            if isinstance(record_ids, (list, tuple))
+            else set()
+        )
+        source = str(result.worktree) if result.worktree is not None else None
+        for ticket in state.get("tickets", []):
+            if ticket.get("id") in wanted:
+                return ticket
+            if source is not None and ticket.get("worktree") == source:
+                return ticket
+        return None
+
+    def _dispatch_coding_attempt(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        attempt_no: int,
+        repo: GitAdapter,
+        worktrees_root: Path,
+        workflow: Mapping[str, Any],
+        limit: int,
+    ) -> attempts.AttemptOutcome:
+        """Cut a clean worktree and dispatch one coding / rework ticket (D-052)."""
+        if self._executor is None:
+            raise attempts.DispatchConfigError("no CLI executor is injected")
+        kind = task.get("kind")
+        if kind not in {"coding", "test-code"}:
+            raise attempts.DispatchConfigError(f"unsupported task kind {kind!r}")
+        playbook = workflow["playbooks"].get(task["playbook"])
+        if not isinstance(playbook, Mapping):
+            raise attempts.DispatchConfigError(f"unknown playbook {task['playbook']!r}")
+        nodes = {node["id"]: node for node in workflow["nodes"]}
+        code_node = _execute_node(playbook, nodes)
+        code_node_id = _safe_component(code_node["id"], "节点 id")
+        # spec-orchestrator §4.1: ``<task-id>-a<attempt>-<node-id>``; a rework
+        # attempt enters the playbook's ``retry_entry`` (D-052).
+        node_id = _safe_component(
+            attempts.rework_node_id(playbook, attempt_no, code_node_id), "节点 id"
+        )
+        task_id = _safe_component(task["id"], "任务 id")
+        ticket_id = _safe_component(f"{task_id}-a{attempt_no}-{node_id}", "票 id")
+        # D-016 / spec-runtime §4.2: one worktree per ticket, cut fresh from
+        # ``main``. Every attempt has its own ticket id, so a reused previous
+        # tree (exit 99 in the leak probe) is a real regression, not the norm.
+        worktree = worktrees_root / ticket_id
+        try:
+            repo.add_worktree(worktree)
+        except Exception:
+            try:
+                repo.remove_worktree(worktree)
+            except Exception:
+                pass
+            raise
+        entry_node = nodes.get(node_id, code_node)
+        ticket: dict[str, Any] = {
+            "id": ticket_id,
+            "task_id": task_id,
+            "attempt_no": attempt_no,
+            "node_id": node_id,
+            "kind": kind,
+            "role": str(entry_node.get("role", "coder" if attempt_no == 1 else "fixer")),
+            "executor": "cli",
+            "status": "QUEUED",
+            "input_hash": "",
+            "evidence": {},
+            "worktree": str(worktree),
+            "allowed_files": list(task.get("allowed_files", [])),
+            "anchors": dict(task.get("anchors", {})),
+        }
+        if attempt_no > 1:
+            ticket["prior_evidence"] = list(task.get("attempts", []))
+        ticket["input_hash"] = hashlib.sha256(
+            json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+        state["tickets"].append(ticket)
+        state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+        executor = self._bind_worktree(self._executor, worktree)
+        probe = self._probe if self._probe is not None else _missing_worktree_gate
+        changed_paths: list[str] = []
+
+        def drift_check(_ticket: Mapping[str, Any]) -> str | None:
+            changed_paths[:] = repo.diff_names(worktree)
+            outside = attempts.drift_paths(changed_paths, task.get("allowed_files", []))
+            return f"diff outside allowed_files: {outside}" if outside else None
+
+        try:
+            result = self._dispatch(
+                run_dir,
+                state,
+                ticket,
+                task,
+                executor,
+                probe,
+                terminal=attempt_no >= limit,
+                emit_run_status=False,
+                drift_check=drift_check,
+                review={"workflow": workflow, "repo": repo},
+            )
+        except Exception:
+            try:
+                repo.remove_worktree(worktree)
+            except Exception:
+                pass
+            raise
+        return attempts.AttemptOutcome(
+            outcome=str(result["outcome"]),
+            record=dict(result["record"]),
+            worktree=worktree,
+            error=result.get("error"),
+        )
+
+    @staticmethod
+    def _bind_worktree(executor: ExecutorAdapter, worktree: Path) -> ExecutorAdapter:
+        """Bind a carrier to the attempt's worktree through its public API.
+
+        Only ``CliAgentExecutor`` has a cwd; other adapters read the worktree
+        from ``ticket["worktree"]`` themselves, so they are used unchanged.
+        """
+        with_cwd = getattr(executor, "with_cwd", None)
+        if callable(with_cwd):
+            return with_cwd(worktree)
+        return executor
+
+    def _roles(self) -> Mapping[str, Any]:
+        """Load and cache role definitions once per orchestrator."""
+        if self._role_cache is None:
+            self._role_cache = dict(load_roles())
+        return self._role_cache
+
+    @staticmethod
+    def _review_node(workflow: Mapping[str, Any], playbook_name: str) -> Mapping[str, Any] | None:
+        """Return the coding playbook's review node (type review, reviewer role)."""
+        playbook = workflow.get("playbooks", {}).get(playbook_name)
+        if not isinstance(playbook, Mapping):
+            return None
+        nodes = {
+            str(node.get("id")): node
+            for node in workflow.get("nodes", [])
+            if isinstance(node, Mapping)
+        }
+        for node_id in playbook.get("nodes", []):
+            node = nodes.get(str(node_id))
+            if (
+                isinstance(node, Mapping)
+                and node.get("type") == "review"
+                and node.get("role") == "reviewer"
+            ):
+                return node
+        return None
+
+    @staticmethod
+    def _review_prompt(
+        run_dir: Path,
+        task: Mapping[str, Any],
+        ticket: Mapping[str, Any],
+        review_ticket_id: str,
+        diff: str,
+    ) -> str:
+        """Assemble the reviewer user prompt: context, design section and diff."""
+        anchors = task.get("anchors")
+        anchor_map = anchors if isinstance(anchors, Mapping) else {}
+        prior = task.get("attempts") or []
+        return "\n".join(
+            [
+                f"任务：{task['id']}",
+                f"票：{ticket['id']}",
+                f"reviewer 票：{review_ticket_id}",
+                f"尝试：{ticket.get('attempt_no')}",
+                "allowed_files："
+                f"{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
+                f"anchors：{json.dumps(dict(anchor_map), ensure_ascii=False, sort_keys=True)}",
+                "prior_evidence："
+                f"{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
+                "",
+                "design_section：",
+                _design_section_text(run_dir, anchor_map) or "（无）",
+                "",
+                "完整 diff：",
+                diff or "（无改动）",
+            ]
+        )
+
+    def _run_review(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        coder_ticket: Mapping[str, Any],
+        workflow: Mapping[str, Any],
+        repo: GitAdapter,
+        attempt_no: int,
+    ) -> dict[str, Any] | None:
+        """Dispatch the reviewer ticket and derive the review outcome.
+
+        Returns ``None`` when the playbook has no review node or no direct
+        executor is injected, so planning / seeded flows keep their old shape.
+        """
+        node = self._review_node(workflow, str(task.get("playbook", "")))
+        if node is None or self._direct_executor is None:
+            return None
+        node_id = _safe_component(str(node["id"]), "节点 id")
+        task_id = _safe_component(str(task["id"]), "任务 id")
+        review_id = _safe_component(f"{task_id}-a{attempt_no}-{node_id}", "票 id")
+        role = self._roles().get("reviewer")
+        worktree = str(coder_ticket.get("worktree") or "")
+        diff = ""
+        if worktree:
+            diff_fn = getattr(repo, "diff_text", None)
+            if callable(diff_fn):
+                diff = str(diff_fn(worktree))
+        review_ticket: dict[str, Any] = {
+            "id": review_id,
+            "task_id": task_id,
+            "attempt_no": attempt_no,
+            "node_id": node_id,
+            "kind": str(node.get("ticket_kind") or "doc"),
+            "role": "reviewer",
+            "executor": "direct",
+            "status": "RUNNING",
+            "input_hash": "",
+            "evidence": {},
+            "worktree": worktree,
+        }
+        contract_error: str | None = None
+        if role is None:
+            contract_error = "roles/reviewer is not configured"
+            review_ticket.update(model="", system="", prompt="", schema={})
+        else:
+            review_ticket.update(
+                model=role.model,
+                system=role.prompt,
+                prompt=self._review_prompt(run_dir, task, coder_ticket, review_id, diff),
+                schema=dict(role.output_schema),
+            )
+            if role.executor != "direct":
+                contract_error = f"reviewer role executor must be direct, got {role.executor!r}"
+        review_ticket["input_hash"] = hashlib.sha256(
+            json.dumps(review_ticket, sort_keys=True, ensure_ascii=False, default=str).encode(
+                "utf-8"
+            )
+        ).hexdigest()
+        state["tickets"].append(review_ticket)
+        state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+        selected = {
+            "event": "ticket_selected",
+            "task_id": task_id,
+            "ticket": review_id,
+            "node": node_id,
+            "kind": review_ticket["kind"],
+            "role": "reviewer",
+            "executor": "direct",
+            "reason": "review node after gate PASS",
+        }
+        dispatched = {
+            "event": "ticket_dispatched",
+            "task_id": task_id,
+            "ticket": review_id,
+            "node": node_id,
+            "kind": review_ticket["kind"],
+            "role": "reviewer",
+            "executor": "direct",
+            "attempt": attempt_no,
+            "input_hash": review_ticket["input_hash"],
+            "pid": None,
+        }
+        self._persist(run_dir, state, [selected, dispatched])
+        raw: Mapping[str, Any] = {}
+        if contract_error is None:
+            try:
+                result = self._direct_executor.run(review_ticket, run_dir)
+            except Exception as exc:
+                contract_error = f"{type(exc).__name__}: {exc}"
+            else:
+                if isinstance(result, Mapping):
+                    raw = result
+                else:
+                    contract_error = (
+                        f"reviewer executor returned {type(result).__name__}, expected Mapping"
+                    )
+        payload: Mapping[str, Any] = {}
+        verdict: str | None = None
+        rubric: list[Any] = []
+        if contract_error is None:
+            if raw.get("timed_out"):
+                contract_error = f"reviewer timeout after {raw.get('timeout_s')}s"
+            elif raw.get("returncode") != 0:
+                contract_error = f"reviewer executor exit {raw.get('returncode')}"
+            else:
+                envelope = raw.get("result")
+                if not isinstance(envelope, Mapping):
+                    contract_error = "reviewer result unreadable"
+                elif missing := _ENVELOPE_KEYS - set(envelope):
+                    contract_error = f"reviewer envelope missing {sorted(missing)}"
+                else:
+                    candidate = envelope.get("payload")
+                    if not isinstance(candidate, Mapping):
+                        contract_error = "reviewer payload is not an object"
+                    elif candidate.get("verdict") not in _REVIEW_VERDICTS:
+                        contract_error = f"reviewer verdict invalid: {candidate.get('verdict')!r}"
+                    elif not isinstance(candidate.get("rubric"), list):
+                        contract_error = "reviewer rubric must be a list"
+                    else:
+                        payload = candidate
+                        verdict = str(candidate["verdict"])
+                        rubric = list(candidate["rubric"])
+        if contract_error is not None:
+            review_ticket["status"] = "FAILED"
+            review_ticket["error"] = contract_error
+            review_ticket["evidence"] = []
+            return {
+                "ticket_id": review_id,
+                "outcome": "FAIL_CONTRACT",
+                "error": contract_error,
+                "finished": finished_event(review_ticket, "FAILED", raw, contract_error),
+            }
+        review_ticket["status"] = "DONE"
+        assert verdict is not None
+        review_ticket["verdict"] = verdict
+        review_ticket["rubric"] = rubric
+        review_ticket["evidence"] = [
+            {"type": "review", "ref": review_id, "summary": f"verdict={verdict}"},
+            *[
+                {
+                    "type": "rubric",
+                    "ref": (
+                        str(item.get("item", "rubric")) if isinstance(item, Mapping) else "rubric"
+                    ),
+                    "summary": (
+                        f"{item.get('status', '')}: {item.get('evidence', '')}"
+                        if isinstance(item, Mapping)
+                        else str(item)
+                    ),
+                }
+                for item in rubric
+            ],
+        ]
+        finished = finished_event(review_ticket, "DONE", raw, None)
+        if verdict == "NOT_CONFIRMED":
+            return {
+                "ticket_id": review_id,
+                "outcome": "FAIL_REVIEW",
+                "error": "reviewer verdict NOT_CONFIRMED",
+                "finished": finished,
+            }
+        review_path = run_dir / "artifacts" / "review" / f"{task_id}.md"
+        review_path.parent.mkdir(parents=True, exist_ok=True)
+        _write_artifact(review_path, _render_review_artifact(run_dir, task, attempt_no, payload))
+        return {
+            "ticket_id": review_id,
+            "outcome": "PASS",
+            "error": None,
+            "finished": finished,
+        }
+
+    @staticmethod
+    def _drop_empty_quarantine(run_dir: Path) -> None:
+        """Remove the empty ``quarantine/`` skeleton when nothing was quarantined.
+
+        ``RunStore`` creates the directory unconditionally; a run that never
+        quarantines anything must not advertise the state (14c adds quarantine).
+        """
+        try:
+            (run_dir / "quarantine").rmdir()
+        except OSError:
+            pass
+
+    def _seal(self, run_dir: Path, sealed_at: str) -> None:
+        """Write ``manifest.sealed_at`` last (spec-infra §1.4); then the run is read-only."""
+        manifest_path = run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["sealed_at"] = sealed_at
+        self._store._write(manifest_path, manifest)
+
+    def _fail(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        error: Exception,
+        *,
+        documents_approved: bool = False,
+    ) -> None:
+        """Terminate the run as ``failed`` and seal it (D-043 / D-058, spec-infra §1.4).
+
+        ``se gc`` only deletes sealed runs and ``se seal`` only finishes
+        ``completed`` / ``failed`` runs, so a validation error must not leave the
+        directory permanently ``running``. Sealing a failed run still performs the
+        seal action from spec-infra §1.4 / G-61: an already-approved document set
+        moves ``approved -> frozen`` and ``CHANGELOG.md`` is generated. Both happen
+        before ``manifest.sealed_at``, so nothing is written after the seal (G-35).
+        A failure before the approved pass leaves the artifacts ``draft`` because
+        D-061 only allows ``approved -> frozen`` at seal time.
+
+        The bookkeeping failure never replaces the original error, which is
+        re-raised by the caller.
+        """
+        previous = state["status"]
+        state["status"], state["queue"] = "failed", []
+        # A failed run must never keep a RUNNING ticket or a stale pid behind
+        # (spec-runtime §4.7 / test_orchestrator.py): the child is already gone
+        # or will be reaped by the caller's error path.
+        state["running"] = []
+        for ticket in state["tickets"]:
+            if ticket.get("status") == "RUNNING":
+                ticket["status"] = "FAILED"
+        for task in state["tasks"]:
+            if task.get("status") == "RUNNING":
+                task["status"] = "FAILED"
+        failed_at = _now()
+        reason = f"{type(error).__name__}: {error}"
+        if isinstance(error, attempts.DispatchConfigError):
+            phase = "config"
+        elif isinstance(error, (ValueError, FileNotFoundError)):
+            phase = "validation"
+        else:
+            phase = "internal"
+        events: list[dict[str, Any]] = []
+        if isinstance(error, attempts.DispatchConfigError):
+            events.append(
+                {
+                    "event": "config_error",
+                    "phase": "startup",
+                    "code": "dispatch_config_error",
+                    "message": reason,
+                }
+            )
+        if documents_approved:
+            try:
+                _, frozen_events = freeze_documents(run_dir, "frozen")
+            except Exception as freeze_error:
+                error.add_note(f"failed to freeze documents for the failed run: {freeze_error}")
+            else:
+                events.extend(frozen_events)
+        try:
+            ChangelogWriter(run_dir).write(state["run_id"])
+        except Exception as changelog_error:
+            error.add_note(f"failed to generate CHANGELOG.md for the failed run: {changelog_error}")
+        events.extend(
+            [
+                {
+                    "event": "run_status_changed",
+                    "from": previous,
+                    "to": "failed",
+                    "reason": reason,
+                    "needs_human_count": sum(
+                        1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN"
+                    ),
+                },
+                {
+                    "event": "run_failed",
+                    "failed_at": failed_at,
+                    "reason": reason,
+                    "phase": phase,
+                },
+            ]
+        )
+        try:
+            self._persist(run_dir, state, events)
+            self._seal(run_dir, failed_at)
+        except Exception as bookkeeping_error:
+            error.add_note(f"failed to persist the run-level failed status: {bookkeeping_error}")
+
+    def run_once(self) -> Mapping[str, Any] | None:
+        """Pick one ticket, run its child + probe, and persist the verdict."""
+        if self._run_dir is None or self._executor is None or self._probe is None:
+            raise RuntimeError("start() with an executor and probe is required")
+        run_dir = self._run_dir
+        state = self._read_state(run_dir)
+        # D-053 / D-057: a paused run (or any non-running run) must not dispatch.
+        if state.get("status") != "running":
+            return None
+        ticket = next((item for item in state["tickets"] if item["status"] == "QUEUED"), None)
+        if ticket is None:
+            return None
+        task = next(item for item in state["tasks"] if item["id"] == ticket["task_id"])
+        return self._dispatch(run_dir, state, ticket, task, self._executor, self._probe)
+
+    def _dispatch(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        ticket: dict[str, Any],
+        task: dict[str, Any],
+        executor: ExecutorAdapter,
+        probe: Callable[[Mapping[str, Any], Path], int],
+        *,
+        terminal: bool = True,
+        emit_run_status: bool = True,
+        record_attempt: bool = True,
+        drift_check: Callable[[Mapping[str, Any]], str | None] | None = None,
+        review: Mapping[str, Any] | None = None,
+    ) -> Mapping[str, Any]:
+        """Run one ticket through the executor + probe and persist its verdict.
+
+        ``terminal=False`` leaves a failed task ``READY`` so the rework loop can
+        schedule another clean attempt; ``emit_run_status=False`` keeps the
+        attempt loop in charge of the run-level status; ``drift_check`` runs
+        after a contract-valid result and turns an out-of-whitelist diff into
+        ``FAILED_DRIFT`` / ``FAIL_DRIFT`` (D-017 / §4.5).
+        """
+        ticket["status"] = task["status"] = "RUNNING"
+        task["attempt"] = ticket["attempt_no"]
+        started_at = _now()
+        state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+        selected = {
+            "event": "ticket_selected",
+            "task_id": ticket["task_id"],
+            "ticket": ticket["id"],
+            "node": ticket["node_id"],
+            "kind": ticket["kind"],
+            "role": ticket["role"],
+            "executor": ticket["executor"],
+            "reason": "first QUEUED ticket in queue order",
+        }
+        dispatched = {
+            "event": "ticket_dispatched",
+            "task_id": ticket["task_id"],
+            "ticket": ticket["id"],
+            "node": ticket["node_id"],
+            "kind": ticket["kind"],
+            "role": ticket["role"],
+            "executor": ticket["executor"],
+            "attempt": ticket["attempt_no"],
+            "input_hash": ticket["input_hash"],
+        }
+        spawn_seen = False
+
+        def on_start(pid: int) -> None:
+            # spec-ui §1.2 #5: dispatch is recorded when the child starts, with its pid.
+            nonlocal spawn_seen
+            if spawn_seen:
+                return
+            spawn_seen = True
+            state["running"] = [{"ticket_id": ticket["id"], "pid": pid, "started_at": started_at}]
+            self._persist(run_dir, state, [selected, dict(dispatched, pid=pid)])
+
+        outcome: Mapping[str, Any] = {}
+        contract_error: str | None = None
+        spawn_pid: int | None = None
+        drift_error: str | None = None
+        git_error: Exception | None = None
+        ticket_status: str = "FAILED"
+        outcome_name: str = "FAIL_CONTRACT"
+        evidence: list[Mapping[str, Any]] = []
+        error: str | None = "internal error"
+        try:
+            if self._accepts_on_start(executor.run):
+                raw = executor.run(ticket, run_dir, on_start=on_start)
+            else:
+                raw = executor.run(ticket, run_dir)
+            if isinstance(raw, Mapping):
+                outcome = raw
+            else:
+                contract_error = f"executor returned {type(raw).__name__}, expected Mapping"
+            spawn_pid = _pid_of(outcome)
+            payload_error = self._write_payload(run_dir, outcome)
+            if contract_error is None:
+                contract_error = payload_error
+            # §4.5 order: a contract failure wins over drift; drift wins over
+            # the gate. Only a result that could still be DONE is diffed.
+            if (
+                contract_error is None
+                and drift_check is not None
+                and not outcome.get("timed_out")
+                and outcome.get("returncode") == 0
+                and isinstance(outcome.get("result"), Mapping)
+            ):
+                try:
+                    drift_error = drift_check(ticket)
+                except Exception as exc:
+                    # A git failure is infrastructure, not an agent contract
+                    # failure: do not burn an attempt by mislabelling it.
+                    git_error = exc
+            if git_error is None:
+                gate = self._gate_probe(probe, ticket)
+                ticket_status, outcome_name, evidence, error = derive(
+                    ticket, outcome, gate, run_dir
+                )
+                if contract_error is not None:
+                    ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
+                    error = contract_error
+                elif drift_error is not None and outcome_name != "FAIL_CONTRACT":
+                    ticket_status, outcome_name, evidence = "FAILED_DRIFT", "FAIL_DRIFT", []
+                    error = drift_error
+        except Exception as exc:
+            # A raising executor must still leave a persisted, reconcilable verdict.
+            ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
+            error = f"{type(exc).__name__}: {exc}"
+        if git_error is not None:
+            raise git_error
+        finished_at = _now()
+        if not spawn_seen:
+            # A direct executor has no child process, so pid stays null; the
+            # dispatch is still recorded so no ticket finishes unseen (G-50).
+            self._persist(run_dir, state, [selected, dict(dispatched, pid=spawn_pid)])
+        ticket["status"], ticket["evidence"] = ticket_status, evidence
+        if error is not None and ticket_status != "DONE":
+            ticket["error"] = error
+        else:
+            ticket.pop("error", None)
+        ticket_ids = [ticket["id"]]
+        review_finished: dict[str, Any] | None = None
+        merge_events: list[dict[str, Any]] = []
+        if review is not None and outcome_name == "PASS" and ticket_status == "DONE":
+            workflow = review.get("workflow")
+            repo = review.get("repo")
+            if isinstance(workflow, Mapping) and repo is not None:
+                reviewed = self._run_review(
+                    run_dir, state, task, ticket, workflow, repo, ticket["attempt_no"]
+                )
+                if reviewed is not None:
+                    ticket_ids.append(str(reviewed["ticket_id"]))
+                    outcome_name = str(reviewed["outcome"])
+                    error = reviewed["error"]
+                    review_finished = reviewed["finished"]
+            if (
+                outcome_name == "PASS"
+                and ticket_status == "DONE"
+                and repo is not None
+                and ticket.get("kind") in {"coding", "test-code"}
+            ):
+                merged = self._merge_back(run_dir, task, ticket, repo)
+                outcome_name = str(merged["outcome"])
+                error = merged["error"]
+                merge_events = list(merged["events"])
+        attempt_record = {
+            "attempt_no": ticket["attempt_no"],
+            "entry_node": ticket["node_id"],
+            "ticket_ids": ticket_ids,
+            "outcome": outcome_name,
+            "started_at": started_at,
+            "finished_at": finished_at,
+        }
+        if ticket.get("prior_evidence"):
+            attempt_record["prior_evidence"] = list(ticket["prior_evidence"])
+        if record_attempt:
+            task["attempts"].append(attempt_record)
+        if outcome_name == "PASS":
+            task["status"] = "DONE"
+        elif outcome_name == "MERGE_CONFLICT":
+            task["status"] = "NEEDS_HUMAN"
+        else:
+            task["status"] = "NEEDS_HUMAN" if terminal else "READY"
+        state["running"] = []
+        state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+        derived: dict[str, Any] = {
+            "event": "outcome_derived",
+            "task_id": ticket["task_id"],
+            "attempt": ticket["attempt_no"],
+            "outcome": outcome_name,
+            "ticket": ticket["id"],
+        }
+        if error is not None:
+            derived["reason"] = error
+        events: list[dict[str, Any]] = [finished_event(ticket, ticket_status, outcome, error)]
+        if review_finished is not None:
+            events.append(review_finished)
+        events.extend(merge_events)
+        events.append(derived)
+        if emit_run_status:
+            run_event = self._run_status_event(state)
+            if run_event is not None:
+                events.append(run_event)
+        self._persist(run_dir, state, events)
+        return {
+            "ticket_id": ticket["id"],
+            "status": ticket_status,
+            "outcome": outcome_name,
+            "evidence": evidence,
+            "error": error,
+            "pid": spawn_pid,
+            "record": attempt_record,
+        }
+
+    def _gate_probe(
+        self,
+        probe: Callable[[Mapping[str, Any], Path], int],
+        ticket: Mapping[str, Any],
+    ) -> Callable[[Mapping[str, Any], Path], int]:
+        """Bind a coding ticket's gate to its worktree (spec-orchestrator §4.5 step 5).
+
+        Doc / discussion tickets have no worktree and keep the injected probe.
+        A coding / test-code ticket without a declared worktree fails closed
+        instead of falling back to the run directory, where ``state.json`` would
+        make a probe pass without checking any artifact (counterexample two).
+        """
+        if ticket.get("kind") not in {"coding", "test-code"}:
+            return probe
+        worktree = ticket.get("worktree")
+        if not isinstance(worktree, str) or not worktree:
+            return _missing_worktree_gate
+        return ProbeRunner(timeout_s=float(self._config.timeouts.probe_s), cwd=Path(worktree))
+
+    @staticmethod
+    def _accepts_on_start(run: Callable[..., Any]) -> bool:
+        """Detect whether an executor can report the child pid at spawn time."""
+        try:
+            parameters = inspect.signature(run).parameters
+        except (TypeError, ValueError):
+            return False
+        return "on_start" in parameters or any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+        )
+
+    @staticmethod
+    def _run_status_event(state: dict[str, Any]) -> dict[str, Any] | None:
+        """Derive run status from queue + needs_human tasks (D-053 / D-057)."""
+        needs_human_count = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
+        target = attempts.run_status_for(state["tasks"], state["queue"])
+        previous = state["status"]
+        if target == previous:
+            return None
+        state["status"] = target
+        return {
+            "event": "run_status_changed",
+            "from": previous,
+            "to": target,
+            "reason": "dispatchable queue and needs_human count determine run status",
+            "needs_human_count": needs_human_count,
+        }
+
+    def _seed(self, run_dir: Path, tickets: Sequence[Mapping[str, Any]]) -> None:
+        state = self._read_state(run_dir)
+        state["tickets"] = []
+        tasks: dict[str, dict[str, Any]] = {}
+        for raw in tickets:
+            ticket = dict(
+                raw,
+                attempt_no=raw.get("attempt_no", 1),
+                node_id=raw.get("node_id", "N_code"),
+                kind=raw.get("kind", "coding"),
+                role=raw.get("role", "coder"),
+                executor=raw.get("executor", "cli"),
+                status="QUEUED",
+                evidence={},
+            )
+            ticket["input_hash"] = hashlib.sha256(
+                json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+            ).hexdigest()
+            state["tickets"].append(ticket)
+            tasks.setdefault(
+                ticket["task_id"],
+                {
+                    "id": ticket["task_id"],
+                    "phase": "coding",
+                    "kind": ticket["kind"],
+                    "playbook": "coding.v1",
+                    "deps": [],
+                    "allowed_files": [],
+                    "anchors": [],
+                    "retry_limit": 1,
+                    "attempt": 0,
+                    "attempts": [],
+                    "status": "READY",
+                },
+            )
+        state["tasks"] = list(tasks.values())
+        state["queue"] = [ticket["id"] for ticket in state["tickets"]]
+        run_config = state.get("config", {}).get("run", {})
+        events: list[dict[str, Any]] = [
+            {
+                "event": "run_started",
+                "project_path": state["project_path"],
+                "max_concurrency": run_config.get("max_concurrency"),
+            }
+        ]
+        events.extend(
+            {
+                "event": "task_created",
+                "task_id": task["id"],
+                "phase": task["phase"],
+                "kind": task["kind"],
+                "deps": task["deps"],
+                "playbook": task["playbook"],
+            }
+            for task in tasks.values()
+        )
+        self._persist(run_dir, state, events)
+
+    @staticmethod
+    def _write_payload(run_dir: Path, outcome: Mapping[str, Any]) -> str | None:
+        """Write the executor's document payload (spec-doc-contracts §3.0).
+
+        15e adds the model reply shape ``{artifact, content}``; the pre-15e
+        direct executor shape ``{artifact, document}`` is kept so existing
+        PlanningExecutor callers and their tests keep working.
+        """
+        result = outcome.get("result")
+        payload = result.get("payload") if isinstance(result, Mapping) else None
+        if not isinstance(payload, Mapping):
+            return None
+        artifact = payload.get("artifact")
+        content = payload.get("content")
+        document = payload.get("document")
+        if artifact is None and content is None and document is None:
+            return None
+        if (
+            not isinstance(artifact, str)
+            or Path(artifact).name != artifact
+            or not artifact.endswith(".md")
+        ):
+            return "executor payload has an invalid artifact name"
+        if content is not None:
+            if not isinstance(content, str):
+                return "executor payload content must be a string"
+            _write_artifact(run_dir / "artifacts" / artifact, _fill_created_at(content))
+            return None
+        if not isinstance(document, str):
+            return "executor payload document must be a string"
+        _write_artifact(run_dir / "artifacts" / artifact, document)
+        return None
+
+    @staticmethod
+    def _read_state(run_dir: Path) -> dict[str, Any]:
+        return json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+
+    def _persist(self, run_dir: Path, state: dict[str, Any], events: list[dict[str, Any]]) -> None:
+        state["seq"] += 1
+        seq = state["seq"]
+        ts = _now()
+        run_id = state["run_id"]
+        # D-070: append events and fsync first, then atomically write state.json.
+        with (run_dir / "events.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
+            for event in events:
+                line: dict[str, Any] = {
+                    "seq": seq,
+                    "ts": ts,
+                    "run_id": run_id,
+                    "event": event["event"],
+                }
+                for key, value in event.items():
+                    if key == "event":
+                        continue
+                    line["ticket" if key == "ticket_id" else key] = value
+                handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        # Reuse #6's flush + fsync + rename + Windows PermissionError backoff.
+        self._store._write(run_dir / "state.json", state)
