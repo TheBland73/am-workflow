@@ -1,0 +1,20 @@
+executor: cli
+harness: claude
+model:
+  cli: deepseek-v4.1-flash
+capabilities:
+  - fs:read
+  - fs:write
+  - shell
+inputs:
+  - name: ticket
+  - name: design_section
+  - name: test_cases
+  - name: prior_diff
+    optional: true
+    mode: rework
+  - name: prior_evidence
+    optional: true
+    mode: rework
+outputs: []
+skills: []

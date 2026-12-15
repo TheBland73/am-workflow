@@ -1,0 +1,530 @@
+[
+  { "no": 1, "slug": "scaffold",    "title": "仓库地基",    "deps": [],    "verify": "uv run ruff check . && uv run mypy src/se && uv run pytest -q" },
+  { "no": 2, "slug": "run-dir",     "title": "空 run 目录", "deps": [],    "verify": "uv run pytest -q tests/test_run_dir.py" },
+  { "no": 3, "slug": "run-smoke",   "title": "se run 空跑", "deps": [2,6], "verify": "uv run pytest -q tests/unit/test_run_smoke.py && uv run se --help" },
+  { "no": 4, "slug": "page-server", "title": "页面服务",    "deps": [2,6], "verify": "npm --prefix src/ui run build && uv run pytest -q tests/e2e/ui" },
+  { "no": 5, "slug": "fake-ticket", "title": "假票跑全程（已拆为 5a/5b/5c）", "deps": [3,1],
+    "verify": "uv run pytest -q tests/e2e/test_fake_ticket.py",
+    "status": "split", "split_into": ["5a", "5b", "5c"],
+    "note": "原 #5 一次实现 702 行，超过铁律 #2 的 300 行预算；2026-12-12 拆为 5a 假执行器端口 / 5b 编排器执行判定 / 5c 端到端接线。原实现与历史保留在 feat/5-fake-ticket。" },
+  { "no": "5a", "slug": "fake-runtime", "title": "假执行器端口", "deps": [],
+    "verify": "uv run pytest -q tests/unit/test_fakes.py" },
+  { "no": "5b", "slug": "orchestrator", "title": "编排器执行判定", "deps": ["5a"],
+    "verify": "uv run pytest -q tests/unit/test_orchestrator.py" },
+  { "no": "5c", "slug": "e2e-fake-ticket", "title": "端到端接线", "deps": ["5b"],
+    "verify": "uv run pytest -q tests/e2e/test_fake_ticket.py" },
+  { "no": 6, "slug": "run-store-reliability", "title": "run 目录写入可靠性", "deps": [2],
+    "verify": "uv run pytest -q tests/unit/test_run_store_reliability.py",
+    "acceptance": [
+      "回滚：先在 .se/tmp/<run-id>/ 写全，成功后一次性 rename 到 runs/<run-id>/；注入写 manifest 抛 TypeError 的假实现，断言 runs/<id>/ 不存在、.se/tmp/<id>/ 已清理",
+      "重试：另一句柄独占 state.json，调写入，断言最终成功且重试次数 ≤5；退避 10/20/40/80/160 ms，重试次数与退避函数可注入",
+      "fsync：断言 _write_json 在 rename 之前调用了 flush() 与 os.fsync()",
+      "不写 layout.json：断言 RunStore 全程没碰过 layout.json（F 页服务是唯一写者）"
+    ] },
+  { "no": 7, "slug": "graph-freeze", "title": "graph 生成与冻结", "deps": [],
+    "verify": "uv run pytest -q tests/unit/test_graph.py",
+    "acceptance": [
+      "运行 `uv run pytest -q tests/unit/test_graph.py`，退出 0；测试只经包根公开入口调用，不在测试里直调 `_internal/`",
+      "该测试在临时 run 目录生成 `graph.json`，并断言其中含 nodes / edges / playbooks 三部分（D-043/D-044）",
+      "两段式冻结可观察：先写骨架并冻结，再补齐节点/边/playbooks 并冻结；测试断言最终内容稳定、重复冻结不再改写"
+    ] },
+  { "no": 8, "slug": "run-full-flow", "title": "se run 接线跑完整流程", "deps": [7],
+    "verify": "RID=$(uv run se run --idea \"跑一次\") && RID=\"$RID\" uv run python -c \"import json, os, pathlib; d = pathlib.Path('runs') / os.environ['RID'].strip(); s = json.loads((d / 'state.json').read_text(encoding='utf-8')); assert s['status'] == 'completed', s['status']; assert (d / 'graph.json').is_file(); assert sum(1 for _ in (d / 'events.jsonl').open(encoding='utf-8')) > 0; print('OK', d)\"",
+    "acceptance": [
+      "执行 `RID=$(uv run se run --idea \"跑一次\") && RID=\"$RID\" uv run python -c \"import json, os, pathlib; d = pathlib.Path('runs') / os.environ['RID'].strip(); s = json.loads((d / 'state.json').read_text(encoding='utf-8')); assert s['status'] == 'completed', s['status']; assert (d / 'graph.json').is_file(); assert sum(1 for _ in (d / 'events.jsonl').open(encoding='utf-8')) > 0; print('OK', d)\"`，退出 0",
+      "同上命令产出：`state.json.status == \"completed\"`",
+      "同上命令产出：`events.jsonl` 行数 > 0",
+      "同上命令产出：run 目录存在 `graph.json`",
+      "CLI → 生成图 → 派票循环 → 写事件 → 标 completed → 退出，全链路在同一条命令内完成"
+    ] },
+  { "no": 9, "slug": "ui-lockfile", "title": "前端锁文件进版本控制", "deps": [],
+    "verify": "test -n \"$(git ls-files src/ui/package-lock.json)\" && git ls-files src/ui/package-lock.json && WT=$(mktemp -d) && git worktree add \"$WT\" HEAD && (cd \"$WT\" && npm --prefix src/ui ci); rc=$?; git worktree remove --force \"$WT\"; exit $rc",
+    "acceptance": [
+      "`git ls-files src/ui/package-lock.json` 有输出",
+      "干净 worktree 中 `npm --prefix src/ui ci` 退出码为 0"
+    ] },
+  {
+    "no": 10,
+    "slug": "fix-known-nits",
+    "title": "修 4 个已知 nit：封存时序 / changelog 坏行 / doc_status / task.md 解析",
+    "deps": [],
+    "estimate": 320,
+    "verify": "uv run python tools/verify/ticket_10.py",
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_10.py`，退出 0，输出 `OK <run-id>`；断言 `run_completed` 是 events.jsonl 最后一行且带 `sealed_at`，其值等于 `manifest.json.sealed_at`（封存先于 run_completed，事件不再自称 sealed=True 而 manifest 尚未封存）",
+      "同上命令断言：`graph.json.tasks[]` 含 `T1.1`，`allowed_files == [\"src/app.py\"]`、`anchors == {\"design_section\":\"1\",\"test_cases\":[\"TC-01\"]}`、`retry_limit == 3`，且 `task_graph_sealed_at` 非空（task.md 按 C 域 W1–W4 解析并封存，不再 `seal_tasks([])`）",
+      "同上命令断言：events.jsonl 含 `doc_status_changed` 事件，至少一条 `draft→approved`、一条 `approved→frozen`；`artifacts/*.md`（排除 CHANGELOG.md）的 `doc_status` 全为 `frozen`；每个 `depends_on: id@v` 的 `v` 等于目标产物当前 `version`（三态推进不被跳过，版本与引用一致）",
+      "同一脚本的 changelog 段：向 `changelog.ndjson` 夹一行坏 JSON 后重新生成，`CHANGELOG.md` 仍含前后两条合法条目，`ChangelogWriter.skipped_lines == 1`（坏行不中断整份生成，D-068 理由）",
+      "脚本末尾执行 `uv run pytest -q tests/unit/test_run_smoke.py tests/e2e/test_run_full_flow.py`，退出 0；既有 e2e 的 `coding_task_count` 断言已同步为 1，`run_completed` 末尾断言不变"
+    ],
+    "note": "预估 src 净 320 行（tests 按 D-089 不计）。生产文件 3 个：orchestrator/_internal/doc_contracts.py（新，task.md 解析 + 产物状态/版本重写）、orchestrator/_internal/orchestrator.py、changelog/__init__.py；测试更新 test_run_smoke.py 与 test_run_full_flow.py。若实测超 400 行，按 D-091 拆为 10a（封存时序 + changelog 坏行）与 10b（doc_status + task.md 解析），不许例外。"
+  },
+  {
+    "no": 11,
+    "slug": "real-probe",
+    "title": "真探针：执行 test.md 命令并按退出码判定",
+    "deps": [
+      10
+    ],
+    "estimate": 220,
+    "verify": "uv run python tools/verify/ticket_11.py",
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_11.py`，退出 0，输出 `OK 0 <非 0>`；`ProbeRunner.run()` 真实启动 `probe_cmd` 子进程并按退出码返回：TC-01（deploy+probe 均 exit 0）返回 0，TC-02（probe exit 7）返回非 0",
+      "同上命令断言 TC-03：`probe_cmd` 为 `sleep 30`、`timeout_s=1.0`，探针在 10 秒内返回非 0（超时被杀进程，不挂死调用方）",
+      "执行 `test -z \"$(grep -R 'def probe' src/se/runtime/_fakes.py || true)\"` 与 `test -z \"$(grep -n 'test -f runs' src/se/runtime/_internal/planning.py || true)\"`，均退出 0（`FakeCliHarness.probe` 已删除；规划模板不再生成不可执行的假 probe_cmd）",
+      "脚本末尾执行 `uv run pytest -q tests/unit/test_probe.py tests/unit/test_fakes.py`，退出 0；新增测试只 import `se.probe` 包根公开入口，`test_fakes.py` 已移除对已删 `probe()` 的依赖",
+      "规划产物的 `test.md` 模板不再使用假的 `test -f runs/*/state.json`；`P-TEST` 的 `deploy_cmd` / `probe_cmd` 是可由 `ProbeRunner` 真实执行的命令（见同票改动 `planning.py`）"
+    ],
+    "note": "预估 src 净 220 行。生产文件 3 个：src/se/probe/__init__.py（新，公开 ProbeRunner）、src/se/runtime/_internal/planning.py（P-TEST 换成真实命令）、src/se/runtime/_fakes.py（删除 probe）；测试 test_probe.py（新）与 test_fakes.py（更新）。探针只用于 coding/test-code 门；规划文档票的产物校验仍走 C 域 doc_verify，不把探针塞进文档票。"
+  },
+  {
+    "no": "11b",
+    "slug": "gate-probe-semantics",
+    "title": "门探针的 cwd 与判定语义",
+    "deps": [
+      11
+    ],
+    "estimate": 150,
+    "verify": "uv run python tools/verify/ticket_11b.py",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "coding 票的门在干净 worktree 内执行（spec-orchestrator §4.5 第 5 步：门在同一 worktree 跑 test.md 中该任务 TC 的 deploy_cmd / probe_cmd），探针只能查该 worktree 里真实存在的产物",
+      "反例一：`Path('state.json').is_file()` 在 worktree 内恒假（state.json 在 run 目录），门恒 FAIL_GATE；verify 必须用真实子进程复现这一恒假结果，并证明实现已不再生成这种探针",
+      "反例二：退回 run 目录查 state.json 恒真（state.json 在 run 启动时已存在），门形同虚设；verify 必须断言探针不在 run 目录执行、不会因恒真而通过",
+      "正确答案：探针的 cwd 绑定该票的 worktree，检查该票在 worktree 中产出的真实文件（如 `allowed_files` 中的 `src/app.py`）；verify 用真实子进程证明产物缺失时门失败、产物存在时门通过，依据 spec-orchestrator §4.5",
+      "执行 `uv run python tools/verify/ticket_11b.py` 退出 0；脚本未实现时必须以 AssertionError 失败，不得是语法错误"
+    ],
+    "note": "预估净 150 行。生产文件 2 个：src/se/runtime/_internal/planning.py（P-TEST/P-TASK 的 deploy_cmd / probe_cmd 绑定真实产物）、src/se/orchestrator/_internal/orchestrator.py（门执行时把该票 worktree 作为 ProbeRunner 的 cwd）。测试更新 tests/e2e/test_fake_ticket.py 与本票 verify。"
+  },
+  {
+    "no": "11c",
+    "slug": "probe-hard-timeout",
+    "title": "ProbeRunner 超时硬上限与进程树清理",
+    "deps": [
+      11
+    ],
+    "estimate": 200,
+    "verify": "uv run python tools/verify/ticket_11c.py",
+    "acceptance": [
+      "探针脚本 spawn 孙进程并占住 stdout/stderr 管道后长睡，ProbeRunner 必须在 timeout + 1s 内返回非 0，不许挂死（当前实现实测 15s+，这是本票存在的理由）",
+      "返回后孙进程必须已不存在（Windows 用 tasklist 验、POSIX 用 kill(pid,0) 验）",
+      "stdout/stderr 改为直写日志文件，不再用 communicate 无界等待（对齐 #12 在 cli_agent.py 采用的做法）",
+      "现有 `tests/unit/test_probe.py` 全绿，且新增的卡死场景用例在旧实现下必须失败",
+      "执行 `uv run python tools/verify/ticket_11c.py` 退出 0；脚本未实现时必须以 AssertionError 失败，不得是语法错误"
+    ],
+    "note": "预估 src 净 200 行。生产文件 1 个：src/se/probe/__init__.py（超时兜底改为文件直写 + 有界 wait + 进程树清理）；测试 test_probe.py（新增 leader 早退 + 孙进程持管道的回归用例）与本票 verify。对齐 #12 commit a03833c 在 cli_agent.py 的做法：stdout/stderr 直写日志文件，超时只 wait 领队，job 关闭前 TerminateJobObject。"
+  },
+  {
+    "no": 12,
+    "slug": "real-executor",
+    "title": "真执行器：CliAgentExecutor 子进程、结构化结果与进程树",
+    "deps": [
+      10,
+      11
+    ],
+    "estimate": 300,
+    "verify": "uv run python tools/verify/ticket_12.py",
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_12.py`，退出 0，输出 `OK 0 7 True`；`CliAgentExecutor` 真实启动一个非 `tests/fixtures/fake_cli.py` 的可执行脚本，`ok` 模式返回 `returncode == 0` 且 `result.self_report == \"real\"`，并落盘 `logs/<ticket-id>/input.json` 与 `stdout.log`",
+      "同上命令断言 `fail` 模式：脚本 exit 7，adapter 原样回报 `returncode == 7`（退出码不被吞掉）",
+      "同上命令断言 `timeout` 模式：脚本 spawn 孙进程后 sleep，adapter 在 `timeout_s=1.0` 后返回 `timed_out == True`，10 秒内结束，且孙进程 PID 已不存在（Windows `taskkill /T`、POSIX `killpg` 杀整棵树）",
+      "脚本末尾执行 `uv run pytest -q tests/unit/test_cli_agent.py`，退出 0；测试覆盖命令注册 / cwd / 结果解析 / 日志路径，且只 import `se.runtime` 包根公开入口",
+      "`FakeCliHarness` 仅保留为离线测试替身（D-078）；生产路径使用 `CliAgentExecutor`，其命令行可由 harness 名或显式 command 注入，不依赖 `tests/fixtures/`"
+    ],
+    "note": "预估 src 净 300 行。生产文件 3 个：src/se/runtime/_internal/cli_agent.py（新）、src/se/runtime/__init__.py（导出 CliAgentExecutor）、src/se/config/__init__.py（harness 参数/超时读取，如需要）；测试 test_cli_agent.py（新）。v1 只注册 claude 的 headless 参数；pi 的 headless 参数仓库无定论，未知 harness 启动即拒绝，pi 的 live 基线留给后续票，不许猜参数。本票不改 se.run 主链路；接线在 #15。"
+  },
+  {
+    "no": 13,
+    "slug": "real-provider",
+    "title": "真 provider：Anthropic API 超时、重试与失败分类",
+    "deps": [
+      12
+    ],
+    "estimate": 260,
+    "verify": "uv run python tools/verify/ticket_13.py",
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_13.py`，退出 0，输出 `OK`；`DirectModelExecutor.complete()` 走官方 `anthropic` SDK 对本机 HTTP 服务器发真实请求：连续两次 500 后 200，重试第 3 次成功，`last_attempts == 3`",
+      "同上命令断言：连续三次 500 → `ProviderError.kind == \"retryable\"` 且 `attempts == 3`；401 → `kind == \"fatal\"` 且 `attempts == 1`（不重试）",
+      "同上命令断言：服务器延迟 2s、`timeout_s=0.5`、`max_attempts=2` → `kind == \"timeout\"` 且在 5 秒内失败；200 但正文不是 JSON → `kind == \"contract\"` 且 `attempts == 1`",
+      "脚本末尾执行 `SE_LIVE=${SE_LIVE:-0} uv run pytest -q -m live tests/unit/test_direct_model.py`，退出 0；无凭据时该行输出 `skipped`（不读 key、不联网，D-078）；有 `SE_LIVE=1` 且有效凭据时必须发出一次真实 `claude-opus-5-5` 请求并通过",
+      "`pyproject.toml` 增加官方 `anthropic` 依赖，`uv.lock` 同步；生产直调模型由 `DirectModelExecutor` 承担，`FakeProvider` 只保留为离线测试替身（D-078），不再作为生产默认实现"
+    ],
+    "note": "预估 src 净 260 行。生产文件 3 个：src/se/runtime/_internal/direct_model.py（新，DirectModelExecutor + ProviderError）、src/se/runtime/__init__.py（导出）、pyproject.toml；uv.lock 由 uv 生成；测试 test_direct_model.py（新，含 live 标记）。deps=[12] 是合并顺序依赖：两票都改 src/se/runtime/__init__.py，provider 功能本身可独立测试。真实 API 调用只走 live，不进 CI；接入 se.run 需要 E 域 InputAssembler/roles（本批未建），本票只交付可注入的真实 provider，不把真实 key 写进仓库。"
+  },
+  {
+    "no": 14,
+    "slug": "rework-circuit-breaker",
+    "title": "返工 loop 与熔断（集成验收：干净重写、三次上限、隔离区）",
+    "deps": [
+      "14a",
+      "14b",
+      "14c",
+      "14d"
+    ],
+    "estimate": 80,
+    "verify": "uv run python tools/verify/ticket_14.py",
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_14.py`，退出 0，输出 `OK <run-id>`；用公开 `Orchestrator` 注入真实 `CliAgentExecutor`、`ProbeRunner` 与 `PlanningExecutor`，跑完规划阶段后执行 `T1.1` coding 任务",
+      "同上命令断言 D-053：`state.json` 中 `T1.1` 的 `attempt == 3`、`attempts` 长度 3、三个 `outcome` 均为 `FAIL_CONTRACT`；`ticket_finished` 的三个 `exit_code` 均为 1，没有 99（每次尝试都从干净 worktree 开始，D-052）",
+      "同上命令断言 D-056：`quarantine/T1.1/leak.txt` 存在且内容为 `3`（最后一次失败的 worktree 被隔离），文件权限无写位；任务 `status == \"NEEDS_HUMAN\"`，run `status == \"needs_human\"`，`manifest.sealed_at is None`",
+      "同上命令断言事件：`retry_scheduled` 恰好 2 次、`quarantine_created` 恰好 1 次；`.se/worktrees/<run-id>/` 下不残留已失败的 worktree",
+      "脚本末尾执行 `uv run pytest -q tests/unit/test_attempts.py`，退出 0；测试覆盖同时 2 个 `NEEDS_HUMAN` → run `paused`、配置错误不消耗 attempt、`retry_limit` 用尽即隔离（D-053 局部阻塞与全局双杀）",
+      "集成票：14a–14d 全部 DONE；本票不再新增实现，只复验 12 条 blocking（B1–B12）在子票关闭后的端到端可观察结果；`tools/verify/ticket_14.py` 保持定稿不变"
+    ],
+    "note": "集成票，不新增实现。deps [14a,14b,14c,14d]；子票验收见各自 acceptance。B6/B7/B12 的 592 > 500 行问题由拆票消除：14a–14d 各自 src 净 ≤500（D-096）。原实现与历史保留在 feat/14-rework-circuit-breaker（88a1884）。"
+  },
+  {
+    "no": "14a",
+    "slug": "vcs-git-layer",
+    "title": "VCS 层：项目仓库、干净 worktree 重切与 diff",
+    "deps": [],
+    "estimate": 160,
+    "verify": "uv run python tools/verify/ticket_14a.py",
+    "acceptance": [
+      "执行 `uv run pytest -q tests/unit/test_vcs.py`，退出 0；测试只 import `se.vcs` 包根公开入口，覆盖 `ensure_repo` / `add_worktree` / `remove_worktree` / `diff_names`",
+      "B3（VCS 层）：`CliGit` 接受调用方传入的 worktree 根并 resolve 成绝对路径，拒绝相对路径；不得以进程 cwd 解析相对 `runs_dir`。`config.paths.worktrees_dir` 的调用方接线由 14b 完成，本票只改 `src/se/vcs/` 与 `tests/unit/test_vcs.py`，不碰 orchestrator",
+      "B5（VCS 半边）：`diff_names` 以 `git -c core.quotepath=false diff --name-only <base>` 产出仓库相对路径，中文/空格路径不被八进制转义；供 14b 的 `FAILED_DRIFT` 接线使用",
+      "D-052 干净重切：`add_worktree` 每次从 `main` 重切；路径已存在先删；`remove_worktree` 删除 worktree 并 prune 注册；上一轮泄漏文件不得出现在下一轮 worktree",
+      "B6/B7/B12 共享约束：本票 `src/` 净行数 ≤500（D-096），测试不计入",
+      "执行 `uv run python tools/verify/ticket_14a.py`，退出 0；当前 main 上必须报「#14a 未实现」的 AssertionError，不得是语法错误"
+    ],
+    "note": "预估 src 净 160 行。生产文件 2 个：src/se/vcs/__init__.py（公开 GitAdapter/CliGit）、src/se/vcs/_internal/git.py；测试 tests/unit/test_vcs.py（新）。deps [] 表示只依赖 main 现有；本票不碰 orchestrator，`config.paths.worktrees_dir` 的调用方接线归 14b，不实现 attempts/quarantine/events。"
+  },
+  {
+    "no": "14b",
+    "slug": "attempt-loop",
+    "title": "尝试循环：三次上限、配置错误不计次、漂移校验",
+    "deps": [
+      "14a"
+    ],
+    "estimate": 220,
+    "verify": "uv run pytest -q tests/unit/test_attempts.py",
+    "acceptance": [
+      "执行 `uv run pytest -q tests/unit/test_attempts.py`，退出 0；测试只 import `se.orchestrator` 包根公开入口，覆盖三次上限、`DispatchConfigError` 不消耗 attempt、`retry_limit` 用尽、局部阻塞/全局双杀",
+      "B4：task.md 的 deps 成环或不可派发时判配置错误（`DispatchConfigError` / D-058），不消耗 attempt；run 必须有可见终态（`needs_human` 或 `failed`），不得静默返回 `running` 且不封存",
+      "B5（接线半边）：每次 attempt 后用 14a 的 `diff_names` 做 `allowed_files` 漂移校验；越界 → `FAILED_DRIFT`（D-017 / spec-orchestrator §4.5），并计入该 attempt",
+      "B9：执行器 cwd 由 runtime 公开入口绑定（如包根公开的 `with_cwd`/等价 API），不得 `isinstance(CliAgentExecutor)` + `copy.copy` + 改私有 `_cwd`",
+      "B10：不得用 `getattr(executor, \"command\")` 探测 CLI 能力，也不得把 `ticket[\"id\"]` 换成整票对象；`input.json` 的 `ticket_data.id` 必须是字符串，日志目录由 runtime 从 ticket id 派生",
+      "B1（采纳半边）：coding task id 必须按 spec `^[A-Za-z][A-Za-z0-9._-]*$` 校验；与规划任务 id 冲突时显式报配置错误，不得静默跳过该 coding 任务",
+      "D-052 干净重写：`T1.1.attempt == 3`、`attempts` 长度 3、三个 `outcome` 均为 `FAIL_CONTRACT`；三次 worktree 均由 14a 从 `main` 重切。`ticket_finished.exit_code == 1` 的可观察证据由 14d 断言",
+      "B6/B7/B12 共享约束：本票 `src/` 净行数 ≤500（D-096）",
+      "执行 `uv run python tools/verify/ticket_14b.py`，退出 0；当前 main 上必须报「#14b 未实现」的 AssertionError"
+    ],
+    "note": "预估 src 净 220 行。生产文件 2 个：src/se/orchestrator/_internal/attempts.py（新，尝试循环）、src/se/orchestrator/_internal/orchestrator.py（重试相关）；测试 tests/unit/test_attempts.py（新）。依赖 14a 的 GitAdapter/diff_names；不实现隔离区只读化与 rework 事件。"
+  },
+  {
+    "no": "14c",
+    "slug": "quarantine-circuit",
+    "title": "熔断与隔离区：NEEDS_HUMAN、只读隔离、worktree 注册",
+    "deps": [
+      "14b"
+    ],
+    "estimate": 200,
+    "status": "done",
+    "verify": "uv run pytest -q tests/unit/test_quarantine.py",
+    "acceptance": [
+      "执行 `uv run pytest -q tests/unit/test_quarantine.py`，退出 0；测试只 import 包根公开入口，覆盖 id 校验、junction 不跟随、隔离区只读、worktree 注册保留",
+      "B1（隔离区半边）：task id 按 spec 正则校验后才可拼路径；`..`、绝对路径、路径分隔符一律拒绝，`seal_quarantine` 不得 `_force_rmtree` 到 `run_dir/quarantine` 之外（`id=\"..\"` 不得删到 run 目录）",
+      "B2：Windows junction / POSIX symlink 不被 `rglob` 或 `copytree` 跟随；隔离区只读化只改隔离区自身树，不 chmod 外部目标文件",
+      "B8：耗尽后的最后一个失败 worktree 必须保留，不得先复制再 `remove_worktree` 造成 `.git` 悬空；`git worktree list` 必须仍能看到隔离路径，`git -C quarantine/<id> rev-parse --is-inside-work-tree` 为 true；前两次失败的 worktree 必须已删除",
+      "B11：隔离动作经 `GitAdapter` 端口（新增 quarantine/move 方法），不得在 `attempts.py` 直接 `copytree` + `chmod`；注入的假/远端 GitAdapter 必须收到该调用",
+      "D-056/D-053/D-057：三次失败后任务 `status == \"NEEDS_HUMAN\"`、run `status == \"needs_human\"`、`manifest.sealed_at is None`；`quarantine/T1.1/leak.txt` 内容为 `3` 且无写位",
+      "B6/B7/B12 共享约束：本票 `src/` 净行数 ≤500（D-096）",
+      "执行 `uv run python tools/verify/ticket_14c.py`，退出 0；当前 main 上必须报「#14c 未实现」的 AssertionError"
+    ],
+    "note": "预估 src 净 200 行。生产文件 2–3 个：src/se/orchestrator/_internal/attempts.py（隔离区只读化/id 校验）、src/se/orchestrator/_internal/orchestrator.py（on_exhausted 保留最后 worktree）、src/se/vcs/_internal/git.py（quarantine/move 方法）；测试 tests/unit/test_quarantine.py（新）。依赖 14b 的熔断循环；不写入 rework 事件字段。"
+  },
+  {
+    "no": "14d",
+    "slug": "rework-events",
+    "title": "返工事件接线：retry_scheduled / quarantine_created / exit_code",
+    "deps": [
+      "14c"
+    ],
+    "estimate": 140,
+    "verify": "uv run pytest -q tests/unit/test_rework_events.py",
+    "acceptance": [
+      "执行 `uv run pytest -q tests/unit/test_rework_events.py`，退出 0；测试只 import 包根公开入口，覆盖事件字段与顺序",
+      "`retry_scheduled` 恰好 2 次（第 1/2 次失败后），字段含 `task_id`/`attempt`/`reason`/`retry_limit`；`quarantine_created` 恰好 1 次（第 3 次失败），字段含 `task_id`/`attempt`/`quarantine_path`/`outcome`",
+      "三次 `ticket_finished` 的 `exit_code` 均为 1（没有 99），证明每次尝试看到干净 worktree（D-052）；事件 `seq` 单调，封存前无写事件",
+      "B4（事件半边）：deps 成环/不可派发必须产生 `run_status_changed`（含 `from`/`to`/`reason`/`needs_human_count`）或 `config_error`，run 终态为 `needs_human`/`failed`，不得静默停在 `running`",
+      "`run_status_changed` 的 `to` 为 `needs_human`，`needs_human_count == 1`",
+      "B6/B7/B12 共享约束：本票 `src/` 净行数 ≤500（D-096）",
+      "执行 `uv run python tools/verify/ticket_14d.py`，退出 0；当前 main 上必须报「#14d 未实现」的 AssertionError"
+    ],
+    "note": "预估 src 净 140 行。生产文件 1–2 个：src/se/orchestrator/_internal/orchestrator.py（on_retry/on_exhausted 事件与 run_status_changed）、src/se/orchestrator/_internal/attempts.py（如需暴露契约）；测试 tests/unit/test_rework_events.py（新）。依赖 14c 的隔离区与熔断终态。"
+  },
+  {
+    "no": 15,
+    "slug": "wire-se-run",
+    "title": "把真执行器与真 provider 接进 se.run（单次尝试，不返工）",
+    "deps": [
+      12,
+      13
+    ],
+    "estimate": 180,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_15.py",
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_15.py`，退出 0，输出 `OK <run-id>`；`se.run(idea, config=..., runs_dir=...)` 从 `se.toml` 的 `harness.default` / `claude_bin` / `claude_args` 构造 CLI 执行器，并执行封存的 `T1.1` coding 任务",
+      "成功路径：`state.json` 中 `T1.1` 的 `attempt == 1`、`attempts` 长度 1、`status == \"DONE\"`，run `status == \"completed\"` 且 `manifest.sealed_at` 非空；CLI 子进程在独立 worktree 写出 `src/app.py`，marker 记录真实 pid 与 cwd",
+      "失败路径：另起一次 run，`T1.1` 的 `attempt == 1`、`attempts` 长度 1、`status ∈ {\"NEEDS_HUMAN\",\"FAILED\"}`；`events.jsonl` 不出现 `retry_scheduled` / `quarantine_created`，不创建 `quarantine/`；`ticket_finished.exit_code == [1]`，返工与隔离由 15b 接入",
+      "真 provider 请求：verify 内用 `se.runtime.DirectModelExecutor` 对本机 HTTP 服务器发真实 Messages 请求，断言服务器收到 ≥1 次 POST 且返回结构化结果",
+      "执行 `uv run pytest -q tests/unit/test_se_run_wiring.py`，退出 0；测试覆盖 config→执行器映射、未知 harness 启动拒绝、`se.run` 使用 `ProbeRunner` 与 `PlanningExecutor` 的组合",
+      "`se.toml` 的 harness 配置支持 `claude_args` / `pi_args`（TOML 数组）；`se run` CLI 不新增参数，仍走 `load_config()` + `se.run`"
+    ],
+    "note": "预估 src 净 180 行。生产文件 3 个：src/se/__init__.py（se.run 组装真执行器/真 provider）、src/se/config/__init__.py（harness_args 数组校验）、src/se/runtime/_internal/cli_agent.py（config→command 工厂）；测试 test_se_run_wiring.py（新）。deps [12,13] 只依赖真执行器与真 provider；本票一次尝试、失败即停，不返工。verify `tools/verify/ticket_15.py` 由非实现方在挑单前对齐为单次尝试（原三次返工脚本与新 acceptance 冲突）。手动 run 复核：本机假 provider 0 请求，`se.run` 仍用 `PlanningExecutor`，`DirectModelExecutor` 尚未接进主链路（见 QUESTIONS 新 blocking，建议 15c）。2026-12-13 重开（status=todo）：上一轮 verify 的 `provider_requests=1` 来自脚本内单独构造，`se.run` 路径未调用 `DirectModelExecutor`，按假 DONE 处理；重做要求 ANTHROPIC_BASE_URL 指向假 provider 时 `se run` 期间收到 ≥1 请求，且 verify 必须经 `se` 公开入口 + subprocess 验证。BACKLOG 正式状态值：TODO / DOING / DONE / BLOCKED / REOPENED；REOPENED 挑单优先于 TODO。本票已于 main `463f845` DONE（曾 REOPENED 一次：假 DONE）。"
+  },
+  {
+    "no": "15b",
+    "slug": "rework-wiring",
+    "title": "返工 loop 接进 se.run",
+    "deps": [
+      14,
+      15
+    ],
+    "estimate": 120,
+    "verify": "uv run python tools/verify/ticket_15b.py",
+    "status": "done",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "执行 `uv run python tools/verify/ticket_15b.py`，退出 0，输出 `OK <run-id>`；`se.run` 在单次尝试失败后按 #14 的返工 loop 重切 worktree 并重试，直至三次上限",
+      "同上命令断言：`T1.1.attempt == 3`、`attempts` 长度 3、`status == \"NEEDS_HUMAN\"`，run `status == \"needs_human\"`，`manifest.sealed_at is None`",
+      "同上命令断言：`quarantine/T1.1/leak.txt` 内容为 `3` 且无写位；`retry_scheduled` 2 次、`quarantine_created` 1 次；三个 `ticket_finished.exit_code` 均为 1",
+      "verify 脚本当前为占位（`verify_placeholder: true`，D-098）；实现前由非实现方补成真实断言，并记录变异验证的打红/回绿两次输出"
+    ],
+    "note": "预估 src 净 120 行。生产文件 2 个：src/se/__init__.py（se.run 组装 #14 的返工 loop）、src/se/orchestrator/_internal/orchestrator.py（如需要把 config.run.attempt_limit 传入）；测试 test_se_run_wiring.py（更新）。deps [14,15]：14 提供返工/熔断，15 提供单次尝试接线；本票只把它们接起来，不新增返工语义。verify 先占位。15 已于 main `8e7385e` 完成（verify `OK ... provider_requests=1`，main 门禁 `161 passed, 1 deselected`）；本票现在只等 #14 集成票，deps [14,15] 不变。"
+  },
+  {
+    "no": "15c",
+    "slug": "wire-cli-executor",
+    "title": "se.run 注入 CLI executor，让编码阶段真的跑",
+    "deps": [
+      "15"
+    ],
+    "estimate": 260,
+    "verify": "uv run python tools/verify/ticket_15c.py",
+    "acceptance": [
+      "现状：`src/se/__init__.py` 的 `_harness_executor` 在 `harness.claude_args` 为空时返回 `(None, False)`，`se.run` 只注入了 `direct_executor`（模型），`self._executor`（CLI 子进程执行器）恒为 None，`orchestrator.py:220` 的 `if self._direct_executor is not None and self._executor is not None` 恒假，编码阶段被整段跳过。",
+      "证据：run `20261213T140923318624Z-5518b48c` 的 `graph.json.tasks` 有 8 个（含 `T1.1`），`state.json.tasks` 只有 7 个；`logs/` 为空；`artifacts/changelog.ndjson` 0 字节。",
+      "修完必须成立四条：(a) `state.json.tasks` 含 `T1.1` 且 `attempts` 非空；(b) `logs/T1.1-a1-*/` 下有 `input.json` 与 `stdout.log`；(c) `len(graph.json.tasks) == len(state.json.tasks)`；(d) `artifacts/changelog.ndjson` 至少一行。",
+      "配置必须接受 `harness.claude_args`（TOML 数组，可为空），以便验收把 `harness.claude_bin` 指向可脚本化的假 CLI 而不真的调用 `claude`；`claude_args = []` 时仍要注入 CLI executor。",
+      "执行 `uv run python tools/verify/ticket_15c.py`，退出 0；脚本必须经 `se.run` 公开入口 + subprocess，不得自行构造 `Orchestrator`；当前 main 上必须先报 `(c) graph 8 != state 7` 这类断言失败，不是语法错误或文件找不到。",
+      "不得改 `orchestrator.py:220` 的 `if` 守卫；修复点是让左侧的 `self._executor` 有值。"
+    ],
+    "note": "预估 src 净 260 行。生产文件 2–3 个：src/se/__init__.py（始终从 config.harness.* 构造 CliAgentExecutor 并注入 self._executor）、src/se/orchestrator/_internal/orchestrator.py（PASS 的 coding 票向 artifacts/changelog.ndjson 追加一行，满足 (d)）、src/se/vcs/_internal/git.py（提供 worktree HEAD commit 供 changelog）。config 的 `harness.claude_args` / `pi_args` 已由 #15 支持，本票只补空数组路径的接线与测试，不重复造配置校验。测试更新 tests/unit/test_se_run_wiring.py；verify tools/verify/ticket_15c.py 由非实现方编写。不实现合并步骤；changelog 行按 PASS 记录，`status=SUCCESS`、`source=code`。"
+  },
+  {
+    "no": "15d",
+    "slug": "openai-provider",
+    "title": "OpenAI 兼容协议 provider 适配",
+    "deps": [
+      "15"
+    ],
+    "estimate": 320,
+    "verify": "uv run python tools/verify/ticket_15d.py",
+    "acceptance": [
+      "新增 OpenAICompatibleExecutor，与 DirectModelExecutor 同签名：complete(system=, prompt=, schema=) -> dict，暴露 last_attempts",
+      "结构化输出用 response_format={\"type\":\"json_object\"}，并在 system 里附上 JSON Schema 全文；返回内容必须按 schema 校验，不符合归 ProviderError(\"contract\")",
+      "失败分类与 DirectModelExecutor 完全一致：retryable / fatal / timeout / contract 四类，语义逐条对齐",
+      "可用配置或环境变量选择 provider，二者并存不冲突：model.provider = \"anthropic\" | \"openai\"、model.base_url / model.name / model.api_key_env",
+      "真 key 只在标记为 live 的测试里使用，不进 CI、不进全量 pytest"
+    ],
+    "note": "预估 src 净 320 行。生产文件 5 个：src/se/runtime/_internal/openai_model.py（新）、src/se/runtime/__init__.py（导出）、src/se/config/__init__.py（model.provider/base_url/name/api_key_env）、src/se/__init__.py（_direct_executor 按 provider 分支）、pyproject.toml（openai 依赖）；uv.lock 由 uv 生成。不改 DirectModelExecutor 行为、不改 orchestrator.py，两套实现并存。verify tools/verify/ticket_15d.py 由非实现方编写；当前 main 上必须报「#15d 未实现」的 AssertionError。"
+  },
+  {
+    "no": "15e",
+    "slug": "planning-prompt-contract",
+    "title": "规划票的 prompt 与输出契约（让真模型产出合规文档）",
+    "deps": [
+      "15d"
+    ],
+    "estimate": 420,
+    "status": "doing",
+    "verify": "uv run python tools/verify/ticket_15e.py",
+    "acceptance": [
+      "现状：规划票（P-DISCUSSION / P-PROPOSAL / P-REQUIREMENT / P-SPEC / P-DESIGN / P-TEST / P-TASK）没有 system / prompt / schema，`_ticket_request` 退化成把 ticket JSON 当 prompt；真模型返回任意 JSON，`_write_payload` 找不到 artifact 字段，`artifacts/` 为空，gate 判 `FAIL_GATE`。证据：run `20261214T061615209692Z-8316fdd1`，`artifacts` 0 个文件，attempt 耗时 0.6s。",
+      "(a) 七张规划票各自有 system prompt 与输出 schema，schema 统一为 `{artifact: string, content: string}`",
+      "(b) `_write_payload` 认这个形状，把 `content` 写到 `artifacts/<artifact>`",
+      "(c) 用真实 provider（DeepSeek）跑一次，`artifacts/` 下七份 md 齐全，每份都带 `doc_id` / `type` / `doc_status` / `version` / `depends_on` 的 frontmatter",
+      "(d) `doc_verify` 对真模型产物通过（不再依赖 `PlanningExecutor` 自产自销）",
+      "(e) 七份文档之间 `depends_on` 的版本号互相一致（D-069 内容哈希）"
+    ],
+    "note": "预估 420 行（src 净 ≤500，D-096）。verify `tools/verify/ticket_15e.py` 由建票方编写（D-098）：离线段用本机假 OpenAI 服务断言 (a)(b) 与 artifacts 落盘/frontmatter；live 段标 `pytest.mark.live`，仅在 `SE_LIVE=1` + `SE_PROVIDER=1` + 真 key 时运行，断言 (c)(d)(e)，不进 CI、不进全量 pytest。2026-12-14 实现完成离线段（`OK offline ... requests=7 artifacts=8`）与手工假 provider run（`completed`、7 份 md、T1.1 可解析）；live 段未跑：当前环境无 `DEEPSEEK_API_KEY`（工单内 key 仍是占位符）。拿到真 key 后跑 live 段再转 DONE。"
+  },
+  {
+    "no": "23",
+    "slug": "roles-loader",
+    "title": "roles/ 七角色定义与启动加载器",
+    "deps": [],
+    "estimate": 400,
+    "verify": "uv run python tools/verify/ticket_23.py",
+    "acceptance": [
+      "(a) roles/ 下正好 7 个目录，名字为 pm / architect / planner / coder / tester / reviewer / fixer，全部小写",
+      "(b) 每个目录含三个文件：role.yaml、prompt.md、output.schema.json",
+      "(c) role.yaml 严格按 D-041 schema 校验；未知字段、未知枚举值 → 启动即拒绝",
+      "(d) direct 角色 capabilities 必须为 []；cli 角色必须有 harness（缺省用 default_harness）",
+      "(e) planning_prompts.py 的七段 prompt 迁到 roles/*/prompt.md 后，模型收到的 system prompt 必须逐字不变",
+      "(f) 加载器位于 src/se/roles/__init__.py，公开 load_roles() -> dict[str, Role]"
+    ],
+    "note": "verify 契约（D-098，脚本由非实现方定稿）：`se.roles.load_roles(root=<dir>, default_harness=<str|None>)`；不传时 root 默认仓库根 `roles/`，default_harness 默认 config 的 `harness.default`（v1 `claude`）。verify 用临时 roles/ 副本 + 单点变异覆盖六条负面用例；prompt 一致性以迁移前 `se.runtime.planning_request().system` 的规范化 sha256 为基线，并要求每段原文逐字出现在某个 roles/*/prompt.md。文件数按 D-102 只计 src/ 下 .py（本票 roles/ 下 21 个数据文件不计入）。注意：acceptance (e) 与现有 D-101「规划 prompt 不放 roles/」冲突；实现前需由人确认 #23 取代 D-101（或在 DECISIONS 补一条改向说明），否则本票与 D-101 不能同时成立。"
+  },
+  {
+    "no": "24",
+    "slug": "capability-mapping",
+    "title": "capabilities 到 harness 原生参数的映射",
+    "deps": ["23"],
+    "estimate": 280,
+    "verify": "uv run python tools/verify/ticket_24.py",
+    "acceptance": [
+      "(a) capabilities_to_claude_args() 把 fs:read / fs:write / shell 映射成 claude 真实参数",
+      "(b) coder 的映射结果含写文件能力，reviewer 的不含",
+      "(c) 未知 capability 启动期抛错",
+      "(d) network 在 v1 抛错（D-041：v1 全员不授）",
+      "(e) CliAgentExecutor 接受 capabilities 参数，构造命令行时调用映射",
+      "(f) 用脚本化假 claude（打印 argv 后 exit 0）证明参数真的传下去了"
+    ],
+    "note": "verify 契约（D-098，脚本由非实现方定稿）：`se.runtime.capabilities_to_claude_args(capabilities) -> Sequence[str]` 与 `se.runtime.CliAgentExecutor(..., capabilities=...)` 均从 runtime 包根公开（D-025：能力由执行器 adapter 映射为 harness 参数）。v1 映射只接受 `fs:read` / `fs:write` / `shell`；`network`、`mcp:<name>`、未知词条一律抛错。verify 用临时 `claude.cmd` / `claude` 脚本记录 argv，证明参数真的进入子进程命令行。文件数按 D-102 只计 src/ 下 .py。"
+  },
+  {
+    "no": "25",
+    "slug": "subject-project",
+    "title": "被试项目脚手架：project 仓库非空初始提交",
+    "deps": [],
+    "estimate": 150,
+    "verify": "uv run python tools/verify/ticket_25.py",
+    "acceptance": [
+      "被试项目脚手架：在 runs/<run-id>/project/ 下 git init 并至少一个初始提交（README.md 即可）",
+      "验收：git -C <worktree> rev-parse HEAD^{tree} 不等于 4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    ],
+    "note": "事故根因之一：三个真 run 的 project/worktree 都是空树（4b825dc），#17 未做。verify 用假 provider + 脚本化假 claude 跑一次离线 se run，检查 runs/<run-id>/project 的 HEAD tree 非空且至少一个文件。当前 main 实测：AssertionError（HEAD tree 仍是空树）。"
+  },
+  {
+    "no": "26",
+    "slug": "claude-permission-mode",
+    "title": "claude 权限模式：argv 同时带 --allowedTools 与权限模式",
+    "deps": [
+      "25"
+    ],
+    "estimate": 260,
+    "verify": "uv run python tools/verify/ticket_26.py",
+    "acceptance": [
+      "先 claude --help 核实真实参数，argv 里必须同时有 --allowedTools（能力映射）与权限模式参数",
+      "se.run 真实入口把 coder 角色 capabilities 传下去并映射到 --allowedTools（值含 Write,Edit）",
+      "验收：假 claude 脚本收到的 argv 含两者（--permission-mode 值在真实 choices 内或 skip 权限旗标），且回执 permission_denials 为空"
+    ],
+    "note": "`claude --help` 实核：--allowedTools/--allowed-tools、--permission-mode <mode>（choices: acceptEdits/auto/bypassPermissions/manual/dontAsk/plan）、--dangerously-skip-permissions、--allow-dangerously-skip-permissions 均存在。verify 用假 provider + 注册为 claude 的脚本化假 claude 跑一次真实离线 `uv run --project <repo> se run`（不直调 CliAgentExecutor），断言 se.run 把 coder 角色 capabilities 传下去并映射到 --allowedTools 且值含 Write,Edit，同时带权限模式（--permission-mode 值在真实 choices 内，或两个 skip 权限参数之一），并断言 stdout 回执 permission_denials 为空。当前 main 实测：se.run 下假 claude argv 仅 ['-p', '--output-format', 'json']，缺 --allowedTools 与权限参数，AssertionError。"
+  },
+  {
+    "no": "27",
+    "slug": "role-model-wiring",
+    "title": "Role.model.cli 接线与宿主模型环境变量剥离",
+    "deps": [
+      "26"
+    ],
+    "estimate": 180,
+    "verify": "uv run python tools/verify/ticket_27.py",
+    "acceptance": [
+      "a) _harness_executor 读 Role.model.cli → --model <值>",
+      "b) 子进程 env 剥掉 ANTHROPIC_DEFAULT_HAIKU_MODEL / ANTHROPIC_DEFAULT_OPUS_MODEL / ANTHROPIC_DEFAULT_SONNET_MODEL",
+      "验收：假 claude 收到的 argv 含 --model claude-sonnet-5-5；假 claude 打印的 os.environ 里没有那三个变量"
+    ],
+    "note": "事故根因之一：宿主 Claude Code 把三个 ANTHROPIC_DEFAULT_*_MODEL 继承给子 claude，导致 unrecognized_model。verify 用假 provider + 注册为 claude 的假 harness 跑一次离线 se run；父进程显式注入三个污染变量与 SE_VERIFY_ENV_MARKER，断言子进程 argv 含 --model claude-sonnet-5-5、env 不含三个变量且 marker 存在（防环境未捕获的假通过）。当前 main 实测：argv 无 --model，AssertionError。"
+  },
+  {
+    "no": "28",
+    "slug": "15c-verify-provider",
+    "title": "修复 #15c verify：改用当前 OpenAI 兼容假 provider",
+    "deps": [
+      "15c",
+      "23"
+    ],
+    "estimate": 60,
+    "verify": "uv run python tools/verify/ticket_15c.py",
+    "acceptance": [
+      "修复 tools/verify/ticket_15c.py：按当前 [model] OpenAI 兼容配置 + 本机假 provider（复用 ticket_15e.Handler）走真实 `uv run --project <repo> se run` 离线入口，不调真实 API；保留假 CLI 路径（harness.claude_bin 指向 wrapper，claude_args=[]）",
+      "保持 #15c 原验收四项：(a) state.tasks 含 T1.1 且 attempts 非空；(b) logs/T1.1-a1-*/ 有 input.json 与 stdout.log；(c) graph.tasks 数量 == state.tasks 数量；(d) artifacts/changelog.ndjson 至少一行；运行退出 0 并打印 OK",
+      "不改 src/ 实现；脚本单文件；复跑结果写入 DEVLOG/PROGRESS"
+    ],
+    "note": "本票只改验收工具 tools/verify/ticket_15c.py（不涉及 src 实现）。旧脚本的假 provider 仍按 Anthropic messages 协议应答，main 在 #23 后规划请求改为 OpenAI 兼容格式，导致 se run 在 P-DISCUSSION 提前失败（NEEDS_HUMAN / 退出码 1）。修复后复跑：`UV_CACHE_DIR=D:\\Project\\SE\\.se\\uv-cache`、`UV_OFFLINE=1` 下 `uv run --project D:\\Project\\SE python tools/verify/ticket_15c.py` → `OK 20261214T130010424386Z-e022c9e6 state_tasks=8 graph_tasks=8 log_dir=T1.1-a1-N_code changelog_lines=1 provider_requests=7` / exit 0。"
+  },
+  {
+    "no": "29",
+    "slug": "cli-role-model-catalog",
+    "title": "CLI 角色模型对齐 OpenCode Go 目录（coder/fixer）",
+    "deps": [
+      "27"
+    ],
+    "estimate": 80,
+    "verify": "uv run python tools/verify/ticket_29.py",
+    "acceptance": [
+      "coder/fixer 的 role.yaml 中 model.cli 均为 deepseek-v4.1-flash；其他角色与 se.toml 保持原样",
+      "tools/verify/ticket_27.py 不再硬编码旧模型，改为从 roles/coder/role.yaml 读取非空 model.cli 作为期望，仍断言 argv 的 --model 值一致、marker 存在、三个污染变量被剥离",
+      "新增 tools/verify/ticket_29.py，退出 0 并打印 `OK #29 model=deepseek-v4.1-flash ...`，验证 coder/fixer 两个角色配置值正确，并经真实 se.run 离线入口（假 provider + 假 claude）确认 argv 的 --model 等于目标模型，同时验证相关单测/回归通过",
+      "按 D-098 记录变异验证：把 coder 模型临时改回旧值 → ticket_29.py 必须以正确 AssertionError 打红 → 恢复后重新绿，原始输出写入 DEVLOG",
+      "全量门禁通过"
+    ],
+    "note": "事故背景：阶段 1 真实 run 20261214T150350003867Z-de92a347 的 3 次编码尝试被 OpenCode Go 以 HTTP 400 驳回（Model claude-sonnet-5-5 isn't included in OpenCode Go）；宿主 ANTHROPIC_BASE_URL 为 https://opencode.ai/inference/go/anthropic，默认 alias 均为 deepseek-v4.1-flash。机械对齐：仅修改 coder/fixer 的 model.cli 到 deepseek-v4.1-flash，verify 与耦合单测同步；本轮不触发真实 API，不修改 src/、se.toml、direct 角色与宿主 settings.json。"
+  },
+  {
+    "no": 30,
+    "slug": "coding-review-loop",
+    "title": "编码审查闭环：门通过后的 reviewer 票、返工与审查产物",
+    "deps": [
+      "15b"
+    ],
+    "estimate": 420,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_30.py",
+    "acceptance": [
+      "成功的编码票在 gate 通过后派发 reviewer 票；节点/角色/执行器/模型来自现有 graph 与 `roles/reviewer/role.yaml` 配置，不写死模型名；使用 direct 执行路径",
+      "reviewer 输入至少包含任务/票上下文、完整 diff（包含未跟踪文件的内容，而不只是文件名）以及对应 `design_section`；离线 verify 要从捕获的请求证明这些输入确实传入",
+      "有效 payload 且 `verdict == NOT_CONFIRMED` 时，attempt outcome 为 `FAIL_REVIEW`；任务按现有 attempt 预算重切干净 worktree 重试、记录 `prior_evidence`；预算耗尽后进入 quarantine 与 `NEEDS_HUMAN`。reviewer 票本身在该合同有效时仍可记为 `DONE`，并保留 verdict/证据",
+      "reviewer 超时、非零退出码、坏 JSON 或 schema 校验失败时走 `FAIL_CONTRACT` 并沿用现有重试/隔离语义",
+      "只有审查通过后才允许任务 DONE、写入 changelog 与 review 产物（`artifacts/review/<task-id>.md`，结论与 payload 一致）；未通过 attempt 不新增 changelog 行",
+      "`state.tickets`、state/graph、事件中能追溯 reviewer 票与实际 attempt",
+      "verify 至少覆盖：1) 首次审查 NOT_CONFIRMED、第二次审查通过 → 最终 DONE、attempt==2、changelog 仅 1 行、无 quarantine、有两次 reviewer 票记录；2) 连续三次 NOT_CONFIRMED → NEEDS_HUMAN、attempt==3、retry_scheduled==2、quarantine_created==1、无 changelog；3) reviewer 契约失败 → 走 FAIL_CONTRACT 并触发正常重试；4) 捕获的 reviewer 请求含 diff 内容与 design_section",
+      "verify 由不实现该票的一方编写（D-098），并记录一次变异验证的打红/回绿输出；全量门禁通过"
+    ],
+    "note": "预估 src 净 420 行、5 个 src `.py` 文件：src/se/vcs/_internal/git.py（diff 全文含未跟踪文件内容）、src/se/runtime/_internal/direct_model.py 与 openai_model.py（按票 model 覆盖，reviewer 模型来自 role.yaml）、src/se/runtime/_internal/planning.py（默认 PlanningExecutor 对 reviewer 票返回确定性 PASSED）、src/se/orchestrator/_internal/orchestrator.py（reviewer 票派发、输入拼装、判定/重试、review 产物与 changelog 门控）。data/config：roles/reviewer/role.yaml 增加 design_section 输入声明（D-102 不计数）。测试更新既有 reviewer 票相关断言并新增审查闭环单测；不改 verify 脚本（verify-author 负责）。"
+  },
+  {
+    "no": 31,
+    "slug": "merge-back",
+    "title": "合并回 project/main：提交、rebase、--no-ff 合并与 changelog",
+    "deps": [
+      "30"
+    ],
+    "estimate": 320,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_31.py",
+    "acceptance": [
+      "为 GitAdapter/CliGit 补齐提交、rebase、merge 所需能力，并用单元测试覆盖",
+      "review 通过后，在 worktree 中暂存并提交改动；若 project/main 自切出后前进，则 rebase 到最新 main 并重跑 gate/probe",
+      "重跑通过后执行 `git merge --no-ff` 合入 project/main，使 main 上存在合并提交；之后从已合并 diff 生成 changelog（commit 字段为实际 merge commit，files_modified 对应真实合并 diff），再令任务 DONE、run completed、manifest sealed",
+      "rebase 冲突或 rebase 后 probe 失败：attempt outcome `MERGE_CONFLICT`，任务 NEEDS_HUMAN，run 不封存，不启动下一轮自动 attempt，不写 changelog；按 spec/现有约定保留可定位的现场。不得吞掉冲突或自动丢弃改动（尝试已派发计数保持 1，attempts 记录该次 MERGE_CONFLICT，不产生第二次 attempt）",
+      "合并操作不得弄脏 project 的主工作区；不 push",
+      "verify 用真实临时 git 仓库覆盖：1) 正常路径：review 通过 → commit → merge --no-ff → main 含合并提交与文件 → changelog 指向 merge commit → completed/sealed；2) project/main 前进了新提交：先 rebase、重跑 probe，再一次 merge --no-ff，两个提交都在 main 历史中；3) 并发改动导致冲突：MERGE_CONFLICT → NEEDS_HUMAN，attempt 不增加，无 retry_scheduled，无 changelog；4) rebase 后 probe 失败：同样转 NEEDS_HUMAN 并保留现场",
+      "旧测试只有在行为按此规格确实变化时才同步更新；不得削弱与本次变化无关的断言；verify 由非实现方编写（D-098）并记录变异验证；全量门禁通过"
+    ],
+    "note": "预估 src 净 320 行、3 个 src `.py` 文件：src/se/vcs/_internal/git.py（commit_all / base_commit / main_head / rebase_onto_main / merge_no_ff / merged_changes）、src/se/orchestrator/_internal/attempts.py（MERGE_CONFLICT 直接 NEEDS_HUMAN，无 on_retry/on_exhausted）、src/se/orchestrator/_internal/orchestrator.py（合并流程、rebase 后重跑探针、MERGE_CONFLICT 现场保留、changelog 从合并 diff 生成）。"
+  },
+  {
+    "no": 32,
+    "slug": "closed-loop-verify",
+    "title": "闭合回路端到端验收",
+    "deps": [
+      "31"
+    ],
+    "estimate": 120,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_32.py",
+    "acceptance": [
+      "新建 verify-only 票 #32，由独立 Verify Author 编写 `tools/verify/ticket_32.py`；不改生产代码",
+      "用真实临时 git 仓库 + 假 provider + 假 claude 从 `se.run` 包根入口跑通：idea → 7 份规划文档 → T1.1 → gate → review → merge → changelog → completed/sealed；覆盖至少一个 review NOT_CONFIRMED 后重试成功并通过合并的场景，并断言 project/main 上存在 `src/app.py`、changelog 的 commit 指向实际合并提交、没有遗留隔离/未完成状态",
+      "若 #32 暴露实现缺陷，新建独立缺陷票修复，不把生产改动塞进 #32；#32 未绿前不得宣称阶段 2 完成",
+      "同样补 D-098 变异验证并记录"
+    ],
+    "note": "verify-only，不新增生产代码；预估 verify 脚本约 300 行。若暴露缺陷按下一个可用编号建缺陷票修复，不塞进 #32。"
+  }
+]

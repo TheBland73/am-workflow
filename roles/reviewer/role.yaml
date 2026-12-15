@@ -1,0 +1,17 @@
+executor: direct
+model:
+  direct: claude-opus-5-5
+capabilities: []
+inputs:
+  - name: ticket
+  - name: design_section
+  - name: diff
+  - name: prior_diff
+    optional: true
+    mode: rework
+  - name: prior_evidence
+    optional: true
+    mode: rework
+outputs:
+  - review
+skills: []

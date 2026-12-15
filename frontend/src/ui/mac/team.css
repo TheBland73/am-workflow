@@ -1,3 +1,0 @@
-/* 团队面板样式：按概览与表格拆在 team/ 下，@import 顺序即 cascade 顺序。 */
-@import "./team/01-overview.css";
-@import "./team/02-table.css";

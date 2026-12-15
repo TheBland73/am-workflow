@@ -1,3 +1,0 @@
-/* 运行页样式：按左右两栏拆在 run/ 下，@import 顺序即 cascade 顺序。 */
-@import "./run/01-board.css";
-@import "./run/02-detail.css";

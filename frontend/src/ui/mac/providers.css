@@ -1,3 +1,0 @@
-/* 供应商页样式：按列表与检视器拆在 providers/ 下，@import 顺序即 cascade 顺序。 */
-@import "./providers/01-list.css";
-@import "./providers/02-inspector.css";

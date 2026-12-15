@@ -1,0 +1,468 @@
+# spec · 编排器（D 域）
+
+> 状态：定稿（2026-12-11）｜ 依据：`DECISIONS.md` D-042 ~ D-059；上游 [B-runtime.md](B-runtime.md) / [E-execution.md](E-execution.md)；下游 F / C
+> 本文件只写已拍板的内容。未定项集中在最后一节，不作推测。
+> 术语以 [glossary.md](glossary.md) 为准：任务项 G-49、票 G-50、流程模板 G-51、剧本 G-52、尝试 G-53、隔离区 G-54。
+
+## 1. Problem Statement
+
+系统需要一层**纯代码的编排器**，把已经冻结的计划变成可执行、可验收、可恢复的工作：什么时候哪张票能跑、它只能碰哪些文件、它到底算不算完成、失败后回到哪个干净状态、崩溃后怎么接着跑、人什么时候必须介入。
+
+没有这一层，B 域的执行器不知道被谁派发，E 域的角色不知道拿到什么输入，F 域的界面没有稳定状态可画，C 域的产物也没有人按依赖消费。更糟的是，每个任务会各自发明一套“怎么算完成”，agent 的自述会重新混进判定链。
+
+D 域必须回答的不是“图长什么样”这一个问题，而是图、状态、调度、返工、熔断、人工介入五件事如何咬合成一台可复现的机器。
+
+## 2. Solution
+
+**一个 run 一个编排器进程**，纯代码，不含 LLM：
+
+- **两层模型**：任务项（业务 / 验收 / 回滚单位）按剧本展开成票链；票是一次执行器调用（`cli` 类为子进程，`direct` 类在进程内，D-092）。
+- **图由代码生成**：`graph.json` 从代码内置的固定流程模板生成，分两段冻结——run 初始化冻结模板与规划任务项，`task.md` 校验通过后一次性追加 coding 任务项并封存任务区。
+- **确定性调度**：只看依赖、3 个编码槽、`allowed_files` 互斥和文档票限流；不按 phase 设屏障，不让 LLM 选票。
+- **客观判定**：只认退出码、`git diff`、探针、schema 与 C 域写入校验；票状态由编排器派生，agent 自述只进日志。
+- **干净返工**：每次失败丢弃 worktree 从 `main` 重来；每任务项最多 3 次；最后一次失败进只读隔离区等人工裁决。
+- **运行中唯一强制 HITL** 是 `needs_human` 裁决；不设 proposal 审批、不设合并前审批。
+- **持久化**：`state.json` 是唯一可写状态真源；`events.jsonl` 只追加审计；`layout.json` 由 F 本地页面服务防抖写盘，编排器从不读它做调度（D-073）。
+
+## 3. User Stories
+
+1. 作为编排器，我想要把 `task.md` 的每一行解析成一个任务项，以便依赖、白名单、验收与回滚都挂在一个业务单位上。
+2. 作为编排器，我想要一张票严格等于一次执行器调用，以便 `cli` 类票的“一票一子进程”在实现里仍然成立（`direct` 类在进程内，D-092）。
+3. 作为运维者，我想要 `graph.json` 由代码生成，以便同一份输入每次产出同一张图。
+4. 作为审计者，我想要流程模板在 run 初始化时冻结，以便以后升级模板不会改变旧 run 的语义。
+5. 作为规划者，我想要规划阶段的任务项在 run 初始化时就进入图，以便讨论和文档产出与后续编码在同一个 run 里被观测。
+6. 作为编排器，我想要在 `task.md` 校验通过后只追加一次 coding 任务项，以便任务区可以被封存。
+7. 作为图的使用者，我想要节点类型是封闭词表，以便 F 上色和编排器路由都不需要猜。
+8. 作为角色配置维护者，我想要节点不携带模型 / 执行器 / 输入 / 输出，以便 `role.yaml` 仍然是装备的唯一来源。
+9. 作为 Planner，我想要在 `task.md` 里写 `allowed-files`，以便白名单是显式、可审计的。
+10. 作为漂移检查器，我想要编码票缺 `allowed-files` 就拒绝启动，以便没有边界的票根本不跑。
+11. 作为操作员，我想要规划剧本依次产出讨论、proposal、requirement、spec、design、test、task，以便每个阶段都可见。
+12. 作为 Architect，我想要 `design` 在 `spec` 之后与 `test` 并行，以便两个独立角色不必互相等待。
+13. 作为 Planner，我想要 `task` 同时等待 `design` 与 `test`，以便 `task.md` 能引用设计章节和测试用例。
+14. 作为 PM，我想要每次 run 都产出 proposal，以便即使没有审批闸门，讨论也有一个综合落点。
+15. 作为讨论参与者，我想要讨论是一个原子子剧本，以便外层图始终是 DAG。
+16. 作为调度器，我想要任务项就绪只看依赖，以便 phase 标签不会制造隐藏屏障。
+17. 作为调度器，我想要按 phase、`task.md` 顺序、票序进行确定性排序，以便 run 可复现。
+18. 作为调度器，我想要编码票只在 `allowed_files` 不相交时准入，以便并行不会互相踩踏。
+19. 作为调度器，我想要文档票不占编码槽，以便文档阶段能快速推进。
+20. 作为操作员，我想要 ready 集为空但仍有未终结任务时转入 `needs_human`，以便依赖环不会被悄悄忽略。
+21. 作为计划的所有者，我想要运行时不拆任务项，以便封存的计划就是计划。
+22. 作为成本控制者，我想要每个任务项最多 3 次尝试，以便一张坏票不能无限烧 token。
+23. 作为调度器，我想要门不单独计次，以便尝试计数只有一处。
+24. 作为操作员，我想要单个 `NEEDS_HUMAN` 只阻塞它的下游，以便独立分支继续跑。
+25. 作为操作员，我想要同时 2 个 `NEEDS_HUMAN` 时暂停整个 run，以便系统性问题尽早停下。
+26. 作为执行器，我想要每次失败都从干净 worktree 重来，以便错误编辑不会层层叠加。
+27. 作为 Fixer，我想要输入里有 `prior_diff` 与 `prior_evidence`，以便我知道上一轮试过什么。
+28. 作为 Fixer，我想要角色声明的 `design_section` / `test_cases` 仍然在输入里，以便我修的是预期行为，不是只让报错消失。
+29. 作为操作员，我想要最后一次失败的 worktree 被隔离保留，以便我有东西可看、可接受。
+30. 作为人工裁决者，我想要 `accept` 能合并隔离区的编码成果且不重跑探针，以便我的覆盖真正生效并被记录。
+31. 作为人工裁决者，我想要 `accept` 对 `FAILED_DRIFT` 无效，以便文件边界不能被人覆盖。
+32. 作为人工裁决者，我想要 `reject` 让任务失败、run 失败，以便被拒绝的交付物不会被报告为完成。
+33. 作为人工裁决者，我想要 `retry` 把 attempt 归零并重新开始，以便我的介入买到完整的重试预算。
+34. 作为审计者，我想要 `human_accept` 写进状态、事件和 changelog，以便覆盖是可见的。
+35. 作为操作员，我想要运行中唯一强制 HITL 是 `needs_human`，以便无人值守的 run 也能跑完。
+36. 作为操作员，我想要没有 proposal 审批与合并前审批，以便 3 槽并行和自动 merge 不被串行化。
+37. 作为操作员，我想要其他分支还能派票时 run 保持 `running`，以便界面显示编排器实际在做什么。
+38. 作为操作员，我想要没有可派发工作且仍有 `NEEDS_HUMAN` 时 run 才是 `needs_human`，以便我知道什么时候必须介入。
+39. 作为操作员，我想要 `completed` 只在全部任务 `DONE` + changelog 生成 + 已封存时出现，以便 `completed` 等于可验收。
+40. 作为操作员，我想要人工 `reject` 或不可恢复错误把 run 置 `failed`，以便失败不会被隐藏。
+41. 作为操作员，我想要启动校验错误在任何票派发前就 `failed`，以便坏配置不浪费一次 run。
+42. 作为操作员，我想要派发时配置错误把任务置 `NEEDS_HUMAN` 且不消耗 attempt，以便重试预算留给 agent 的工作。
+43. 作为审计者，我想要任务状态由票链和依赖派生，以便只存一份执行状态。
+44. 作为 UI，我想要票、任务、文档状态各用独立命名空间，以便我永远不会跨层比较字符串。
+45. 作为 UI，我想要 `graph.json`、`state.json`、`layout.json` 各有独立写者，以便渲染永远不会改动计划。
+46. 作为测试者，我想要假 harness 与假 provider 能驱动完整 run，以便离线验证外部行为。
+47. 作为测试者，我想要四个决策表以纯函数单测，以便就绪、尝试、状态派生和 `allowed_files` 匹配都是精确的。
+48. 作为维护者，我想要编排器只依赖 B 域的四个端口，以便 Git 与 tracker 实现保持可替换。
+49. 作为 v2 迁移者，我想要调度与图生成都不含 LLM，以便上 GitHub 分布式只换 adapter。
+50. 作为操作员，我想要选票、派发、判定、返工、隔离、裁决、封存都有事件，以便 run 不是黑箱。
+
+## 4. Implementation Decisions
+
+### 4.1 两层模型：任务项、尝试、票
+
+| 层 | 是什么 | 持久化 | 状态 |
+|---|---|---|---|
+| **任务项** | `task.md` 的一行，或一个文档阶段产物；业务 / 验收 / 回滚单位 | `state.json.tasks[]` | 编排器派生后写入 `tasks[].status`（D-046；A7） |
+| **尝试** | 一个任务项完整走一遍剧本的一次执行；聚合这一轮的票与工具节点 | `state.json.tasks[].attempts[]` | `outcome`（见下表） |
+| **票** | 一次执行器调用及其完整输入输出（`cli` 类子进程 / `direct` 类进程内，D-092） | `state.json.tickets[]` | 7 值（D-046） |
+
+- 任务项按 `playbook` 展开成票链；**同一次尝试内**按剧本顺序串行执行票与工具节点。
+- 一张票只对应一个执行器调用；`role`、`executor`、`ticket_kind` 在派发时确定。
+- 票 ID 规则：`<task-id>-a<attempt>-<node-id>`，例如 `T2.1-a1-N_code`；同一任务项的不同尝试不复用票 ID。
+- 任务项结构性字段（进 `graph.json.tasks[]`）：`id`、`phase`、`kind`、`playbook`、`deps`、`allowed_files`、`anchors`、`retry_limit`。
+- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`、`attempts[]`、`quarantine?`、`status`（编排器派生视图）。
+- 尝试字段：`attempt_no`、`entry_node`、`ticket_ids[]`、`outcome`、`started_at`、`finished_at`、`quarantine?`。
+- 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`。
+
+**尝试结果（`outcome`）**
+
+| 值 | 触发 |
+|---|---|
+| `PASS` | 剧本所有必需节点成功；编码票已合并，文档票已校验落盘，讨论产物合格 |
+| `FAIL_GATE` | 门里有探针失败 |
+| `FAIL_REVIEW` | Reviewer 载荷判定 `NOT_CONFIRMED`（Reviewer 票本身可以 `DONE`） |
+| `FAIL_CONTRACT` | 票超时 / 退出码非 0 / 信封或 payload schema 失败 / 文档 C 校验失败 |
+| `FAIL_DRIFT` | `git diff --name-only` 超出 `allowed_files` |
+| `FAIL_INTERRUPTED` | 票在启动对账时变 `INTERRUPTED` |
+| `CONFIG_ERROR` | 派发时输入拼装失败；**不消耗 attempt** |
+| `MERGE_CONFLICT` | 合并 / rebase 冲突；**不消耗 attempt**，直接 `NEEDS_HUMAN` |
+
+**票状态语义（7 值封闭集合，D-046）**
+
+| 值 | 语义 |
+|---|---|
+| `QUEUED` | 已创建，尚未派发 |
+| `RUNNING` | 执行器运行中（`cli` 子进程存活 / `direct` 调用进行中，D-092） |
+| `DONE` | 执行器返回了合法信封与 payload；编码票的 diff 在 `allowed_files` 内 |
+| `FAILED` | 超时、退出码非 0、信封 / payload schema 失败，或文档票 C 校验失败 |
+| `FAILED_DRIFT` | diff 越出 `allowed_files` |
+| `INTERRUPTED` | 崩溃重启时由 `RUNNING` 转入；计入一次尝试（D-059） |
+| `NEEDS_HUMAN` | 任务项耗尽尝试时，拥有隔离区 worktree 的执行票（编码 / 测试代码）或最后一次失败的文档票置此状态，等人工裁决 |
+
+> 探针失败不是票状态，而是尝试结果 `FAIL_GATE`。票状态只描述“这一次执行器调用及其契约”，不描述“整轮是否通过”。这细化了 `spec-runtime.md` 的派生状态表：那张表把整轮判定写进了票状态，本 spec 把整轮判定上移到尝试层。
+
+**任务状态派生（编排器派生，写入 `state.json.tasks[].status`）**
+
+按以下顺序判定：
+
+1. `NEEDS_HUMAN`：最后一次尝试 `outcome` 为耗尽后的失败，或派发时发生 `CONFIG_ERROR`，或存在隔离区。
+2. `FAILED`：人工 `reject`，任务终结。
+3. `BLOCKED`：任一依赖为 `FAILED` / `NEEDS_HUMAN` / `BLOCKED`，且本任务不能继续。
+4. `DONE`：最后一次尝试 `outcome = PASS`。
+5. `RUNNING`：最后一次尝试有 `RUNNING` 票，或门 / 审查 / 合并节点正在执行。
+6. `READY`：依赖全部 `DONE`，没有进行中的尝试，`attempt < retry_limit`。
+7. `TODO`：依赖尚未全部 `DONE`，但没有终结失败的依赖。
+
+> 派生规则必须是纯函数、可单测。票链仍是唯一持久化执行状态；`tasks[].status` 只是编排器每次原子写 `state.json` 时写入的派生视图，F 只读，启动对账 / 恢复时重新派生并覆盖。禁止把 `tasks[].status` 当第二真源，禁止外部写。
+
+**run 状态派生**
+
+| 值 | 条件 |
+|---|---|
+| `paused` | 人工 `pause`，或同时 2 个任务项 `NEEDS_HUMAN` 触发全局停派 |
+| `completed` | 所有任务项 `DONE` + changelog 已生成 + 目录已封存 |
+| `failed` | 人工 `reject`，或不可恢复的启动 / 配置 / 校验 / 内部错误 |
+| `needs_human` | 没有可派发工作，且至少 1 个任务项 `NEEDS_HUMAN` |
+| `running` | 其余情况（包括仍有独立分支可跑） |
+
+优先级：`completed` / `failed` 终态优先；其次 `paused`；其次 `needs_human`；否则 `running`。`paused` 不自动恢复：人工处理完裁决后要显式 `resume`。
+
+**`state.json` 形状（本节是唯一定义处，A9）**
+
+- 顶层字段：`run_id`、`seq`、`status`、`project_path`、`graph_ref`、`config`、`versions`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`。
+- `seq`：单调递增整数，从 1 开始；每次原子写 `state.json` 递增一次。`events.jsonl` 每行带同源 `seq`（D-070）。
+- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`，以及编排器派生并写入的 `status`（G-56 的 7 值）。
+- `tickets[]`：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`（7 值）、`input_hash`、`worktree?`、`evidence`、`error?`。
+- `spec-runtime.md` §4.7 只是示例；两处不一致时以本节为准。
+
+### 4.2 `graph.json`：生成、冻结与 schema
+
+**生成**：编排器启动 run 时，从代码内置的固定流程模板复制出 `workflow`，并实例化规划阶段的任务项；不调用任何 LLM。
+
+**两段式冻结**：
+1. run 初始化：写入 `workflow` + 规划任务项，记 `template_frozen_at`。
+2. `task.md` 通过校验后：解析 coding / test-code 任务项，一次性原子追加到 `tasks[]`，记 `task_graph_sealed_at`。
+3. 封存后再试图增加任务项是**致命错误**：run `failed`，事件记录违规。
+
+**写权限**：`graph.json` 只由编排器写，采用 temp + rename 原子替换；`layout.json` 只由 F 本地页面服务写（拖动 / 缩放防抖 300ms），编排器从不读 `layout.json` 做调度；F 不改 `graph.json`（D-073）。
+
+**决策性 schema 摘要**（字段名与层级是决定，具体实现可等价替换）：
+
+```json
+{
+  "workflow": {
+    "nodes": [
+      {"id": "N_code", "type": "execute", "label": "Coder", "role": "coder", "ticket_kind": "coding"},
+      {"id": "N_fix", "type": "rework", "label": "Fixer", "role": "fixer", "ticket_kind": "coding"},
+      {"id": "N_gate", "type": "gate", "label": "Gate"},
+      {"id": "N_review", "type": "review", "label": "Reviewer", "role": "reviewer", "ticket_kind": "doc"}
+    ],
+    "edges": [
+      {"from": "N_gate", "to": "N_dec1"},
+      {"from": "N_dec1", "to": "N_review", "condition": "pass"},
+      {"from": "N_dec1", "to": "N_end_fail", "condition": "fail"}
+    ],
+    "playbooks": {
+      "coding.v1": {"entry": "N_verify", "retry_entry": "N_fix", "nodes": ["N_verify", "N_code", "N_fix", "N_gate", "N_dec1", "N_review", "N_dec2", "N_merge"]}
+    }
+  },
+  "tasks": [
+    {"id": "T2.1", "phase": "P2", "kind": "coding", "playbook": "coding.v1",
+     "deps": ["T2.0"], "allowed_files": ["src/memory.py"],
+     "anchors": {"design_section": "1.2", "test_cases": ["TC-01"]}, "retry_limit": 3}
+  ],
+  "template_frozen_at": "<ISO8601>",
+  "task_graph_sealed_at": null
+}
+```
+
+**节点类型（封闭词表）**
+
+| `type` | 产生票 | `role` | `ticket_kind` | 语义 |
+|---|---|---|---|---|
+| `start` | 否 | — | — | 剧本起点 |
+| `end` | 否 | — | — | 剧本终点（成功 / 失败共用） |
+| `verify` | 否 | — | — | 输入切片 / 配置校验，或产物 schema / C 写入校验 |
+| `execute` | 是 | 是 | `coding` / `test-code` / `doc` | 派主角色 |
+| `discussion` | 是（多张） | — | `discussion` | 原子 `DiscussionRunner`，内部按轮派票 |
+| `gate` | 否 | — | — | 运行 `test.md` 的探针命令 |
+| `review` | 是 | `reviewer` | `doc` | Rubric 审查 |
+| `decision` | 否 | — | — | 按 `pass` / `fail` 路由 |
+| `rework` | 是 | `fixer` | `coding` / `test-code` | 返工入口 |
+| `merge` | 否 | — | — | rebase / merge；冲突 → `NEEDS_HUMAN` |
+| `human` | 否 | — | — | v1 保留，模板不使用（D-054 无强制人工节点） |
+
+`edges` 的 `condition` 只取 `pass` / `fail`；没有条件的边表示无条件流转。`edges` 是数据边，不限制入度；F 按 L327-328 做视觉折叠（多边先相交、相交段实线），只改画法、不改 `edges` 数据。`playbooks` 声明 `entry` 与 `retry_entry`，返工不靠回边，靠编排器在新尝试中从 `retry_entry` 进入，因此外层图始终无环。
+
+**剧本与规划任务项**
+
+| 剧本 | 角色 | 路径 | 用于 |
+|---|---|---|---|
+| `discussion.v1` | — | `start → discussion → verify → end` | 讨论 |
+| `doc-proposal.v1` | `pm` | `start → verify → execute → verify → end` | proposal |
+| `doc-requirement.v1` | `pm` | 同上 | requirement |
+| `doc-spec.v1` | `pm` | 同上 | spec |
+| `doc-design.v1` | `architect` | 同上 | design |
+| `doc-test.v1` | `tester` | 同上 | test.md |
+| `task-plan.v1` | `planner` | 同上 | task.md |
+| `coding.v1` | `coder` / `fixer` / `reviewer` | `start → verify → execute → gate → decision → review → decision → merge → end` | 普通编码票 |
+| `test-code.v1` | 同 `coding.v1` | 同上，额外注入 `test_cases` | 测试代码票 |
+
+规划任务项在 run 初始化时创建：
+
+| 任务项 | 剧本 | 依赖 |
+|---|---|---|
+| `P-DISCUSSION` | `discussion.v1` | `[]` |
+| `P-PROPOSAL` | `doc-proposal.v1` | `[P-DISCUSSION]` |
+| `P-REQUIREMENT` | `doc-requirement.v1` | `[P-PROPOSAL]` |
+| `P-SPEC` | `doc-spec.v1` | `[P-REQUIREMENT]` |
+| `P-DESIGN` | `doc-design.v1` | `[P-SPEC]` |
+| `P-TEST` | `doc-test.v1` | `[P-SPEC]` |
+| `P-TASK` | `task-plan.v1` | `[P-DESIGN, P-TEST]` |
+
+`P-TASK` 完成且 `task.md` 通过 C 域校验后，解析 coding / test-code 任务项，追加并封存任务区。`P-TEST` 必须在 `P-TASK` 之前完成，保证 `task.md` 能引用稳定 TC ID（D-049）。
+
+### 4.3 白名单与锚点
+
+- `task.md` 的行内元数据必须含 `allowed-files`（逗号分隔的路径 / glob）；编排器原样解析成任务项的 `allowed_files`。
+- coding / test-code 任务项缺 `allowed-files` 或为空 → `task.md` 校验失败 → run `failed`（D-045、D-058）。
+- `allowed_files` 在 coding / test-code 票中强制注入，角色配置不能关闭；漂移检查用 `git diff --name-only` 与它逐项匹配，glob 按路径匹配规则展开。
+- `anchors.design_section` 用于抽 `design_section` 切片；`anchors.test_cases` 用于抽 `test_cases` 切片，**同时**供门节点解析探针命令。
+- 普通编码票不把 `test_cases` 注入 Coder 的输入（D-038），但门仍然读 `test.md` 跑探针；测试代码票才把 `test_cases` 注入 Coder。
+- `scope` 只是人读标签，不参与白名单或调度。
+
+### 4.4 调度
+
+**就绪任务项**：所有 `deps` 为 `DONE`，且任务状态派生为 `READY`。
+
+**顺序**：全局按 `(phase 顺序, task.md 顺序, 票序)` 升序；`phase` 顺序 = `planning` 第 0，之后按 `task.md` 中首次出现的顺序。`phase` 只是排序分组键，不是依赖或屏障。同一任务项内严格按剧本顺序，不并发。规划阶段 `phase = planning`；coding 任务项的 phase 来自 `task.md` 分组。
+
+**准入**：
+- 编码 / 测试代码票：最多 `max_concurrency`（默认 3）张同时 `RUNNING`；准入前与本轮所有运行中编码票的 `allowed_files` 求交集，非空则排队。
+- 文档 / 讨论 / 审查票：不占编码槽，只受 `ModelProvider` 限流（默认不设硬上限，可配置）。
+- 隔离区中的任务项继续持有其 `allowed_files` 预留，直到裁决结束。
+
+**调度 tick**（每个 tick 顺序执行）：
+
+1. 消费 `control/` 命令；若处于 `pause` / 全局 `paused`，只处理控制命令，不派发新票。
+2. 从 `state.json` 派生任务状态。
+3. 计算 ready 任务项与下一张待派发票。
+4. 按准入规则选出本轮可派发的票。
+5. 对每张票：拼装输入包 → 校验配置 → 起子进程（`direct` 类在进程内执行）→ 记录事件 → 写 `state.json`。
+6. 回收已结束的票：校验输出 / diff / 探针 / 审查 / 合并，算出尝试结果。
+7. 失败且还有预算 → 安排下一次尝试；耗尽 → 隔离 + `NEEDS_HUMAN`。
+8. 成功 → 任务 `DONE`，解锁下游；编码票在合并后生成 changelog。
+9. 评估全局双杀与 run 状态。
+10. 原子写 `state.json`。
+
+**ready 集为空但仍有非终态任务项** → 判依赖环或配置错误 → `needs_human`（D-047、D-058）。
+
+### 4.5 派发与尝试生命周期
+
+**编码 / 测试代码尝试**：
+
+1. 尝试开始，`attempt_no` 递增（D-059 的“派发即计数”）；从 `main` 拉干净 worktree。
+2. 拼装输入包（E 域 `InputAssembler`）：
+   - 首次：`ticket` + `design_section`（+ `test_cases`，仅 test-code）。
+   - 返工：上述切片 + `prior_diff` + `prior_evidence`（D-055）；人工 retry 的理由也进 `prior_evidence`。
+3. 派 `execute` 票（`coder`；返工派 `rework` 票，`fixer`），cwd 固定在 worktree。
+4. 回收：
+   - 超时 / 退出码非 0 / 信封或 payload schema 失败 → 票 `FAILED`，尝试 `FAIL_CONTRACT`。
+   - `git diff --name-only` 越出 `allowed_files` → 票 `FAILED_DRIFT`，尝试 `FAIL_DRIFT`。
+   - 否则票 `DONE`。
+5. 门：在同一 worktree 跑 `test.md` 中该任务 TC 的 `deploy_cmd` / `probe_cmd`；任一非 0 → 尝试 `FAIL_GATE`。
+6. 审查：门通过后派 `review` 票（`doc` / `reviewer`），输入含 `diff` 与 `design_section`；payload 判定 `NOT_CONFIRMED` → 尝试 `FAIL_REVIEW`；review 票本身超时 / 退出码非 0 / schema 失败 → 尝试 `FAIL_CONTRACT`；否则通过。
+7. 合并：若 `project/main` 已前进，rebase 到最新 `main` 并重跑探针（D-020）；冲突或重跑失败 → `MERGE_CONFLICT` → `NEEDS_HUMAN`，**不消耗 attempt**；全绿则 `git merge --no-ff`。
+8. 合并成功后由代码从 `git diff` 生成 changelog 条目并追加；尝试 `PASS`，任务 `DONE`。
+
+**文档 / 讨论尝试**：
+
+1. 不开 worktree，不产生 git 改动。
+2. 派 `execute` 票（`doc` / 对应角色）或由 `DiscussionRunner` 逐轮派 `discussion` 票。
+3. 校验信封 → payload schema →（文档票）C 域写入校验；任一失败 → 票 `FAILED`，尝试 `FAIL_CONTRACT`。
+4. 全部通过 → 编排器原子写入 `artifacts/`；讨论产物缺 `open_questions` 一节即不合格。
+5. 尝试 `PASS`，任务 `DONE`。
+
+**门 / 审查 / 合并不是票**：它们没有独立的执行器调用，结果记在尝试记录与事件里。`review` 是票，因为 Review 是一次模型调用；`gate` 和 `merge` 是工具节点，不是票。
+
+### 4.6 返工、熔断与隔离区
+
+- **干净重写**：每次失败丢弃 worktree / 分支 / 本次 diff；下一次尝试从当前 `main` 重新拉。`prior_diff` / `prior_evidence` 只作参考（D-052）。
+- **尝试上限**：每任务项 3 次（1 次初始 + 2 次返工，可配置）；门 / 探针不单独计次；配置错误不消耗；超时算一次失败；`INTERRUPTED` 算一次失败（D-053、D-059）。
+- **局部阻塞**：单个 `NEEDS_HUMAN` 只阻塞该任务项及其下游；其他独立分支继续跑。
+- **全局双杀**：同时 2 个任务项 `NEEDS_HUMAN` → run `paused`，停止派发新票；运行中的票跑完；人工裁决后需显式 `resume`。
+- **隔离区**：耗尽尝试后，最后一次失败的 worktree 转为只读 `quarantine/<task-id>`，继续持有 `allowed_files` 预留，直到裁决结束；拥有该 worktree 的执行票（或最后一次失败的文档票）状态记 `NEEDS_HUMAN`（D-056）。
+
+### 4.7 人工裁决与 run 状态
+
+**唯一强制 HITL**：`needs_human` 裁决。不设 proposal 审批、不设合并前审批（D-054）。
+
+**控制命令**（沿用 B 域文件通道，D-019）：
+
+| 命令 | D 域语义 |
+|---|---|
+| `pause` | 停止派发新票；运行中的票默认跑完；`kill_running: true` 才杀进程树 |
+| `resume` | 恢复派发；全局双杀暂停后也必须显式 resume |
+| `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE` 或存在 `RUNNING` 票时拒绝，文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
+| `adjudicate` | `task_id` + `accept` / `reject` / `retry`，只对 `NEEDS_HUMAN` 任务项有效 |
+
+**裁决语义**：
+
+- `accept`：编码票把隔离区 `--no-ff` 合并进 `main`，不重跑探针（人工覆盖）；文档票只在最后产物已过 C 校验时接受；任务 `DONE`，下游解锁；状态、事件、changelog 记 `human_accept`。`FAILED_DRIFT` 的隔离区**不允许** accept，只能 retry / reject。
+- `reject`：丢弃隔离区，任务 `FAILED`，下游 `BLOCKED`，run `failed`；改输入只能新开 run（`task.md` 只读，D-018）。
+- `retry`：丢弃隔离区，attempt 归零，从当前 `main` 重开干净票；人工理由注入 `prior_evidence`。
+
+**命令文件处理**：
+- 处理完成 → `control/done/`；请求被拒 → `control/rejected/`，并写 `control/rejected/<uuid>.reason.json`（`{code, message, at}`，字段见 [spec-ui.md](spec-ui.md) §5.4）。
+- 被拒请求**不占用幂等键**；可直接重新提交（改文件名亦可）。
+- 同一任务项同一时刻只允许一个活跃票；`rerun-ticket` 遇到 `RUNNING` 票直接拒绝。
+- `rerun-ticket` 不接受 `attempt` 字段；轮次由编排器按 `已有 attempts 数量 + 1` 计算。
+- 未识别字段忽略，不报错；「精确重跑某一轮」不在 v1 范围内，归 v2。
+
+**尝试历史展示**：`state.json.tasks[].attempts[]` 保留全部历史轮次；界面只显示最新一轮，可展开查看历史；旧轮次不得从 `state.json` 中删除。
+
+**完成与封存**：全部任务项 `DONE` + changelog 已生成 → run `completed` → 目录封存只读。对交付物的人工验收发生在 run 之外（D-003）。
+
+### 4.8 配置错误
+
+| 时机 | 例子 | 结果 |
+|---|---|---|
+| 启动校验 | 图 schema 非法、`role.yaml` 非法、`task.md` 格式 / 锚点 / `allowed-files` 缺失、playbook 引用不存在 | run `failed`，任何票都不派 |
+| 派发时输入拼装 | 必需切片 / 锚点在产物里找不到、输入哈希不一致 | 任务项 `NEEDS_HUMAN`，**不消耗 attempt**；run 状态按 D-057 |
+
+人可以修产物 / 配置后 `adjudicate retry`，或新开 run（D-058）。
+
+### 4.9 持久化、事件与恢复
+
+- `state.json` 只由编排器写，temp + rename 原子替换；形状以 §4.1 为唯一定义处，本节不重复字段。
+- `graph.json` 见 4.2；`layout.json` 只由 F 本地页面服务防抖写盘（D-073）；`events.jsonl` 只追加，**仅用于审计与展示，不可重放、不参与状态恢复**（D-013）。恢复只认 `state.json`。
+- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
+- **启动对账**：`RUNNING` 票 → `INTERRUPTED`（计入 attempt）；清理其 worktree / 分支后重新入队；`DONE` 票与已合并分支保留；隔离区保留；清理状态中记录的孤儿 PID。
+- **中断计次**：派发时 attempt 已递增，重启不回退；人工 `adjudicate retry` 可归零（D-059）。
+
+## 5. Testing Decisions
+
+**接缝一：完整 run（最高接缝）**
+
+用假 CLI harness + 假 `ModelProvider` + 临时 git 仓库，启动一次完整 run，只断言外部可见结果：
+
+- `state.json`：任务 / 票 / 尝试 / run 状态、attempt、配额、隔离区；
+- `events.jsonl`：选票、派发、判定、返工、封存等事件；
+- `artifacts/`：文档产物与 changelog；
+- `project/` 的 git 历史：worktree、合并提交、`--no-ff`；
+- `control/` 命令的效果。
+
+**接缝二：四个纯函数单测**
+
+只给决策表开单测：
+
+1. 就绪判定（依赖 / phase / attempt）；
+2. 尝试策略（预算、配置错误、超时、中断）；
+3. 状态派生（票 → 尝试 → 任务 → run）；
+4. `allowed_files` 匹配（精确路径与 glob）。
+
+**测试场景（至少覆盖）**
+
+1. 规划剧本按 `discussion → proposal → requirement → spec → {design, test} → task` 执行，proposal 必定产出。
+2. 两段式冻结：`task.md` 前 coding 任务项不存在；校验后出现；第二次追加被拒绝。
+3. 相同输入连续两次 run 的选票顺序一致。
+4. 4 张编码票、`allowed_files` 两两重叠：最多 3 张 `RUNNING`，重叠者排队。
+5. `phase` 不设屏障：后 phase 任务在依赖满足时可先跑。
+6. 漂移：假 CLI 写白名单外文件 → `FAILED_DRIFT` → 干净重试；3 次后隔离 + `NEEDS_HUMAN`。
+7. 门失败 → `FAIL_GATE` → 从 `main` 重开；输入含上一轮 `prior_diff` / `prior_evidence`。
+8. 审查失败 → `FAIL_REVIEW` → 重试。
+9. 单任务耗尽 → `NEEDS_HUMAN` + 隔离区；其他独立分支继续跑。
+10. 同时 2 个 `NEEDS_HUMAN` → run `paused`；`resume` 后恢复。
+11. `accept` 隔离区 → `--no-ff` 合并、不重跑探针、`human_accept` 进状态 / 事件 / changelog；下游解锁。
+12. `reject` → 任务 `FAILED`、下游 `BLOCKED`、run `failed`。
+13. `retry` → attempt 归零、干净 worktree、人工理由进 `prior_evidence`。
+14. 对 `FAILED_DRIFT` 隔离区 `accept` → 被拒绝，任务仍 `NEEDS_HUMAN`。
+15. 崩溃：`RUNNING` 时杀编排器 → 重启后票 `INTERRUPTED`、worktree 清理、重新入队、attempt 不回退。
+16. 派发时配置错误 → 任务 `NEEDS_HUMAN`，attempt 不变。
+17. 启动校验错误 → run `failed`，零派发。
+18. ready 空但有非终态任务 → `needs_human`。
+19. 文档票 `files_modified` 非空 → 票 `FAILED`。
+20. 讨论产物缺 `open_questions` → 尝试 `FAIL_CONTRACT`。
+21. `completed` 只在全部任务 `DONE` + changelog + 封存时出现。
+22. 编辑 `layout.json` 不改变 `graph.json` 或选票顺序。
+
+**Prior art**：`spec-runtime.md` 的并发、漂移、崩溃恢复、控制面场景；`spec-execution.md` 的切片缺失 / 返工注入场景；G-33 的假 provider。
+
+## 6. Out of Scope
+
+- 多机分布式、多 run 进程、跨 run 调度；
+- 运行时改图、运行时拆任务项、动态重排；
+- `CANCELLED` / `SKIPPED` 状态与取消命令；
+- proposal 审批、合并前审批等强制人工闸门；
+- LLM 选票或 LLM 生成图；
+- MCP、容器 / OS 级沙箱、多租户；
+- UI 的具体实现（F 域）、changelog 的最终格式（C 域）、存储 / 语言 / 配置数值（G 域）；
+- 角色装备、prompt、模型路由的具体内容（E 域）；
+- 票的进程树 / 超时 / 端口实现细节（B 域）。
+
+## 7. Further Notes
+
+**跨域接口（需要其他域收口）**
+
+- **C 域**：已收口，见 [spec-doc-contracts.md](spec-doc-contracts.md)。`task.md` 契约含 `allowed-files`；`test.md` 在 `task.md` 之前提供稳定 TC ID；文档三态 `draft/approved/frozen` 用 `doc:` 命名空间，不参与任务 / 票判定（D-061）。
+- **F 域**：按 G-56 / G-57 分别渲染任务状态与 run 状态（任务状态读 `state.json.tasks[].status`，不重算）；展示 attempt、隔离区、裁决按钮与 4.9 的事件；只读 `graph.json` / `state.json` / `events.jsonl` / `manifest.json` / `artifacts/` / `logs/` / `quarantine/` / `control/rejected/`，读写 `layout.json`，写 `control/<uuid>.json`（D-073、D-074）。
+- **G 域**：`max_concurrency`、每任务项 attempt 上限、单次尝试超时、调度 tick 间隔入配置；流程模板随系统发布；不引入 HTTP 服务。
+- **B / E 域**：已定决策不变；`state.json` 在 `spec-runtime.md` 的示例形状上扩展 `tasks[].attempts[]`、`tickets[]`、`quarantine`、`seq`；`state.json` 形状以本 spec §4.1 为唯一定义。`spec-runtime.md` 的派生状态表由本 spec 细化——探针失败是尝试结果，不是票状态。
+
+**仍待定**
+
+- 精确事件 schema（F 域；事件名与粒度见 [F-observability.md](F-observability.md)，字段表见 [spec-ui.md](spec-ui.md) §1）；
+- changelog 机器版格式（C 域 Q-17）；
+- 超时、tick 间隔、attempt 上限的具体数值（G 域）；
+- `human` 节点在 v2 的启用方式（v1 模板不使用）。
+
+**纪律**
+
+- `graph.json` 封存后不接受任何结构变更；违反即 run `failed`。
+- 任务状态永远由编排器派生；`tasks[].status` 只是写入 `state.json` 的派生视图，任何“顺手存第二份”的实现都会制造第二真源。
+- 票状态只描述执行器调用；整轮是否通过看尝试结果；run 是否可验收看 run 状态。
+- 人工覆盖只允许 `accept`（且不得用于 `FAILED_DRIFT`）、`reject`、`retry`，全部留痕。
+
+## 8. Decision Index
+
+| 编号 | 决策 |
+|---|---|
+| D-042 | 票 = 一次执行器调用；任务项 = 业务单位 |
+| D-043 | `graph.json` 由代码生成，两段式冻结 |
+| D-044 | `graph.json` 结构与封闭节点词表 |
+| D-045 | `task.md` 增加 `allowed-files` 元数据 |
+| D-046 | 状态取值集与任务状态派生 |
+| D-047 | 纯代码确定性调度，`phase` 仅分组 |
+| D-048 | 运行时不拆任务项 |
+| D-049 | 规划 playbook：`spec` 之后 `design` 与 `test` 并行 |
+| D-050 | 讨论是原子子 playbook |
+| D-051 | 每次 run 都产出 proposal |
+| D-052 | 返工一律干净重写 |
+| D-053 | 熔断：每任务项 3 次，局部阻塞，全局双杀 |
+| D-054 | 运行中唯一强制 HITL 是 `needs_human` 裁决 |
+| D-055 | 返工输入 = 正常切片 + `prior_diff` / `prior_evidence` |
+| D-056 | 最后一次失败进只读隔离区，裁决语义 |
+| D-057 | run 状态语义 |
+| D-058 | 配置错误分启动期与派发期处理 |
+| D-059 | 中断的尝试计入一次失败 |

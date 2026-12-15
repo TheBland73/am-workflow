@@ -1,0 +1,10 @@
+executor: direct
+model:
+  direct: claude-sonnet-5-5
+capabilities: []
+inputs:
+  - name: ticket
+  - name: upstream
+outputs:
+  - task
+skills: []

@@ -1,5 +1,0 @@
-/* 图画布样式：按选择器域拆在 canvas-css/ 下，@import 顺序即 cascade 顺序。 */
-@import "./canvas-css/01-canvas.css";
-@import "./canvas-css/02-node.css";
-@import "./canvas-css/03-chrome.css";
-@import "./canvas-css/04-overlay.css";
