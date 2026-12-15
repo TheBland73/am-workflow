@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .human import human_nodes_from_config, normalize_human_specs
 from .run_store import _write_json
 
 _TASK_KINDS = frozenset({"coding", "test-code"})
@@ -38,7 +39,83 @@ _PLANNING = (
 )
 
 
-def _workflow() -> dict[str, Any]:
+def _insert_coding_human(
+    edges: list[dict[str, Any]], playbook: dict[str, Any], node_id: str
+) -> None:
+    """Insert a human node between the review decision and merge (#146, D-105)."""
+    nodes = playbook.get("nodes")
+    if not isinstance(nodes, list) or "N_merge" not in nodes:
+        raise ValueError("coding playbook is missing N_merge")
+    replaced = False
+    for edge in edges:
+        if edge.get("from") == "N_dec2" and edge.get("to") == "N_merge":
+            if edge.get("condition") == "pass":
+                edge["to"] = node_id
+                replaced = True
+        elif edge.get("from") == "N_dec2" and edge.get("to") == node_id:
+            replaced = True
+    if not replaced:
+        raise ValueError("coding playbook template is missing N_dec2 pass edge to N_merge")
+    for src, dst, cond in ((node_id, "N_merge", "pass"), (node_id, "N_end", "fail")):
+        item: dict[str, Any] = {"from": src, "to": dst}
+        if cond:
+            item["condition"] = cond
+        if item not in edges:
+            edges.append(item)
+    if node_id not in nodes:
+        nodes.insert(nodes.index("N_merge"), node_id)
+
+
+def _insert_doc_human(edges: list[dict[str, Any]], playbook: dict[str, Any], node_id: str) -> None:
+    """Insert a human node after the document audit node, before end (#146, D-105)."""
+    nodes = playbook.get("nodes")
+    if not isinstance(nodes, list) or not nodes:
+        raise ValueError("doc playbook has no nodes")
+    if node_id in nodes:
+        return
+    audit = nodes[-1]
+    replaced = False
+    for edge in edges:
+        if edge.get("from") == audit and edge.get("to") == "N_end":
+            edge["to"] = node_id
+            replaced = True
+            break
+    if not replaced:
+        raise ValueError(f"doc playbook template is missing {audit} -> N_end edge")
+    tail: dict[str, Any] = {"from": node_id, "to": "N_end"}
+    if tail not in edges:
+        edges.append(tail)
+    nodes.append(node_id)
+
+
+def _apply_human_specs(workflow: dict[str, Any], specs: Sequence[Mapping[str, Any]]) -> None:
+    nodes = workflow["nodes"]
+    edges = workflow["edges"]
+    playbooks = workflow["playbooks"]
+    node_by_id = {node["id"]: node for node in nodes}
+    for spec in specs:
+        playbook_name = str(spec["playbook"])
+        node = dict(spec["node"])
+        node_id = str(node["id"])
+        existing = node_by_id.get(node_id)
+        if existing is None:
+            nodes.append(node)
+            node_by_id[node_id] = node
+        elif existing != node:
+            raise ValueError(f"conflicting human node definition: {node_id!r}")
+        playbook = playbooks.get(playbook_name)
+        if not isinstance(playbook, dict):
+            raise ValueError(f"unknown playbook: {playbook_name!r}")
+        if playbook_name in {"coding.v1", "test-code.v1"}:
+            for shared_name in ("coding.v1", "test-code.v1"):
+                shared = playbooks.get(shared_name)
+                if isinstance(shared, dict):
+                    _insert_coding_human(edges, shared, node_id)
+        else:
+            _insert_doc_human(edges, playbook, node_id)
+
+
+def _workflow(specs: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """Return the code-internal fixed workflow (G-51), freshly built for writing."""
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
@@ -112,16 +189,28 @@ def _workflow() -> dict[str, Any]:
         }
         chain("N_start", verify, code, "N_gate")
 
-    return {"nodes": nodes, "edges": edges, "playbooks": playbooks}
+    workflow = {"nodes": nodes, "edges": edges, "playbooks": playbooks}
+    if specs:
+        _apply_human_specs(workflow, specs)
+    return workflow
 
 
 class GraphBuilder:
     """Generate and freeze ``graph.json`` for one run directory (D-043, D-044)."""
 
-    def __init__(self, run_dir: str | Path, *, clock: Callable[[], datetime] | None = None) -> None:
+    def __init__(
+        self,
+        run_dir: str | Path,
+        *,
+        clock: Callable[[], datetime] | None = None,
+        config: Any = None,
+        human_nodes: Sequence[Mapping[str, Any]] | None = None,
+    ) -> None:
         self._run_dir = Path(run_dir)
         self._path = self._run_dir / "graph.json"
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        raw_specs = human_nodes if human_nodes is not None else human_nodes_from_config(config)
+        self._human_specs = normalize_human_specs(raw_specs)
 
     def freeze_template(self) -> Path:
         """Phase one: write the full workflow + planning tasks; idempotent."""
@@ -129,7 +218,7 @@ class GraphBuilder:
             return self._path
         self._write(
             {
-                "workflow": _workflow(),
+                "workflow": _workflow(self._human_specs),
                 "tasks": [self._planning_task(raw) for raw in _PLANNING],
                 "template_frozen_at": self._timestamp(),
                 "task_graph_sealed_at": None,

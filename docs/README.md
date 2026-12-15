@@ -20,6 +20,8 @@
 
 **已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
 
+**v2 扩展 spec**：[spec-human-nodes.md](spec-human-nodes.md)（human 模板节点：schema、配置、状态/事件、`resolve-human` 控制命令、超时默认/升级、UI 与旧模板兼容）。
+
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。

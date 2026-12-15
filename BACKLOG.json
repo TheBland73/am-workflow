@@ -646,5 +646,99 @@
       "本票按 verify-only 流程记录，无需改 src；仍需完整门禁和 DEVLOG/PROGRESS 记录及 D-098 变异验证"
     ],
     "note": "verify-only，不新增生产代码；预估 verify 脚本约 500–750 行。"
+  },
+  {
+    "no": "146a",
+    "slug": "human-node-schema",
+    "title": "human 节点 schema、[human] 配置与图冻结",
+    "deps": [],
+    "estimate": 280,
+    "verify": "uv run python tools/verify/ticket_146a.py",
+    "acceptance": [
+      "默认配置（human.enabled=false）下 GraphBuilder 产出的 graph.json.workflow 与 v1 逐项一致：不含 type=human 节点、coding.v1/test-code.v1 的 playbook nodes/edges 保持原样；旧 run 模板不受影响",
+      "se.toml 配置 [human] enabled=true 后，GraphBuilder(run_dir, config=load_config(...)) 在 coding.v1 / test-code.v1 的 review 决策通过之后、merge 之前冻结 human 节点（id=N_human_merge，type=human，含 approval_type/materials/actions/allowed_roles/timeout，timeout 含 seconds/on_timeout/default_action/escalate_roles），并连通 N_dec2(pass)→human→N_merge(pass)→N_end(fail)",
+      "GraphBuilder 接受显式 human_nodes=[{playbook, node}] 定义：可在受支持的 doc-*.v1 playbook（文档完成后、end 之前）插入并校验；未知 playbook 或非法 human 节点 schema（未知字段、非法 approval_type/actions/allowed_roles/timeout、escalate 缺 escalate_roles）抛 ValueError",
+      "非法 [human] 配置经公开 Orchestrator.run_to_completion 启动期失败：不派任何票、run 状态 failed 且已封存（manifest.sealed_at 非空），异常不得被吞掉",
+      "执行 uv run python tools/verify/ticket_146a.py，退出 0；verify 由独立 verify-author 编写，初始红为 AssertionError，并记录 D-098 变异验证打红/回绿输出"
+    ],
+    "note": "预估 src 净 200–280 行、4 个 src .py：新增 orchestrator/_internal/human.py，改 graph.py/config/__init__.py/orchestrator.py（传配置、启动失败落盘）。docs 同步登记术语与决策。"
+  },
+  {
+    "no": "146b",
+    "slug": "human-node-runtime",
+    "title": "human 节点运行时等待与 resolve-human 控制命令（coding 合并前）",
+    "deps": ["146a"],
+    "estimate": 450,
+    "verify": "uv run python tools/verify/ticket_146b.py",
+    "acceptance": [
+      "启用 [human] 的 coding/test-code 任务通过 review 后停在 human 节点：run 状态 waiting_human、任务状态 WAITING_HUMAN、state.human.requests 含 pending 请求（task_id/node_id/attempt/ticket/materials/actions/allowed_roles/requested_at），events 含 human_node_waiting；不自动 merge、不写 changelog、manifest 未封存；常驻模式 wait_for_control=True 保持进程等待，非常驻模式返回未封存 run_dir",
+      "写合法 control resolve-human action=approve（role 在 allowed_roles、reason 非空）：命令移入 control/done/，events 含 human_node_resolved(action=approve, role, reason)，任务 DONE、隔离/清理 worktree 前完成 --no-ff merge 与 changelog，run completed 并封存",
+      "action=reject：events 含 human_node_resolved(action=reject)；任务 FAILED、下游 BLOCKED、run failed 封存、run_failed.phase=human_reject，不产生 merge/changelog；action=supplement（带非空 input）：记录 input 且流程继续到 merge/DONE/completed",
+      "与现有 control 命令一致的幂等/拒绝语义：解析失败/缺字段/空 reason/未知 action/supplement 缺 input 进 control/rejected/ 且 reason.code=INVALID_COMMAND；未知 task_id=INVALID_COMMAND；任务不在等待=NOT_WAITING_HUMAN；action 不在节点 actions=ACTION_NOT_ALLOWED；role 不在 allowed_roles=ROLE_NOT_ALLOWED；存在 RUNNING 票=TASK_RUNNING；被拒不占幂等键可同名重提；done/ 同名重复命令不重复执行；未知字段忽略；既有 pause/resume/rerun-ticket/adjudicate 行为不变",
+      "并发 human 节点：两个独立 coding 任务可同时停在等待状态（先等待的任务不阻塞第二个任务派发），各自独立裁决，互不影响；全部解决后 run completed 封存",
+      "执行 uv run python tools/verify/ticket_146b.py，退出 0；独立 verify-author + D-098 变异验证打红/回绿"
+    ],
+    "note": "预估 src 净 350–450 行、4 个 src .py：control.py/human.py/attempts.py/orchestrator.py。新增状态等待与人工决定对 coding/test-code 的合并前挂点；不改既有控制命令语义。"
+  },
+  {
+    "no": "146c",
+    "slug": "human-node-doc",
+    "title": "规划文档 playbook 的 human 节点挂点",
+    "deps": ["146b"],
+    "estimate": 200,
+    "verify": "uv run python tools/verify/ticket_146c.py",
+    "acceptance": [
+      "启用 [human] playbooks 包含规划文档 playbook（如 doc-design.v1）或 GraphBuilder 显式 human_nodes 指向 doc-*.v1 后，文档任务在产出并通过 C 校验后停在 human 节点：任务 WAITING_HUMAN、run waiting_human（独立分支仍可跑时 run 保持 running），events/state 记录与 coding 挂点一致；无 worktree/merge/changelog",
+      "approve/supplement 后文档任务 DONE（补充信息记录在请求/事件/状态中），下游按依赖解锁并可继续到 run completed；reject 使任务 FAILED、下游 BLOCKED、run failed 封存；并发两个规划分支同时等待时按各自请求独立裁决",
+      "规划剧本中未配置 human 节点时行为与 v1 完全一致；旧模板/旧测试不受影响",
+      "执行 uv run python tools/verify/ticket_146c.py，退出 0；独立 verify-author + D-098 变异验证打红/回绿"
+    ],
+    "note": "预估 120–200 行：orchestrator.py/human.py/attempts.py 的规划流等待与恢复；复用 146b 的 resolve-human 协议。"
+  },
+  {
+    "no": "146d",
+    "slug": "human-node-timeout",
+    "title": "human 节点超时策略、默认动作与角色升级",
+    "deps": ["146b", "146c"],
+    "estimate": 200,
+    "verify": "uv run python tools/verify/ticket_146d.py",
+    "acceptance": [
+      "timeout.on_timeout=default：超时后自动执行 timeout.default_action（approve 继续流程到 DONE/completed，reject 走拒绝终态），events 含 human_node_timeout（task_id/node_id/request_id/policy/default_action/seconds）与对应的 human_node_resolved（role=timeout 或等价审计字段），state 请求记录超时决议；不应早于 deadline 触发",
+      "timeout.on_timeout=escalate：首次超时发出 human_node_timeout(action=escalate) 并扩展 allowed_roles（原角色保留、加入 escalate_roles）、重置下一轮 deadline、任务仍 WAITING_HUMAN；升级角色可批准，不在 allowed_roles 中的角色仍被 ROLE_NOT_ALLOWED 拒绝；第二轮超时按 default_action 收口；state/events 记录 escalation 次数与角色变化",
+      "超时在常驻等待与调度 tick 中依据持久化 requested_at/deadline_at 可复现评估（测试用短 timeout 与配置 tick_interval_ms，不依赖真实长等待）；human 节点 schema 的 timeout 可选（显式 human_nodes 不带 timeout 可冻结），未启用 [human] 时无 human_node_timeout 事件",
+      "执行 uv run python tools/verify/ticket_146d.py，退出 0；独立 verify-author + D-098 变异验证打红/回绿"
+    ],
+    "note": "预估 150–220 行：human.py 截止时间/升级助手 + orchestrator.py 常驻与 tick 超时消费；config 若需支持小数 timeout 一并调整。"
+  },
+  {
+    "no": "146e",
+    "slug": "human-node-ui",
+    "title": "页面服务与 UI 的等待人工展示/操作",
+    "deps": ["146b", "146d"],
+    "estimate": 250,
+    "verify": "uv run python tools/verify/ticket_146e.py",
+    "acceptance": [
+      "页面服务 POST /control 接受 type=resolve-human：校验 task_id/node_id/action(approve|reject|supplement)/reason/role，supplement 必须有非空 input，可选 actor；非法请求 400 INVALID_BODY 不落文件；幂等语义与现有命令一致（done 同名 200 already_processed、pending 409 DUPLICATE_PENDING、rejected 可重提）；现有四类命令校验不变",
+      "前端 src/ui/src/main.tsx 展示 run status（含 waiting_human）、pending human 请求的材料/允许操作/角色选择/超时或升级状态、approve/reject/supplement 表单与 reason/input、被拒反馈、以及 human_node_waiting/resolved/timeout 事件时间线；提交走 POST /control + Idempotency-Key；npm --prefix src/ui run build 成功",
+      "e2e 页面服务测试覆盖 resolve-human 合法写入/非法拒绝/幂等/已封存门；构建产物可离线验证页面源代码包含等待人工展示与操作字段",
+      "执行 uv run python tools/verify/ticket_146e.py，退出 0；独立 verify-author + D-098 变异验证打红/回绿"
+    ],
+    "note": "UI/TS 不占 src .py 文件数；改 src/ui/server/index.ts、src/ui/src/main.tsx、tests/e2e/ui/test_page_server.py（+必要新测试）。"
+  },
+  {
+    "no": "146f",
+    "slug": "human-node-docs-example",
+    "title": "human 节点文档、真实模板示例与端到端集成验收",
+    "deps": ["146a", "146b", "146c", "146d", "146e"],
+    "estimate": 150,
+    "verify": "uv run python tools/verify/ticket_146f.py",
+    "acceptance": [
+      "新增 docs/spec-human-nodes.md（含 human 节点 schema、[human] 配置与图冻结/旧模板兼容、waiting_human/WAITING_HUMAN 状态与事件、resolve-human 命令/拒绝码/幂等边界、超时默认与升级路径、多角色权限与并发、UI 表现、测试与范围外）；docs/README.md 索引；glossary/DECISIONS/spec-orchestrator/spec-ui/spec-runtime 同步且 uv run python tools/doc_check.py 退出 0",
+      "examples/human-approval/ 给出真实模板场景（[human] 合并审批 + 超时升级示例 se.toml 与 README，说明通过 control 文件或 UI 完成同意/拒绝/补充信息/超时）；示例配置可被公开入口加载并驱动离线 run",
+      "端到端集成 verify：经公开入口/CLI + 离线 fake provider/harness 跑完整 run，覆盖 waiting_human、同意、拒绝、补充信息、超时（默认或升级）、UI 页面服务操作与事件/状态/审计；同时验证默认旧模板 run 行为不变",
+      "每票 verify/变异验证记录、PROGRESS/DEVLOG 更新；门禁先 npm build，再 ruff check/format、mypy、全量 pytest 全绿",
+      "执行 uv run python tools/verify/ticket_146f.py，退出 0；独立 verify-author + D-098 变异验证打红/回绿"
+    ],
+    "note": "文档/示例/集成 verify；无新增生产代码（除必要文档链接）。"
   }
 ]
