@@ -146,6 +146,7 @@ def run(
     *,
     config: Config | None = None,
     runs_dir: str | Path | None = None,
+    wait_for_control: bool = False,
 ) -> Path:
     """Create one run instance (G-29), freeze its graph (D-043), and finish it.
 
@@ -160,7 +161,8 @@ def run(
     ``[harness]`` (15c); the default is the registered ``claude`` harness.
 
     ``config`` defaults to ``load_config()``; ``runs_dir`` overrides
-    ``config.paths.runs_dir``.
+    ``config.paths.runs_dir``. ``wait_for_control=True`` enters the resident
+    control-polling mode (#33); the default keeps the immediate-return behavior.
     """
     config = config if config is not None else load_config()
     orchestrator = Orchestrator(
@@ -172,6 +174,8 @@ def run(
         probe=ProbeRunner(timeout_s=float(config.timeouts.probe_s)),
         doc_verify=PlanningExecutor.verify,
     )
+    if wait_for_control:
+        return orchestrator.run_to_completion(idea, wait_for_control=True)
     return orchestrator.run_to_completion(idea)
 
 

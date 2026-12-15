@@ -526,5 +526,101 @@
       "同样补 D-098 变异验证并记录"
     ],
     "note": "verify-only，不新增生产代码；预估 verify 脚本约 300 行。若暴露缺陷按下一个可用编号建缺陷票修复，不塞进 #32。"
+  },
+  {
+    "no": 33,
+    "slug": "control-pause-resume",
+    "title": "控制通道 + pause/resume + 常驻控制等待",
+    "deps": [],
+    "estimate": 400,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_33.py",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "控制文件消费者只扫描 runs/<run-id>/control/ 下直接 *.json（确定顺序）；处理完成移入 control/done/；解析或校验失败移入 control/rejected/ 并写 <uuid>.reason.json（{code, message, at}），code 用 INVALID_COMMAND；未识别字段忽略，识别字段做类型校验",
+      "幂等：control/done/ 存在同名文件时视为已处理并跳过，不再执行；被拒文件不占幂等键，可重新提交",
+      "pause 默认（kill_running:false）：停止派发新票、当前 RUNNING 票跑完当前尝试、状态转 paused；显式 resume 前不得派发下一票；resume 恢复派发与状态；控制消费覆盖规划票、编码票及返工重试票每次派发前",
+      "常驻等待：真实 se run 在 paused/needs_human 时保持进程存活，按 run.tick_interval_ms 轮询 control/，不空转；只有 run completed 或 failed 才封存并退出；公开入口提供可选等待开关（se.run(..., wait_for_control=True) / Orchestrator.run_to_completion(..., wait_for_control=True)），CLI se run 使用常驻模式",
+      "兼容既有测试：默认不带等待开关的 se.run / run_to_completion 在 needs_human 立即返回未封存 run_dir 的既有行为原样通过，既有测试断言不得修改",
+      "verify tools/verify/ticket_33.py 经公开入口/CLI 子进程 + 离线假 harness 覆盖：多任务 run 中一票 RUNNING 时写 pause.json，当前票完成后下一票停止派发、状态 paused、done/ 有命令；写 resume.json 后剩余任务继续并最终 completed/封存；非法命令进 rejected/ 且 reason 字段正确；同名完成命令重复出现不重复执行；旧立即返回 needs_human 行为不受影响；verify 由独立 verify-author 编写并做 D-098 变异验证"
+    ],
+    "note": "预估 src 净约 370 行、5 个 src `.py` 文件：新增 orchestrator/_internal/control.py；orchestrator.py（控制消费、等待循环、调度重入、派发前门控）；attempts.py（before_dispatch 门控）；src/se/__init__.py（wait_for_control 公开参数）；cli/__init__.py（CLI 常驻模式）。#33 先完成 pause 默认语义与 resume，kill_running:true 完整语义归 #36。"
+  },
+  {
+    "no": 34,
+    "slug": "rerun-ticket",
+    "title": "指定任务项重跑",
+    "deps": [
+      "33"
+    ],
+    "estimate": 230,
+    "verify": "uv run python tools/verify/ticket_34.py",
+    "verify_placeholder": true,
+    "acceptance": [
+      "解析 type=rerun-ticket 与必填 task_id（任务项 ID，不是票 ID）；task_id 缺失、类型错误或任务项不存在按 INVALID_COMMAND 进入 rejected/ + reason；未识别字段（含 attempt）忽略",
+      "任务项已 DONE → 驳回 code TASK_DONE；存在 RUNNING 票 → 驳回 code TASK_RUNNING；同一任务项同一时刻只允许一个活跃票",
+      "预算已耗尽时不得派发超限尝试，只允许 adjudicate retry；驳回并写清原因，不占幂等键",
+      "合法请求：新尝试编号 = 已有 attempts 数量 + 1；不重置 attempt；保留全部旧 attempts 历史；不删除旧 round；任务重新入队，非 paused 时恢复派发，下游在成功解锁后继续；每次执行只派发一个对应尝试，避免重复票或重复派发",
+      "verify tools/verify/ticket_34.py 经公开入口 + 控制文件覆盖：RUNNING 被拒 TASK_RUNNING；完成后被拒 TASK_DONE；预算耗尽被拒且尝试数不增加；paused 任务边界（第一轮失败后暂停在重试前）提交合法 rerun-ticket 被接受，resume 后只产生一个编号为已有 attempts+1 的新尝试、旧 attempts 保留；带多余 attempt 字段仍按编排器计算；独立 verify-author + D-098 变异验证"
+    ],
+    "note": "预估 src 净约 225 行、3 个 src `.py` 文件：control.py（解析 rerun-ticket）、orchestrator.py（校验/重入队/下游解锁）、attempts.py（attempt_no 与预算轮解耦）。"
+  },
+  {
+    "no": 35,
+    "slug": "adjudicate",
+    "title": "人工裁决（accept / reject / retry）",
+    "deps": [
+      "34"
+    ],
+    "estimate": 490,
+    "verify": "uv run python tools/verify/ticket_35.py",
+    "verify_placeholder": true,
+    "acceptance": [
+      "解析 type=adjudicate、task_id、decision（accept | reject | retry）、reason；非法类型/缺失/未知 decision/空 reason 按 INVALID_COMMAND 处理；只对 NEEDS_HUMAN 任务项生效：存在 RUNNING 票 → TASK_RUNNING；非 NEEDS_HUMAN → NOT_NEEDS_HUMAN；失败原因为 FAILED_DRIFT 且 decision=accept → FAILED_DRIFT_ACCEPT；非法情况写 reason 到 control/rejected/",
+      "accept：编码票先把隔离区当前全部改动提交为可合并提交，再以 --no-ff 合入当前 main，不重跑 probe；合并成功后任务 DONE、下游解锁、changelog 与 events 标记 human_accept（state 相应记录）；隔离区保留；合并失败保留可恢复状态、不误封存 run；文档票只在最后产物已通过 C 校验时接受",
+      "reject：丢弃隔离区，任务 FAILED，下游 BLOCKED，run failed，按终态规则封存并让常驻进程退出",
+      "retry：丢弃隔离区，attempt 重置，从当前 main 重开干净 ticket；人工 reason 注入 prior_evidence；保留 state.json.tasks[].attempts[] 旧历史（按 spec 处理 attempt 归零与旧轮次计数关系并在 DEVLOG 说明实现依据）；重新运行成功则 DONE，再次耗尽则再次 NEEDS_HUMAN",
+      "等待与状态：常驻循环在 needs_human 等待 adjudicate；单任务裁决后按状态机继续；两个 NEEDS_HUMAN 触发全局 paused 时裁决处理完仍保持 paused，必须显式 resume 才重新派发；裁决/拒绝/重试都写 events、state、changelog（如适用），命令进 done/ 或被拒并写 reason",
+      "verify tools/verify/ticket_35.py 经公开入口 + 离线 fake harness 覆盖：耗尽入隔离区进程存活 + accept --no-ff 合并且 fake probe 计数证明未重跑探针、changelog/events 含 human_accept、任务 DONE、下游继续、最终封存；reject 丢弃隔离区/任务 FAILED/下游 BLOCKED/run failed；retry 丢弃隔离区、从 main 干净重开、prior_evidence 收到人工 reason、旧 attempts 保留（成功与再次耗尽至少覆盖一条）；双 NEEDS_HUMAN 全局暂停后裁决不自动恢复派发、resume 后继续；FAILED_DRIFT accept 被拒；独立 verify-author + D-098 变异验证"
+    ],
+    "note": "预估 src 净约 460–495 行、3 个 src `.py` 文件：control.py（解析 adjudicate）、orchestrator.py（裁决语义/事件/changelog/等待）、vcs/_internal/git.py（只读隔离区丢弃前恢复写位）。若实现前/中预计超过 500 行按停止条件拆为 35a/35b，不硬塞。"
+  },
+  {
+    "no": 36,
+    "slug": "kill-running",
+    "title": "运行中 pause + kill_running:true 杀进程树",
+    "deps": [
+      "33"
+    ],
+    "estimate": 350,
+    "verify": "uv run python tools/verify/ticket_36.py",
+    "verify_placeholder": true,
+    "acceptance": [
+      "pause 带 kill_running:true 时即使当前票 RUNNING，也必须在运行期间及时消费并终止整个子进程树（Windows 与 POSIX，不得只杀外层 launcher 留下子进程）；不靠暴力 kill 当前 Claude/宿主进程",
+      "被中断票按规范转 INTERRUPTED、outcome FAIL_INTERRUPTED；派发时已递增的 attempt 不回退、计入尝试；清理状态与 running 列表；清理对应 worktree；run 进入 paused；resume 后按剩余预算重新入队/重试；预算耗尽按既有策略进入隔离区/NEEDS_HUMAN",
+      "kill_running:false 保持 #33「当前票跑完再停派发」语义；没有 RUNNING 票时 kill_running:true 等价普通 pause 并移入 done/",
+      "verify tools/verify/ticket_36.py：离线 fake harness 让 fake Claude 启动长睡眠子进程；写入 pause（kill_running:true），断言控制命令在运行中被消费、父子进程均已结束、票 INTERRUPTED、attempt 计数正确、state.running 清空、run paused；写 resume 后按预算继续；覆盖 kill_running:false 不中断当前票；独立 verify-author + D-098 变异验证"
+    ],
+    "note": "预估 src 净约 250–320 行、3–4 个 src `.py` 文件：runtime/_internal/cli_agent.py（on_poll/cancel_event 短切片等待与树终止）、orchestrator.py（派发期控制消费/取消/INTERRUPTED）、attempts.py（FAIL_INTERRUPTED 预算语义）、可选 probe/__init__.py。"
+  },
+  {
+    "no": 37,
+    "slug": "hitl-integration",
+    "title": "HITL 集成验收（verify-only）",
+    "deps": [
+      "33",
+      "34",
+      "35",
+      "36"
+    ],
+    "estimate": 150,
+    "verify": "uv run python tools/verify/ticket_37.py",
+    "verify_placeholder": true,
+    "acceptance": [
+      "本票不新增生产实现；verify-author 编写 tools/verify/ticket_37.py，通过公开入口用离线 fake harness 跑完整 HITL 生命周期：启动 → 一票 RUNNING 时 pause 并 resume → 任务耗尽进入 needs_human、进程保持存活 → adjudicate accept 合并隔离区且不重跑探针 → 下游完成并封存；再在独立场景覆盖 adjudicate retry 或 kill_running",
+      "若 #37 揭露 #33–#36 实现缺陷，不修改 verify 让它变绿；记录失败，回到对应票做最小修复并重新跑对应 verify，再重跑 #37；无法在票边界内修复则写 BLOCKED.md 并报告",
+      "本票按 verify-only 流程记录，无需改 src；仍需完整门禁和 DEVLOG/PROGRESS 记录及 D-098 变异验证"
+    ],
+    "note": "verify-only，不新增生产代码；预估 verify 脚本约 500–750 行。"
   }
 ]

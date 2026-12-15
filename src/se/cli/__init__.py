@@ -20,7 +20,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run ``se run --idea <text>`` in-process and print the new run-id."""
     args = _build_parser().parse_args(argv)
     if args.command == "run":
-        run_dir = se.run(args.idea)
+        run_dir = se.run(args.idea, wait_for_control=True)
         print(run_dir.name)
         return 0
     return 2

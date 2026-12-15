@@ -80,7 +80,7 @@ v1 的 CLI 入口是 `se`（Python 包 `src/se/cli/`）。`se gc` 是本项目�
 
 | 命令 | 作用 | 关键契约 |
 |---|---|---|
-| `se run --idea <text>` | 启动一个 run | 一进程一 run（D-021）；到 `completed` / `failed` 自动写 `manifest.sealed_at` 并封存 |
+| `se run --idea <text>` | 启动一个 run | 一进程一 run（D-021）；常驻控制等待：`paused` / `needs_human` 时保持进程存活并轮询 `control/`，到 `completed` / `failed` 自动写 `manifest.sealed_at` 并封存 |
 | `se seal <run-id>` | 幂等补写封存 | 只对 `completed` / `failed` 生效；写 `sealed_at`、生成 `CHANGELOG.md`、文档转 `frozen`；已 sealed 为 no-op |
 | `se check <run-id>` | 跑 C 域三个检查器 | `check-schema` / `check-vocab` / `check-refs`；退出码 0/1；输出 `{file, rule, path, message}` |
 | `se gc [options]` | 删除已 sealed 的整 run | 参数与安全边界见下 |

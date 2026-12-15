@@ -334,8 +334,10 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - `retry`：丢弃隔离区，attempt 归零，从当前 `main` 重开干净票；人工理由注入 `prior_evidence`。
 
 **命令文件处理**：
-- 处理完成 → `control/done/`；请求被拒 → `control/rejected/`，并写 `control/rejected/<uuid>.reason.json`（`{code, message, at}`，字段见 [spec-ui.md](spec-ui.md) §5.4）。
-- 被拒请求**不占用幂等键**；可直接重新提交（改文件名亦可）。
+- 编排器只扫描 `control/` 直接子级 `*.json`，按文件名升序处理；处理完成 → `control/done/`；请求被拒 → `control/rejected/`，并写 `control/rejected/<uuid>.reason.json`（`{code, message, at}`，字段见 [spec-ui.md](spec-ui.md) §5.4）。编排器侧解析失败统一使用 `INVALID_COMMAND`。
+- 幂等键只由 `control/done/` 中的文件名构成：`done/` 已有同名文件时视为已处理、跳过执行并移除重复的待处理文件；被拒请求**不占用幂等键**，可直接重新提交（改文件名亦可）。
+- `pause` 默认只停止派发新票，当前 `RUNNING` 票跑完当前尝试；`resume` 清除暂停并恢复派发与状态。消费点在每次票派发前，覆盖规划票、编码票与返工重试票。
+- **常驻模式（#33）**：CLI `se run` 使用常驻模式（公开入口 `se.run(..., wait_for_control=True)` / `Orchestrator.run_to_completion(..., wait_for_control=True)`）：run 在 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`，不空转；只有 run 进入 `completed` 或 `failed` 才封存并退出。默认不开启等待开关时保持旧行为：在 `needs_human` / `paused` 立即返回未封存 `run_dir`。
 - 同一任务项同一时刻只允许一个活跃票；`rerun-ticket` 遇到 `RUNNING` 票直接拒绝。
 - `rerun-ticket` 不接受 `attempt` 字段；轮次由编排器按 `已有 attempts 数量 + 1` 计算。
 - 未识别字段忽略，不报错；「精确重跑某一轮」不在 v1 范围内，归 v2。
