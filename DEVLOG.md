@@ -1182,3 +1182,9 @@ MUTATION_B_RED_EXIT=1
 
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 380ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `114 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 29 source files` / exit 0；`uv run pytest -q` → `269 passed, 2 deselected in 64.80s` / exit 0。生产代码改动 0（verify-only）；verify 脚本 649 行不计入 D-096 的 `src/` 生产行数预算（D-089），规模与 #30（830 行）/ #31（750 行）同一验收脚本模式。**Reviewer / QA Auditor（只读独立子代理）**：审计通过，BLOCKING 无；文档追加且旧行未改；未 push。**记录**：本段随 `feat/32-closed-loop-verify` 提交并 squash 合入 main。
 
+## #159 ADR 与拆票设计（feat/159-ci-cd-adr-plan，docs-only）
+
+- **交付**：响应 GitHub Issue #159（`future` / `roadmap` / `needs-adr`），在分支 `feat/159-ci-cd-adr-plan` 提交设计 PR：① `docs/DECISIONS.md` 追加 `D-105`–`D-111`（`cd_automation_enabled` 默认 `false` 开关与 `D-082` 兼容边界、平台无关 `merge_policy` 与多平台矩阵、Phase 0→3 四阶段渐进交付、`squash` + 失败反馈与 `git revert` 回滚、开发层与运行层产物分层、最小权限/`workflow_run` 隔离/OIDC 溯源、拆分为 `#33`–`#38` 六票）；② `docs/glossary.md` 登记 `G-82`–`G-87`；③ 新增 `docs/ci-cd-auto-merge-design.md` 并在 `docs/README.md` 补索引；④ 追加本记录与 `PROGRESS.md` 行。
+- **验证**：`uv run python tools/doc_check.py` → `扫描文件：20 份`、`D 决策号：111 条，范围 001–111`、`G 术语号：87 条，范围 01–87`、`结论：0 个 ERROR，1 个 WARN`（exit 0）；基线门禁：`npm --prefix src/ui run build` → `✓ built in 392ms`、`uv run ruff check .` → `All checks passed!`、`uv run ruff format --check .` → `114 files already formatted`、`uv run mypy src/se` → `Success: no issues found in 29 source files`、`uv run pytest -q` → `269 passed, 2 deselected in 152.96s`。
+- **范围外**：按 `needs-adr` 与用户确认「先开设计 PR，暂不改代码与 workflow」，本轮零 `src/` 代码与 `.github/workflows/*.yml` 改动，未污染 `BACKLOG.json` 活性队列，待 ADR PR 合入后按 `#33`–`#38` 顺序建票实现。
+

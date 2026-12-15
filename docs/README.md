@@ -24,6 +24,8 @@
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。
 
+**Future / Issue #159 扩展设计**：[ci-cd-auto-merge-design.md](ci-cd-auto-merge-design.md)（ADR：`D-105`–`D-111`，拆票规划：`#33`–`#38`）。
+
 ## 每个会话怎么开
 
 1. 先读 [glossary.md](glossary.md) 和 [DECISIONS.md](DECISIONS.md)。这两个必读，别的按需。
