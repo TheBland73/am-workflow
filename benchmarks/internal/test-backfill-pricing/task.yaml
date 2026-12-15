@@ -1,0 +1,46 @@
+schema_version: "1.0"
+id: test-backfill-pricing
+version: "1.0.0"
+title: Backfill unit tests for pricing calculator to catch edge-case and mutation regressions
+idea: >
+  Backfill unit tests in `tests/test_pricing.py` for `src/pricing/calculator.py` without modifying
+  `src/pricing/calculator.py`. Your tests must pass on the original implementation and detect bugs
+  across: (1) bulk discount `qty >= 10` boundary (10% off), (2) coupon codes `SAVE20` (20% off) and
+  `FLAT5` ($5 off clamped at >= 0.0) plus discount-before-tax ordering, and (3) negative price,
+  negative quantity, or negative tax_rate raising `ValueError`.
+source:
+  kind: internal
+  origin: se-benchmark-internal
+  verified: true
+license: MIT
+contamination_risk:
+  level: none
+  reason: Authored internally for SE benchmark suite; never published in external pretraining corpora.
+  checked_at: "2026-12-15"
+availability: active
+initial_repo:
+  kind: directory
+  path: initial_repo
+  init_git: true
+  base_branch: main
+environment:
+  python: ">=3.13"
+  os:
+    - linux
+    - windows
+  tools:
+    - git
+  packages: []
+network:
+  allow_network: false
+  dependency_policy: offline
+probe:
+  probe_cmd: "{python} {probe_dir}/grade.py"
+  assets_dir: probe
+  timeout_s: 30
+  expected_exit_code: 0
+difficulty: easy
+domain: testing
+tags:
+  - test-backfill
+  - testing

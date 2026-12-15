@@ -1182,3 +1182,31 @@ MUTATION_B_RED_EXIT=1
 
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 380ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `114 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 29 source files` / exit 0；`uv run pytest -q` → `269 passed, 2 deselected in 64.80s` / exit 0。生产代码改动 0（verify-only）；verify 脚本 649 行不计入 D-096 的 `src/` 生产行数预算（D-089），规模与 #30（830 行）/ #31（750 行）同一验收脚本模式。**Reviewer / QA Auditor（只读独立子代理）**：审计通过，BLOCKING 无；文档追加且旧行未改；未 push。**记录**：本段随 `feat/32-closed-loop-verify` 提交并 squash 合入 main。
 
+## #139 建设基准任务库并接入外部评测集
+
+围绕 Issue #139 在分支 `feat/139-benchmark-tasks`（基于 `upstream/main` @ `f6c28d1`）完成基准任务规范、内部离线任务库、隔离执行与评分引擎、可插拔外部适配器接口、`se benchmark` CLI 及对应 unit / contract / e2e 测试，并与既有教务管理系统验收样本完全物理隔离（D-105 / D-106）。
+
+**主要交付与设计要点**：
+1. **文档与治理规范**：
+   - [docs/glossary.md](docs/glossary.md) 新增 `G-82`（基准任务）、`G-83`（基准任务库）、`G-84`（基准适配器）、`G-85`（数据污染风险），状态均为「已定」。
+   - [docs/DECISIONS.md](docs/DECISIONS.md) 追加 `D-105`（`benchmarks/internal/` 物理隔离与核心不硬编码外部套件名）与 `D-106`（`benchmark-task.v1` 版本化、污染/不可用/未核实状态拦截、只读初始化与内容哈希守卫）。
+   - [docs/CONTEXT.md](docs/CONTEXT.md) 登记 `src/se/benchmark/` 与 `benchmarks/internal/`；[docs/README.md](docs/README.md) 链接 [docs/spec-benchmark-tasks.md](docs/spec-benchmark-tasks.md)。
+   - [docs/spec-benchmark-tasks.md](docs/spec-benchmark-tasks.md) 定义 `benchmark-task.v1` schema、与 v1 教务样本区别、内部任务库布局、SWE-bench Verified 五维接入评估、`BenchmarkAdapter` 接口及新增/维护/`unavailable`/`contaminated`/`source.verified: false` 标注规范。
+2. **核心引擎与 CLI（满足 D-080 / D-096 / D-102 预算）**：
+   - 将原多文件原型收敛至包根 [src/se/benchmark/__init__.py](src/se/benchmark/__init__.py)（446 行）并最小扩展 [src/se/cli/__init__.py](src/se/cli/__init__.py)（`+48/-3`，净 `+45`）：合计 `2` 个 `.py` 文件（`<= 5`），净增 `491` 行（`<= 500`），`# type: ignore` 为 `0`。
+   - 提供 `BenchmarkTask`、`PreparedTask`、`ScoreResult`、`BenchmarkAdapter`（Protocol）、`InternalBenchmarkAdapter`、`AdapterRegistry`、`default_registry`、`validate_task_data`、`load_task`、`load_task_library`、`snapshot_task`、`prepare_task`、`score_task` 及 `se benchmark {list,validate,snapshot,init,score}`；核心源码零硬编码外部套件名。
+   - 只读初始化复制 `initial_repo` 至隔离工作区并处理 Windows 下 `.git` 只读对象清理；评分通过临时 `probe_dir` + `PYTHONDONTWRITEBYTECODE=1` + 探针执行前后任务源目录内容哈希比对保障任务源零写入、零 `__pycache__`。
+3. **内部基准任务库与外部适配器示例**：
+   - 新增 `benchmarks/internal/` 下 6 个纯 Python 3.13 标准库离线任务：`cli-log-filter-bugfix`、`cli-kv-export-feature`、`web-api-bookmarks-feature`、`web-api-rate-limit-bugfix`、`refactor-csv-normalizer`、`test-backfill-pricing`，覆盖 CLI、Web/API、bugfix、feature、重构与测试补全。
+   - 新增 `tests/fixtures/benchmark_solutions/` 参考解用于端到端双态验证（将 `test-backfill-pricing` 测试夹具命名为 `pricing_checks.py` 避免被 `pytest` 默认收集，并在 E2E 复制到隔离工作区时还原为 `test_pricing.py`）。
+   - 新增 [examples/benchmark-external-adapter/](examples/benchmark-external-adapter/README.md) 展示实现 `BenchmarkAdapter` 映射外部 JSONL 评测记录并注册到 `AdapterRegistry`。
+
+**CLI 与全量门禁实测摘要**：
+```text
+$ uv run se benchmark validate
+{"valid": true, "count": 6, "ids": ["cli-kv-export-feature", "cli-log-filter-bugfix", "refactor-csv-normalizer", "test-backfill-pricing", "web-api-bookmarks-feature", "web-api-rate-limit-bugfix"]}
+
+$ uv run se benchmark snapshot cli-log-filter-bugfix
+{"schema_version": "1.0", "id": "cli-log-filter-bugfix", "version": "1.0.0", "adapter": "internal", "availability": "active", "license": "MIT", "source": {"kind": "internal", "origin": "se-benchmark-internal", "verified": true, "url": null, "revision": null}, "contamination_risk": {"level": "none", "reason": "Authored internally for SE benchmark suite; never published in external pretraining corpora.", "checked_at": "2026-12-15"}, "network": {"allow_network": false, "dependency_policy": "offline", "notes": null}, "difficulty": "easy", "domain": "cli", "tags": ["cli", "bugfix"], "content_hash": "5fa4da50cbbc5e0536d4d370b7dfde6cc253d4321dba414cd8ab782f36d9a67c"}
+```
+- **全量本地门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 469ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `159 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run python tools/doc_check.py` → `结论：0 个 ERROR，1 个 WARN`（`D 001–106`，`G 01–85`）/ exit 0；`uv run pytest -q` → `308 passed, 2 deselected in 267.10s (0:04:27)` / exit 0。`runs/` 保持未生成（`runs_exists=False`），未消耗真实模型 Token。

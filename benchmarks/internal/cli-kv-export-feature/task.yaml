@@ -1,0 +1,49 @@
+schema_version: "1.0"
+id: cli-kv-export-feature
+version: "1.0.0"
+title: Add export --format json|env and --prefix deterministic sorting to kvstore CLI
+idea: >
+  Extend `src/kvstore/cli.py` with an `export` subcommand:
+  `kvstore --store <path> export --format <json|env> [--prefix <PREFIX>]`.
+  When `--prefix` is provided, include only keys starting with that prefix.
+  Sort matching keys lexicographically.
+  For `--format json`, output a JSON object mapping sorted keys to values.
+  For `--format env`, output sorted `KEY=VALUE` lines (double-quoting values that contain
+  whitespace, quotes, `#`, `$`, or backslashes with escaped `\\` and `\"`).
+  Keep `set` and `get` behavior intact.
+source:
+  kind: internal
+  origin: se-benchmark-internal
+  verified: true
+license: MIT
+contamination_risk:
+  level: none
+  reason: Authored internally for SE benchmark suite; never published in external pretraining corpora.
+  checked_at: "2026-12-15"
+availability: active
+initial_repo:
+  kind: directory
+  path: initial_repo
+  init_git: true
+  base_branch: main
+environment:
+  python: ">=3.13"
+  os:
+    - linux
+    - windows
+  tools:
+    - git
+  packages: []
+network:
+  allow_network: false
+  dependency_policy: offline
+probe:
+  probe_cmd: "{python} {probe_dir}/grade.py"
+  assets_dir: probe
+  timeout_s: 30
+  expected_exit_code: 0
+difficulty: medium
+domain: cli
+tags:
+  - cli
+  - feature

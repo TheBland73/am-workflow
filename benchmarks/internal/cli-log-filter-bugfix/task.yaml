@@ -1,0 +1,46 @@
+schema_version: "1.0"
+id: cli-log-filter-bugfix
+version: "1.0.0"
+title: Fix case-insensitive level, inclusive --since boundary, and invalid timestamp exit code in logfilter CLI
+idea: >
+  Fix three bugs in `src/logfilter/cli.py`:
+  (1) `--level` filtering must match log levels case-insensitively (e.g. `error` matches `ERROR`);
+  (2) `--since <ISO8601>` filtering must be inclusive (`entry_ts >= since_ts`), not strict `>`;
+  (3) an invalid `--since` timestamp must print a clear error message to stderr and exit with code 2
+  instead of raising an unhandled traceback. Keep existing behavior and tests passing.
+source:
+  kind: internal
+  origin: se-benchmark-internal
+  verified: true
+license: MIT
+contamination_risk:
+  level: none
+  reason: Authored internally for SE benchmark suite; never published in external pretraining corpora.
+  checked_at: "2026-12-15"
+availability: active
+initial_repo:
+  kind: directory
+  path: initial_repo
+  init_git: true
+  base_branch: main
+environment:
+  python: ">=3.13"
+  os:
+    - linux
+    - windows
+  tools:
+    - git
+  packages: []
+network:
+  allow_network: false
+  dependency_policy: offline
+probe:
+  probe_cmd: "{python} {probe_dir}/grade.py"
+  assets_dir: probe
+  timeout_s: 30
+  expected_exit_code: 0
+difficulty: easy
+domain: cli
+tags:
+  - cli
+  - bugfix

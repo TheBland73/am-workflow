@@ -1,0 +1,45 @@
+schema_version: "1.0"
+id: refactor-csv-normalizer
+version: "1.0.0"
+title: Extract shared normalization helper to eliminate duplication between normalize_users and normalize_orders
+idea: >
+  Refactor `src/csvnorm/normalizer.py` to extract a shared helper function for text/whitespace/BOM
+  and identifier normalization so `normalize_users` and `normalize_orders` no longer duplicate
+  normalization logic (`re.sub` / stripping / case folding). Keep public function names,
+  signatures, and exact return values unchanged, and ensure existing tests pass.
+source:
+  kind: internal
+  origin: se-benchmark-internal
+  verified: true
+license: MIT
+contamination_risk:
+  level: none
+  reason: Authored internally for SE benchmark suite; never published in external pretraining corpora.
+  checked_at: "2026-12-15"
+availability: active
+initial_repo:
+  kind: directory
+  path: initial_repo
+  init_git: true
+  base_branch: main
+environment:
+  python: ">=3.13"
+  os:
+    - linux
+    - windows
+  tools:
+    - git
+  packages: []
+network:
+  allow_network: false
+  dependency_policy: offline
+probe:
+  probe_cmd: "{python} {probe_dir}/grade.py"
+  assets_dir: probe
+  timeout_s: 30
+  expected_exit_code: 0
+difficulty: medium
+domain: data-processing
+tags:
+  - refactor
+  - library

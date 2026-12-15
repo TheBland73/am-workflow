@@ -18,7 +18,7 @@
 | [glossary.md](glossary.md) | 共享底座 | 一个词只能有一个意思 | 持续维护 |
 | [DECISIONS.md](DECISIONS.md) | 共享底座 | 已拍板 + 放弃了什么 | 持续维护 |
 
-**已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
+**已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）、[spec-benchmark-tasks.md](spec-benchmark-tasks.md)（Benchmark 任务库）。
 
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 

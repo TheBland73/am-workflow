@@ -30,6 +30,8 @@
 | 角色配置 | `roles/` | 七角色 `role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
 | 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
 | 运行产物 | `runs/<run-id>/` | `artifacts/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
+| 基准任务域 | `src/se/benchmark/` | 基准任务 schema 校验、快照、只读初始化、探针评分与适配器端口 | `BenchmarkAdapter` |
+| 内部基准库 | `benchmarks/internal/` | 自研版本化基准任务清单、初始仓库与评分探针 | `benchmarks/internal/<id>/task.yaml` |
 
 ## 防漂移校验
 
@@ -50,3 +52,4 @@ Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
 |---|---|
 | 2026-12-11 | 建立；先填文档体系与运行产物，代码模块留 TBD |
 | 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
+| 2026-12-15 | Issue #139 新增 `src/se/benchmark/` 与 `benchmarks/internal/`（D-105 / D-106） |

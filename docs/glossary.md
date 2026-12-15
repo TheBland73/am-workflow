@@ -105,6 +105,10 @@
 | G-79 | 失败分类 | failure kind | 真 provider 调用失败的可判定分类，封闭四值 `retryable` / `fatal` / `timeout` / `contract`；只有 `retryable` 重试到 `max_attempts`，其余不重试 | 错误原因（太泛）、HTTP 状态码（≠） | D-097、spec-execution §4.5 | 已定 |
 | G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
+| G-82 | 基准任务 | benchmark task | 带版本号、来源、许可证、污染风险、初始状态、想法描述、环境/网络约束与可执行探针的独立评测任务定义；与 v1 验收样本物理隔离 | 验收样本（≠，G-17）、开发工单（≠，G-21） | D-105、D-106 | 已定 |
+| G-83 | 基准任务库 | benchmark library | 存放版本化基准任务定义与只读初始状态资产的独立目录（如 `benchmarks/internal/`）；初始化只复制到临时工作区，永不原地改写任务源 | 测试夹具（≠）、教务样本（≠） | D-105、D-106 | 已定 |
+| G-84 | 基准适配器 | benchmark adapter | 将外部或内部数据集格式规范化为统一基准任务 schema、准备干净工作区并执行评分探针的可替换接口（`BenchmarkAdapter`）；核心代码不硬编码具体外部套件名 | 核心解析器（≠）、硬编码套件分支（≠） | D-105 | 已定 |
+| G-85 | 数据污染风险 | contamination risk | 任务源公开于预训练语料或来源不可核验导致评测失真的风险等级（`none` / `low` / `medium` / `high` / `unknown` / `contaminated`）及溯源核验标记 | 任务可用性（≠，availability） | D-106 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 
