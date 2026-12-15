@@ -707,5 +707,27 @@
       "通过公开 se.run 离线场景验收：无效发言重试成功与持续无效耗尽；未收敛五字段及下游请求包含；收尾完整 run 中 discussion.md frozen、其它规划文档与封存/状态计数正常；verify 由独立 Verify Author 编写并记录初始红/绿/D-098 变异验证"
     ],
     "note": "src 净 +32 行、4 个 src `.py`（discussion.py +18、orchestrator.py +4、planning.py +1、planning_prompts.py +9；≤5 文件 / ≤500 行）。"
+  },
+  {
+    "no": 40,
+    "slug": "stage3-e2e-verify",
+    "title": "阶段 3 集成验收（verify-only）",
+    "deps": [
+      "39b"
+    ],
+    "estimate": 600,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_40.py",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "只新增 verify/记录，不改 src/；通过包根公开 se.run、真实临时目录/示例项目与离线假 provider/fake CLI 串起完整链路：想法输入 -> 逐发言多轮讨论 -> 终止规则 -> discussion.md 与 open_questions -> proposal/requirement 上游注入 -> 其余规划文档 -> coding 任务生成/封存",
+      "覆盖正常收敛（轮末无新增风险）",
+      "覆盖 stop:true 终止",
+      "覆盖达到轮数上限且未收敛，open_questions 五字段完整",
+      "覆盖无效发言 -> 重试或 NEEDS_HUMAN 路径（本脚本同时覆盖重试成功与持续无效耗尽）",
+      "最终 completed run 中 manifest.sealed_at 非空、discussion.md 为 frozen，提案/需求请求确实收到讨论全文与版本标签",
+      "初始红在基线 115cd05 确认；脚本超 600-800 行时按允许方式把重复夹具抽到共享 helper（ticket_40.py 228 行 + _stage3_e2e_helper.py 843 行）；D-098 变异验证与门禁通过"
+    ],
+    "note": "verify-only，不改 src/。ticket_40.py 228 行（sha256 285b85855ad156292b12eeb46ddc54c857a4b8a23ac95b0ea39aedba8b1adfa7），共享夹具 helper `tools/verify/_stage3_e2e_helper.py` 843 行（sha256 063093e671e45a5723eec1958cb7c2638c6f2cd538114977633899e7b5ea7f98，由独立 verify-author 编写，符合阶段说明“可把重复夹具抽成共享 helper”）。"
   }
 ]
