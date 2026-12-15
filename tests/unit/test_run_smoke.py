@@ -63,8 +63,19 @@ def test_run_completes_the_minimal_flow(tmp_path: Path, fake_harness_toml) -> No
         assert task["attempt"] == 1
         assert [attempt["outcome"] for attempt in task["attempts"]] == ["PASS"]
     # Tickets are the persisted execution state, not a second source of truth.
+    # #39a: P-DISCUSSION dispatches one real ticket per speech (pm/architect/planner).
     # #30: the successful coding attempt dispatches a reviewer ticket after the gate.
-    assert [ticket["task_id"] for ticket in state["tickets"]] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    expected_tickets = ["P-DISCUSSION"] * 3 + [
+        "P-PROPOSAL",
+        "P-REQUIREMENT",
+        "P-SPEC",
+        "P-DESIGN",
+        "P-TEST",
+        "P-TASK",
+        "T1.1",
+        "T1.1",
+    ]
+    assert [ticket["task_id"] for ticket in state["tickets"]] == expected_tickets
     assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
     reviewer = next(ticket for ticket in state["tickets"] if ticket["role"] == "reviewer")
     assert reviewer["node_id"] == "N_review"
@@ -99,10 +110,10 @@ def test_run_completes_the_minimal_flow(tmp_path: Path, fake_harness_toml) -> No
     # The dispatch loop records one finished ticket and one PASS attempt per task;
     # #30 adds the reviewer ticket after the coding gate.
     finished = [event for event in events if event["event"] == "ticket_finished"]
-    assert [event["task_id"] for event in finished] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    assert [event["task_id"] for event in finished] == expected_tickets
     assert all(event["status"] == "DONE" for event in finished)
     derived = [event for event in events if event["event"] == "outcome_derived"]
-    assert [event["outcome"] for event in derived] == ["PASS"] * (len(PLANNING_IDS) + 1)
+    assert [event["outcome"] for event in derived] == ["PASS"] * 10
     # spec-ui event 14: phase two emits the task-area seal with its four fields.
     sealed_event = next(event for event in events if event["event"] == "task_graph_sealed")
     assert sealed_event["task_graph_sealed_at"] == graph["task_graph_sealed_at"]

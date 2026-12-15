@@ -191,6 +191,10 @@ class FakeProvider:
                 if self._review_responses:
                     return self._review_responses.pop(0)
             return _review_content("PASSED")
+        if ticket_15e._is_discussion_request(system, user):
+            with self._lock:
+                self.planning_requests.append({**record, "artifact": "discussion.md"})
+            return json.dumps(ticket_15e.DISCUSSION_PAYLOAD, ensure_ascii=False)
         with self._lock:
             index = self._planning_index
             self._planning_index += 1

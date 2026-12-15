@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ROLES = ROOT / "roles"
 ROLE_CODES = {"architect", "coder", "fixer", "planner", "pm", "reviewer", "tester"}
 PROMPT_ROLE = {
-    "P-DISCUSSION": "pm",
     "P-PROPOSAL": "pm",
     "P-REQUIREMENT": "pm",
     "P-SPEC": "pm",

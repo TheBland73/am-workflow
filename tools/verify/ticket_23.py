@@ -16,9 +16,11 @@ On unmodified ``main`` this script must fail with an ``AssertionError`` because
    unknown field, unknown capability, ``harness`` on a ``direct`` role, a
    ``cli`` role without ``harness`` and without ``default_harness``, unknown
    input slice, unknown output type.
-5. The seven planning system prompts are byte-identical (after line-ending /
-   trailing-whitespace normalisation) to the pre-migration baseline, and each
-   one appears verbatim in at least one ``roles/*/prompt.md``.
+5. The six document planning system prompts are byte-identical (after
+   line-ending / trailing-whitespace normalisation) to the pre-migration
+   baseline, and each one appears verbatim in at least one ``roles/*/prompt.md``.
+   (The old single-shot ``P-DISCUSSION`` document prompt is superseded by the
+   per-speech discussion protocol in #38/#39a and is intentionally removed.)
 """
 
 from __future__ import annotations
@@ -45,13 +47,13 @@ EXPECTED_ROLES = (
 )
 ROLE_FILES = ("role.yaml", "prompt.md", "output.schema.json")
 
-#: SHA-256 of the seven planning system prompts produced by
+#: SHA-256 of the six document planning system prompts produced by
 #: ``se.runtime.planning_request`` immediately before #23's migration.  The
 #: normalisation function is :func:`_normalize`; the baseline is frozen here so
 #: the implementation cannot silently reword a prompt while moving it to
-#: ``roles/*/prompt.md`` (acceptance e).
+#: ``roles/*/prompt.md`` (acceptance e).  ``P-DISCUSSION`` is no longer a
+#: single-shot document prompt under the #38/#39a discussion protocol.
 BASELINE_SHA256 = {
-    "P-DISCUSSION": "4878b38ac916123d517fe4f69ba0051a9f8ad6ba4e4755897da9a66c8a94805f",
     "P-PROPOSAL": "098c14d49f789049e8930e2f13980a239af9b94f0774b9fd1adb7d215bb5ee57",
     "P-REQUIREMENT": "27057d9f1bf7b62a130d5ac691704fb22466a89b66c2f598690cbe2abc2adf9a",
     "P-SPEC": "6fe1c98a67d7d22b196ec3223112096b3efd96414e0a531e843a860295dd85ac",

@@ -664,5 +664,27 @@
       "执行 `uv run python tools/verify/ticket_38.py` 退出 0 并输出 OK 行；verify 由独立 Verify Author 编写并记录初始红与 D-098 变异验证"
     ],
     "note": "预估 src 净约 170 行、2 个 src `.py` 文件：src/se/runtime/_internal/discussion_contract.py（新）、src/se/runtime/__init__.py；roles/* 数据文件按 D-102 不计入。"
+  },
+  {
+    "no": "39a",
+    "slug": "discussion-runner-rounds",
+    "title": "真实多轮、多角色讨论主路径",
+    "deps": [
+      38
+    ],
+    "estimate": 500,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_39a.py",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "P-DISCUSSION 从单次文档调用改为原子 discussion.v1 讨论子流程，由专门 DiscussionRunner 驱动；外层图仍为 33 节点/40 边 DAG，单 P-DISCUSSION 任务/playbook 不变",
+      "每轮按 pm -> architect -> planner 各派一张真实 discussion 票（kind=discussion、direct、角色、round、utterance_id、input_hash），写入 state.tickets 与事件日志；每轮恰好 3 次模型调用，默认 max_rounds=3，不新增总结调用",
+      "首轮 pm-R1 请求注入固定占位“第 1 轮讨论开始：无上一轮记录。”；后续发言/轮次请求携带当前完整讨论记录（含 claim/evidence/risk/response_to/stop）",
+      "每轮三人完整发言后按三条规则判定终止：达到 max_rounds、本轮无任何非空 risk、任一发言 stop=true；命中即停、后续轮次不再调用",
+      "成功发言原子追加到 artifacts/discussion.md：每轮一个 ## R<round>、每条 ### <role>-R<round>，字段固定 claim/evidence/risk/response_to/stop，前轮内容不改写；收敛路径 ## open_questions 写“无”",
+      "通过公开 se.run CLI 离线假 provider 验收收敛/stop/max_rounds 三场景：请求数、角色顺序、票、字段、discussion.md、下游 6 份文档、run completed/sealed/frozen 与 DAG 均正确",
+      "verify 由独立 Verify Author 编写并记录初始红、绿与 D-098 变异验证；受影响旧 verify 脚本按新逐发言协议由 Verify Author 更新并复跑通过"
+    ],
+    "note": "预估 src 净 ≤500 行、≤5 文件；实际净 481 行 / 5 个 src `.py`（新增 discussion.py 229 行 + orchestrator.py +196 + outcome.py +3 + planning.py +54 + planning_prompts.py -1；roles/pm/prompt.md 旧 P-DISCUSSION 块移除按 D-102 不计入）。"
   }
 ]
