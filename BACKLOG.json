@@ -637,8 +637,9 @@
       "36"
     ],
     "estimate": 150,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_37.py",
-    "verify_placeholder": true,
+    "verify_placeholder_fixed": true,
     "acceptance": [
       "本票不新增生产实现；verify-author 编写 tools/verify/ticket_37.py，通过公开入口用离线 fake harness 跑完整 HITL 生命周期：启动 → 一票 RUNNING 时 pause 并 resume → 任务耗尽进入 needs_human、进程保持存活 → adjudicate accept 合并隔离区且不重跑探针 → 下游完成并封存；再在独立场景覆盖 adjudicate retry 或 kill_running",
       "若 #37 揭露 #33–#36 实现缺陷，不修改 verify 让它变绿；记录失败，回到对应票做最小修复并重新跑对应 verify，再重跑 #37；无法在票边界内修复则写 BLOCKED.md 并报告",
