@@ -105,6 +105,12 @@
 | G-79 | 失败分类 | failure kind | 真 provider 调用失败的可判定分类，封闭四值 `retryable` / `fatal` / `timeout` / `contract`；只有 `retryable` 重试到 `max_attempts`，其余不重试 | 错误原因（太泛）、HTTP 状态码（≠） | D-097、spec-execution §4.5 | 已定 |
 | G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
+| G-82 | 自动化总开关 | `cd_automation_enabled` | 开发层控制 CI 自动合并与自动发布的总布尔开关；默认 `false`，关闭时 100% 退回 v1 人工 squash 流程（D-082）与本地工单验证 | 自动合并开关（太窄）、CI 开关（≠，门禁检查始终开启） | D-105、Issue #159 | 已定 |
+| G-83 | 准入策略 | `merge_policy` | 判定开发层 PR 是否可进入只读评估或受控自动合并的纯规则集合（非草稿、无冲突、必需检查双平台全绿、审查阈值、CODEOWNERS、保护分支、无强制推送） | 合并规则（口语）、分支保护（子集，≠） | D-106、Issue #159 | 已定 |
+| G-84 | 只读状态评估 | `read_only_gate_report` | 阶段 1 开发层流水线动作：仅汇总门禁结果、`merge_policy` 命中项与阻塞原因并发表/更新幂等 PR 评论，对分支零写操作 | 自动合并（≠，无写动作）、门（G-05 属运行层） | D-107、Issue #159 | 已定 |
+| G-85 | 受控自动合并 | `controlled_auto_merge` | 阶段 2 开发层流水线动作：仅在 `cd_automation_enabled` 与阶段开关同为 `true` 且满足 `merge_policy` 时，按 `squash` 策略无 `--admin`/`--force` 合入 PR；失败或冲突立即中止并给回滚指引 | 无人值守全合（≠）、运行层 `--no-ff`（D-020 属运行层） | D-108、Issue #159 | 已定 |
+| G-86 | 发布流水线 | `release_pipeline` | 阶段 3 开发层持续交付动作：受受保护环境人工审批门或签名 tag 门控，同步校验开发层版本号与发布说明并附带校验/溯源证明，失败可回滚且绝不改写已封存 run | 运行层 `ChangelogWriter`（G-63 属运行层） | D-109、Issue #159 | 已定 |
+| G-87 | 短时凭据与溯源 | `oidc_provenance` | 发布与签名阶段采用 OIDC 短时联邦凭据、最小权限 `GITHUB_TOKEN` 与产物 SHA-256 / SLSA provenance 证明，禁止静态长效 PAT 进入常规 PR CI | secrets 管理（太泛）、静态 API key（≠） | D-110、Issue #159 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 

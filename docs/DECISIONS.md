@@ -1010,6 +1010,69 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 开发层 CI/CD 自动化默认关闭开关与 v1 兼容边界
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159 / 跨 D-079、D-082）
+- 决策：引入开发层自动化总开关 `cd_automation_enabled`（G-82），默认值恒为 `false`。开关为 `false` 时，所有自动合并与自动发布工作流直接以 no-op 退出，不执行任何合并、标签或发布写动作，100% 保持 v1 门禁 CI（D-079）与人工 squash merge（D-082）流程不变，且不影响本地 `se run`、`tools/verify/` 与封存 run（D-086）。只有显式把总开关与目标阶段开关同时设为 `true` 时，才允许启用对应阶段能力。
+- 背景：GitHub Issue #159 标有 `future` 与 `needs-adr` 标签，要求「可完全关闭自动化，保持 v1 手动合并与本地验证流程兼容」；当前 D-082 明确禁止 CI 自动 merge，必须在实现前确定开关语义与兼容边界。
+- 放弃方案：① 默认开启、靠单个 PR 加跳过标签关闭——新分支或误操作漏标即会触发自动合入，破坏最小意外原则与 v1 基线；② 修改或禁用 `.github/workflows/ci.yml` 本身来开关自动化——会把基础门禁与自动合并绑死，关闭自动化时连只读门禁一起失效；③ 为兼容 v1 维护第二套独立分支流程——制造双份规则与回滚歧义。
+- 影响：扩展 D-082（保留人工 squash merge 为默认路径，仅在总开关开启时开放受控自动合并；不改变运行层 D-020 `--no-ff` 语义）；`docs/ci-cd-auto-merge-design.md`；`docs/glossary.md`（G-82）；后续拆票 #33–#38。
+- 状态：accepted
+
+## D-106 平台无关的 PR 准入策略（`merge_policy`）与多环境检查约束
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：`merge_policy`（G-83）的规则判定逻辑以纯 Python 模块实现，输入输出为中立 JSON 契约，不绑定 GitHub Actions 表达式或单一 CI 平台；工作流 YAML 只负责采集 PR/检查元数据并调用判定器。允许合入必须同时满足：① PR 非草稿（`is_draft == false`）且无合并冲突、分支未过期；② 全部必需检查（包含 `python` 的 `ubuntu-latest` 与 `windows-latest` 双平台矩阵、`ui`、`e2e-fake-llm` 与 `tools/doc_check.py`）均关联最新 head SHA 且全部通过，任一红灯或缺失立即阻断；③ 至少 1 个有效批准审查、无未解决的 `CHANGES_REQUESTED`，若改动命中 CODEOWNERS 路径则必须获得对应所有者批准；④ 满足目标保护分支规则；⑤ 禁止使用 `--admin` 绕过门禁，禁止向保护分支执行 `--force` 强推。
+- 背景：Issue #159 要求明确覆盖「草稿/可合并判定、必需检查、审查阈值、CODEOWNERS/保护分支、多运行环境与平台差异（暂不绑定单一平台）」与「禁止绕过门禁或强制推送」，且 D-079 强制要求 Windows 进程树/路径矩阵为必过门禁。
+- 放弃方案：① 把判定条件写死在 GitHub Actions YAML `if:` 与 shell 脚本里——强绑定单一平台且无法被 `pytest` 与 `tools/verify/` 离线验证；② 仅以 Ubuntu 门禁结果放行——会漏过 Windows 独占的 job object 与路径边界回归（D-013、D-022）；③ 允许缺失检查或超时后宽容放行——违背「门禁红灯或不完整时拒绝合并」的硬线。
+- 影响：`src/se/` 新增纯策略判定模块（工单 #34）、离线契约单测与独立 `verify`；GitHub Actions 工作流作为薄适配器（工单 #35/#36）。
+- 状态：accepted
+
+## D-107 CI 自动合并与持续交付分三阶段渐进实施
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：Issue #159 的工程实现严格按四个递增阶段交付、逐阶段验收，禁止在首轮直接启用无人值守自动合并与自动发布：① Phase 0 补齐 v1 基线 CI（`.github/workflows/ci.yml` 对齐 `spec-infra.md` §4 与 `tools/doc_check.py`）；② Phase 1 仅上线 `read_only_gate_report`（G-84），只输出/幂等更新 PR 门禁汇总评论与阻塞原因，对仓库分支零写操作；③ Phase 2 上线 `controlled_auto_merge`（G-85），在总开关与阶段开关同为 `true` 且通过 `merge_policy`（G-83）时试运行受控自动合并；④ Phase 3 才开放 `release_pipeline`（G-86），且受受保护环境人工审批门或签名 tag 门控。
+- 背景：当前 `main` 在基线重构后尚未存在 `.github/workflows/ci.yml`，且 Issue #159 明确要求「按阶段拆分：先只读状态检查/PR 评论，再试运行受控合并，最后才开放自动发布」。
+- 放弃方案：① 跳过 Phase 0/1 直接开放自动合并与发布——在基础门禁尚未稳定运行前授予写权限，一旦规则误判会直接污染 `main` 与发布产物；② 在一个巨型 PR 里同时交付全部阶段——违背 D-094（一因果单元一票）与 D-096/D-102（≤500 行 / ≤5 文件）铁律，且无法独立回滚。
+- 影响：拆分为 #33–#38 六张顺序工单；`docs/ci-cd-auto-merge-design.md`；每阶段对应独立配置开关与独立 `verify`。
+- 状态：accepted
+
+## D-108 受控自动合并策略、失败反馈与回滚路径
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：开发层 `controlled_auto_merge`（G-85）固定采用 `squash` 合并策略（沿用 D-082 保持 `main` 线性可读，不改变运行层 D-020 的 `--no-ff`）。CI 永不自动解决合并冲突，也永不自动强推或覆盖 PR 分支。当出现①合并冲突、②必需检查失败或过期、③权限不足（`403` / CODEOWNERS 缺失 / 分支保护拒收）时，流水线必须立即终止合并、撤回自动合并标签或队列状态、在 PR 发表结构化失败分类与人工修复指引评论并写审计日志。若已合并提交导致 `main` CI 转红，流水线必须触发告警并创建（或预备）新的 `git revert` 回滚 PR，禁止 `git reset` 或强推改写 `main`。
+- 背景：Issue #159 范围与验收标准要求覆盖「squash/merge 策略、冲突处理、失败回滚与告警」「冲突、失败检查、权限不足均有明确反馈和回滚路径」。
+- 放弃方案：① 由 CI 自动合并 `main` 到 PR 分支或调用模型自动解冲突——在未经人审的情况下修改待合代码，破坏审查可信度；② `main` 转红后自动 `git push --force` 回退历史——违背保护分支与不可篡改审计基线；③ 失败后仅打印日志不留 PR 反馈——贡献者无法区分冲突、红灯或权限问题。
+- 影响：工单 #36（受控合并执行器、失败反馈分类码与回滚 PR 路径）；`D-082`；`docs/ci-cd-auto-merge-design.md`。
+- 状态：accepted
+
+## D-109 持续交付版本、发布说明与本地运行层产物严格分层
+- 日期：2026-12-15
+- 域：G 工程基建 / C 文档契约（Issue #159）
+- 决策：`release_pipeline`（G-86）只服务开发层制品（校验并推进 `pyproject.toml` 与 `src/ui/package.json` 同步的 SemVer 版本号、基于开发层已合入 PR 与 `DEVLOG.md` 生成发布说明和 GitHub Release），与运行层 `runs/<run-id>/artifacts/CHANGELOG.md`（G-63、D-068）严格隔离、不得混用。CI/CD 对本地工单流、verify 与封存 run 只执行只读核验（`tools/doc_check.py`、离线 `tools/verify/` 脚本、核对封存门 G-69 不可写），严禁修改、重签或删除已封存 `runs/<run-id>/`（D-015、D-086）；发布触发同时提供「人工审批开关（GitHub Environment reviewers）」与「受控无人值守 tag 门」配置边界。
+- 背景：Issue #159 要求明确「版本号与 changelog 生成」「与本地工单流、verify、封存 run 的衔接；无人值守与人工审批开关」，而本仓库已严格拆分开发层（G-19）与运行层（G-20）。
+- 放弃方案：① 复用 `se.changelog.ChangelogWriter` 生成开发层发布说明——该模块面向运行层 `changelog.ndjson`，会把被试项目记录混入编排器本身版本发布；② 在 CI 中读写或重新封存 `runs/` 目录或运行真实模型 `live` 测试——违反 D-078（CI 无模型密钥）与 D-086（封存 run 只读不可解封）。
+- 影响：工单 #37（开发层版本校验、发布 changelog 生成与审批门）；`src/se/changelog/` 保持运行层职责不变。
+- 状态：accepted
+
+## D-110 最小权限、OIDC 无静态凭据与供应链安全边界
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：所有 CI/CD 工作流必须遵守最小权限与供应链可审计约束：① PR 门禁工作流仅声明 `permissions: contents: read`，严禁在 `pull_request_target` 中检出或执行不可信 Fork PR 代码；跨 Fork PR 的评论与自动合并触发必须拆分为只读 `pull_request`（产出摘要 artifact）与受限 `workflow_run`（仅读 artifact 与 PR 元数据，不执行 PR 代码）两段隔离；② 常规 PR CI 严禁配置长期静态 PAT 或发布 Token，并继续遵守 D-078（CI 不含 LLM API Key）；③ Phase 3 发布阶段采用 OIDC 短时联邦凭据（`id-token: write` + 受保护环境人工审批），生成 SHA-256 校验清单与构建溯源证明（`oidc_provenance`，G-87）；④ 第三方 GitHub Action 固定到完整 commit SHA，依赖安装强制锁定（`uv sync --frozen` / `npm ci`），权限与安全规则均有离线单测、审计记录格式与文档。
+- 背景：Issue #159 明确要求「密钥管理（OIDC 等）、最小权限、供应链安全、依赖与产物签名」「密钥、权限与供应链安全有文档、测试和审计记录」。
+- 放弃方案：① 使用 `pull_request_target` 在单 job 中检出 PR 代码并持写权限发评论或合并——存在经典跨 Fork 凭据窃取风险；② 在仓库 Secrets 存放长期静态 PAT 供日常 PR 流水线调用——静态密钥泄露影响面过大且违背最小权限原则；③ Action 仅引用可变 tag（如 `@v4`）——无法防止上游 tag 被劫持导致的供应链投毒。
+- 影响：工单 #33–#38 的全部 workflow `permissions` 头、Action SHA 锁定与 `workflow_run` 隔离边界；工单 #38 安全审计验收。
+- 状态：accepted
+
+## D-111 Issue #159 后续实现拆分为 6 张独立工单（#33–#38）
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：Issue #159 的后续代码与工作流实现拆分为 6 张顺序可独立验收、独立回滚的工单：`#33 ci-baseline-workflow`（Phase 0）、`#34 merge-policy-engine`（Phase 1 纯代码核心）、`#35 pr-readonly-gate-report`（Phase 1 只读报告与 `workflow_run`）、`#36 controlled-auto-merge`（Phase 2 受控自动合并与回滚）、`#37 release-pipeline-oidc`（Phase 3 发布与 OIDC/审批门）、`#38 cd-security-audit-e2e`（安全/开关关闭兼容性审计闭环）。每张工单严格遵守 D-094、D-096/D-102（≤5 个 `src/` `.py` 文件、≤500 净生产行）与 D-098（独立 `verify` 与变异验证），在本 ADR 设计 PR 经维护者审查合入后再导入 `BACKLOG.json`，本轮设计 PR 不将其提前加入活跃 `BACKLOG.json` 队列、也不修改 `src/` 或新增 `.github/workflows/`。
+- 背景：当前 `BACKLOG.json` 由本地自动构建流程消费至 `#32`，若在 ADR 未获上游审定前直接将 Post-v2 `future` 工单写入活跃队列，会干扰本地开发队列；同时完整实现超出单票 500 行 / 5 文件上限。
+- 放弃方案：① 在本设计 PR 中直接把 6 张工单全部写入 `BACKLOG.json` 为待执行状态——未审定的 `future` 需求会污染本地默认任务队列；② 合为 1–2 张大工单——单张超 500 行、混杂多个因果单元，违反 D-094 与 D-096。
+- 影响：`docs/ci-cd-auto-merge-design.md` 载明完整 6 票拆解规范；待 ADR PR 合入后按序建票实施。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1086,3 +1149,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-15 | 响应 Issue #159（`needs-adr`），新增 D-105 ~ D-111（默认关闭开关、平台无关 `merge_policy`、三阶段渐进交付、squash/失败反馈/回滚、开发层与运行层分层、最小权限/OIDC/供应链安全、#33–#38 拆票规划）；`docs/glossary.md` 登记 G-82 ~ G-87；产出 `docs/ci-cd-auto-merge-design.md` |
