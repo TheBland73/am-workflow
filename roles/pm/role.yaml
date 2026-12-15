@@ -1,0 +1,14 @@
+executor: direct
+model:
+  direct: claude-sonnet-5-5
+capabilities: []
+inputs:
+  - name: ticket
+  - name: upstream
+  - name: discussion_transcript
+    only_for: discussion
+outputs:
+  - proposal
+  - requirement
+  - spec
+skills: []
