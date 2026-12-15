@@ -61,7 +61,7 @@ escalate_roles = ["lead"]
 ```
 
 - `enabled = true` 时为 `playbooks` 中每个 playbook 生成节点：coding/test-code 共享 `N_human_merge`，doc playbook 生成 `N_human_<slug>`（如 `doc-design.v1` → `N_human_design`）。
-- `GraphBuilder(run_dir, human_nodes=[{"playbook": "...", "node": {...}}])` 支持显式 human 节点定义；不支持的 playbook（如 `discussion.v1`）或非法 schema 抛 `ValueError`，启动期失败不派任何票。
+- `GraphBuilder(run_dir, human_nodes=[{"playbook": "...", "node": {...}}])` 支持显式 human 节点定义；不支持的 playbook（如 `discussion.v1`）、重复 playbook 定义或非法 schema 抛 `ValueError`，启动期失败不派任何票。
 - 旧 run 模板兼容：默认配置下 `GraphBuilder` 产出的 `workflow.nodes` / `edges` / `playbooks` 与 v1 逐项一致；旧 `graph.json` 不含 human 字段时由同一份编排器按旧语义执行。
 
 ## 4. 状态、事件与持久化
@@ -147,8 +147,8 @@ escalate_roles = ["lead"]
 - 决定语义：
   - `approve`：继续流程（coding/test-code 完成 `--no-ff` merge、changelog 与下游解锁；doc 任务置 DONE 并解锁规划下游），记 `outcome_derived.outcome=PASS`；
   - `supplement`：记录 `input`（state 请求、事件、attempt 记录）并继续流程，效果同 approve 路径；
-  - `reject`：丢弃 worktree/隔离现场，任务 `FAILED`、下游 `BLOCKED`、run `failed` 封存、`run_failed.phase = human_reject`，不产生 merge/changelog。
-- 边界：`pause` / `resume` 管调度开关，`rerun-ticket` 重跑任务尝试，`adjudicate` 只处理失败耗尽的 `NEEDS_HUMAN`；`resolve-human` 只处理模板 human 节点的 `WAITING_HUMAN`。四类旧命令的解析、幂等与拒绝码不变。
+  - `reject`：丢弃 worktree/隔离现场，任务 `FAILED`、下游 `BLOCKED`、run `failed` 封存、`run_failed.phase = human_reject`，不产生 merge/changelog；规划阶段文档尚未 `approved` 时保持 `draft`，不产生冻结事件（D-061）。
+- 边界：`pause` / `resume` 管调度开关，`rerun-ticket` 重跑任务尝试，`adjudicate` 只处理失败耗尽的 `NEEDS_HUMAN`；`resolve-human` 只处理模板 human 节点的 `WAITING_HUMAN`。停在 `WAITING_HUMAN` 的任务项不允许 `rerun-ticket`，按既有 `TASK_RUNNING` 拒绝，须先 `resolve-human`。四类旧命令的解析、幂等与拒绝码不变。
 - 幂等/并发：沿用 `control/` 文件通道规则（`done/` 同名文件唯一幂等键、按文件名升序消费、重复待处理文件移除、`rejected/` 不占键）；并发多个 human 请求按 `(task_id, node_id)` 独立裁决；同一请求首个合法命令生效，后续进入 `rejected/` 并返回 `NOT_WAITING_HUMAN`。
 - 权限沿用 D-084：控制面仅 loopback/同机信任，`role`/`actor` 为声明式校验与审计记录，不新增登录鉴权。
 

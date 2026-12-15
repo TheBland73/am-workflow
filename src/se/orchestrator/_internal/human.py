@@ -213,12 +213,16 @@ def normalize_human_specs(
     if specs is None:
         return []
     normalized: list[dict[str, Any]] = []
+    seen_playbooks: set[str] = set()
     for spec in specs:
         if not isinstance(spec, Mapping):
             raise ValueError("human_nodes entries must be objects")
         playbook = spec.get("playbook")
         if not isinstance(playbook, str) or playbook not in SUPPORTED_PLAYBOOKS:
             raise ValueError(f"human node playbook is not supported: {playbook!r}")
+        if playbook in seen_playbooks:
+            raise ValueError(f"duplicate human node playbook: {playbook!r}")
+        seen_playbooks.add(playbook)
         raw_node = spec.get("node")
         if not isinstance(raw_node, Mapping):
             raise ValueError("human_nodes entry node must be an object")

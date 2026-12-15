@@ -226,6 +226,12 @@ def freeze_documents(
         version_at = next((i for i, line in enumerate(lines) if line.startswith("version:")), None)
         if version_at is None:
             raise ValueError(f"{path.name} has no version line")
+        status_line = next((line for line in lines if line.startswith("doc_status:")), None)
+        current = status_line.partition(":")[2].strip() if status_line is not None else None
+        if current != source:
+            raise ValueError(
+                f"{path.name} has doc_status {current!r}; expected {source!r} for {target}"
+            )
         content: list[str] = []
         for index, line in enumerate(lines):
             if index == version_at:

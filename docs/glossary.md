@@ -107,10 +107,10 @@
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
 | G-82 | 常驻模式 | resident mode | `se run` 在 run 状态为 `paused` / `needs_human` 时保持进程存活、按 `run.tick_interval_ms` 轮询 `control/` 的运行方式；公开开关 `wait_for_control`（默认关闭；CLI `se run` 开启），只有 `completed` / `failed` 才封存并退出 | 常驻等待（别名） | D-019、#33 | 已定 |
 | G-83 | 人工节点 | human node | 流程模板中 `type: "human"` 的节点：声明 `approval_type`（`approval`/`information`/`decision`）、展示材料 `materials`、允许操作 `actions`、允许角色 `allowed_roles`、超时策略 `timeout`（`seconds`/`on_timeout`/`default_action`/`escalate_roles`），在 run 中让任务停在 `WAITING_HUMAN` 等待人工决定 | 人工审批节点（别名，不完整）、human 步骤（别名） | spec-human-nodes §2、D-105 | 已定 |
-| G-84 | 运行状态（v2） | run status (v2) | 编排器“现在还能不能派活”的汇总：`running` / `paused` / `waiting_human` / `needs_human` / `completed` / `failed`（6 值，封闭集合）；`waiting_human` 表示没有可派发工作且至少一个任务项 `WAITING_HUMAN` | 票状态（≠）、任务状态（≠） | spec-human-nodes §3、D-106 | 已定 |
-| G-85 | 任务状态（v2） | task status (v2) | 由票链与依赖派生的任务项状态：`TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN` / `WAITING_HUMAN`（8 值，封闭集合）；`WAITING_HUMAN` 表示任务停在人工节点等待人工决定 | 票状态（≠）、文档 status（≠） | spec-human-nodes §3、D-106 | 已定 |
-| G-86 | 人工节点请求 | human request | `state.json.human.requests[]` 中记录的一次人工节点等待与决议：`request_id`、`task_id`、`node_id`、`attempt_no`、`materials`、`actions`、`allowed_roles`、`timeout`、`status` 与审计字段；pending 历史均保留 | 审批单（别名）、human task（≠） | spec-human-nodes §3、D-106 | 已定 |
-| G-87 | 人工决定 | human decision | 人对人工节点请求的决议，封闭三值 `approve` / `reject` / `supplement`；由 `resolve-human` 控制命令或超时策略触发（超时默认动作记 `role=timeout`），区别于 G-59 的 `needs_human` 人工裁决 | 裁决（G-59，≠）、审批（不完整） | spec-human-nodes §4、D-107 | 已定 |
+| G-84 | 运行状态（v2） | run status (v2) | 编排器“现在还能不能派活”的汇总：`running` / `paused` / `waiting_human` / `needs_human` / `completed` / `failed`（6 值，封闭集合）；`waiting_human` 表示没有可派发工作且至少一个任务项 `WAITING_HUMAN` | 票状态（≠）、任务状态（≠） | spec-human-nodes §4.1、D-106 | 已定 |
+| G-85 | 任务状态（v2） | task status (v2) | 由票链与依赖派生的任务项状态：`TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN` / `WAITING_HUMAN`（8 值，封闭集合）；`WAITING_HUMAN` 表示任务停在人工节点等待人工决定 | 票状态（≠）、文档 status（≠） | spec-human-nodes §4.1、D-106 | 已定 |
+| G-86 | 人工节点请求 | human request | `state.json.human.requests[]` 中记录的一次人工节点等待与决议：`request_id`、`task_id`、`node_id`、`attempt_no`、`materials`、`actions`、`allowed_roles`、`timeout`、`status` 与审计字段；pending 历史均保留 | 审批单（别名）、human task（≠） | spec-human-nodes §4.2、D-106 | 已定 |
+| G-87 | 人工决定 | human decision | 人对人工节点请求的决议，封闭三值 `approve` / `reject` / `supplement`；由 `resolve-human` 控制命令或超时策略触发（超时默认动作记 `role=timeout`），区别于 G-59 的 `needs_human` 人工裁决 | 裁决（G-59，≠）、审批（不完整） | spec-human-nodes §5、D-107 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 

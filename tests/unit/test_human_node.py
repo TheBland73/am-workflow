@@ -465,3 +465,106 @@ def test_human_timeout_default_and_escalate(tmp_path: Path) -> None:
         if "escalate" in human_toml:
             assert state["human"]["requests"][0]["allowed_roles"] == ["operator", "lead"]
             assert state["human"]["requests"][0]["escalations"] == 1
+
+
+def test_rerun_ticket_rejected_while_waiting_human(tmp_path: Path) -> None:
+    orchestrator = _human_orchestrator(tmp_path)
+    run_dir, thread = _start_waiting(orchestrator, tmp_path)
+    control = run_dir / "control"
+    _place(control, "rerun.json", {"type": "rerun-ticket", "task_id": "T1.1"})
+    rejected = control / "rejected"
+    reason_path = rejected / "rerun.reason.json"
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and not (
+        (rejected / "rerun.json").is_file() and reason_path.is_file()
+    ):
+        time.sleep(0.02)
+    assert (rejected / "rerun.json").is_file() and reason_path.is_file()
+    assert _read(reason_path)["code"] == "TASK_RUNNING"
+    state = _read(run_dir / "state.json")
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    assert task["status"] == "WAITING_HUMAN"
+    assert len(state["human"]["requests"]) == 1
+    assert state["human"]["requests"][0]["status"] == "waiting"
+    assert not (control / "rerun.json").exists()
+    _place(control, "approve.json", _command("approve"))
+    thread.join(30)
+    assert not thread.is_alive()
+    assert _read(run_dir / "state.json")["status"] == "completed"
+
+
+def test_doc_reject_keeps_draft_documents(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        "[run]\ntick_interval_ms = 20\n"
+        '[human]\nenabled = true\nplaybooks = ["task-plan.v1"]\ntimeout_s = 3600\n'
+        'allowed_roles = ["operator"]\n',
+        encoding="utf-8",
+    )
+    orchestrator = Orchestrator(
+        tmp_path / "runs",
+        config=load_config(config_path),
+        direct_executor=PlanningExecutor(),
+        doc_verify=PlanningExecutor.verify,
+        probe=lambda ticket, run_dir: 0,
+    )
+    thread = threading.Thread(
+        target=orchestrator.run_to_completion,
+        args=("doc human reject",),
+        kwargs={"wait_for_control": True},
+        daemon=True,
+    )
+    thread.start()
+    deadline = time.monotonic() + 60
+    run_dir: Path | None = None
+    request: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        runs = tmp_path / "runs"
+        if runs.is_dir():
+            for candidate in runs.iterdir():
+                try:
+                    state = _read(candidate / "state.json")
+                except (OSError, ValueError):
+                    continue
+                entries = state.get("human", {}).get("requests", [])
+                if state.get("status") == "waiting_human" and entries:
+                    run_dir, request = candidate, entries[0]
+                    break
+        if run_dir is not None:
+            break
+        time.sleep(0.02)
+    assert run_dir is not None and request is not None
+    assert request["task_id"] == "P-TASK"
+    _place(
+        run_dir / "control",
+        "reject-doc.json",
+        _command(
+            "reject",
+            task_id=request["task_id"],
+            node_id=request["node_id"],
+        ),
+    )
+    thread.join(30)
+    assert not thread.is_alive()
+    state = _read(run_dir / "state.json")
+    manifest = _read(run_dir / "manifest.json")
+    assert state["status"] == "failed" and manifest["sealed_at"] is not None
+    for stem in ("discussion", "proposal", "requirement", "spec", "design", "test", "task"):
+        text = (run_dir / "artifacts" / f"{stem}.md").read_text(encoding="utf-8")
+        assert "doc_status: draft" in text
+    events = _events(run_dir)
+    assert not any(
+        event["event"] == "doc_status_changed" and event.get("from") == "approved"
+        for event in events
+    )
+
+
+def test_duplicate_explicit_human_playbook_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="duplicate"):
+        GraphBuilder(
+            _new_run(tmp_path),
+            human_nodes=[
+                {"playbook": "doc-design.v1", "node": _schema()},
+                {"playbook": "doc-design.v1", "node": _schema(id="N_design_human_2")},
+            ],
+        )

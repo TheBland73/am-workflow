@@ -330,7 +330,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 |---|---|
 | `pause` | 停止派发新票；运行中的票默认跑完；`kill_running: true` 在编码 CLI 子进程运行中消费时终止整棵子进程树并中断当前尝试（即使 run 已 `paused` 也生效）；无 `RUNNING` 票时等价普通 `pause` |
 | `resume` | 恢复派发；全局双杀暂停后也必须显式 resume |
-| `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE` 或存在 `RUNNING` 票时拒绝，文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
+| `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE`、存在 `RUNNING` 票或停在 `WAITING_HUMAN`（待决人工节点）时拒绝（分别 `TASK_DONE` / `TASK_RUNNING`），文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
 | `adjudicate` | `task_id` + `decision`（`accept` / `reject` / `retry`）+ 非空 `reason`，只对 `NEEDS_HUMAN` 任务项有效；未知字段忽略 |
 | `resolve-human` | v2：`task_id` + `node_id` + `action`（`approve` / `reject` / `supplement`）+ 非空 `reason` + `role`（+ `supplement` 时非空 `input`，可选 `actor`），只对 `WAITING_HUMAN` 模板人工节点请求有效；拒绝码与幂等规则见 [spec-human-nodes.md](spec-human-nodes.md) §5 |
 

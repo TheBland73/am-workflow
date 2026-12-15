@@ -259,7 +259,7 @@ Idempotency-Key: <uuid-v4>
 
 | code | 含义 |
 |---|---|
-| `TASK_RUNNING` | 目标任务项仍有 `RUNNING` 票，拒绝重跑 / 裁决 |
+| `TASK_RUNNING` | 目标任务项仍有 `RUNNING` 票或停在 `WAITING_HUMAN`（待决人工节点），拒绝重跑 / 裁决 |
 | `TASK_DONE` | 目标任务项已 `DONE`，拒绝重跑 |
 | `NOT_NEEDS_HUMAN` | `adjudicate` 目标任务项不是 `NEEDS_HUMAN` |
 | `FAILED_DRIFT_ACCEPT` | `FAILED_DRIFT` 隔离区不允许 `accept` |

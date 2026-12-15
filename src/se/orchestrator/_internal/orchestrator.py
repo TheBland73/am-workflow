@@ -1905,6 +1905,14 @@ class Orchestrator:
             ticket.get("status") == "RUNNING" for ticket in tickets
         ):
             return ("TASK_RUNNING", f"{task_id} still has a RUNNING ticket")
+        if (
+            task.get("status") == "WAITING_HUMAN"
+            or human.pending_request(state, task_id) is not None
+        ):
+            return (
+                "TASK_RUNNING",
+                f"{task_id} is WAITING_HUMAN; resolve the pending human node with resolve-human",
+            )
         attempts_list = task.get("attempts") or []
         last_attempt = attempts_list[-1] if attempts_list else None
         last_passed = isinstance(last_attempt, Mapping) and last_attempt.get("outcome") == "PASS"
@@ -2042,9 +2050,13 @@ class Orchestrator:
                 outcome = "MERGE_CONFLICT"
                 error = "human node resume has no coding ticket/worktree"
             task["status"] = "DONE" if outcome == "PASS" else "NEEDS_HUMAN"
-        else:
+        elif kind == "doc":
             # Planning / document human nodes are wired in #146c.
             task["status"] = "DONE"
+        else:
+            outcome = "FAIL_CONTRACT"
+            error = f"human node resume has unsupported ticket kind {kind!r}"
+            task["status"] = "NEEDS_HUMAN"
         record = {
             **dict(base_record),
             "outcome": outcome,
@@ -2127,12 +2139,16 @@ class Orchestrator:
         previous = state.get("status")
         state["status"], state["queue"], state["running"] = "failed", [], []
         failed_at = now
-        try:
-            _, frozen_events = freeze_documents(run_dir, "frozen")
-        except Exception:
-            pass
-        else:
-            events.extend(frozen_events)
+        kind = str(context.get("kind") or task.get("kind") or "")
+        if kind in {"coding", "test-code"}:
+            # D-061: only an already-approved document set freezes at seal time;
+            # a planning-stage reject leaves the drafts untouched.
+            try:
+                _, frozen_events = freeze_documents(run_dir, "frozen")
+            except Exception:
+                pass
+            else:
+                events.extend(frozen_events)
         try:
             ChangelogWriter(run_dir).write(state["run_id"])
         except Exception:

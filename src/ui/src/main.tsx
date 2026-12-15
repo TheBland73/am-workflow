@@ -110,14 +110,21 @@ function HumanRequestCard({ request, onDone }: { request: HumanRequest; onDone: 
     };
     if (action === "supplement") payload.input = input;
     if (actor.trim() !== "") payload.actor = actor;
-    const failure = await postControl(payload);
-    setBusy(false);
-    if (failure) setError(failure);
-    else {
-      setReason("");
-      setInput("");
-      onDone();
+    let failure = "";
+    try {
+      failure = await postControl(payload);
+    } catch (caught) {
+      failure = `request failed: ${caught instanceof Error ? caught.message : String(caught)}`;
+    } finally {
+      setBusy(false);
     }
+    if (failure) {
+      setError(failure);
+      return;
+    }
+    setReason("");
+    setInput("");
+    onDone();
   }
 
   return (
