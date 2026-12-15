@@ -127,7 +127,7 @@
 ### 4.4 进程生命周期与控制
 
 - **父进程唯一权威**：超时、重试、杀进程树只由编排器执行；子进程不得自行续跑。（D-009）
-- **进程树绑定**：Windows 用 job object，Unix 用 process group；父进程退出时杀整棵树；启动时清理状态中记录的孤儿 PID。（D-013）
+- **进程树绑定**：Windows 用 job object（`KILL_ON_JOB_CLOSE`，子进程以挂起方式创建、加入 job 后再恢复，防止赋值前逃逸），Unix 用独立 session / process group；父进程退出、超时或取消时杀整棵树（父/子/孙），正常退出也清理遗留后代，且只作用于该票子进程树，不误杀编排器 / 宿主；启动时清理状态中记录的孤儿 PID。（D-013、#36）
 - **控制面 = 文件通道**：编排器只认文件；F 的本地页面服务可 `POST /control` 把命令写成 `runs/<run-id>/control/<uuid>.json`，并 `PUT /layout` 写布局。UI 其余只读运行目录中的只读文件（`state.json` / `events.jsonl` / `graph.json` / `artifacts/` / `logs/` / `manifest.json` / `quarantine/` / `control/rejected/`）。编排器只扫描 `control/` 直接子级 `*.json`（文件名升序）并消费命令；处理完成移入 `control/done/`，请求被拒移入 `control/rejected/` 并写 `<uuid>.reason.json`；`done/` 同名文件构成唯一幂等键，被拒不占幂等键。（D-019、D-073、D-074）
 - **常驻模式（#33）**：真实 `se run` 在 run 为 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`；只有 `completed` / `failed` 才封存并退出；`wait_for_control=False` 的库调用保持原立即返回语义。
 - **控制命令**（v1 定稿）：
@@ -139,7 +139,7 @@
   {"type":"adjudicate","task_id":"T2.1","decision":"accept|reject|retry","reason":"..."}
   ```
 
-  `pause` 默认只停止派发新票，运行中的票跑完；`kill_running: true` 才连带杀进程树。
+  `pause` 默认只停止派发新票，运行中的票跑完；`kill_running: true` 在编码 CLI 子进程运行期间被消费时连带终止整棵子进程树（父/子/孙，Windows job object / POSIX process group；不误杀编排器与宿主），当前票 `INTERRUPTED`、尝试 `FAIL_INTERRUPTED`、已派发 attempt 不回退、不跑探针 / 审查 / 合并、清空 `state.running`，原 worktree 删除（耗尽时按隔离规则转 `quarantine/<task-id>`），run 进入 `paused` 且常驻进程存活不封存，命令移入 `control/done/`。即使 run 已因前一个 `kill_running:false` 处于 `paused`，后续 `kill_running:true` 仍中断仍在运行的子进程树；无 `RUNNING` 票时等价普通 `pause`；已到达完成边界的票保持正常 `DONE`。运行中轮询只消费 `pause`；针对 `NEEDS_HUMAN` 任务项的有效 `adjudicate reject` 会立即取消并杀掉运行中的子进程树，但命令保持 pending，直到执行器返回、子进程树死亡且 worktree 清理后才终态处理（`failed`、清空 `running`、移入 `done/` 并封存）；`accept` / `retry` / `rerun-ticket` 等其他命令继续延后到该边界。预算未耗尽时 `resume` 后以剩余预算重试（attempt 单调递增）；`retry_limit=1` 耗尽时任务 `NEEDS_HUMAN`、进入隔离区且不安排重试，暂停状态保持到显式 `resume` 后才收敛为 `NEEDS_HUMAN`（暂停期间立即持久化重算后的下游 `BLOCKED` 等任务状态），不派新尝试。**#36 范围边界**：只覆盖编码 CLI 子进程树；进程内 `direct` 规划调用、探针执行期间的中途取消、编排器崩溃后的启动对账不在 #36 实现范围（启动对账仍按 §4.5 / D-013 规范另行实现）。
 
   **`rerun-ticket` 字段与语义（A14）**：
   - 类型名保留 `rerun-ticket`，这是历史命名，**不代表填票 ID**。
@@ -150,12 +150,12 @@
   - 未识别字段忽略，不报错（为后续扩展留余地）。
   - 「精确重跑某一轮」不在 v1 范围内，归 v2。
 
-  **`adjudicate` 的 `task_id` 同理**：填任务项 ID，不填票 ID；`NEEDS_HUMAN` 是任务项状态，不是票 ID。字段 `decision` ∈ `accept|reject|retry`、`reason` 非空；未知字段忽略。语义拒绝码：`TASK_RUNNING`（存在 RUNNING 票）、`NOT_NEEDS_HUMAN`、`FAILED_DRIFT_ACCEPT`（漂移隔离区不允许 accept）、`DOC_VALIDATION_FAILED`（文档 / 讨论票 accept 时最后产物未过 C 校验，校验先于任何状态变更）、`MERGE_FAILED`（合并失败可恢复）；解析失败统一 `INVALID_COMMAND`。编码票 `accept` 将隔离区以 `--no-ff` 合入 `main` 且不重跑探针；文档 / 讨论票 `accept` 仅当最后产物通过 C 校验时生效，记 `human_accept`（`merged=false`）但不产生 commit、不写 changelog；`reject` 为终态（优先于 `paused`），封存 run 并退出常驻进程；`retry` 归零 `attempt`、保留旧 `attempts[]`、从当前 `main` 重开并在 `prior_evidence` 注入人工理由。`paused` 下的裁决不自动派发，须显式 `resume`。
+  **`adjudicate` 的 `task_id` 同理**：填任务项 ID，不填票 ID；`NEEDS_HUMAN` 是任务项状态，不是票 ID。字段 `decision` ∈ `accept|reject|retry`、`reason` 非空；未知字段忽略。语义拒绝码：`TASK_RUNNING`（存在 RUNNING 票）、`NOT_NEEDS_HUMAN`、`FAILED_DRIFT_ACCEPT`（漂移隔离区不允许 accept）、`DOC_VALIDATION_FAILED`（文档 / 讨论票 accept 时最后产物未过 C 校验，校验先于任何状态变更）、`MERGE_FAILED`（合并失败可恢复）；解析失败统一 `INVALID_COMMAND`。编码票 `accept` 将隔离区以 `--no-ff` 合入 `main` 且不重跑探针；文档 / 讨论票 `accept` 仅当最后产物通过 C 校验时生效，记 `human_accept`（`merged=false`）但不产生 commit、不写 changelog；`reject` 为终态（优先于 `paused`），若另一独立票正在 `RUNNING` 窗口，则先终止其整棵子进程树、清理 worktree、中止当前票/清空 `running`，再封存 run 并退出常驻进程（无探针 / 审查 / 合并 / changelog，封存后无写入）；`retry` 归零 `attempt`、保留旧 `attempts[]`、从当前 `main` 重开并在 `prior_evidence` 注入人工理由。`paused` 下的裁决不自动派发，须显式 `resume`。
 - **一个编排器进程只服务一个 run**：要并行对比就起多个进程，各自受自己的 `max_concurrency` 约束；状态、控制、事件锁在各自 run 目录下。（D-021）
 
 ### 4.5 崩溃恢复
 
-- **JSON 检查点 + 启动对账**：启动时读 `state.json`，把仍为 `RUNNING` 的票标成 `INTERRUPTED`，清理其 worktree / 分支，重新入队；`DONE` 票与已合并分支保留。（D-013）
+- **JSON 检查点 + 启动对账**：启动时读 `state.json`，把仍为 `RUNNING` 的票标成 `INTERRUPTED`，清理其 worktree / 分支，重新入队；`DONE` 票与已合并分支保留。（D-013；启动对账本身不在 #36 实现范围，`pause(kill_running:true)` 与它共用 `INTERRUPTED` / `FAIL_INTERRUPTED` 计次语义）
 - **`events.jsonl` 不参与恢复**：它只做审计与 UI；v1 不做 event sourcing。（D-013）
 
 ### 4.6 端口与替换边界
@@ -386,7 +386,7 @@ roles/<role>/
 5. **崩溃恢复**：在编码票 `RUNNING` 时杀编排器 → 重启后该票 `INTERRUPTED` → 重新入队；已 `DONE` 票保留。
 6. **原子写**：在 `state.json` 写入过程中杀进程，重启后文件仍是合法 JSON。
 7. **合并前进**：票执行期间 `main` 前进 → 合并前 rebase 并重跑探针；探针失败 → `needs_human`。
-8. **控制面**：`pause` 停止派发但让运行中的票跑完；`kill_running: true` 杀进程树；`rerun-ticket` 只重跑指定任务项的一次尝试（`task_id` 是任务项 ID）；`adjudicate` 解除 `needs_human`。
+8. **控制面**：`pause` 停止派发但让运行中的票跑完；`kill_running: true` 在编码 CLI 子进程运行中中断当前票（`INTERRUPTED` / `FAIL_INTERRUPTED`，杀整棵进程树，耗尽走隔离 / `NEEDS_HUMAN`，`resume` 在剩余预算内重试）；`rerun-ticket` 只重跑指定任务项的一次尝试（`task_id` 是任务项 ID）；`adjudicate` 解除 `needs_human`。
 9. **harness 验收**：四条检查各自失败时，接入被拒。
 10. **切片缺失**：删掉 `design-section` 锚点 → 派发被拒绝，票的 `attempt` 不增加，记配置错误。
 11. **自述成功但探针红**：假 agent 返回 `self_report: "done"` 且探针非 0 → 派生 `FAILED`，`DONE` 不会出现。

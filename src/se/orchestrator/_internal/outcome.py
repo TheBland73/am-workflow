@@ -14,6 +14,9 @@ def derive(
     ticket: Mapping[str, Any], outcome: Mapping[str, Any], probe: Probe, run_dir: Path
 ) -> Derived:
     """Return ``(ticket_status, attempt_outcome, evidence, attempt_error)``."""
+    if outcome.get("interrupted"):
+        # #36: pause kill_running interrupted a running child; never probe.
+        return "INTERRUPTED", "FAIL_INTERRUPTED", [], "interrupted by pause kill_running"
     if outcome.get("timed_out"):
         return (
             "FAILED",
