@@ -1,0 +1,49 @@
+set -e
+RID=$(uv run se run --idea "第二批 #10 验收") && RID="$RID" uv run python - <<'PY'
+import json, os, pathlib, re
+d = pathlib.Path("runs") / os.environ["RID"].strip()
+events = [json.loads(line) for line in (d / "events.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+graph = json.loads((d / "graph.json").read_text(encoding="utf-8"))
+completed = [e for e in events if e["event"] == "run_completed"]
+assert completed and events[-1]["event"] == "run_completed", events[-1]
+assert completed[-1]["sealed"] is True
+assert completed[-1]["sealed_at"] == manifest["sealed_at"], (completed[-1].get("sealed_at"), manifest["sealed_at"])
+task = [t for t in graph["tasks"] if t["id"] == "T1.1"]
+assert task, [t["id"] for t in graph["tasks"]]
+assert task[0]["allowed_files"] == ["src/app.py"], task[0]
+assert task[0]["anchors"] == {"design_section": "1", "test_cases": ["TC-01"]}, task[0]["anchors"]
+assert task[0]["retry_limit"] == 3 and graph["task_graph_sealed_at"]
+artifacts = [p for p in sorted((d / "artifacts").glob("*.md")) if p.name != "CHANGELOG.md"]
+statuses = [re.search(r"^doc_status: (\w+)$", p.read_text(encoding="utf-8"), re.M).group(1) for p in artifacts]
+assert statuses and all(s == "frozen" for s in statuses), statuses
+changes = [e for e in events if e["event"] == "doc_status_changed"]
+assert any(e.get("from") == "draft" and e.get("to") == "approved" for e in changes), changes
+assert any(e.get("from") == "approved" and e.get("to") == "frozen" for e in changes), changes
+versions = {p.stem: re.search(r"^version: ([0-9a-f]{8})$", p.read_text(encoding="utf-8"), re.M).group(1) for p in artifacts}
+for p in artifacts:
+    match = re.search(r"^depends_on: \[(.*)\]$", p.read_text(encoding="utf-8"), re.M)
+    refs = [x.strip() for x in match.group(1).split(",") if x.strip()]
+    for ref in refs:
+        name, version = ref.split("@")
+        assert versions[name] == version, (p.name, ref, versions[name])
+print("OK", os.environ["RID"])
+PY
+RID=$(uv run se run --idea "第二批 #10 changelog") && RID="$RID" uv run python - <<'PY'
+import json, os, pathlib
+from se.changelog import ChangelogWriter
+d = pathlib.Path("runs") / os.environ["RID"].strip()
+nd = d / "artifacts" / "changelog.ndjson"
+lines = [
+    {"task_id": "T1.1", "commit": "abc1234", "files_modified": [{"path": "src/app.py", "change": "created"}]},
+    {"task_id": "T1.2", "commit": "def5678", "files_modified": [{"path": "src/other.py", "change": "modified"}]},
+]
+nd.write_text(json.dumps(lines[0]) + "\n{not json\n" + json.dumps(lines[1]) + "\n", encoding="utf-8")
+writer = ChangelogWriter(d)
+out = writer.write(os.environ["RID"])
+text = out.read_text(encoding="utf-8")
+assert "src/app.py" in text and "src/other.py" in text, text
+assert writer.skipped_lines == 1, writer.skipped_lines
+print("OK", out)
+PY
+uv run pytest -q tests/unit/test_run_smoke.py tests/e2e/test_run_full_flow.py

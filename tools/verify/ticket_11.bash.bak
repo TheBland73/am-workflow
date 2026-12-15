@@ -1,0 +1,29 @@
+D=$(mktemp -d) && D="$D" uv run python - <<'PY'
+import os, pathlib, sys, time
+from se.probe import ProbeRunner
+d = pathlib.Path(os.environ["D"])
+artifacts = d / "artifacts"
+artifacts.mkdir(parents=True)
+py = sys.executable
+ok = f'"{py}" -c "raise SystemExit(0)"'
+fail = f'"{py}" -c "raise SystemExit(7)"'
+slow = f'"{py}" -c "import time; time.sleep(30)"'
+def block(tc_id: str, probe: str) -> str:
+    return (f"### {tc_id}\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: observable\ndeploy_cmd: {ok}\nprobe_cmd: {probe}\n\n")
+(artifacts / "test.md").write_text(
+    block("TC-01", ok) + block("TC-02", fail) + block("TC-03", slow), encoding="utf-8")
+runner = ProbeRunner(timeout_s=1.0)
+def code(tc_id: str) -> int:
+    return runner.run({"id": "T1.1-a1-N_gate", "task_id": "T1.1",
+                       "anchors": {"test_cases": [tc_id]}}, d)
+assert code("TC-01") == 0
+assert code("TC-02") != 0
+started = time.monotonic()
+assert code("TC-03") != 0
+assert time.monotonic() - started < 10
+print("OK", code("TC-01"), code("TC-02"))
+PY
+test -z "$(grep -R 'def probe' src/se/runtime/_fakes.py || true)"
+test -z "$(grep -n 'test -f runs' src/se/runtime/_internal/planning.py || true)"
+uv run pytest -q tests/unit/test_probe.py tests/unit/test_fakes.py

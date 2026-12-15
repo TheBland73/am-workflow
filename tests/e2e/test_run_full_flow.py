@@ -1,0 +1,142 @@
+"""e2e: ``se run --idea`` 在一条命令内跑完最小完整链路（工单 8；D-090）。
+
+The subprocess is the real CLI entry (`python -m se`), not an internal call, so
+this covers the same observable result as the #8 verify: a completed run,
+a frozen `graph.json`, and a non-empty `events.jsonl`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src"
+PLANNING_IDS = "P-DISCUSSION P-PROPOSAL P-REQUIREMENT P-SPEC P-DESIGN P-TEST P-TASK".split()
+
+
+def _run_cli(cwd: Path, idea: str) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(part for part in (str(SRC), env.get("PYTHONPATH")) if part)
+    env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run(
+        [sys.executable, "-m", "se", "run", "--idea", idea],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_toml) -> None:
+    (tmp_path / "se.toml").write_text(
+        fake_harness_toml(tmp_path / "harness") + "\n", encoding="utf-8"
+    )
+    completed = _run_cli(tmp_path, "跑一次")
+
+    assert completed.returncode == 0, completed.stderr
+    assert "Traceback" not in completed.stderr
+    # stdout carries exactly the run-id; logs must go to stderr.
+    run_id = completed.stdout.strip()
+    assert run_id and "\n" not in run_id
+
+    run_dir = tmp_path / "runs" / run_id
+    state = _read_json(run_dir / "state.json")
+    assert state["status"] == "completed"
+    assert state["run_id"] == run_id
+    # The frozen planning tasks plus the sealed coding task are the runtime view
+    # (spec-orchestrator §4.1; 15c runs T1.1).
+    assert [task["id"] for task in state["tasks"]] == [*PLANNING_IDS, "T1.1"]
+    assert all(task["status"] == "DONE" for task in state["tasks"])
+    # DONE is derived from the ticket chain, not asserted directly.
+    for task in state["tasks"]:
+        assert task["attempt"] == 1
+        assert [attempt["outcome"] for attempt in task["attempts"]] == ["PASS"]
+    # #30: the successful coding attempt dispatches a reviewer ticket after the gate.
+    assert [ticket["task_id"] for ticket in state["tickets"]] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
+
+    graph = _read_json(run_dir / "graph.json")
+    assert set(graph["workflow"]) == {"nodes", "edges", "playbooks"}
+    review_node = next(node for node in graph["workflow"]["nodes"] if node["id"] == "N_review")
+    assert review_node["role"] == "reviewer"
+    assert review_node["type"] == "review"
+    assert graph["template_frozen_at"]
+    # D-043 phase two: task.md validated -> task graph sealed.
+    assert graph["task_graph_sealed_at"]
+
+    events = [
+        json.loads(line)
+        for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert events
+    names = [event["event"] for event in events]
+    assert names[0] == "run_started"
+    assert names[1] == "template_frozen"
+    frozen = events[1]
+    assert frozen["template_frozen_at"] == graph["template_frozen_at"]
+    assert frozen["node_count"] == len(graph["workflow"]["nodes"])
+    assert frozen["edge_count"] == len(graph["workflow"]["edges"])
+    assert frozen["planning_task_ids"] == PLANNING_IDS
+    created = [event for event in events if event["event"] == "task_created"]
+    assert [event["task_id"] for event in created] == [*PLANNING_IDS, "T1.1"]
+    finished = [event for event in events if event["event"] == "ticket_finished"]
+    assert [event["task_id"] for event in finished] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    assert all(event["status"] == "DONE" for event in finished)
+    # spec-ui event 14: phase two emits the task-area seal with its four fields.
+    sealed_event = next(event for event in events if event["event"] == "task_graph_sealed")
+    assert sealed_event["task_graph_sealed_at"] == graph["task_graph_sealed_at"]
+    assert sealed_event["task_count"] == len(graph["tasks"])
+    # #10: the sealed task area now carries the parsed task.md coding item.
+    assert sealed_event["coding_task_count"] == 1
+    assert sealed_event["test_code_task_count"] == 0
+    assert names.index("task_graph_sealed") < names.index("run_completed")
+    assert names[-2:] == ["run_status_changed", "run_completed"]
+    completed = events[-1]
+    assert completed["task_count"] == len(PLANNING_IDS) + 1
+    assert completed["changelog_path"] == "artifacts/CHANGELOG.md"
+    assert completed["completed_at"] and completed["sealed"] is True
+    for event in events:
+        assert event["run_id"] == run_id
+        assert event["seq"] >= 1 and event["ts"]
+
+    manifest = _read_json(run_dir / "manifest.json")
+    assert manifest["sealed_at"] == completed["completed_at"]
+    assert (run_dir / "artifacts" / "CHANGELOG.md").is_file()
+    for name in (
+        "discussion.md",
+        "proposal.md",
+        "requirement.md",
+        "spec.md",
+        "design.md",
+        "test.md",
+        "task.md",
+    ):
+        assert (run_dir / "artifacts" / name).is_file(), name
+    # spec-doc-contracts §3.1: the proposal carries its fixed sections, and the
+    # retired ``Decision Request`` heading (D-060 / G-64) must not reappear.
+    proposal = (run_dir / "artifacts" / "proposal.md").read_text(encoding="utf-8")
+    assert proposal.startswith("---\n")
+    for field in ("doc_id:", "type:", "version:", "depends_on:", "author_role:"):
+        assert field in proposal, field
+    for section in ("## Context", "## Proposed Solution", "## ROI", "## 决策依据"):
+        assert section in proposal, section
+    assert "Decision Request" not in proposal
+    spec = (run_dir / "artifacts" / "spec.md").read_text(encoding="utf-8")
+    assert "## 1. 接口定义" in spec
+    assert "## 3. 边界条件与错误码" in spec
