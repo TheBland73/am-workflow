@@ -1,0 +1,19 @@
+# v2-selective：按项目显式启用 A1–A7 / B1–B5 规矩文件并开启严格模式
+
+[rules]
+enabled = [
+  "constraints",
+  "decisions",
+  "context",
+  "agents",
+  "fractal_agents",
+  "tasks",
+  "test",
+  "proposal",
+  "prd",
+  "design",
+  "evidence",
+  "handoff",
+]
+dir = "docs"
+strict = true

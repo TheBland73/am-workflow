@@ -1182,3 +1182,56 @@ MUTATION_B_RED_EXIT=1
 
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 380ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `114 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 29 source files` / exit 0；`uv run pytest -q` → `269 passed, 2 deselected in 64.80s` / exit 0。生产代码改动 0（verify-only）；verify 脚本 649 行不计入 D-096 的 `src/` 生产行数预算（D-089），规模与 #30（830 行）/ #31（750 行）同一验收脚本模式。**Reviewer / QA Auditor（只读独立子代理）**：审计通过，BLOCKING 无；文档追加且旧行未改；未 push。**记录**：本段随 `feat/32-closed-loop-verify` 提交并 squash 合入 main。
 
+## #152 补齐 v2 A1–A7 / B1–B5 规矩文件（feat/152-deferred-rule-files）
+
+**任务目标**：盘点 `docs/_source/design.snapshot-2026-12-11.md` 第 858–876 行中的 `A1–A7 / B1–B5` 延后规矩文件与 `D-005 / D-060–D-069` 取舍依据，补齐规范、模板、显式 `[rules]` 配置校验、测试与最小示例，且不破坏 v1 路径、`doc_contracts.py` 与旧 `se run` 契约。
+
+**文档与术语落地**：
+- 新增规范 `docs/spec-artifacts.md`（全量 12 项清单一览、开发层 vs 运行时层边界、默认启用 vs 按项目显式开关、目录/命名校验与防撞车规则、分形上下文路由与 `DECISIONS.md` / `CONSTRAINTS.md` 自举规范）；勘误标注 Issue #152 提及的 `D-070` 实际为 `state.json`/`events.jsonl` 递增 seq 决策，C 域规矩/文档决策为 `D-060`–`D-069`。
+- 新增根目录开发层示例 `docs/AGENTS.md`（27 行 ≤30）、`docs/CONSTRAINTS.md`（10 条可证伪规则）与 `docs/refs/rule-files.md`；同步更新 `docs/README.md`、`docs/CONTEXT.md`、`docs/spec-doc-contracts.md`、`docs/C-doc-contracts.md` 及 `tools/doc_check.py`（从 `PLANNED_FILES` 移除 `spec-artifacts.md`、从 `RUN_ARTIFACTS` 移除 `AGENTS.md`）。
+- 在 `docs/glossary.md` 注册 `G-82`–`G-86`（均标 `已定`）；在 `docs/DECISIONS.md` 追加 `D-105` / `D-106`。
+
+**实现与模板/示例**：
+- 新增 `templates/rules/` 下 13 份模板（12 项主文件 + `AGENTS.fractal.md`）。
+- `src/se/config/__init__.py` 新增 `[rules]`（`_RulesConfig(enabled=(), dir="docs", strict=False)`）；`src/se/contracts/`（`__init__.py` + `_rules.py`）实现 `RULE_FILE_KEYS`、`RULE_SPECS`、`RuleSpec`、`RuleIssue`、`RuleCheckResult`、`validate_rule_file`、`check_rules`；`src/se/cli/__init__.py` 新增 `se check-rules [--root] [--config] [--json]`。
+- `examples/rules/v1-minimal/` 与 `examples/rules/v2-selective/` 演示 v1 零破坏空配置与全量 12 项 `strict = true` 校验。
+- 新增 `tests/unit/test_rules.py`、`tests/contract/test_rules_contracts.py`，扩充 `tests/unit/test_config.py`。
+
+**门禁与验收实测（均在最后一次代码改动之后执行，exit code 0）**：
+```text
+py_touched=4 ['src/se/cli/__init__.py', 'src/se/config/__init__.py', 'src/se/contracts/__init__.py', 'src/se/contracts/_rules.py']
+TOTAL_SRC_NET=490 (tracked=53, untracked=437)
+
+$ uv run ruff check .
+All checks passed!
+
+$ uv run ruff format --check .
+150 files already formatted
+
+$ uv run mypy src/se
+Success: no issues found in 31 source files
+
+$ uv run python tools/doc_check.py
+结论：0 个 ERROR，1 个 WARN
+
+$ uv run se check-rules --root examples/rules/v1-minimal --json
+{"ok": true, "checked": [], "skipped": [], "errors": []}
+
+$ uv run se check-rules --root examples/rules/v2-selective --json
+{"ok": true, "checked": ["constraints", "decisions", "context", "agents", "fractal_agents", "tasks", "test", "proposal", "prd", "design", "evidence", "handoff"], "skipped": [], "errors": []}
+
+$ npm --prefix src/ui run build
+✓ built in 481ms
+
+$ uv run pytest -q tests/unit/test_config.py tests/unit/test_rules.py tests/contract/test_rules_contracts.py
+69 passed in 14.72s
+
+$ uv run pytest -q
+297 passed, 2 deselected in 193.05s (0:03:13)
+
+$ uv run python tools/verify/ticket_23.py
+OK #23 roles=7 prompts=7
+
+$ uv run python tools/verify/ticket_32.py
+OK #32 run_id=20261215T063601265696Z-4e87b899 merge=25ad928edb12ccbfaf709b2ee1e5413d5d4d7a43 review_requests=2 planning_requests=7
+```

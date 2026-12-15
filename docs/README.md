@@ -18,7 +18,9 @@
 | [glossary.md](glossary.md) | 共享底座 | 一个词只能有一个意思 | 持续维护 |
 | [DECISIONS.md](DECISIONS.md) | 共享底座 | 已拍板 + 放弃了什么 | 持续维护 |
 
-**已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
+**已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-artifacts.md](spec-artifacts.md)（v2 规矩文件 A1–A7 / B1–B5）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
+
+**开发层规矩文件**：[AGENTS.md](AGENTS.md)、[CONSTRAINTS.md](CONSTRAINTS.md)、[DECISIONS.md](DECISIONS.md)、[CONTEXT.md](CONTEXT.md)、[refs/rule-files.md](refs/rule-files.md)。
 
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 

@@ -83,6 +83,18 @@ class _LogConfig:
     level: str = "info"
 
 
+_RULE_KEYS = frozenset(
+    "constraints decisions context agents fractal_agents tasks test proposal prd design evidence handoff".split()
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _RulesConfig:
+    enabled: tuple[str, ...] = ()
+    dir: str = "docs"
+    strict: bool = False
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class Config:
     """``se.toml`` 的只读视图；每个配置节对应一个子对象。"""
@@ -96,6 +108,7 @@ class Config:
     harness: _HarnessConfig = dataclasses.field(default_factory=_HarnessConfig)
     git: _GitConfig = dataclasses.field(default_factory=_GitConfig)
     log: _LogConfig = dataclasses.field(default_factory=_LogConfig)
+    rules: _RulesConfig = dataclasses.field(default_factory=_RulesConfig)
 
 
 _SECTIONS: dict[str, type[Any]] = {
@@ -108,6 +121,7 @@ _SECTIONS: dict[str, type[Any]] = {
     "harness": _HarnessConfig,
     "git": _GitConfig,
     "log": _LogConfig,
+    "rules": _RulesConfig,
 }
 
 
@@ -144,6 +158,9 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
     for key in ("claude_args", "pi_args"):
         if isinstance(harness_data.get(key), list):
             harness_data[key] = tuple(harness_data[key])
+    rules_data = dict(data["rules"])
+    if isinstance(rules_data.get("enabled"), list):
+        rules_data["enabled"] = tuple(rules_data["enabled"])
     config = Config(
         run=_RunConfig(**data["run"]),
         timeouts=_TimeoutsConfig(**data["timeouts"]),
@@ -154,8 +171,10 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         harness=_HarnessConfig(**harness_data),
         git=_GitConfig(**data["git"]),
         log=_LogConfig(**data["log"]),
+        rules=_RulesConfig(**rules_data),
     )
     _validate_values(config)
+    _validate_rules_config(config.rules)
     if config.model.provider not in {"anthropic", "openai"}:
         raise ValueError(
             f"配置项 model.provider 必须是 anthropic 或 openai，当前为 {config.model.provider!r}"
@@ -182,7 +201,10 @@ def _validate_values(config: Config) -> None:
 def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
     """校验单个配置项：整数必须为正，字符串必须非空（§1.3）。"""
     name = f"{section}.{key}"
-    if type(template) is int:
+    if type(template) is bool:
+        if type(value) is not bool:
+            raise TypeError(f"配置项 {name} 必须是布尔值，当前为 {value!r}")
+    elif type(template) is int:
         if type(value) is not int:
             raise TypeError(f"配置项 {name} 必须是整数，当前为 {value!r}")
         if value <= 0:
@@ -206,6 +228,17 @@ def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
             raise ValueError(f"配置项 {name} 不能为空字符串，当前为 {value!r}")
     else:
         raise TypeError(f"配置项 {name} 的默认值类型不受支持：{template!r}")
+
+
+def _validate_rules_config(rules: _RulesConfig) -> None:
+    """校验 ``[rules]`` 的规矩键白名单与重复声明（D-105）。"""
+    seen: set[str] = set()
+    for key in rules.enabled:
+        if key not in _RULE_KEYS:
+            raise ValueError(f"未知规矩文件键：rules.enabled={key!r}")
+        if key in seen:
+            raise ValueError(f"重复规矩文件键：rules.enabled={key!r}")
+        seen.add(key)
 
 
 def _check_loopback_host(host: str) -> None:
