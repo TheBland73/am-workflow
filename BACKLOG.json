@@ -554,8 +554,9 @@
       "33"
     ],
     "estimate": 230,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_34.py",
-    "verify_placeholder": true,
+    "verify_placeholder_fixed": true,
     "acceptance": [
       "解析 type=rerun-ticket 与必填 task_id（任务项 ID，不是票 ID）；task_id 缺失、类型错误或任务项不存在按 INVALID_COMMAND 进入 rejected/ + reason；未识别字段（含 attempt）忽略",
       "任务项已 DONE → 驳回 code TASK_DONE；存在 RUNNING 票 → 驳回 code TASK_RUNNING；同一任务项同一时刻只允许一个活跃票",

@@ -1222,3 +1222,40 @@ OK #33 control pause/resume planning_requests=42 review_requests=5
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 386ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `117 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run pytest -q` → `272 passed, 2 deselected in 62.93s` / exit 0。
 
 **文档同步**：`docs/spec-orchestrator.md` §4.7（控制文件处理/幂等/常驻模式/消费点）；`docs/spec-runtime.md` §4.4（控制面文件通道细目 + 常驻模式）；`docs/spec-infra.md` §1.4（`se run` 常驻等待）；`docs/glossary.md` 新增 G-82 常驻模式；`BACKLOG.json` #33 `status=done`、去掉 placeholder 标 `verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。**QA / 收口**：待独立只读 qa-auditor 复核后本地 squash 合入 main（未 push）。
+
+## #34 指定任务项重跑 rerun-ticket（feat/34-rerun-ticket）
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_34.py`（原 1543 行；主流程仅 `ruff format` 至 1537 行，断言未改）。离线假 OpenAI provider + 假 claude，经公开 `uv run --project <worktree> se run` 子进程 + 真实 git 仓库覆盖三个运行：Run A（T1.1→T2.1）：T1.1 RUNNING 时投递 rerun-ticket → rejected + reason `code=TASK_RUNNING`（原文件保留、非 done、不派发新票/尝试）；pause 后 T1.1 成功进入 paused；对 DONE 的 T1.1 投递 → `TASK_DONE` 且状态/attempts/票不变；缺 task_id/非字符串/不存在任务/票 ID → `INVALID_COMMAND`；resume 后 T2.1 完成封存。Run B（单任务三次失败耗尽隔离区）：投递 rerun → rejected `BUDGET_EXHAUSTED`、message 含预算耗尽/adjudicate retry，attempts/票/harness 调用均不增加；同名被拒文件再次投入仍被处理为 BUDGET_EXHAUSTED（验证不占幂等键）。Run C（T1.1→T2.1）：T1.1-a1 RUNNING 时同名 rerun 被拒 TASK_RUNNING；失败后暂停在 attempt2 前；同名重提合法 rerun（带 `attempt:99`/`extra` 未识别字段）被接受原样入 done/ 且 paused 期间不派发；resume 后只产生 attempt_no=已有 attempts+1=2 的新尝试、旧 attempt 1 记录逐字段保留、无重复票/无 99 编号、harness 调用恰 [1,2]；下游 T2.1 解锁完成、completed/sealed、exit 0、末行 run-id。当前 main（#33 合入后、#34 未实现）初始红：
+```text
+AssertionError: #34 rejected/00000000-0000-4000-8434-00000000a001.reason.json code='INVALID_COMMAND'，期望 'TASK_RUNNING'：{'code': 'INVALID_COMMAND', 'message': "unsupported command type: 'rerun-ticket'", 'at': '2026-12-15T01:56:30.143006Z'}
+EXIT=1
+```
+
+**implementer（独立子代理）**：仅改 3 个 src `.py`（`git diff --numstat`：`attempts.py +8/−4`、`control.py +10/−4`、`orchestrator.py +187/−32`，共 +205/−40 ≤500；文件 3 ≤5）：`control.py` 解析 `rerun-ticket` 必填非空字符串 `task_id`、忽略未识别字段（含 attempt/extra）、`reject(..., code=...)` 写语义 code；`attempts.py` 区分预算轮 `round_no = task["attempt"]+1` 与尝试编号 `attempt_no = len(attempts)+1`（`before_dispatch(round_no)` 先于编号计算、预算耗尽用 `round_no >= limit`，回调仍传 attempt_no）；`orchestrator.py` 增加 `_apply_rerun`（未知任务项 INVALID_COMMAND；RUNNING 票/任务 RUNNING → TASK_RUNNING；DONE 或最后 attempt PASS → TASK_DONE；`attempt >= retry_limit` → BUDGET_EXHAUSTED；合法仅置 task READY、保留 attempt/attempts，非 paused needs_human 且出现可派发任务时置 running 并写 reason 含 rerun-ticket 的 `run_status_changed`）；`run_to_completion` coding 阶段可重入循环 + `_run_coding_phase(adopted=True)` 跳过重复 adopt/validate、`_wait_resident` 返回 bool 在可派发 coding 任务出现时重入；`_run_coding_phase` 重算并解除可恢复的 BLOCKED 下游（依赖仍含 FAILED 等保持阻塞）；`_dispatch` 在 executor 返回后、状态派生前（票仍 RUNNING）消费控制并移出 executor 异常捕获，`_run_status_event` paused 不覆盖回 running；`_dispatch_coding_attempt` 传 round_no/attempt_no（节点入口按 round_no，票 ID 按 attempt_no）。新增 `tests/unit/test_rerun_ticket.py`（430 行，公开入口；含 `_MergeConflictThenPassCoder` 真实 MERGE_CONFLICT 预算未耗尽 → needs_human 常驻 → 合法 rerun 恢复 running 派发 attempt 2 → completed/sealed 回归）。未改既有测试断言/verify/BACKLOG/docs。
+
+**reviewer（独立只读子代理）首轮 BLOCKING（1 条）**：非 paused 状态下任务 `NEEDS_HUMAN` 且预算未耗尽（如 attempt 1 MERGE_CONFLICT/派发配置错误）时，coding 循环已退出进入 `_wait_resident`；合法 rerun 只把 task 置 READY，不改变 run 状态、不重入调度，命令被接受但永不派发。**修复**：上述可重入循环 + `_wait_resident` bool + `_apply_rerun` 恢复 running 与事件 + 新增回归单测；reviewer 复核确认 **BLOCKING 无**，并留档 NON-BLOCKING：① pause 叠加最后 attempt 的 paused/终态覆盖边缘一致性；② paused 期间对 READY 任务 rerun 无 event；③ BLOCKED 下游解除分支尚无直接用例（逻辑已复核）；④ `control.complete` OSError 边缘重复消费；⑤ 收口记录（本段与 PROGRESS 已补齐）。
+
+**verify 绿态（最终实现）**：
+```text
+$ cd D:/Project/SE/.se/worktrees/34 && UV_CACHE_DIR=D:/Project/SE/.se/uv-cache UV_OFFLINE=1 uv run --project D:/Project/SE/.se/worktrees/34 python tools/verify/ticket_34.py
+OK #34 rerun-ticket planning_requests=21 review_requests=4
+VERIFY34=0
+$ ... python tools/verify/ticket_33.py
+OK #33 control pause/resume planning_requests=42 review_requests=5
+VERIFY33=0
+```
+
+**D-098 变异验证 A（破坏 rerun-ticket 解析分支，最终实现上复跑）**：基线 `sha256sum`：`control.py 4705df9d4faeb8e0ac120f916acfab173f93db984f45c31fc5cb8abbaff352c1`、`orchestrator.py 8f65e37ea7e115e5d785afe614f936bc743920d7e7c90d40b8d13fd9df5562c6`、`attempts.py 8cdcac93efbbdbdc24587b4a7cf10652c979dee95ad08bbfc0285515addca04e`。临时把 `control.py:141` `if kind == "rerun-ticket":` 改为 `if kind == "__rerun_mutation__":`：
+```text
+AssertionError: #34 rejected/00000000-0000-4000-8434-00000000a001.reason.json code='INVALID_COMMAND'，期望 'TASK_RUNNING'：{'code': 'INVALID_COMMAND', 'message': "unsupported command type: 'rerun-ticket'", 'at': '2026-12-15T02:29:20.815608Z'}
+MUTATION_RED_EXIT=1
+```
+恢复原行后 `sha256sum -c` 三文件全部 OK，复跑：
+```text
+MUTATION_GREEN_EXIT=0
+OK #34 rerun-ticket planning_requests=21 review_requests=4
+```
+
+**worktree 门禁（先 build，最终实现）**：`npm --prefix src/ui run build` → `✓ built in 393ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `119 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run pytest -q` → `277 passed, 2 deselected in 71.18s` / exit 0。关键既有测试回归（implementer 报告）：51 passed in 28.52s；全量门禁最终主流程原始输出如上。
+
+**文档同步**：`docs/spec-ui.md` §5.2（rerun-ticket 忽略 attempt 等未识别字段）与 §5.4 新增 `BUDGET_EXHAUSTED`；`docs/spec-orchestrator.md` §4.1/§4.7（attempt 预算轮与 attempt_no 口径、执行器返回后 RUNNING 期消费控制、合法 rerun 恢复调度/保持 paused 等）；`docs/spec-runtime.md` §4.4（忽略 attempt 字段）；`BACKLOG.json` #34 `status=done`、`verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。**QA / 收口**：待独立只读 qa-auditor 复核后本地 squash 合入 main（未 push）。

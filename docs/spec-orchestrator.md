@@ -89,9 +89,9 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - 任务项按 `playbook` 展开成票链；**同一次尝试内**按剧本顺序串行执行票与工具节点。
 - 一张票只对应一个执行器调用；`role`、`executor`、`ticket_kind` 在派发时确定。
-- 票 ID 规则：`<task-id>-a<attempt>-<node-id>`，例如 `T2.1-a1-N_code`；同一任务项的不同尝试不复用票 ID。
+- 票 ID 规则：`<task-id>-a<attempt>-<node-id>`，例如 `T2.1-a1-N_code`；同一任务项的不同尝试不复用票 ID（`attempt_no = len(attempts) + 1` 单调递增）。
 - 任务项结构性字段（进 `graph.json.tasks[]`）：`id`、`phase`、`kind`、`playbook`、`deps`、`allowed_files`、`anchors`、`retry_limit`。
-- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`、`attempts[]`、`quarantine?`、`status`（编排器派生视图）。
+- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`status`（编排器派生视图）。
 - 尝试字段：`attempt_no`、`entry_node`、`ticket_ids[]`、`outcome`、`started_at`、`finished_at`、`quarantine?`。
 - 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`。
 
@@ -339,7 +339,9 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - `pause` 默认只停止派发新票，当前 `RUNNING` 票跑完当前尝试；`resume` 清除暂停并恢复派发与状态。消费点在每次票派发前，覆盖规划票、编码票与返工重试票。
 - **常驻模式（#33）**：CLI `se run` 使用常驻模式（公开入口 `se.run(..., wait_for_control=True)` / `Orchestrator.run_to_completion(..., wait_for_control=True)`）：run 在 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`，不空转；只有 run 进入 `completed` 或 `failed` 才封存并退出。默认不开启等待开关时保持旧行为：在 `needs_human` / `paused` 立即返回未封存 `run_dir`。
 - 同一任务项同一时刻只允许一个活跃票；`rerun-ticket` 遇到 `RUNNING` 票直接拒绝。
-- `rerun-ticket` 不接受 `attempt` 字段；轮次由编排器按 `已有 attempts 数量 + 1` 计算。
+- `rerun-ticket` 忽略 `attempt` 等未识别字段（不使用）；轮次由编排器按 `已有 attempts 数量 + 1` 计算。
+- 编排器会在每次编码/规划/返工票派发前消费 `control/`；此外，执行器返回之后、票状态派生落盘之前（票仍为 `RUNNING`）也会消费一次，使运行期间投递的 `rerun-ticket` 按 `TASK_RUNNING` 拒绝、`pause` 及时生效。
+- 合法 `rerun-ticket` 不重置 `attempt`、不删除旧 `attempts[]` 轮次，任务重新入队；非 `paused` 时若任务因预算未耗尽而处于 `NEEDS_HUMAN`，恢复 `running` 并让常驻模式重入调度循环；`paused` 时保持 `paused` 直到显式 `resume`。新尝试编号 `attempt_no = len(task["attempts"]) + 1`（单调递增、不复用票 ID）；`task["attempt"]` 表示当前预算轮已用次数，用于预算耗尽判断与首轮/返工入口选择（正常流程二者相等）。
 - 未识别字段忽略，不报错；「精确重跑某一轮」不在 v1 范围内，归 v2。
 
 **尝试历史展示**：`state.json.tasks[].attempts[]` 保留全部历史轮次；界面只显示最新一轮，可展开查看历史；旧轮次不得从 `state.json` 中删除。

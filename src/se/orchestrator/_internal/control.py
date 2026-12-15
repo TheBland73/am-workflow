@@ -138,18 +138,24 @@ def parse_command(path: Path) -> Command:
     if kind == "resume":
         # Unknown fields are ignored (spec-ui §5.2).
         return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
-    # ``rerun-ticket`` (#34), ``adjudicate`` (#35) and unknown types are not
-    # executable yet; every one is rejected as INVALID_COMMAND in this ticket.
+    if kind == "rerun-ticket":
+        task_id = payload.get("task_id")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise InvalidCommand("rerun-ticket.task_id must be a non-empty string")
+        # Unknown fields (including ``attempt``) are ignored (spec-ui §5.2).
+        return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
+    # ``adjudicate`` (#35) and unknown types are not executable yet; every one
+    # is rejected as INVALID_COMMAND in this ticket.
     raise InvalidCommand(f"unsupported command type: {kind!r}")
 
 
-def reject(run_dir: Path, path: Path, message: str) -> None:
+def reject(run_dir: Path, path: Path, message: str, *, code: str = "INVALID_COMMAND") -> None:
     """Move *path* to ``control/rejected/`` and write its reason sidecar."""
     rejected = _control_dir(run_dir) / "rejected"
     rejected.mkdir(parents=True, exist_ok=True)
     stem = path.name[:-5] if path.name.endswith(".json") else path.stem
     reason = {
-        "code": "INVALID_COMMAND",
+        "code": code,
         "message": message.strip() or "invalid command",
         "at": _now(),
     }

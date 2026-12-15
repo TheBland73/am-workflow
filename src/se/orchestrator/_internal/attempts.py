@@ -106,16 +106,20 @@ def run_attempts(
     the loop without spending an attempt. The terminal state lives on ``task``;
     callers read that, not a return value, so no unregistered outcome names
     leak out of here.
+
+    #34: ``task["attempt"]`` counts the budget round in use, while the new
+    attempt number is ``len(task["attempts"]) + 1`` so a rerun never reuses a
+    ticket id or rewrites old attempts history.
     """
     if int(task.get("attempt", 0)) >= limit:
         # A resumed task already at its budget must not spend another attempt.
         task["status"] = "NEEDS_HUMAN"
         return
     while True:
-        next_attempt = int(task.get("attempt", 0)) + 1
-        if before_dispatch is not None and not before_dispatch(next_attempt):
+        round_no = int(task.get("attempt", 0)) + 1
+        if before_dispatch is not None and not before_dispatch(round_no):
             return
-        attempt_no = int(task.get("attempt", 0)) + 1
+        attempt_no = len(task.get("attempts", [])) + 1
         try:
             result = dispatch(attempt_no)
         except DispatchConfigError as error:
@@ -131,7 +135,7 @@ def run_attempts(
         if result.outcome == "PASS":
             task["status"] = "DONE"
             return
-        if attempt_no >= limit:
+        if round_no >= limit:
             task["status"] = "NEEDS_HUMAN"
             if on_exhausted is not None:
                 on_exhausted(attempt_no, result)
