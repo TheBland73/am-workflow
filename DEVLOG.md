@@ -1259,3 +1259,8 @@ OK #34 rerun-ticket planning_requests=21 review_requests=4
 **worktree 门禁（先 build，最终实现）**：`npm --prefix src/ui run build` → `✓ built in 393ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `119 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run pytest -q` → `277 passed, 2 deselected in 71.18s` / exit 0。关键既有测试回归（implementer 报告）：51 passed in 28.52s；全量门禁最终主流程原始输出如上。
 
 **文档同步**：`docs/spec-ui.md` §5.2（rerun-ticket 忽略 attempt 等未识别字段）与 §5.4 新增 `BUDGET_EXHAUSTED`；`docs/spec-orchestrator.md` §4.1/§4.7（attempt 预算轮与 attempt_no 口径、执行器返回后 RUNNING 期消费控制、合法 rerun 恢复调度/保持 paused 等）；`docs/spec-runtime.md` §4.4（忽略 attempt 字段）；`BACKLOG.json` #34 `status=done`、`verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。**QA / 收口**：待独立只读 qa-auditor 复核后本地 squash 合入 main（未 push）。
+
+## #33 / #34 QA 收口补记（Wave 0，2026-12-15）
+
+**QA Auditor（独立只读子代理）复核 #33**：审计通过，BLOCKING 无。验收（控制扫描/拒收 reason/幂等/pause-resume/规划编码返工门控/常驻等待与 wait_for_control 公开开关）、初始红与绿态、D-098 变异红→恢复三文件 sha256 与基线一致→复跑绿、reviewer non-blocking 留档、worktree 门禁与 docs/PROGRESS/BACKLOG 同步均核实；未改既有断言，无 `# type: ignore`，文档仅追加。
+**QA Auditor（独立只读子代理）复核 #34**：审计通过，BLOCKING 无。TASK_RUNNING/TASK_DONE/BUDGET_EXHAUSTED/INVALID_COMMAND 与 paused 边界合法重跑（attempt_no=已有 attempts+1、旧历史保留、无重复票/派发、下游解锁）均有 verify 覆盖，初始红与绿态、D-098 变异红→恢复 sha256 与 f40da50 基线一致→复跑绿、reviewer 首轮 blocking 修复复核与 non-blocking 留档、门禁及 ticket_33 回归、docs/PROGRESS/BACKLOG 同步均核实；未改既有断言，无 `# type: ignore`。
