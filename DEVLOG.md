@@ -1329,3 +1329,43 @@ OK #35b doc-adjudicate planning_requests=72 review_requests=3
 **QA Auditor（独立只读子代理）复核 #35b**：审计通过，BLOCKING 无。验收点（规划文档票重试/耗尽 NEEDS_HUMAN、独立分支继续、无隔离区、常驻存活；accept C 校验 DOC_VALIDATION_FAILED 与同名重提成功且无 commit/changelog；reject 终态封存 rc0 无后写；retry 归零保留历史 prior_evidence 与重入/再耗尽；双 NEEDS_HUMAN paused 显式 resume；paused reject 终态优先；并发 RUNNING reject；done/rejected 幂等）由 `tools/verify/ticket_35b.py` A–I 与 `tests/unit/test_doc_adjudicate.py` 覆盖；初始红、最终绿、D-098 变异红→两文件 sha256 与基线一致→复跑绿、reviewer blocking 修复复核、门禁（build+ruff/format/mypy+全量 pytest 285 passed 含 e2e，2 live deselected）及 ticket_35a/33/34 回归核实（回归输出与 reviewer APPROVE 仅 DEVLOG 记录）。
 **规则核对**：src 2 文件 +275/−48 净 +227 ≤500；未改既有测试/verify 断言；无 `# type: ignore`；PROGRESS/DEVLOG 相对 5f501dc 仅追加；BACKLOG/docs 同步；无临时物与残留进程。
 **非阻断留档**：文档 retry 的 prior_evidence 未渲染进直连 provider prompt（`planning_prompts.py`）；既有 `PlanningExecutor.verify` 标题校验偏弱（`planning.py`）；verify-green/mutation 日志未落字面 exit code，回归原始输出未入 ctx；`DECISIONS.md:555` 历史措辞已由后续行限定。
+
+## #36 运行中 pause + kill_running:true 杀进程树（feat/36-kill-running）
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_36.py`（2947 行，ruff check/format clean），离线假 provider + fake claude（真实父子/孙进程 120s 长睡眠）+ 真实 `se run` CLI 覆盖 A–J：A T1.1 RUNNING 时 pause(kill_running:true) 及时消费（elapsed 0.1s 级）、父子孙 PID 全灭、票 INTERRUPTED/outcome FAIL_INTERRUPTED、attempt=1 不回退、state.running 空、worktree 移除、run paused/存活未封存、命令 done、无探针/审查/changelog/合并副作用，resume 后剩余预算 a2 + 下游 T2.1 完成封存 rc0；B kill_running:false 当前票正常 DONE/PASS、下一票不派发、paused，resume 继续；C 空闲 kill_running:true 等价普通 pause；D retry_limit=1 中断耗尽→NEEDS_HUMAN/attempts [FAIL_INTERRUPTED]/无 a2/隔离区 T1.1 存在且原 worktree 清除/存活未封存，resume 收敛 needs_human；E1 异常非零退出→FAILED/FAIL_CONTRACT 非 INTERRUPTED；E2 完成边界 pause 不误标已完成 T1.1；F 经公开 `se.runtime.CliAgentExecutor` 确定性完成边界竞态：on_poll 等子进程退出后返回 True，断言正常 result/returncode 0/interrupted=False 且父孙 PID 全灭；G T1.1 NEEDS_HUMAN 时独立 T2.1 活动子树上收到 adjudicate reject，2ms 监视证明所有 T2 PID 死亡先于 reject done/manifest seal、无 RUNNING 残留、T2 worktree 清除、无探针/审查/合并/changelog、failed 封存 rc0；H 正常完成但 leader 先退出留下长睡眠子/孙，complete/sealed 仅在全部后代死亡后发生、无孤儿、探针恰好一次；J paused 下 kill_running 中断耗尽：resume 前持久化 T1 NEEDS_HUMAN/隔离区、T2 依赖 BLOCKED（非陈旧 TODO）、state/events 一致，随后 paused 下 reject 清理失败封存 rc0。初始红（实现前 main 516428e）：
+```text
+AssertionError: #36 A pause(kill_running:true) 未在运行中及时消费/中断 T1.1，或子进程树（父/子/孙）未终止、票未 INTERRUPTED/attempt 未 FAIL_INTERRUPTED
+```
+（exit 1；STATE 显示 T1.1 RUNNING，PIDS 三进程均 alive，命令未消费）。
+
+**implementer（独立子代理，三轮修复）**：改 3 个 src 生产 `.py`：`cli_agent.py +413/-45`、`orchestrator.py +132/-34`、`outcome.py +3/-0`，合计 src +548/-79，净 +469（3 文件 ≤5，净行 ≤500，D-096/D-102；距上限余 31 行）。要点：`CliAgentExecutor` 增加可选 `on_poll` 短切片等待/取消；Windows job `KILL_ON_JOB_CLOSE` + 挂起创建/分配/恢复、无 job 时快照/身份跟踪后代 + 有界 drain（身份 None 视为存活 fail-closed）、`_job_assign` 异常回退、`_resume_process` 失败即杀；POSIX 进程组 `killpg` + 组存活 drain；正常/取消/超时/`finally` 路径均等整树死亡后再返回；完成边界在 on_poll 后复查 `process.poll()`，leader 已正常退出则不标 interrupted；`outcome.derive` 对 interrupted 直接返回 INTERRUPTED/FAIL_INTERRUPTED 不跑探针；orchestrator 运行期 on_poll 仅消费 pause（含已 paused 时仍响应 kill_running:true），对合法 pending reject 先触发取消子树、待子树死亡/worktree 清理后由派发边界消费 reject 并以 `_RunTerminated` 禁止封存后写入；暂停耗尽保持 paused 但立即持久化下游 BLOCKED；`_accepts_on_poll` 支持 `**kwargs`。新增 `tests/unit/test_kill_running.py`（557 行、8 条，仅包根公开入口）。范围边界：编码 CLI 子进程树；direct 进程内规划取消、探针中途取消、orchestrator 崩溃启动对账不在本票（spec/DEVLOG 记录）。
+
+**D-098 变异验证（最终实现）**：基线 sha256：`orchestrator.py 5130fe90...ae70`、`outcome.py 3fe20686...6b5b`、`cli_agent.py 4cc43320...41ee`。临时把 `outcome.py:17` `if outcome.get("interrupted"):` 改为 `if outcome.get("__never__"):`：
+```text
+AssertionError: #36 A pause(kill_running:true) 未在运行中及时消费/中断 T1.1，或子进程树（父/子/孙）未终止、票未 INTERRUPTED/attempt 未 FAIL_INTERRUPTED
+MUTATION_FINAL_RED_EXIT=1
+```
+恢复原行后三文件 sha256 与基线逐字节一致（`outcome.py` 仍为 `3fe20686...6b5b`），复跑：
+```text
+MUTATION_FINAL_GREEN_EXIT=0
+OK #36 A interrupted_then_resumed elapsed=0.10s run=20261215T092828173564Z-3e1f6813
+OK #36 B/C graceful_pause_idle run=20261215T092838460343Z-913e280c
+OK #36 D exhausted_interrupted elapsed=0.10s run=20261215T092848957908Z-1e2d277e
+OK #36 E1 abnormal_exit run=20261215T092857643128Z-003121ba
+OK #36 E2 completion_boundary_pause run=20261215T092906854574Z-79f5be28
+OK #36 F completion_boundary_executor returncode=0 interrupted=False grandchild_dead=True
+OK #36 G midrun_reject dead_to_done=0.36s run=20261215T092921973485Z-e3a95005
+OK #36 H normal_completion_drain dead_to_completed=0.73s run=20261215T092931106014Z-7141e84e
+OK #36 J paused_downstream_persisted paused_seq=24 run=20261215T092940168144Z-229c7fcc
+OK #36 kill_running acceptance planning_requests=56 review_requests=7
+```
+
+**reviewer（独立只读子代理）**：首轮 3 code blocking（Windows jobless 回退在 leader 退出后跳过后代清理；完成边界 on_poll 后未复查 poll 误判 INTERRUPTED；运行中 reject 封存先于子树死亡且泄露 worktree）→ 修复；二轮 2 blocking（正常/早退/POSIX 路径返回前未等整树死亡；paused 早退未持久化下游 BLOCKED）→ 修复；三轮复核 **APPROVE，code BLOCKING 无**。NON-BLOCKING 留档：Windows job terminate 失败时 close 后无再次 drain（罕见且有界）；`_drain_tree` 不再二次 kill 刷新出的新后代；pending reject 被撤回的极低概率竞态；verify E2 只对 T1.1 严格；无 Windows jobless 路径单元测试（平台真实路径已覆盖）；drain 2s 有界、不可杀后代 fail-closed 但时间有界。
+
+**worktree 门禁（先 build，最终实现）**：build `✓ built in 384ms` / exit 0；ruff `All checks passed!` / exit 0；format `126 files already formatted` / exit 0；mypy `Success: no issues found in 31 source files` / exit 0；pytest `293 passed, 2 deselected in 85.18s` / exit 0（全量含 e2e）。回归（implementer 报告）：ticket_33 `OK #33 control pause/resume planning_requests=42 review_requests=5`、ticket_34 `OK #34 rerun-ticket planning_requests=21 review_requests=4`、ticket_35a `OK #35a adjudicate planning_requests=63 review_requests=8`、ticket_35b `OK #35b doc-adjudicate planning_requests=72 review_requests=3` 均 exit 0；无残留 fake/launcher 进程。
+
+**文档同步**：`docs/spec-orchestrator.md`/`docs/spec-runtime.md` 记录 kill_running true 运行中消费/整树终止/INTERRUPTED/FAIL_INTERRUPTED/attempt 计数/worktree 清理/paused 与 resume/耗尽隔离区、运行期仅 pause 即时消费且 pending reject 取消子树后边界处理、暂停期下游状态持久化、完成边界语义与 #36 范围边界；`BACKLOG.json` #36 `status=done`、`verify_placeholder_fixed=true`；`PROGRESS.md` 追加本票行。
+
+**QA Auditor（独立只读子代理）复核 #36**：审计通过，BLOCKING 无。验收（运行中 pause kill_running:true 及时消费并杀父/子/孙树且宿主不受影响、INTERRUPTED/FAIL_INTERRUPTED 与 attempt 计次不回退、state.running/worktree 清理、paused 常驻未封存与 resume 剩余预算续跑/耗尽隔离区、false 优雅暂停、空闲 pause、异常退出 FAIL_CONTRACT、完成边界不误判、运行中 reject 先杀树后清理封存且无封存后写入、正常完成后代 drain、paused 下游 BLOCKED 持久化）由 ticket_36.py A–J 与 test_kill_running.py 覆盖；初始红、最终绿、D-098 变异红→三文件 sha256 与基线一致→复跑绿、门禁 build/ruff/format/mypy/全量 pytest 293 passed（含 e2e，2 live deselected）及 docs/PROGRESS/BACKLOG 同步核实。
+**规则核对**：src 3 文件净 +469（+548/−79）≤500；公开 API 仅新增可选 on_poll；测试仅包根入口；未改既有测试/verify 断言；无 `# type: ignore`；PROGRESS/DEVLOG 相对 516428e 纯追加；无临时物与残留进程。
+**非阻断留档**：ctx 原始 verify/mutation 日志未落字面 exit code；reviewer APPROVE 与 ticket_33/34/35a/35b 回归原始输出仅 DEVLOG 记述；POSIX 分支已实现但本机 Windows 仅实测 Windows 路径；gate.log 早于最终变异日志，恢复后 sha256 与基线一致。

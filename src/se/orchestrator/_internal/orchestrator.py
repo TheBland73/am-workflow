@@ -268,6 +268,11 @@ class Orchestrator:
         # #35a: ``reject`` defers ``manifest.sealed_at`` until the command file
         # has been moved to ``control/done/`` so no write follows the seal.
         self._pending_seal: str | None = None
+        # #36: only true while an executor child is running, so a pause command
+        # consumed at the completion boundary never marks a finished ticket
+        # INTERRUPTED.
+        self._dispatch_active = False
+        self._cancel_requested = False
 
     def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
         """Create the run directory; optionally seed QUEUED tickets (G-50)."""
@@ -787,12 +792,11 @@ class Orchestrator:
             # run silently ``running`` with no dispatchable work.
             target = "needs_human"
         previous = state["status"]
-        state["status"] = target
-        needs_human_count = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
-        self._persist(
-            run_dir,
-            state,
-            [
+        events: list[dict[str, Any]] = []
+        if previous != "paused":
+            state["status"] = target
+            needs_human_count = sum(1 for task in state["tasks"] if task["status"] == "NEEDS_HUMAN")
+            events.append(
                 {
                     "event": "run_status_changed",
                     "from": previous,
@@ -800,8 +804,10 @@ class Orchestrator:
                     "reason": "attempt budget exhausted or dispatch blocked; awaiting adjudication",
                     "needs_human_count": needs_human_count,
                 }
-            ],
-        )
+            )
+        # #36: when paused keep status paused until explicit resume, but persist
+        # the recomputed task statuses (e.g. downstream BLOCKED) immediately.
+        self._persist(run_dir, state, events)
         return True
 
     def _worktrees_root(self, run_dir: Path) -> Path:
@@ -1613,8 +1619,15 @@ class Orchestrator:
         # Clamp so a tiny/zero tick can never busy-spin the resident loop.
         return max(0.01, raw / 1000.0)
 
-    def _consume_control(self, run_dir: Path, state: dict[str, Any]) -> None:
-        """Process every current ``control/*.json`` in ascending filename order."""
+    def _consume_control(
+        self, run_dir: Path, state: dict[str, Any], *, only_pause: bool = False
+    ) -> None:
+        """Process every current ``control/*.json`` in ascending filename order.
+
+        ``only_pause`` is the mid-run poll mode (#36): only ``pause`` commands
+        are consumed; all other commands (and invalid files) stay pending for
+        the post-executor boundary where the child tree is dead and cleaned.
+        """
         for path in control.pending_files(run_dir):
             if control.already_done(run_dir, path.name):
                 try:
@@ -1625,6 +1638,8 @@ class Orchestrator:
             try:
                 command = control.parse_command(path)
             except control.InvalidCommand as error:
+                if only_pause:
+                    continue
                 try:
                     control.reject(run_dir, path, str(error))
                 except OSError:
@@ -1637,6 +1652,8 @@ class Orchestrator:
                     control.reject(run_dir, path, f"cannot read command: {error}")
                 except OSError:
                     pass
+                continue
+            if only_pause and command.kind != "pause":
                 continue
             if command.kind == "pause":
                 self._apply_pause(run_dir, state, command)
@@ -1668,6 +1685,30 @@ class Orchestrator:
                 sealed_at, self._pending_seal = self._pending_seal, None
                 self._seal(run_dir, sealed_at)
                 break
+
+    def _pending_reject_requested(self, run_dir: Path, state: Mapping[str, Any]) -> bool:
+        """Whether a valid terminal ``adjudicate reject`` is waiting (#36 G).
+
+        The command is left untouched for the post-executor boundary so its
+        terminal state change and seal happen only after the active child tree
+        is dead and cleaned; mid-run polling only uses this as a cancel signal.
+        """
+        for path in control.pending_files(run_dir):
+            if control.already_done(run_dir, path.name):
+                continue
+            try:
+                command = control.parse_command(path)
+            except (control.InvalidCommand, OSError):
+                continue
+            if command.kind != "adjudicate" or command.payload.get("decision") != "reject":
+                continue
+            task_id = command.payload.get("task_id")
+            if (
+                isinstance(task_id, str)
+                and adjudicate.semantic_rejection(state, task_id, "reject") is None
+            ):
+                return True
+        return False
 
     def _apply_rerun(
         self, run_dir: Path, state: dict[str, Any], command: control.Command
@@ -1979,6 +2020,12 @@ class Orchestrator:
         adjudicate.settle_tickets(state, task_id, "FAILED")
         for ticket in state.get("tickets", []):
             if ticket.get("status") == "RUNNING":
+                worktree = ticket.get("worktree")
+                if isinstance(worktree, str) and worktree:
+                    try:
+                        repo.remove_worktree(worktree)
+                    except Exception:
+                        pass
                 ticket["status"] = "FAILED"
         for item in state.get("tasks", []):
             if item.get("status") == "RUNNING":
@@ -2089,9 +2136,12 @@ class Orchestrator:
         self._persist(run_dir, state, events)
 
     def _apply_pause(self, run_dir: Path, state: dict[str, Any], command: control.Command) -> None:
-        # #36 adds kill_running:true process-tree handling; #33 pauses gracefully.
-        del command
+        kill_running = bool(command.payload.get("kill_running", False))
         self._paused = True
+        # #36: honor kill_running even when the run is already paused and a
+        # previous graceful pause let the current child keep running.
+        if kill_running and self._dispatch_active:
+            self._cancel_requested = True
         status = state.get("status")
         if status in {"completed", "failed", "paused"}:
             return
@@ -2276,6 +2326,28 @@ class Orchestrator:
             state["running"] = [{"ticket_id": ticket["id"], "pid": pid, "started_at": started_at}]
             self._persist(run_dir, state, [selected, dict(dispatched, pid=pid)])
 
+        def on_poll() -> bool:
+            """Consume safe mid-run control and report cancellation (#36).
+
+            Only ``pause`` commands are consumed while the CLI child runs, so
+            ``pause(kill_running:true)`` can terminate the tree in time (even
+            when the run is already paused). A pending valid
+            ``adjudicate reject`` for a ``NEEDS_HUMAN`` task also cancels the
+            active child promptly, but stays pending: its terminal processing,
+            worktree cleanup and seal happen after the executor returns with
+            the tree dead. Other commands (accept/retry/rerun-ticket) defer to
+            the post-executor boundary. Returning true asks the executor to
+            kill the running child tree and report ``interrupted``.
+            """
+            self._consume_control(run_dir, state, only_pause=True)
+            if (
+                self._cancel_requested
+                or self._pending_reject_requested(run_dir, state)
+                or state.get("status") in {"failed", "completed"}
+            ):
+                return True
+            return False
+
         outcome: Mapping[str, Any] = {}
         contract_error: str | None = None
         spawn_pid: int | None = None
@@ -2286,34 +2358,49 @@ class Orchestrator:
         evidence: list[Mapping[str, Any]] = []
         error: str | None = "internal error"
         executor_error: str | None = None
+        interrupted = False
         try:
-            if self._accepts_on_start(executor.run):
-                raw = executor.run(ticket, run_dir, on_start=on_start)
-            else:
-                raw = executor.run(ticket, run_dir)
+            self._dispatch_active = True
+            self._cancel_requested = False
+            try:
+                run_any: Any = executor.run
+                if self._accepts_on_poll(run_any):
+                    raw = run_any(ticket, run_dir, on_start=on_start, on_poll=on_poll)
+                elif self._accepts_on_start(run_any):
+                    raw = run_any(ticket, run_dir, on_start=on_start)
+                else:
+                    raw = run_any(ticket, run_dir)
+            finally:
+                self._dispatch_active = False
+            if state.get("status") in {"failed", "completed"}:
+                raise _RunTerminated
             if isinstance(raw, Mapping):
                 outcome = raw
+                interrupted = bool(outcome.get("interrupted"))
             else:
                 contract_error = f"executor returned {type(raw).__name__}, expected Mapping"
             spawn_pid = _pid_of(outcome)
-            payload_error = self._write_payload(run_dir, outcome)
-            if contract_error is None:
-                contract_error = payload_error
-            # §4.5 order: a contract failure wins over drift; drift wins over
-            # the gate. Only a result that could still be DONE is diffed.
-            if (
-                contract_error is None
-                and drift_check is not None
-                and not outcome.get("timed_out")
-                and outcome.get("returncode") == 0
-                and isinstance(outcome.get("result"), Mapping)
-            ):
-                try:
-                    drift_error = drift_check(ticket)
-                except Exception as exc:
-                    # A git failure is infrastructure, not an agent contract
-                    # failure: do not burn an attempt by mislabelling it.
-                    git_error = exc
+            if not interrupted:
+                payload_error = self._write_payload(run_dir, outcome)
+                if contract_error is None:
+                    contract_error = payload_error
+                # §4.5 order: a contract failure wins over drift; drift wins over
+                # the gate. Only a result that could still be DONE is diffed.
+                if (
+                    contract_error is None
+                    and drift_check is not None
+                    and not outcome.get("timed_out")
+                    and outcome.get("returncode") == 0
+                    and isinstance(outcome.get("result"), Mapping)
+                ):
+                    try:
+                        drift_error = drift_check(ticket)
+                    except Exception as exc:
+                        # A git failure is infrastructure, not an agent contract
+                        # failure: do not burn an attempt by mislabelling it.
+                        git_error = exc
+        except _RunTerminated:
+            raise
         except Exception as exc:
             # A raising executor must still leave a persisted, reconcilable verdict.
             executor_error = f"{type(exc).__name__}: {exc}"
@@ -2467,6 +2554,17 @@ class Orchestrator:
         except (TypeError, ValueError):
             return False
         return "on_start" in parameters or any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+        )
+
+    @staticmethod
+    def _accepts_on_poll(run: Callable[..., Any]) -> bool:
+        """Detect whether an executor can poll/cancel a running child (#36)."""
+        try:
+            parameters = inspect.signature(run).parameters
+        except (TypeError, ValueError):
+            return False
+        return "on_poll" in parameters or any(
             parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
         )
 

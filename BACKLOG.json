@@ -614,8 +614,9 @@
       "33"
     ],
     "estimate": 350,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_36.py",
-    "verify_placeholder": true,
+    "verify_placeholder_fixed": true,
     "acceptance": [
       "pause 带 kill_running:true 时即使当前票 RUNNING，也必须在运行期间及时消费并终止整个子进程树（Windows 与 POSIX，不得只杀外层 launcher 留下子进程）；不靠暴力 kill 当前 Claude/宿主进程",
       "被中断票按规范转 INTERRUPTED、outcome FAIL_INTERRUPTED；派发时已递增的 attempt 不回退、计入尝试；清理状态与 running 列表；清理对应 worktree；run 进入 paused；resume 后按剩余预算重新入队/重试；预算耗尽按既有策略进入隔离区/NEEDS_HUMAN",
