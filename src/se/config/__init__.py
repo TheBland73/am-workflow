@@ -84,6 +84,15 @@ class _LogConfig:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class _RolesConfig:
+    variants_dir: str | None = None
+    enabled: tuple[str, ...] = ()
+    coding_role: str | None = None
+    rework_role: str | None = None
+    review_role: str | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Config:
     """``se.toml`` 的只读视图；每个配置节对应一个子对象。"""
 
@@ -96,6 +105,7 @@ class Config:
     harness: _HarnessConfig = dataclasses.field(default_factory=_HarnessConfig)
     git: _GitConfig = dataclasses.field(default_factory=_GitConfig)
     log: _LogConfig = dataclasses.field(default_factory=_LogConfig)
+    roles: _RolesConfig = dataclasses.field(default_factory=_RolesConfig)
 
 
 _SECTIONS: dict[str, type[Any]] = {
@@ -108,6 +118,7 @@ _SECTIONS: dict[str, type[Any]] = {
     "harness": _HarnessConfig,
     "git": _GitConfig,
     "log": _LogConfig,
+    "roles": _RolesConfig,
 }
 
 
@@ -144,6 +155,9 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
     for key in ("claude_args", "pi_args"):
         if isinstance(harness_data.get(key), list):
             harness_data[key] = tuple(harness_data[key])
+    roles_data = dict(data["roles"])
+    if isinstance(roles_data.get("enabled"), list):
+        roles_data["enabled"] = tuple(roles_data["enabled"])
     config = Config(
         run=_RunConfig(**data["run"]),
         timeouts=_TimeoutsConfig(**data["timeouts"]),
@@ -154,8 +168,11 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         harness=_HarnessConfig(**harness_data),
         git=_GitConfig(**data["git"]),
         log=_LogConfig(**data["log"]),
+        roles=_RolesConfig(**roles_data),
     )
     _validate_values(config)
+    if config.roles.enabled and config.roles.variants_dir is None:
+        raise ValueError("配置项 roles.enabled 非空时必须同时设置 roles.variants_dir")
     if config.model.provider not in {"anthropic", "openai"}:
         raise ValueError(
             f"配置项 model.provider 必须是 anthropic 或 openai，当前为 {config.model.provider!r}"

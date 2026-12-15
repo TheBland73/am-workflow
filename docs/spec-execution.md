@@ -1,6 +1,6 @@
 # spec · 执行层（E 域）
 
-> 状态：E 域定稿（2026-12-11）｜ 依据：`DECISIONS.md` D-023 ~ D-041
+> 状态：E 域定稿（2026-12-11）｜ 依据：`DECISIONS.md` D-023 ~ D-041（v2 角色变体与角色包扩展见 [spec-role-variants.md](spec-role-variants.md)、D-105、D-106）
 > 与 [spec-runtime.md](spec-runtime.md) 的关系：本文件是 E 域独立 spec；B+E 合并视图保留在 spec-runtime.md，E 部分以本文件为准。
 > 本文件只写已拍板的内容。跨域未定项集中在最后一节「仍待定」，不作推测。
 
@@ -357,7 +357,7 @@ skills: [...]               # 可选；缺省为空集
 - C 域：已定；见 [spec-doc-contracts.md](spec-doc-contracts.md)（D-061 / D-063 / D-068 / D-069）。
 - F 域：UI 形态、实时通道、布局编辑。
 - G 域：语言栈、目录结构、模型 id、harness 版本、CI、具体 skill 内容。
-- v2 及以后：多机分布式、MCP 接入、角色变体、模型微调、通用工具市场、移动端。
+- v2 及以后：多机分布式、MCP 接入、角色变体（默认关闭；opt-in 扩展规格见 [spec-role-variants.md](spec-role-variants.md)）、模型微调、通用工具市场、移动端。
 - 票内挂起、会话续存、交互式执行器。
 - 文档产物写进被试项目仓库。
 - 容器 / OS 级沙箱。

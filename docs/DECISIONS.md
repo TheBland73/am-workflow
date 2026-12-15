@@ -1010,6 +1010,24 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 角色变体独立目录与显式启用的向后兼容边界
+- 日期：2026-12-15
+- 域：E 执行层 / G 工程基建
+- 决策：保持根目录 `roles/` 严格只含 v1 七个基础角色目录与冻结文本，`load_roles()` 默认返回且仅返回这七个角色；角色变体（G-82）与角色包（G-83）存放在独立目录，仅当 `se.toml` 的 `[roles]` 显式配置 `variants_dir`（及可选 `enabled` / `coding_role` / `rework_role` / `review_role`）时加载并生效。新启动的 run 在 `manifest.json.roles[]` 中按 `spec-ui.md` §2.3 冻结字段写入活动角色及变体快照，历史已封存 run 不受影响。
+- 理由：D-040 / D-041 与 `tools/verify/ticket_23.py` 将 `roles/` 严格锁定为七个固定目录；把变体移出 `roles/` 并走 opt-in 配置开关，既能满足 v2 扩展需求，又保证「不默认混入 v1 七个角色」和现有基线回归零破坏。
+- 放弃方案：① 直接把变体放进 `roles/` 子目录——会立即破坏 `ticket_23.py` 与 v1 启动校验假设；② 通过环境变量隐式扫描仓库某约定路径——违反配置显式可审计约束（参考 D-099）。
+- 影响：`src/se/config/__init__.py`、`src/se/roles/_internal/loader.py`、`docs/spec-role-variants.md`、`examples/role-variants/`。
+- 状态：accepted
+
+## D-106 角色变体的单跳继承、字段合并与通用编排接入契约
+- 日期：2026-12-15
+- 域：E 执行层 / D 编排器 / F 可观测与 UI
+- 决策：角色变体必须通过 `extends` 直接继承基础七角色之一（单跳继承，禁止多跳链与同基名冲突）并声明 SemVer `version`（可选 `min_se_version` 兼容性门与 `prompt_mode: replace|append`）；`executor` 不可跨 `cli`/`direct` 改写，模型命名空间、能力词表、切片段、产物词表与技能均复用既有封闭词表校验并在启动阶段 fail-fast。`GraphBuilder` 与 `Orchestrator` 保持与具体角色解耦，仅通过节点/任务上的 `role` 与 `[roles]` 路由查找已验证角色并驱动执行、审查、changelog 与 `manifest.json` 展示，不引入硬编码角色特判；D-040 的「v1 不引入角色变体」基线保留用于未配置 `[roles]` 的场景。
+- 理由：单跳继承边界清晰、字段来源可审计且无菱形/环继承复杂度；禁止变体提升执行器类别守住了 D-037（票型定执行器）安全底线；通用按名查表使编排器核心调度、返工、熔断逻辑保持零特判。
+- 放弃方案：① 允许多级变体互相对齐继承——增加解析环与漂移风险，排障困难；② 允许变体把 `direct` 改为 `cli`——破坏文档票禁止改文件的隔离保证；③ 在 `orchestrator.py` 按变体名写分支逻辑——违反「不动核心编排器支持变体」设计目标。
+- 影响：`src/se/roles/_internal/loader.py`、`src/se/orchestrator/_internal/graph.py`、`src/se/orchestrator/_internal/orchestrator.py`、`src/se/__init__.py`、`src/ui/src/main.tsx`。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1086,3 +1104,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-15 | 新增 D-105 / D-106（v2 角色变体独立目录 opt-in、单跳继承/校验与通用编排接入）；产出 `spec-role-variants.md`，glossary 登记 G-82 / G-83 |

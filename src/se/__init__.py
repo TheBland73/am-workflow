@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Callable, Mapping
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import Any
 
 from .config import Config, load_config
 from .orchestrator import Orchestrator
@@ -58,12 +60,29 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
     returning ``None`` here would silently skip every coding ticket (15c).
     """
     harness = config.harness
-    binary = getattr(harness, f"{harness.default}_bin", None)
-    args = getattr(harness, f"{harness.default}_args", None)
+    rc = config.roles
+    roles = load_roles(
+        root=config.paths.roles_dir if config.paths.roles_dir != "roles" else None,
+        default_harness=harness.default,
+        variants_root=rc.variants_dir,
+        enabled_variants=rc.enabled,
+    )
+    coder_name = rc.coding_role or "coder"
+    coder = roles.get(coder_name)
+    if coder is None:
+        raise ValueError(f"未定义编码角色：{coder_name!r}")
+    if coder.executor != "cli":
+        raise ValueError(
+            f"编码角色 {coder_name!r} 的 executor 必须是 'cli'，当前为 {coder.executor!r}"
+        )
+    harness_name = harness.default
+    if rc.coding_role is not None and coder.harness and coder.harness != roles["coder"].harness:
+        harness_name = coder.harness
+    binary = getattr(harness, f"{harness_name}_bin", None)
+    args = getattr(harness, f"{harness_name}_args", None)
     if binary is None or args is None:
-        raise ValueError(f"未注册 harness：{harness.default!r}")
+        raise ValueError(f"未注册 harness：{harness_name!r}")
     timeout_s = float(config.timeouts.coding_s)
-    coder = load_roles()["coder"]
     capabilities = coder.capabilities
     # Validate the role vocabulary before classifying the harness error: an
     # invalid coder capability must raise here instead of being mistaken for the
@@ -107,6 +126,21 @@ def _selected_provider(config: Config) -> str:
     return provider
 
 
+class _OfflineDirect(PlanningExecutor):
+    """Allow offline ``PlanningExecutor`` to answer review role variants deterministically."""
+
+    def run(
+        self,
+        ticket: Mapping[str, Any],
+        run_dir: Path,
+        *,
+        on_start: Callable[[int], None] | None = None,
+    ) -> Mapping[str, Any]:
+        if ticket.get("node_id") == "N_review":
+            ticket = {**ticket, "role": "reviewer"}
+        return super().run(ticket, run_dir, on_start=on_start)
+
+
 def _direct_executor(config: Config) -> ExecutorAdapter:
     """Use the real model provider when the operator opts in (D-092 / D-100).
 
@@ -121,7 +155,7 @@ def _direct_executor(config: Config) -> ExecutorAdapter:
     """
     enabled = os.environ.get("SE_PROVIDER", "").strip().lower()
     if enabled not in {"1", "true", "yes", "on"}:
-        return PlanningExecutor()
+        return _OfflineDirect()
     timeout_s = float(config.model.request_timeout_s)
     model = config.model
     if _selected_provider(config) == "openai":

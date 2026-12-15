@@ -1,0 +1,6 @@
+# 示例：显式启用角色变体与图节点角色覆盖（可选复制到项目 se.toml）
+[roles]
+variants_dir = "examples/role-variants"
+enabled = ["reviewer-strict", "coder-python"]
+coding_role = "coder-python"
+review_role = "reviewer-strict"

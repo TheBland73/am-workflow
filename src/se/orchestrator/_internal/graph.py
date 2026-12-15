@@ -38,8 +38,9 @@ _PLANNING = (
 )
 
 
-def _workflow() -> dict[str, Any]:
+def _workflow(role_overrides: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Return the code-internal fixed workflow (G-51), freshly built for writing."""
+    overrides = dict(role_overrides or {})
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
     playbooks: dict[str, Any] = {}
@@ -87,7 +88,9 @@ def _workflow() -> dict[str, Any]:
 
     node("N_gate", "gate", "Gate")
     node("N_dec1", "decision", "Decide after gate")
-    node("N_review", "review", "Reviewer", role="reviewer", tkind="doc")
+    node(
+        "N_review", "review", "Reviewer", role=overrides.get("reviewer") or "reviewer", tkind="doc"
+    )
     node("N_dec2", "decision", "Decide after review")
     node("N_merge", "merge", "Merge")
     chain("N_gate", "N_dec1")
@@ -102,9 +105,11 @@ def _workflow() -> dict[str, Any]:
         ("coding.v1", "coding", "N_coding_verify", "N_code", "N_fix"),
         ("test-code.v1", "test-code", "N_test_code_verify", "N_code_test", "N_fix_test"),
     ):
+        code_role = overrides.get(tkind) or overrides.get("coding") or "coder"
+        fix_role = overrides.get("rework") or "fixer"
         node(verify, "verify", f"Verify {tkind} inputs")
-        node(code, "execute", "Coder", role="coder", tkind=tkind)
-        node(fix, "rework", "Fixer", role="fixer", tkind=tkind)
+        node(code, "execute", "Coder", role=code_role, tkind=tkind)
+        node(fix, "rework", "Fixer", role=fix_role, tkind=tkind)
         playbooks[playbook] = {
             "entry": verify,
             "retry_entry": fix,
@@ -118,10 +123,21 @@ def _workflow() -> dict[str, Any]:
 class GraphBuilder:
     """Generate and freeze ``graph.json`` for one run directory (D-043, D-044)."""
 
-    def __init__(self, run_dir: str | Path, *, clock: Callable[[], datetime] | None = None) -> None:
+    def __init__(
+        self,
+        run_dir: str | Path,
+        *,
+        clock: Callable[[], datetime] | None = None,
+        role_overrides: Mapping[str, str] | None = None,
+    ) -> None:
         self._run_dir = Path(run_dir)
         self._path = self._run_dir / "graph.json"
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._role_overrides = {
+            k: v.strip()
+            for k, v in (role_overrides or {}).items()
+            if isinstance(v, str) and v.strip()
+        }
 
     def freeze_template(self) -> Path:
         """Phase one: write the full workflow + planning tasks; idempotent."""
@@ -129,7 +145,7 @@ class GraphBuilder:
             return self._path
         self._write(
             {
-                "workflow": _workflow(),
+                "workflow": _workflow(self._role_overrides),
                 "tasks": [self._planning_task(raw) for raw in _PLANNING],
                 "template_frozen_at": self._timestamp(),
                 "task_graph_sealed_at": None,
@@ -182,6 +198,8 @@ class GraphBuilder:
             raise ValueError(f"not a coding / test-code task: {raw.get('kind')!r}")
         task = {field: copy.deepcopy(raw[field]) for field in _TASK_FIELDS}
         task["retry_limit"] = int(raw.get("retry_limit", 3))
+        if isinstance(raw.get("role"), str) and raw["role"].strip():
+            task["role"] = raw["role"].strip()
         return task
 
     def _timestamp(self) -> str:
