@@ -1,0 +1,47 @@
+D=$(mktemp -d) && D="$D" uv run python - <<'PY'
+import json, os, pathlib, subprocess, sys, time
+from se.runtime import CliAgentExecutor
+d = pathlib.Path(os.environ["D"])
+script = d / "real_harness.py"
+script.write_text('''
+import json, os, subprocess, sys, time
+from pathlib import Path
+request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+result_path = Path(request["result_path"])
+mode = os.environ["HARNESS_MODE"]
+if mode == "timeout":
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    Path(request["run_dir"], "grandchild.pid").write_text(str(child.pid), encoding="utf-8")
+    time.sleep(60)
+result_path.parent.mkdir(parents=True, exist_ok=True)
+result_path.write_text(json.dumps({"pid": os.getpid(), "envelope": {"files_modified": [], "evidence": [], "payload": {}, "self_report": "real"}}), encoding="utf-8")
+raise SystemExit(0 if mode == "ok" else 7)
+''', encoding="utf-8")
+ticket = {"id": "T1.1-a1-N_code", "task_id": "T1.1", "attempt_no": 1, "node_id": "N_code", "kind": "coding", "role": "coder", "executor": "cli"}
+run_dir = d / "run"
+def run(mode: str, timeout_s: float = 10.0):
+    os.environ["HARNESS_MODE"] = mode
+    return CliAgentExecutor([sys.executable, str(script)], timeout_s=timeout_s).run(ticket, run_dir)
+ok = run("ok")
+assert ok["returncode"] == 0 and ok["result"]["self_report"] == "real", ok
+logs = run_dir / "logs" / ticket["id"]
+assert (logs / "input.json").is_file() and (logs / "stdout.log").is_file()
+fail = run("fail")
+assert fail["returncode"] == 7, fail
+started = time.monotonic()
+timed = run("timeout", timeout_s=1.0)
+assert timed.get("timed_out") is True and time.monotonic() - started < 10, timed
+pid = int((run_dir / "grandchild.pid").read_text(encoding="utf-8"))
+if sys.platform == "win32":
+    found = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False)
+    assert str(pid) not in found.stdout, found.stdout
+else:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        pass
+    else:
+        raise AssertionError("grandchild still alive")
+print("OK", ok["returncode"], fail["returncode"], timed["timed_out"])
+PY
+uv run pytest -q tests/unit/test_cli_agent.py
