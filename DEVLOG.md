@@ -1387,3 +1387,37 @@ OK #36 kill_running acceptance planning_requests=56 review_requests=7
 - 日志：`D:/Project/SE/.se/ctx/2b/36/reopen-fix.log`。
 - coordinator 复核：单测 5 连 `1 passed`（2.13-3.43s，均 exit 0）；全量门禁（先 build）build `✓ built in 366ms`、ruff `All checks passed!`、format `126 files already formatted`、mypy `Success: no issues found in 31 source files`、pytest `293 passed, 2 deselected in 82.72s` 均 exit 0（日志 `D:/Project/SE/.se/ctx/2b/36/reopen-gate.log`）。
 - 说明：#36 src 最终净行 469+13=482 ≤500、仍 3 个 src 文件；本修复由 #37 verify-only 全量门禁暴露后按重开 #36 处理，未在 #37 改生产代码。
+
+## #37 HITL 集成验收（verify-only）（feat/37-hitl-integration）
+
+**verify-author（独立子代理）**：新增 `tools/verify/ticket_37.py`（2545 行，ruff check/format clean，self-contained 除引用 `tools/verify/ticket_15e.py`），纯离线真实 `uv run --project <worktree> se run` 子进程 + loopback fake OpenAI provider + fake claude/fake_sleeper + 真实临时 git 仓库，场景 A–F：A adjudicate accept（3×FAIL_GATE 耗尽→NEEDS_HUMAN/隔离区/常驻存活未封存；accept→`--no-ff` 双亲合并、隔离区内容入 main、探针/执行器不重跑、human_accept state/events、changelog `HUMAN_ACCEPT`、隔离区保留、下游 T2.1 完成、completed/sealed、rc0、stdout run-id、control done/一致性/无残留 worktree）；B pause(kill_running:false)/resume（RUNNING 中消费、当前票完成、下游不派发、paused/存活/未封存；非法 JSON/type rejected+reason；done 同名幂等；TASK_DONE rerun 拒绝；resume 完成封存）；C rerun-ticket（RUNNING 被拒 TASK_RUNNING+reason+不派发；attempt1 FAIL_CONTRACT 后 paused 下合法 rerun 接受不派发，resume 后 attempt_no=2 成功并完成封存）；D adjudicate reject（丢弃隔离区/state、T1 FAILED、T2 BLOCKED、run failed + `run_failed.phase=human_reject`、封存退出 rc0、无 merge/changelog/human_accept、无 T2.1 派发、无封存后写入）；E adjudicate retry（隔离区丢弃、旧 attempts 保留、attempt 重置、新票 attempt_no=4 从前进后的 main 重开、人工 reason 入 state+harness prior_evidence、a4 PASS、下游完成封存、无 human_accept）；F kill_running（父子孙长睡眠、pause kill_running:true 运行中及时消费/全树死亡、票 INTERRUPTED/outcome FAIL_INTERRUPTED、attempt 计入、running 空、worktree 删除、paused 常驻未封存、done、无探针/合并/changelog、resume 后 a2 PASS 下游完成封存）。横切断言覆盖 control done/rejected+reason、state 状态/尝试/running/tickets、事件子序列、quarantine 目录/state、worktree 清理、project/main 合并与内容、changelog 行、manifest sealed_at、stdout run-id。初始红（在 f40da50 临时 detached worktree 运行同一脚本后移除该 worktree）：
+```text
+AssertionError: #37 命令 84f5019d-afdd-478d-be2d-7fc3d6272ecf.json 被拒绝而非接受：code='INVALID_COMMAND' reason={'code': 'INVALID_COMMAND', 'message': "unsupported command type: 'adjudicate'", 'at': '2026-12-15T10:08:53.199245Z'}
+```
+（exit 1；无 import/NameError/timeout）。当前 main（eea12a4）绿：
+```text
+OK #37 HITL integration planning_requests=42 review_requests=9
+```
+（exit 0，运行约 43.5s；日志 `D:/Project/SE/.se/ctx/2b/37/verify-green.log`）。
+
+**verify-only 边界**：生产代码改动 0（`git diff main` 为空）；仅新增 `tools/verify/ticket_37.py` 与记录文档；未改既有测试/verify 断言、roles/configs；未改公开 API。
+
+**门禁暴露的 #36 真实缺陷（按规则重开 #36，不在 #37 改生产代码）**：首次 #37 全量门禁出现 `tests/unit/test_kill_running.py::test_on_poll_completion_boundary_keeps_normal_result` 偶发失败（~5-6/10）；根因 Windows 完成边界 psutil 已 NoSuchProcess 而 Popen handle 尚未 signal，`on_poll` 返回 True 后单次 poll 仍 None 误标 interrupted。重开 #36 在 `fix/36-boundary-race` 修复：`cli_agent.py` 新增 `_CANCEL_EXIT_GRACE_S=0.5` 有界宽限后复查 poll（+16/-3，净 +13；#36 净行 469+13=482 ≤500，3 文件），已合入 main `eea12a4`；#36 单测 10+5 连全 passed、ticket_36 verify A–J 全 OK、reviewer APPROVE、全量 gate 293 passed。修复后 #37 verify 复跑绿。
+
+**D-098 变异验证（最终脚本，最终 main eea12a4）**：基线 sha256：`outcome.py 3fe206867a7a72f823f6031d387a1b58c6b7333251a35dc313667cc2f6a46b5b`、`cli_agent.py 6218e7050fedd20b252588d232450ef222e085722886b92d1da37700ffc1ff80`、`orchestrator.py 5130fe9077c12421f642dc2f48f498fd02803c04f197709217facc479c3fae70`。临时把 `src/se/orchestrator/_internal/outcome.py` 的 `if outcome.get("interrupted"):` 改为 `if outcome.get("__never__"):`：
+```text
+AssertionError: #37 F pause(kill_running:true) 未在运行中及时消费/终止父子孙进程树，或票未 INTERRUPTED/attempt 未 FAIL_INTERRUPTED/paused
+MUTATION_RED_EXIT=1
+```
+恢复原行后三文件 sha256 与基线逐字节一致（`outcome.py` 仍为 `3fe20686...6b5b`），复跑：
+```text
+MUTATION_GREEN_EXIT=0
+OK #37 HITL integration planning_requests=42 review_requests=9
+```
+恢复后再跑全量门禁（先 build）：build `✓ built in 380ms` / exit 0；ruff `All checks passed!` / exit 0；format `127 files already formatted` / exit 0；mypy `Success: no issues found in 31 source files` / exit 0；pytest `293 passed, 2 deselected in 82.08s` / exit 0（全量含 e2e；日志 `D:/Project/SE/.se/ctx/2b/37/gate.log`）。
+
+**reviewer（独立只读子代理）**：**APPROVE** verify 脚本与验收覆盖，脚本/覆盖 BLOCKING 无；核对 verify-only 边界（仅 ticket_37.py、0 src/tests 改动）、公开 CLI/离线/清理/断言前缀、A–F 覆盖与初始红/绿证据、恢复后门禁。NON-BLOCKING 留档：① 箭头链 pause/resume→耗尽→accept 分散在独立运行中，单进程组合未测；② retry/reject 旧 attempts 以核心字段比较而非全量 dict；③ accept 隔离区保留仅查磁盘/内容未查 state.quarantine 引用；④ 少量弱断言（human_accept commit 回退 merge_sha、changelog human_accept 非 False、seq sorted 允许重复、retry_scheduled 可能由普通重试满足、worktree 清理在根缺失时空真）；⑤ 固定 0.3/0.6s 负向等待；⑥ 长度 2545 行高于 BACKLOG 预估；⑦ 复用 ticket_15e fixtures（import pytest，无副作用）。已知非阻断均记录不阻塞验收。
+
+**文档同步**：`BACKLOG.json` #37 `status=done`、`verify_placeholder_fixed=true`（#36 reopen 已完成）；`PROGRESS.md` 追加本票行。
+
+**QA Auditor（独立只读子代理）复核 #37 与 #36 reopen**：审计通过，BLOCKING 无。verify-only 边界成立（相对 main eea12a4 生产改动 0，仅新增 `tools/verify/ticket_37.py` 与 DEVLOG/PROGRESS/BACKLOG 记录）；脚本经公开 `se run`、离线 fake provider/harness、真实临时 git，场景 A–F 覆盖 accept/pause+resume/rerun/reject/retry/kill_running 及控制文件/状态/事件/quarantine/worktree/main/changelog/manifest，初始红、绿、D-098 变异红→三文件 sha256 与基线一致→绿、恢复后全量门禁 293 passed 及 #36 reopen 修复（净 +13、482≤500）与单测/verify 证据核实。#36 reopen 修复有界且未改变树杀语义；非阻断留档：pause/resume→耗尽→accept 单进程组合未测、ctx 原始 verify/mutation 日志缺字面 exit code、reviewer/5 连原始输出仅 DEVLOG 记述。
