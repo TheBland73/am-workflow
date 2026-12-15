@@ -127,11 +127,29 @@ def termination_reason(
 
 
 def open_questions_text(final_round: Sequence[RoundSpeech]) -> str:
-    """Deterministic open_questions section (five-field form lands in #39b)."""
-    risks = [
-        str(payload["risk"]).strip() for _, payload in final_round if str(payload["risk"]).strip()
-    ]
-    return "\n".join(f"- {risk}" for risk in risks) if risks else "无"
+    """Deterministically derive five-field open questions from final-round risks."""
+    risks = [(role, payload) for role, payload in final_round if str(payload["risk"]).strip()]
+    if not risks:
+        return "无"
+    positions = "；".join(
+        f"{role}：{str(payload['claim']).strip()}" for role, payload in final_round
+    )
+    blocks: list[str] = []
+    for role, payload in risks:
+        risk = str(payload["risk"]).strip()
+        claim = str(payload["claim"]).strip()
+        blocks.append(
+            "\n".join(
+                [
+                    f"- question: {risk}",
+                    f"  positions: {positions}",
+                    f"  default_choice: 先按 {role} 的主张推进（{claim}），保留该风险待复查",
+                    "  recheck_trigger: 进入 P-REQUIREMENT 前",
+                    "  rechecker: human",
+                ]
+            )
+        )
+    return "\n".join(blocks)
 
 
 def _finalize(run_dir: Path, final_round: Sequence[RoundSpeech]) -> None:

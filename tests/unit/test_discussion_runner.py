@@ -98,4 +98,46 @@ def test_stop_rule_ends_after_one_complete_round_with_risks(tmp_path: Path) -> N
     text = (run_dir / "artifacts" / "discussion.md").read_text(encoding="utf-8")
     assert "## R2" not in text
     assert "## open_questions" in text
-    assert "未决风险" in text.split("## open_questions", 1)[1]
+    tail = text.split("## open_questions", 1)[1]
+    assert "未决风险" in tail
+    for field in ("question:", "positions:", "default_choice:", "recheck_trigger:", "rechecker:"):
+        assert field in tail, field
+    assert "进入 P-REQUIREMENT 前" in tail
+
+
+class _InvalidOnceDiscussion(_ScriptedDiscussion):
+    def __init__(self) -> None:
+        super().__init__()
+        self.injected = False
+
+    def run(
+        self,
+        ticket: Mapping[str, Any],
+        run_dir: Path,
+        *,
+        on_start: Callable[[int], None] | None = None,
+    ) -> Mapping[str, Any]:
+        outcome = super().run(ticket, run_dir, on_start=on_start)
+        if ticket.get("kind") != "discussion" or self.injected:
+            return outcome
+        self.injected = True
+        result = dict(outcome["result"])
+        payload = dict(result["payload"])
+        payload["response_to"] = "pm-R99"
+        result["payload"] = payload
+        return dict(outcome, result=result)
+
+
+def test_invalid_response_to_fails_attempt_and_retries(tmp_path: Path) -> None:
+    executor = _InvalidOnceDiscussion()
+    run_dir = _run(tmp_path, executor)
+
+    state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+    task = next(item for item in state["tasks"] if item["id"] == "P-DISCUSSION")
+    assert [attempt["outcome"] for attempt in task["attempts"]] == ["FAIL_CONTRACT", "PASS"]
+    tickets = [item for item in state["tickets"] if item.get("kind") == "discussion"]
+    assert [item["attempt_no"] for item in tickets] == [1, 2, 2, 2]
+    assert [item["status"] for item in tickets] == ["FAILED", "DONE", "DONE", "DONE"]
+    text = (run_dir / "artifacts" / "discussion.md").read_text(encoding="utf-8")
+    assert "pm-R99" not in text
+    assert text.count("### pm-R1") == 1

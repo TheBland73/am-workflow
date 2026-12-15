@@ -133,9 +133,10 @@ def _verify_discussion(text: str) -> bool:
     )
     if not (text.startswith("---\n") and all(field in text for field in required)):
         return False
-    if "## open_questions" not in text:
+    if re.search(r"^## open_questions\s*$", text, re.M) is None:
         return False
-    if not text.split("## open_questions", 1)[1].strip():
+    tail = text.split("## open_questions", 1)[1]
+    if not tail.strip() or re.search(r"^## ", tail, re.M) is not None:
         return False
     ids = re.findall(r"^###\s+([a-z]+-R\d+)\s*$", text, re.M)
     if not ids or len(ids) != len(set(ids)):
