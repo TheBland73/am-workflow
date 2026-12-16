@@ -729,5 +729,22 @@
       "初始红在基线 115cd05 确认；脚本超 600-800 行时按允许方式把重复夹具抽到共享 helper（ticket_40.py 228 行 + _stage3_e2e_helper.py 843 行）；D-098 变异验证与门禁通过"
     ],
     "note": "verify-only，不改 src/。ticket_40.py 228 行（sha256 285b85855ad156292b12eeb46ddc54c857a4b8a23ac95b0ea39aedba8b1adfa7），共享夹具 helper `tools/verify/_stage3_e2e_helper.py` 843 行（sha256 063093e671e45a5723eec1958cb7c2638c6f2cd538114977633899e7b5ea7f98，由独立 verify-author 编写，符合阶段说明“可把重复夹具抽成共享 helper”）。"
+  },
+  {
+    "no": 41,
+    "slug": "payload-write-guard",
+    "title": "契约校验失败时跳过产物落盘",
+    "deps": [],
+    "estimate": 20,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_41.py",
+    "acceptance": [
+      "基线 6f67ed3 上真实初始红：构造未通过角色发言校验的 discussion 载荷且 result.payload 同时带 artifact=ghost.md 与 content，当前代码会写出 artifacts/ghost.md；预置已有 ghost.md 哨兵时会被覆盖",
+      "修复后绿：同一场景下 artifacts/ghost.md 不新增、哨兵内容保持原样；无效发言仍按原有契约失败、重试或耗尽语义处理，票据结果与 run 状态与修复前一致；result_validator 抛异常同样跳过落盘",
+      "正常合法文档 payload（artifact/content、artifact/document）仍正确落盘；无 result_validator 路径与通过校验路径行为一致；保持契约失败 > drift > gate 优先级与 _write_payload 现有校验行为",
+      "回归验证阶段 3 核心验收（ticket_39b.py、ticket_40.py）与相关单元测试通过",
+      "verify 由独立 Verify Author 编写；记录基线初始红、修复后绿、D-098 变异验证打红/回绿原始输出，恢复后改动文件 sha256 一致；完整门禁通过"
+    ],
+    "note": "单因果小修复，1 个 src/ 生产 .py 文件（orchestrator/_internal/orchestrator.py），净改动约 20 行以内；不改公开 API、讨论 schema、角色提示词、DiscussionRunner 或终止规则。"
   }
 ]

@@ -1508,3 +1508,49 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 **范围调研记录**：`docs/spec-scope.md` 提到的“proposal 后的独立多智能体评价”在现有 `docs/spec-*.md` 与 `docs/DECISIONS.md` 中没有独立 playbook、角色输入或产物契约依据；按用户要求不自行发明，留作后续阶段决策/建票。
 
 **Reviewer（独立只读）**：**APPROVE**，BLOCKING 无；核对 verify-only 边界（相对 main 仅 BACKLOG/DEVLOG/PROGRESS + ticket_40.py + `_stage3_e2e_helper.py`，src/roles/tests 0 改动）、公开 `se run`/loopback 离线 harness、5 场景覆盖与断言未弱化、helper 抽取保持覆盖、D-098 基线初始红/绿/变异证据、门禁日志、账本行号与文件哈希一致。NON-BLOCKING 留档：部分断言检查假 provider 自身 payload 属夹具自检（行为仍由请求数/状态/产物覆盖）；场景 4 未断言错误文本；初始红日志未打印基线 SHA（记录于 DEVLOG）；场景 5 未重复校验非法请求 schema；helper 中收敛 open_questions 只检查存在 `无` 行——均为非阻断。
+
+## 2026-12-17 · #41 payload-write-guard（DONE，单因果小修复）
+
+**边界与根因**：基线 `6f67ed3` 上 `Orchestrator._dispatch` 在 executor 返回后先调用 `result_validator`（异常转 `contract_error`），但随后仍无条件调用 `_write_payload(run_dir, outcome)`；未通过角色发言校验的 discussion payload 同时带 `artifact` + `content`/`document` 时会写出或覆盖 `artifacts/<artifact>.md`。本票只修这一条因果链，1 个 `src/` `.py` 文件（净 +2 行：+4/-2），不改公开 API、讨论 schema、角色提示词、DiscussionRunner、终止规则、失败/重试/耗尽/NEEDS_HUMAN/未封存/事件语义。
+
+**实现**：`src/se/orchestrator/_internal/orchestrator.py:2583-2587` 将原 `payload_error = self._write_payload(...); if contract_error is None: contract_error = payload_error` 改为 `if contract_error is None: contract_error = self._write_payload(run_dir, outcome)`。因此 executor 返回非 Mapping、`result_validator` 返回错误字符串或抛异常转 `contract_error`、`interrupted` 均跳过落盘；`_write_payload` 自身的非法 artifact 名/非字符串 `content`/`document` 错误仍作为 `contract_error`；`_write_payload` 函数与后续 `contract_error > drift_error > gate` 优先级原样。`_write_payload` 的合法写法（`artifact/content`、`artifact/document`、basename 与 `.md` 检查）未改。
+
+**Verify（D-098，独立 Verify Author 子代理，不实现；日志目录 `D:/Project/SE/.se/ctx/41/logs/`）**：
+- 新增 `tools/verify/ticket_41.py`（528 行，sha256 `96face49ab0a24ae7d2b28cf7a794d959a6316b510baf6a89fa765150e5cc8b3`）与 `tests/unit/test_payload_write_guard.py`（311 行，sha256 `3c57f1fcb12bc9f6dd21ba011cad1c4ba5780eedad37be36e7b3811698dc816b`）；verify 经公开 `se.orchestrator.Orchestrator`/`se.runtime.PlanningExecutor` 驱动，脚本内断言 `se.__file__` 指向 worktree 源码；场景 A（预置哨兵 `ghost.md` 的无效 discussion payload，含 `artifact: ghost.md`/`content: GHOST-OVERWRITE`，后续合法重试成功）、场景 B（无哨兵持续无效耗尽）、场景 B2（validator 迭代抛 `RuntimeError`）、场景 C（正常 `artifact+document` 文档路径、`artifact+content`、非法 artifact 名）以及 `ticket_39b.py`/`ticket_40.py`/相关单测回归。
+- 基线初始红（未修复 `6f67ed3` 源码，`UV_CACHE_DIR=D:/Project/SE/.se/uv-cache UV_OFFLINE=1 uv run python tools/verify/ticket_41.py`）→ exit 1，原始关键输出（`verify_red_baseline.txt`）：
+  ```
+  #41 using se from D:\Project\SE\.se\worktrees\41\src\se\__init__.py
+  FAIL 场景 A 覆盖保护+重试成功: #41 场景 A 哨兵 ghost.md 被覆盖为 'GHOST-OVERWRITE'
+  FAIL 场景 B 不新增写文件+耗尽语义: #41 场景 B 不应新增 artifacts/ghost.md：...\artifacts\ghost.md
+  FAIL 场景 B2 validator 抛异常不落盘: #41 场景 B2 validator 抛异常时不应落盘：...\artifacts\ghost.md
+  OK #41 场景 C 正常路径+非法 artifact
+  EXIT_CODE=1
+  ```
+  单测基线红（`uv run pytest -q tests/unit/test_payload_write_guard.py`，`unit_red_baseline.txt`）：`3 failed, 6 passed in 4.27s` / exit 1（失败为哨兵覆盖、新增 ghost.md、validator 异常仍落盘）。
+- 修复后绿（`verify_green_impl.txt` 与本票最终复跑 `verify_green_after_restore.txt`）：exit 0，关键输出：
+  ```
+  OK #41 场景 A 覆盖保护+重试成功
+  OK #41 场景 B 不新增写文件+耗尽语义
+  OK #41 场景 B2 validator 抛异常不落盘
+  OK #41 场景 C 正常路径+非法 artifact
+  OK #41 回归 ticket_39b.py rc=0: OK #39b response_to retry=A(4 calls, attempt=2); persistent invalid=B(3 attempts, needs_human/unsealed); unconverged=C(3 calls, 3 open_questions, discussion@...); verify D original=0 missing_open_questions=1
+  OK #41 回归 ticket_40.py rc=0: OK #40 stage3 e2e converge=(3 calls,sealed,app.py); stop=(3 calls,R1,5-fields); max_rounds=(6 calls,R1/R2,3 open_questions,frozen); retry=(4 calls,attempt2 PASS); invalid=(3 attempts,needs_human/unsealed,2 retries)
+  OK #41 回归 pytest unit rc=0: 21 passed in 5.50s
+  OK #41 payload write guard: ghost sentinel kept; persistent invalid + validator exception write nothing; document content/document shapes written; invalid artifact names rejected; stage-3 regressions green
+  EXIT_CODE=0
+  ```
+- D-098 变异验证：备份修复文件 sha256 `867605978764db9db7e921261a42093dd8ba9ce364ca5f06593ffc6170d25d9b`（`sha_fixed_before_mutation.txt`）；临时把 `_dispatch` 改回无条件 `payload_error = self._write_payload(...)` → `ticket_41.py` red，exit 1（`verify_mutation_red.txt`）：
+  ```
+  FAIL 场景 A 覆盖保护+重试成功: #41 场景 A 哨兵 ghost.md 被覆盖为 'GHOST-OVERWRITE'
+  FAIL 场景 B 不新增写文件+耗尽语义: #41 场景 B 不应新增 artifacts/ghost.md：...
+  FAIL 场景 B2 validator 抛异常不落盘: #41 场景 B2 validator 抛异常时不应落盘：...
+  OK #41 场景 C 正常路径+非法 artifact
+  EXIT_CODE=1
+  ```
+  恢复后 `diff` 与备份一致，sha256 仍为 `867605978764db9db7e921261a42093dd8ba9ce364ca5f06593ffc6170d25d9b`（`sha_after_restore.txt`），复跑 `ticket_41.py` → exit 0（`verify_green_after_restore.txt`）。
+
+**门禁（QA Auditor 独立复跑，worktree，先 build；日志 `qa_*.log`）**：`npm --prefix src/ui run build` → exit 0 `✓ built in 369ms`；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `138 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 33 source files`；全量 `uv run pytest` → `collected 313 items / 2 deselected / 311 selected`，`311 passed, 2 deselected in 82.64s`（2 deselected 为仓库既有 `-m 'not live'` 真模型用例，e2e 全部执行）；`ticket_41.py` 独立复跑 exit 0。
+
+**Reviewer（独立只读）**：**APPROVE**，BLOCKING 无。核对修复完整性（仅契约校验通过才落盘，异常/非 Mapping/interrupted 跳过，`_write_payload` 返回错误仍参与 FAIL_CONTRACT）、失败优先级与各调用路径无回归、测试/verify 仅公开入口且覆盖可观察结果、无 `# type: ignore`/测试削弱/夹带修改、1 个 src 文件净 +2 合规。NIT 留档：① 记账需在转 DONE 前补齐（本次已补）；② B2 用覆写 `__iter__` 触发校验异常，与校验器内部迭代略耦合但不阻塞；③ 非字符串 content/document 由单测覆盖（9 用例含正常/非法内容类型）。
+
+**决策理由**：不把 `_write_payload` 调用改成仅在 `kind in {"doc","discussion"}` 或仅 formatter 成功时执行，而统一以 `contract_error is None` 为门控——因为所有进入 `_dispatch` 的结果（含无 `result_validator` 的普通文档/coding 路径）都遵守既有契约失败优先语义；这样既封堵 discussion 无效载荷夹带 artifact/content 的写盘漏洞，又不改变合法文档与 `_write_payload` 自身错误回填行为，改动最小且可独立回滚。

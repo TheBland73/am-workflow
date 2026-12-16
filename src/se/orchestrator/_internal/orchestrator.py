@@ -2580,9 +2580,11 @@ class Orchestrator:
                         contract_error = result_validator(outcome)
                     except Exception as exc:
                         contract_error = f"{type(exc).__name__}: {exc}"
-                payload_error = self._write_payload(run_dir, outcome)
                 if contract_error is None:
-                    contract_error = payload_error
+                    # #41: only a contract-valid result may write a document
+                    # payload; a failed or raising validator must not touch
+                    # artifacts/.
+                    contract_error = self._write_payload(run_dir, outcome)
                 # §4.5 order: a contract failure wins over drift; drift wins over
                 # the gate. Only a result that could still be DONE is diffed.
                 if (
