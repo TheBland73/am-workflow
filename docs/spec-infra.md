@@ -68,6 +68,8 @@
 | `harness.default` | `claude` | cli 角色缺省 harness（D-010 / D-041） |
 | `harness.claude_bin` | `claude` | Claude Code 可执行名 |
 | `harness.pi_bin` | `pi` | Pi 可执行名 |
+| `usage.enabled` | `true` | usage 旁路账本开关（bool）；`false` 不写 `usage.jsonl`/`usage.json`，查询提示无 usage 记录（D-109） |
+| `usage.retention_days` | `30` | 正整数；`usage.json.retention.expires_at = 最后 recorded_at + days`；`se usage prune` 的默认保留期（D-108） |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
 
@@ -84,6 +86,7 @@ v1 的 CLI 入口是 `se`（Python 包 `src/se/cli/`）。`se gc` 是本项目�
 | `se seal <run-id>` | 幂等补写封存 | 只对 `completed` / `failed` 生效；写 `sealed_at`、生成 `CHANGELOG.md`、文档转 `frozen`；已 sealed 为 no-op |
 | `se check <run-id>` | 跑 C 域三个检查器 | `check-schema` / `check-vocab` / `check-refs`；退出码 0/1；输出 `{file, rule, path, message}` |
 | `se gc [options]` | 删除已 sealed 的整 run | 参数与安全边界见下 |
+| `se usage show/export/prune` | 查询 / 导出 / 清理用量账本 | `show --run <dir\|id> [--runs-dir DIR] [--json]`、`export --run <...> [--records]`、`prune --runs-dir DIR [--days N] [--apply] [--json]`（默认 dry-run）；见 `docs/usage-observability.md`（D-107 / D-108） |
 
 **`se gc` 参数**
 
@@ -163,6 +166,7 @@ se/
 │  │  ├─ __main__.py               # python -m se
 │  │  ├─ cli/                      # 公开：main()
 │  │  ├─ config/                   # 公开：Config、load_config()
+│  │  ├─ usage/                   # 公开：usage 契约 / 账本 / 查询 / 保留（#157 / D-105 ~ D-110）
 │  │  ├─ contracts/                # 公开：models、check_*、validate_*、version_hash
 │  │  ├─ orchestrator/             # 公开：Orchestrator、RunStore、GraphBuilder
 │  │  ├─ agents/                   # 公开：RoleRegistry、InputAssembler、ContractValidator
@@ -197,6 +201,8 @@ se/
 │     ├─ events.jsonl
 │     ├─ graph.json
 │     ├─ layout.json
+│     ├─ usage.jsonl               # D-105：usage 账本（usage-record/1，append-only，每执行一条）
+│     ├─ usage.json                # D-105：usage 摘要（usage-summary/1）+ retention（D-107）
 │     ├─ artifacts/                # D-063：九类 + review/<task-id>.md
 │     ├─ logs/<ticket-id>/         # D-064：result.json + stdout / stderr
 │     ├─ quarantine/<task-id>/     # D-056：只读隔离区
@@ -217,6 +223,7 @@ se/
 | `src/se` | `__init__.py` | `__version__`、`run()` |
 | `src/se/cli` | `__init__.py` | `main()` |
 | `src/se/config` | `__init__.py` | `Config`、`load_config()` |
+| `src/se/usage` | `__init__.py` | `USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`、`USAGE_RECORD_SCHEMA_VERSION`、`USAGE_SUMMARY_SCHEMA_VERSION`、`validate_usage_record`、`validate_usage_summary`、`summarize_usage`、`load_usage`、`load_usage_summary`、`record_usage`、`summary_for_run`、`render_usage_summary`、`prune_usage` |
 | `src/se/contracts` | `__init__.py` | `check_schema`、`check_vocab`、`check_refs`、`validate_envelope`、`validate_payload`、`version_hash` |
 | `src/se/orchestrator` | `__init__.py` | `Orchestrator`、`RunStore`、`GraphBuilder`、`ControlConsumer`、`DocArtifactWriter`、`Sealer` |
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |
@@ -399,4 +406,3 @@ jobs:
 | Python e2e | `uv run pytest -m e2e` |
 | UI lint / type / 生成 | `npm --prefix src/ui run lint`、`typecheck`、`gen:check` |
 | UI 单测 / 契约测 / 构建 / e2e | `npm --prefix src/ui run test:unit`、`test:contract`、`build`、`test:e2e` |
-

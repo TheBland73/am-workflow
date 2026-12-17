@@ -15,6 +15,7 @@
 | [E-execution.md](E-execution.md) | 执行层 | 角色、模型绑定、tool/skill/mcp、上下文打包、结构化输出 | 已定稿 → [spec-execution.md](spec-execution.md)（独立 E spec；B+E 合并视图见 [spec-runtime.md](spec-runtime.md)） |
 | [F-observability.md](F-observability.md) | 可观测与 UI | 观测什么、怎么画、人能干预到哪一步 | 已定稿 → [spec-ui.md](spec-ui.md) |
 | [G-infra.md](G-infra.md) | 工程基建 | 语言、框架、存储、git、CI、测试、模块深度 | 已定稿 → [spec-infra.md](spec-infra.md) |
+| [usage-observability.md](usage-observability.md) | 运行层观测 | tool / token / 成本 / 延迟的用量账本契约（`usage-record/1` / `usage-summary/1`）、来源、查询、脱敏与保留（D-105 ~ D-110） | 现行（#157） |
 | [glossary.md](glossary.md) | 共享底座 | 一个词只能有一个意思 | 持续维护 |
 | [DECISIONS.md](DECISIONS.md) | 共享底座 | 已拍板 + 放弃了什么 | 持续维护 |
 
@@ -23,6 +24,8 @@
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。
+
+**用量观测（#157）**：[usage-observability.md](usage-observability.md)（usage 旁路账本：契约、来源提取、`se usage show/export/prune`、UI 成本面板、脱敏与保留）。
 
 ## 每个会话怎么开
 

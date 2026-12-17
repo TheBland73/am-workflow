@@ -435,3 +435,29 @@ def test_write_endpoints_require_existing_run_manifest(page_server: PageServer) 
         assert status == 404 and json.loads(body)["error"]["code"] == "NOT_FOUND"
     finally:
         parked.replace(manifest)
+
+
+def test_usage_sidecars_are_read_only_whitelisted(page_server: PageServer) -> None:
+    """#157: usage.json / usage.jsonl are readable; missing files are 404 (no 500)."""
+    status, _ = page_server.get("/data/usage.json")
+    assert status == 404
+    status, _ = page_server.get("/data/usage.jsonl")
+    assert status == 404
+    summary = {
+        "schema_version": "usage-summary/1",
+        "run_id": RUN_ID,
+        "records": 0,
+        "reported_records": 0,
+        "unavailable_records": 0,
+        "totals": {
+            "tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "total": 0}
+        },
+    }
+    _write_json(page_server.run_dir / "usage.json", summary)
+    (page_server.run_dir / "usage.jsonl").write_text(
+        json.dumps({"schema_version": "usage-record/1", "seq": 1}) + "\n", encoding="utf-8"
+    )
+    status, body = page_server.get("/data/usage.json")
+    assert status == 200 and json.loads(body) == summary
+    status, body = page_server.get("/data/usage.jsonl")
+    assert status == 200 and json.loads(body)["schema_version"] == "usage-record/1"
