@@ -1011,6 +1011,42 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema
+- 日期：2026-12-16
+- 域：D 编排器 / F 可观测与 UI / G 配置
+- 决策：v2 启用封闭节点词表中的 `human` 节点；默认配置不变（`[human] enabled = false`），启用时由 `GraphBuilder` 在 `coding.v1` / `test-code.v1` 的 review 决策通过之后、merge 之前插入 `N_human_merge` 节点（或由显式 `human_nodes` 在受支持的 `doc-*.v1` 文档产物校验通过之后、end 之前插入），把节点 schema（`approval_type`、`materials`、`actions`、`allowed_roles`、`timeout{seconds,on_timeout,default_action,escalate_roles}`）冻结进 `graph.json`。非法 schema 在启动期失败且不派任何票。旧 run 的 `graph.json` 没有 human 字段时按原语义运行；未启用时生成的 workflow 与 v1 逐项一致。
+- 理由：模板节点需要冻结以保证可复现与可审计；默认关闭保证旧 run / 旧模板 / 既有测试不受影响；schema 内聚在图节点上，不把材料与权限塞进运行时临时文件。
+- 放弃方案：① 默认模板直接插入审批节点——改变所有旧 run 与既有测试语义；② 把 human 节点配置只放在 `state.json`——图与状态双真源；③ 外部模板编辑器——归 #147 路由。
+- 影响：`src/se/orchestrator/_internal/human.py`、`graph.py`、`config/__init__.py`、`orchestrator.py`；`docs/spec-human-nodes.md` §2；glossary G-83。
+- 状态：accepted
+
+## D-106 human 节点运行时状态、事件与持久化
+- 日期：2026-12-16
+- 域：D 编排器 / F 可观测与 UI
+- 决策：任务停在 human 节点时，任务状态为 `WAITING_HUMAN`，无其他可派发工作时 run 状态为 `waiting_human`（其他独立分支仍运行则 run 保持 `running`；显式 `pause` / 双 `NEEDS_HUMAN` 的 `paused` 与 `needs_human` 语义不变，且无工作可派时 `needs_human` 优先于 `waiting_human`）。`state.json` 增加可选顶层 `human.requests[]` 保存 pending 与历史请求（G-86）；新增事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`。`approve` / `supplement` 继续流程并记录输入，`reject` 对齐 `adjudicate reject` 终态（任务 `FAILED`、下游 `BLOCKED`、run `failed` 封存、`run_failed.phase=human_reject`）；超时策略见 D-107 对应字段：`on_timeout=default` 执行 `default_action`，`escalate` 扩展允许角色并重置一次超时窗口，再次超时按 `default_action` 收口。通知契约仅由事件暴露，不绑定具体通知服务。
+- 理由：失败裁决（`NEEDS_HUMAN`）与模板人工审批是不同业务语义，混用状态会让 UI、控制命令与审计无法区分；请求落 `state.json` 使 UI 只读 state 即可展示，且审计与重启一致。
+- 放弃方案：① 复用 `needs_human` / `NEEDS_HUMAN`——与 `adjudicate` 语义冲突且无法表达已批准的模板节点；② 只写事件不写 state——UI 必须解析事件重建状态，违反 D-013 / spec-ui §4；③ 阻塞整个 run 等人工——独立分支无法继续，违背并发 human 节点要求。
+- 影响：`attempts.run_status_for`、`orchestrator.py`、`spec-orchestrator.md` §4.1/§4.7/§4.9、`spec-ui.md` §1/§3/§5、glossary G-84~G-86。
+- 状态：accepted
+
+## D-107 人工节点控制命令边界：新增 `resolve-human`，不扩展 `adjudicate`
+- 日期：2026-12-16
+- 域：B 控制面 / D 编排器 / F UI
+- 决策：新增控制命令 `type: "resolve-human"`：必填 `task_id`、`node_id`、`action`（`approve` / `reject` / `supplement`）、非空 `reason`、`role`；`supplement` 必填非空 `input`；可选 `actor`；未知字段忽略。复用 `control/` 文件通道的幂等与拒绝语义（`done/` 同名文件唯一幂等键、拒绝进 `rejected/` 且写 `<uuid>.reason.json`、被拒不占幂等键、按文件名升序消费、失败不改 state）。解析失败 `INVALID_COMMAND`；语义拒绝码 `TASK_RUNNING`、`NOT_WAITING_HUMAN`、`ACTION_NOT_ALLOWED`、`ROLE_NOT_ALLOWED`；多角色权限按节点 `allowed_roles` 与命令 `role` 声明式校验并记录 `role`/`actor`（沿用 D-084 同机 loopback 信任边界，不新增登录鉴权）。现有 `pause` / `resume` / `rerun-ticket` / `adjudicate` 语义与拒绝码不变。
+- 理由：`adjudicate` 专指重试耗尽后的人工裁决（G-59），边界清晰可测；复用文件协议保证审计、幂等、UI 写端点复用同一套拒绝语义。
+- 放弃方案：① 扩展 `adjudicate` 增加 approve/supplement/node_id——破坏 `NOT_NEEDS_HUMAN` 语义与文档票例外测试；② 新增 HTTP API——违反 D-019/D-074。
+- 影响：`control.py`、`orchestrator.py`、`spec-ui.md` §5.2/§5.4、glossary G-87。
+- 状态：accepted
+
+## D-108 页面服务接受 `resolve-human` 并展示等待人工态
+- 日期：2026-12-16
+- 域：F 可观测与 UI
+- 决策：本地页面服务 `POST /control` 增加校验并写入 `resolve-human`（形状校验与现有四类命令一致，语义仍归编排器）；`src/ui/src/main.tsx` 展示 `waiting_human` run 状态、pending 人工请求的展示材料与允许操作、角色选择、`approve` / `reject` / `supplement` 表单（含 `reason` / `input`）、超时与升级状态、被拒反馈以及 human 相关事件时间线；提交仍以 UUIDv4 `Idempotency-Key` 写 `control/<uuid>.json`。
+- 理由：issue #146 要求同意、拒绝、超时、补充信息都有 UI 表现；继续走只读轮询 + 窄写端点，不引入前端重算或 RPC。
+- 放弃方案：① 只改页面服务不改 UI——无法展示等待人工态与操作；② 前端用事件重建状态——违反 spec-ui §4 以 state 为准。
+- 影响：`src/ui/server/index.ts`、`src/ui/src/main.tsx`、`tests/e2e/ui/test_page_server.py`、`spec-ui.md` §1/§3/§5。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1087,3 +1123,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-16 | 启用 v2 human 模板节点：新增 D-105（opt-in `[human]` 与冻结 schema）、D-106（`waiting_human`/`WAITING_HUMAN`、state 请求、事件、超时/升级）、D-107（新增 `resolve-human` 命令边界与拒绝码）、D-108（UI 展示等待人工态）；glossary 登记 G-83~G-87，G-56/G-57 标 superseded |

@@ -1,0 +1,17 @@
+# 示例：coding.v1 / test-code.v1 在 review 通过之后、merge 之前停 human 节点等待人工审批。
+# 默认关闭；把本文件内容合入仓库根 se.toml 或经 se.config.load_config(path) 加载即可启用。
+
+[run]
+tick_interval_ms = 50
+
+[human]
+enabled = true
+playbooks = ["coding.v1", "test-code.v1"]
+approval_type = "approval"
+materials = ["diff", "design_section", "review"]
+actions = ["approve", "reject", "supplement"]
+allowed_roles = ["operator", "reviewer"]
+timeout_s = 3600.0
+on_timeout = "escalate"
+default_action = "reject"
+escalate_roles = ["lead"]

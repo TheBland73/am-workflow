@@ -79,10 +79,10 @@
 | G-53 | 尝试 | attempt | 一个任务项完整走一遍剧本的一次执行；默认上限 3 次，失败即丢弃，最后一次失败进隔离区 | 轮次、retry（≠，retry 是控制命令） | D-052、D-053 | 待确认 |
 | G-54 | 隔离区 | quarantine | 任务项耗尽尝试后保留的只读 worktree，仅供人裁决；永不作为自动返工的起点 | 沙箱（≠）、备份 | D-056 | 待确认 |
 | G-55 | 两段式冻结 | two-phase freeze | run 初始化冻结流程模板与规划任务项；`task.md` 校验通过后一次性追加 coding / test-code 任务项并封存任务区 | 冻结（太泛）、动态图（≠） | D-043 | 待确认 |
-| G-56 | 任务状态 | task status | 由票链与依赖派生、由编排器写入 `state.json.tasks[].status` 的任务项状态；取值 `TODO/READY/RUNNING/BLOCKED/DONE/FAILED/NEEDS_HUMAN`（7 值，封闭集合） | 票状态（≠）、文档 status（≠） | D-046；A7 | 已定 |
-| G-57 | 运行状态 | run status | 编排器“现在还能不能派活”的汇总：`running/paused/needs_human/completed/failed`；不等同于票状态或任务状态 | 票状态（≠）、任务状态（≠） | D-057 | 待确认 |
+| G-56 | 任务状态 | task status | 由票链与依赖派生、由编排器写入 `state.json.tasks[].status` 的任务项状态；取值 `TODO/READY/RUNNING/BLOCKED/DONE/FAILED/NEEDS_HUMAN`（7 值，封闭集合） | 票状态（≠）、文档 status（≠） | D-046；A7 | superseded by G-85（v2 增加 `WAITING_HUMAN`） |
+| G-57 | 运行状态 | run status | 编排器“现在还能不能派活”的汇总：`running/paused/needs_human/completed/failed`；不等同于票状态或任务状态 | 票状态（≠）、任务状态（≠） | D-057 | superseded by G-84（v2 增加 `waiting_human`） |
 | G-58 | 配置错误 | config error | 因输入 / 配置不满足可派发条件而无法开跑的错误；不消耗尝试；启动期致命、派发期置 `NEEDS_HUMAN` | 执行失败（≠）、票失败（≠） | D-058 | 待确认 |
-| G-59 | 人工接受 | human accept | `adjudicate accept` 的人工覆盖：编码票合并隔离区、文档票接受已校验产物；记入状态与事件，编码票另记入 changelog（文档票不产生 commit、不写 changelog） | 通过、approve（≠，本系统无审批闸门） | D-056 | 待确认 |
+| G-59 | 人工接受 | human accept | `adjudicate accept` 的人工覆盖：编码票合并隔离区、文档票接受已校验产物；记入状态与事件，编码票另记入 changelog（文档票不产生 commit、不写 changelog） | 通过、approve（≠，G-87 人工决定属于模板人工节点） | D-056 | 待确认 |
 | G-60 | 内容哈希版本 | content-hash version | 文档版本 = 规范化正文的 SHA-256 前 8 位小写十六进制；`depends_on`、`upstream` 引用、输入包哈希三处同一算法，不引入递增计数器 | 版本号（≠，不是递增整数）、revision | D-069 | 待确认 |
 | G-61 | 文档三态 | doc status | 文档状态只取 `draft` / `approved` / `frozen`，序列化为 `doc:draft` 等；只有编排器按写入校验、审查通过、run 封存推进，人不直接改 | 文档状态机、六态（v1 已删减）、票状态（≠） | D-061 | 待确认 |
 | G-62 | 产物布局 | artifact layout | 运行层产物固定在 `runs/<run-id>/artifacts/`：九类文件平铺 + `review/<task-id>.md` 子目录；除 `CHANGELOG.md` 外全小写，不得新增其他子目录 | 文档目录、输出目录 | D-063 | 待确认 |
@@ -106,6 +106,11 @@
 | G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
 | G-82 | 常驻模式 | resident mode | `se run` 在 run 状态为 `paused` / `needs_human` 时保持进程存活、按 `run.tick_interval_ms` 轮询 `control/` 的运行方式；公开开关 `wait_for_control`（默认关闭；CLI `se run` 开启），只有 `completed` / `failed` 才封存并退出 | 常驻等待（别名） | D-019、#33 | 已定 |
+| G-83 | 人工节点 | human node | 流程模板中 `type: "human"` 的节点：声明 `approval_type`（`approval`/`information`/`decision`）、展示材料 `materials`、允许操作 `actions`、允许角色 `allowed_roles`、超时策略 `timeout`（`seconds`/`on_timeout`/`default_action`/`escalate_roles`），在 run 中让任务停在 `WAITING_HUMAN` 等待人工决定 | 人工审批节点（别名，不完整）、human 步骤（别名） | spec-human-nodes §2、D-105 | 已定 |
+| G-84 | 运行状态（v2） | run status (v2) | 编排器“现在还能不能派活”的汇总：`running` / `paused` / `waiting_human` / `needs_human` / `completed` / `failed`（6 值，封闭集合）；`waiting_human` 表示没有可派发工作且至少一个任务项 `WAITING_HUMAN` | 票状态（≠）、任务状态（≠） | spec-human-nodes §4.1、D-106 | 已定 |
+| G-85 | 任务状态（v2） | task status (v2) | 由票链与依赖派生的任务项状态：`TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN` / `WAITING_HUMAN`（8 值，封闭集合）；`WAITING_HUMAN` 表示任务停在人工节点等待人工决定 | 票状态（≠）、文档 status（≠） | spec-human-nodes §4.1、D-106 | 已定 |
+| G-86 | 人工节点请求 | human request | `state.json.human.requests[]` 中记录的一次人工节点等待与决议：`request_id`、`task_id`、`node_id`、`attempt_no`、`materials`、`actions`、`allowed_roles`、`timeout`、`status` 与审计字段；pending 历史均保留 | 审批单（别名）、human task（≠） | spec-human-nodes §4.2、D-106 | 已定 |
+| G-87 | 人工决定 | human decision | 人对人工节点请求的决议，封闭三值 `approve` / `reject` / `supplement`；由 `resolve-human` 控制命令或超时策略触发（超时默认动作记 `role=timeout`），区别于 G-59 的 `needs_human` 人工裁决 | 裁决（G-59，≠）、审批（不完整） | spec-human-nodes §5、D-107 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 
@@ -114,8 +119,8 @@
 | 命名空间 | 归属 | 取值（封闭集合） | 权威定义 |
 |---|---|---|---|
 | 票状态 | 票 G-50 | `QUEUED` / `RUNNING` / `DONE` / `FAILED` / `FAILED_DRIFT` / `INTERRUPTED` / `NEEDS_HUMAN`（7 值） | `spec-orchestrator.md` §4.1 |
-| 任务状态 | 任务项 G-49 / G-56 | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN`（7 值） | `spec-orchestrator.md` §4.1 |
-| 运行状态 | run G-29 / G-57 | `running` / `paused` / `needs_human` / `completed` / `failed`（5 值） | `spec-orchestrator.md` §4.1 |
+| 任务状态 | 任务项 G-49 / G-85 | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN` / `WAITING_HUMAN`（8 值，v2） | `spec-orchestrator.md` §4.1、`spec-human-nodes.md` §4.1 |
+| 运行状态 | run G-29 / G-84 | `running` / `paused` / `waiting_human` / `needs_human` / `completed` / `failed`（6 值，v2） | `spec-orchestrator.md` §4.1、`spec-human-nodes.md` §4.1 |
 | 文档状态 | 文档产物 G-61 | `doc:draft` / `doc:approved` / `doc:frozen`（3 值） | `spec-doc-contracts.md` §4 |
 
 > 四套状态各自独立，永不混用；界面分栏显示，不得跨层比较字符串。
@@ -124,7 +129,7 @@
 
 - **已定**：编排器（G-22）是运行层唯一进程与状态写入者；“Controller”是编排器内的纯代码判定循环，不是独立组件（D-047）。
 - **已定**：运行层有两层——任务项（G-49）负责业务 / 验收 / 回滚，票（G-50）负责一次执行调用；G-02 的旧义已由 G-50 取代。
-- **已定**：状态分四个命名空间——票状态（G-50 的 7 值）、任务状态（G-56，派生）、运行状态（G-57）、文档 status（`doc:` 三态，D-061）；四者不得混用。
+- **已定**：状态分四个命名空间——票状态（G-50 的 7 值）、任务状态（G-85，派生 8 值，v2 增 `WAITING_HUMAN`）、运行状态（G-84，6 值，v2 增 `waiting_human`）、文档 status（`doc:` 三态，D-061）；四者不得混用。
 - `Junior-QA` / `Senior-QA` 是岗位别名（G-10），**不是角色**（G-12）；`JQA Audit` 是工具节点。见 D-030。
 - `输入切片`（G-40）与 `能力清单`（G-36）已分别由 `切片段`（G-46）与 `能力词表`（G-47）取代；旧称保留在别名列，不再作为正式名。
 - 角色代码一律小写（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer`），展示名可大写；见 D-041。

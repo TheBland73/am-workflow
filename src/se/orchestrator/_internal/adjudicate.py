@@ -15,7 +15,7 @@ from typing import Any
 DECISIONS = frozenset({"accept", "reject", "retry"})
 _DRIFT_OUTCOMES = frozenset({"FAIL_DRIFT", "FAILED_DRIFT"})
 _MUTABLE_STATUSES = frozenset({"READY", "TODO", "BLOCKED"})
-_BLOCKING_STATUSES = frozenset({"NEEDS_HUMAN", "FAILED", "BLOCKED"})
+_BLOCKING_STATUSES = frozenset({"NEEDS_HUMAN", "FAILED", "BLOCKED", "WAITING_HUMAN"})
 
 
 def find_task(state: Mapping[str, Any], task_id: str) -> dict[str, Any] | None:

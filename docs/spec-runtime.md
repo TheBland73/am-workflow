@@ -129,7 +129,7 @@
 - **父进程唯一权威**：超时、重试、杀进程树只由编排器执行；子进程不得自行续跑。（D-009）
 - **进程树绑定**：Windows 用 job object（`KILL_ON_JOB_CLOSE`，子进程以挂起方式创建、加入 job 后再恢复，防止赋值前逃逸），Unix 用独立 session / process group；父进程退出、超时或取消时杀整棵树（父/子/孙），正常退出也清理遗留后代，且只作用于该票子进程树，不误杀编排器 / 宿主；启动时清理状态中记录的孤儿 PID。（D-013、#36）
 - **控制面 = 文件通道**：编排器只认文件；F 的本地页面服务可 `POST /control` 把命令写成 `runs/<run-id>/control/<uuid>.json`，并 `PUT /layout` 写布局。UI 其余只读运行目录中的只读文件（`state.json` / `events.jsonl` / `graph.json` / `artifacts/` / `logs/` / `manifest.json` / `quarantine/` / `control/rejected/`）。编排器只扫描 `control/` 直接子级 `*.json`（文件名升序）并消费命令；处理完成移入 `control/done/`，请求被拒移入 `control/rejected/` 并写 `<uuid>.reason.json`；`done/` 同名文件构成唯一幂等键，被拒不占幂等键。（D-019、D-073、D-074）
-- **常驻模式（#33）**：真实 `se run` 在 run 为 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`；只有 `completed` / `failed` 才封存并退出；`wait_for_control=False` 的库调用保持原立即返回语义。
+- **常驻模式（#33）**：真实 `se run` 在 run 为 `paused` / `needs_human` / `waiting_human`（v2 human 模板节点）时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`（并评估 human 节点超时）；只有 `completed` / `failed` 才封存并退出；`wait_for_control=False` 的库调用保持原立即返回语义。
 - **控制命令**（v1 定稿）：
 
   ```json
@@ -137,7 +137,10 @@
   {"type":"resume"}
   {"type":"rerun-ticket","task_id":"T2.1"}
   {"type":"adjudicate","task_id":"T2.1","decision":"accept|reject|retry","reason":"..."}
+  {"type":"resolve-human","task_id":"T2.1","node_id":"N_human_merge","action":"approve|reject|supplement","reason":"...","role":"operator","input":"...可选"}
   ```
+
+  `resolve-human` 是 v2 模板 `human` 节点的控制命令（D-107；完整字段、拒绝码、幂等与超时语义见 [spec-human-nodes.md](spec-human-nodes.md) §5-§6）：等待时任务状态 `WAITING_HUMAN`、无可派发工作时 run 状态 `waiting_human`，事件为 `human_node_waiting` / `human_node_resolved` / `human_node_timeout`，配置节 `[human]` 见 spec-human-nodes §3。
 
   `pause` 默认只停止派发新票，运行中的票跑完；`kill_running: true` 在编码 CLI 子进程运行期间被消费时连带终止整棵子进程树（父/子/孙，Windows job object / POSIX process group；不误杀编排器与宿主），当前票 `INTERRUPTED`、尝试 `FAIL_INTERRUPTED`、已派发 attempt 不回退、不跑探针 / 审查 / 合并、清空 `state.running`，原 worktree 删除（耗尽时按隔离规则转 `quarantine/<task-id>`），run 进入 `paused` 且常驻进程存活不封存，命令移入 `control/done/`。即使 run 已因前一个 `kill_running:false` 处于 `paused`，后续 `kill_running:true` 仍中断仍在运行的子进程树；无 `RUNNING` 票时等价普通 `pause`；已到达完成边界的票保持正常 `DONE`。运行中轮询只消费 `pause`；针对 `NEEDS_HUMAN` 任务项的有效 `adjudicate reject` 会立即取消并杀掉运行中的子进程树，但命令保持 pending，直到执行器返回、子进程树死亡且 worktree 清理后才终态处理（`failed`、清空 `running`、移入 `done/` 并封存）；`accept` / `retry` / `rerun-ticket` 等其他命令继续延后到该边界。预算未耗尽时 `resume` 后以剩余预算重试（attempt 单调递增）；`retry_limit=1` 耗尽时任务 `NEEDS_HUMAN`、进入隔离区且不安排重试，暂停状态保持到显式 `resume` 后才收敛为 `NEEDS_HUMAN`（暂停期间立即持久化重算后的下游 `BLOCKED` 等任务状态），不派新尝试。**#36 范围边界**：只覆盖编码 CLI 子进程树；进程内 `direct` 规划调用、探针执行期间的中途取消、编排器崩溃后的启动对账不在 #36 实现范围（启动对账仍按 §4.5 / D-013 规范另行实现）。
 
@@ -179,7 +182,7 @@ v1 只抽象四个端口，各提供一个实现；（D-012）
 {
   "run_id": "<timestamp>-<shorthash>",
   "seq": 42,
-  "status": "running|paused|completed|failed|needs_human",
+  "status": "running|paused|waiting_human|needs_human|completed|failed",
   "project_path": "runs/<run-id>/project",
   "graph_ref": "graph.json",
   "config": { "max_concurrency": 3 },
@@ -338,7 +341,7 @@ roles/<role>/
 ### 4.13 人工介入边界（D-033）
 
 - 不支持票内挂起与会话续存：执行器一次性跑完、超时被杀、或失败重跑。
-- HITL 只发生在票与票之间：门禁、合并前、`needs_human`；闸门位置归 D 域 D8。
+- HITL 只发生在票与票之间：门禁、合并前、`needs_human`；闸门位置归 D 域 D8。v2 起模板可显式启用 `human` 节点（D-105；默认模板不启用，见 [spec-human-nodes.md](spec-human-nodes.md)）。
 - 干预仍走 `control/` 文件通道（D-019）；配置错误（能力非法、切片缺失、执行器与票型不匹配）在派发前拒绝，不进入运行。
 
 ## 5. Testing Decisions
@@ -386,7 +389,7 @@ roles/<role>/
 5. **崩溃恢复**：在编码票 `RUNNING` 时杀编排器 → 重启后该票 `INTERRUPTED` → 重新入队；已 `DONE` 票保留。
 6. **原子写**：在 `state.json` 写入过程中杀进程，重启后文件仍是合法 JSON。
 7. **合并前进**：票执行期间 `main` 前进 → 合并前 rebase 并重跑探针；探针失败 → `needs_human`。
-8. **控制面**：`pause` 停止派发但让运行中的票跑完；`kill_running: true` 在编码 CLI 子进程运行中中断当前票（`INTERRUPTED` / `FAIL_INTERRUPTED`，杀整棵进程树，耗尽走隔离 / `NEEDS_HUMAN`，`resume` 在剩余预算内重试）；`rerun-ticket` 只重跑指定任务项的一次尝试（`task_id` 是任务项 ID）；`adjudicate` 解除 `needs_human`。
+8. **控制面**：`pause` 停止派发但让运行中的票跑完；`kill_running: true` 在编码 CLI 子进程运行中中断当前票（`INTERRUPTED` / `FAIL_INTERRUPTED`，杀整棵进程树，耗尽走隔离 / `NEEDS_HUMAN`，`resume` 在剩余预算内重试）；`rerun-ticket` 只重跑指定任务项的一次尝试（`task_id` 是任务项 ID）；`adjudicate` 解除 `needs_human`；v2 `resolve-human` 处理模板 human 节点的 `waiting_human`（见 spec-human-nodes §5）。
 9. **harness 验收**：四条检查各自失败时，接入被拒。
 10. **切片缺失**：删掉 `design-section` 锚点 → 派发被拒绝，票的 `attempt` 不增加，记配置错误。
 11. **自述成功但探针红**：假 agent 返回 `self_report: "done"` 且探针非 0 → 派生 `FAILED`，`DONE` 不会出现。

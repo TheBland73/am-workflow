@@ -1421,3 +1421,52 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 **文档同步**：`BACKLOG.json` #37 `status=done`、`verify_placeholder_fixed=true`（#36 reopen 已完成）；`PROGRESS.md` 追加本票行。
 
 **QA Auditor（独立只读子代理）复核 #37 与 #36 reopen**：审计通过，BLOCKING 无。verify-only 边界成立（相对 main eea12a4 生产改动 0，仅新增 `tools/verify/ticket_37.py` 与 DEVLOG/PROGRESS/BACKLOG 记录）；脚本经公开 `se run`、离线 fake provider/harness、真实临时 git，场景 A–F 覆盖 accept/pause+resume/rerun/reject/retry/kill_running 及控制文件/状态/事件/quarantine/worktree/main/changelog/manifest，初始红、绿、D-098 变异红→三文件 sha256 与基线一致→绿、恢复后全量门禁 293 passed 及 #36 reopen 修复（净 +13、482≤500）与单测/verify 证据核实。#36 reopen 修复有界且未改变树杀语义；非阻断留档：pause/resume→耗尽→accept 单进程组合未测、ctx 原始 verify/mutation 日志缺字面 exit code、reviewer/5 连原始输出仅 DEVLOG 记述。
+
+## #146 启用 human 模板节点（v2，feat/146-human-node，2026-12-16）
+
+**范围与拆票**：按用户确认方案拆为 6 个子票并在同一分支顺序实现：146a human 节点 schema/opt-in `[human]`/图冻结与旧模板兼容；146b coding/test-code 合并前等待与 `resolve-human` 控制命令（approve/reject/supplement、并发、角色、拒绝码/幂等）；146c 规划文档 playbook 挂点；146d 超时默认动作与升级路径；146e 页面服务与 UI；146f 文档、真实模板示例与端到端集成验收。实现为分支 commit `48b4ffd`（`feat(146): enable human template nodes`）。
+
+**实现要点**
+- 新增 `src/se/orchestrator/_internal/human.py`：封闭 human 节点 schema 校验（`approval_type` / `materials` / `actions` / `allowed_roles` / 可选 `timeout{seconds,on_timeout,default_action,escalate_roles}`）、`[human]` 配置生成与显式 `human_nodes` placement、`human_node_for_playbook`、`state.human.requests[]` 助手、`resolve_request`、deadline/timeout_due/escalate_request。
+- `src/se/config/__init__.py` 新增 `_HumanConfig`（默认 `enabled=false`；支持 bool/正数 float 校验）；`graph.py` 在启用时把 `N_human_merge` 插到 coding/test-code 的 `N_dec2→N_merge` 之间，或把 `N_human_<slug>` 插到 doc playbook 的 audit 之后；未启用默认 graph 与 v1 逐项一致；非法 schema/配置在启动期失败（`run_to_completion` 捕获后 `_fail` 并封存、零派票）。
+- `control.py` 新增 `resolve-human` 解析（task_id/node_id/action/reason/role/可选 actor/input，unknown 忽略）；`human.semantic_rejection` 给出 `INVALID_COMMAND`/`TASK_RUNNING`/`NOT_WAITING_HUMAN`/`ACTION_NOT_ALLOWED`/`ROLE_NOT_ALLOWED`，沿用 control/ 文件协议与 done/ 幂等键。
+- `orchestrator.py`：任务停在 human 节点时写 `state.human.requests[]` pending 记录（材料快照 diff/design_section/review/artifact、actions、allowed_roles、requested_at/deadline_at、resume 尝试上下文）、任务 `WAITING_HUMAN`、无派发工作时 run `waiting_human`；approve/supplement 完成 merge/changelog 或文档任务 DONE 并解锁下游；reject 与 `adjudicate reject` 对齐（丢弃 worktree、FAILED、下游 BLOCKED、run failed 封存、`run_failed.phase=human_reject`）；并发请求按 (task_id,node_id) 独立裁决；超时由常驻/暂停/规划/编码 tick 的 `_process_human_timeouts` 依据持久化 deadline 评估，default 直接收口、escalate 扩展角色并重置窗口、二次超时按 default_action 收口；`attempts.run_attempts` 对 `WAITING_HUMAN` 不耗预算，`run_status_for`/`_resume_target` 含 `waiting_human`；`adjudicate.recompute_downstream` 把 `WAITING_HUMAN` 视为 blocking。
+- `src/ui/server/index.ts` `validateControl` 增加 `resolve-human` 形状校验（400 INVALID_BODY 不落文件、未知字段丢弃、supplement 必填 input、幂等/封存门沿用）；`src/ui/src/main.tsx` 展示等待人工态、pending 请求材料/允许操作/角色选择/reason/input 表单、approve/reject/supplement 提交、已决定历史、human 事件时间线与被拒命令原因；`tests/e2e/ui/test_page_server.py` 增补 resolve-human 合法/非法用例。
+- 文档：新增 `docs/spec-human-nodes.md`（schema、`[human]`/显式节点、状态与事件、state 请求、`resolve-human` 边界与拒绝码、超时默认/升级、UI、测试、范围外）；glossary 登记 G-83~G-87（G-56/G-57 标 superseded by G-85/G-84），DECISIONS 新增 D-105~D-108，同步 `docs/README.md`、`spec-orchestrator.md`、`spec-ui.md`、`spec-runtime.md`、`spec-infra.md`；新增 `examples/human-approval/`（合并前审批 `[human]` 配置、README 真实场景与 control JSON 示例）。
+- 旧模板兼容：默认配置生成的 workflow 与 v1 逐项一致（146a verify 断言）；旧 graph/旧 run 无 human 字段按原语义运行；`state.human` 仅在出现人工请求时延迟写入，旧 `state.json` 缺失按无请求处理。
+- PR #162（角色变体）也修改 graph/orchestrator/config/main.tsx：本次新增逻辑集中在 `human.py`，接线点尽量小；分支基于 origin/main `536fe49`，合并时需处理 D/G 编号冲突（#162 亦占 D-105+ / G-82+ 带）。
+
+**独立 verify-author 与初始红（D-098，均只由非实现方编写脚本，只 import 包根公开 API）**
+- `tools/verify/ticket_146a.py`（776 行）：初始红 origin/main `AssertionError: 默认配置缺少 human 配置节（应默认 human.enabled=false）` / exit 1；绿 `OK #146a human 节点 schema、[human] 配置加载、图冻结隔离与启动期失败验收通过` / exit 0。
+- `tools/verify/ticket_146b.py`（1740 行）：初始红 `AssertionError: [非驻留等待] [human] 配置加载失败（#146b 配置能力尚未实现或未接入）：ValueError: 未知配置节：human` / RED_RC=1；绿 `OK #146b human 节点等待、resolve-human approve/reject/supplement、拒绝语义、并发与默认模板验收通过` / exit 0。
+- `tools/verify/ticket_146c.py`（1176 行）：初始红 `AssertionError: [approve 文档 human 节点] [human] 配置加载失败（#146c 所需配置能力尚未实现或未接入）：ValueError: 未知配置节：human` / exit 1；绿 `OK #146c 规划文档 playbook human 节点挂点：approve/reject/supplement、并发独立裁决与默认模板不变验收通过` / exit 0。
+- `tools/verify/ticket_146d.py`（1446 行）：初始红 `AssertionError: [default→approve 超时批准] [human] 配置加载失败（#146d 配置能力尚未实现或未接入）：ValueError: 未知配置节：human` / exit 1；绿 `OK #146d human 节点超时 default approve/reject、escalate 升级与二次超时、timeout 可选 schema 与默认模板验收通过` / exit 0。
+- `tools/verify/ticket_146e.py`（1019 行）：初始红 `AssertionError: #146e src/ui/src/main.tsx 缺少等待人工 UI 关键能力/文案：'waiting_human'` / exit 1；绿 `OK #146e resolve-human + waiting-human UI (assets=1, pytest=7 passed in 7.30s)` / exit 0。
+- `tools/verify/ticket_146f.py`（2014 行）：初始红 `AssertionError: [文档与示例静态验收] 缺少 docs/spec-human-nodes.md：...` / exit 1；绿 `OK #146f human 节点文档、真实模板示例与端到端集成验收通过（waiting_human/approve UI/reject/supplement/timeout/旧模板）` / exit 0。
+- 说明：146e 脚本首次 ruff check 有 2 处 F841，由 verify-author 子代理自行删除未使用变量并 ruff format；主会话仅对最终 verify 脚本执行 `uv run ruff format .`（机械格式化，未改断言）；六个脚本在格式化后已全部复跑绿。
+
+**D-098 变异验证（均临时改坏→脚本打红→恢复原样→复跑绿）**
+- 146a（`graph.py` 临时禁用 `_apply_human_specs`）：
+  `AssertionError: 启用 [human] 后缺少 id=N_human_merge、type=human 的节点：...` / `MUTATION_A_EXIT=1`；恢复后 `OK #146a ...` / `MUTATION_A_GREEN_EXIT=0`。
+- 146b（`human.py` 临时跳过 `ROLE_NOT_ALLOWED` 检查）：
+  `AssertionError: [approve 与拒绝语义] 命令 0109-role-hacker.json 被错误接受进入 done/，期望 rejected code=ROLE_NOT_ALLOWED` / `MUTATION_146B_RED_EXIT=1`；恢复后 `OK #146b ...` / `MUTATION_146B_GREEN_EXIT=0`。
+- 146c（`orchestrator.py` 临时让 planning 流 `human_node=None`）：
+  `AssertionError: [approve 文档 human 节点] P-DESIGN 经文档产出与 C 校验后未停在 waiting_human...` / `MUTATION_146C_RED_EXIT=1`；恢复后 `OK #146c ...` / `MUTATION_146C_GREEN_EXIT=0`。
+- 146d（`orchestrator.py` 临时强制 `default_action="reject"`）：
+  `AssertionError: [default→approve 超时批准] default→approve 超时后 run 应 completed，实际 'failed'` / `MUTATION_146D_RED_EXIT=1`；恢复后 `OK #146d ...` / `MUTATION_146D_GREEN_EXIT=0`。
+- 146e（`src/ui/server/index.ts` 临时跳过 supplement input 校验）：
+  `AssertionError: #146e supplement：落盘内容未规范化...` / `MUTATION_146E_RED_EXIT=1`；恢复后 `OK #146e ...` / `MUTATION_146E_GREEN_EXIT=0`。
+- 146f（`examples/human-approval/se.toml` 临时 `enabled=false`）：
+  `AssertionError: [文档与示例静态验收] 示例配置 human.enabled 应为 True，实际 False` / `MUTATION_146F_RED_EXIT=1`；恢复后 `OK #146f ...` / `MUTATION_146F_GREEN_EXIT=0`。
+- 恢复后 `grep -R "MUTATION" src` 无残留；git 工作树无变异标记。
+
+**单元测试与门禁**
+- 新增 `tests/unit/test_human_node.py`（467 行，只 import 包根 `se.config`/`se.orchestrator`/`se.runtime`）：默认模板无 human、`[human]` 注入节点/边/playbook 顺序、显式 doc human 节点与非法 schema、非法配置启动失败零派票、approve 等待→merge/completed、reject 终态无 merge、supplement 记录 input、resolve-human 拒绝码/被拒重提幂等、文档 human approve+下游解锁、timeout default approve/escalate 二次收口；**11 passed in 30.42s**。`tests/e2e/ui/test_page_server.py` **7 passed in 6.97s**（含 resolve-human 合法/非法用例）。
+- 静态门禁最终值：`npm --prefix src/ui run build` → `✓ built in 827ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `137 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 32 source files` / exit 0；`uv run python tools/doc_check.py` → `结论：0 个 ERROR，1 个 WARN`（仅既有 60 条待确认术语）/ exit 0。
+- 全量 pytest 证据与环境说明（诚实记录）：默认宿主 shell 带 `PYTHONUTF8=1`/`PYTHONIOENCODING=utf-8` 时 `env` 下既有 `tests/unit/test_fakes.py` 2 条与 `tests/unit/test_probe.py` 1 条因 `tasklist` 中文 Windows 输出 GBK 被 `text=True` 按 UTF-8 解码（`UnicodeDecodeError`/`TypeError: NoneType`）失败，与本票 diff 无关；`env -u PYTHONUTF8 -u PYTHONIOENCODING uv run pytest -q` → `302 passed, 1 failed, 2 deselected`，唯一失败为既有 `tests/unit/test_probe.py::test_leader_exit_with_live_grandchild_times_out_and_kills_tree`（Windows `_job_assign` monkeypatch=False 路径 `grandchild ... survived the probe` 的既有偶发测试：单独运行 3 次 1 失败 2 通过；在干净 `origin/main` 临时 worktree 单独运行同样失败 `FAILED ... grandchild 8536 survived the probe`），未改 probe 源码/测试断言；本票新增 11 条单测与 7 条 UI e2e 全部通过，未用 marker 排除 e2e。
+- 源码规模：本分支相对 `origin/main` 共改 7 个 `src/` `.py`（新增 `human.py` 407 行；`orchestrator.py` +519/-9、`graph.py` +93/-4、`config` +32/-1、`control` +27、`attempts` +9/-1、`adjudicate` +1/-1；净约 1072 行，按 6 票拆分每票估算 ≤500、146a/146b 各 4 个文件，UI `src/ui` TS/TSX 不计 `.py` 配额）；公开 API 仅新增可选 `GraphBuilder(config=..., human_nodes=...)` 与 `se.config.Config.human`，其余新逻辑在 `_internal/human.py`；无 `# type: ignore`；未改历史测试断言（仅 `test_page_server.py` 增补新命令用例），`PROGRESS.md`/`DEVLOG.md` 追加记录。
+
+**自审修复（2026-12-16）**
+- 发现并修复 4 处问题：① `WAITING_HUMAN` 任务被 `rerun-ticket` 接受会重复 `request_id`/票 ID 并遗留 pending 请求，现按既有 `TASK_RUNNING` 拒绝（同步 spec-orchestrator/spec-ui/spec-human-nodes）；② 规划阶段文档 human 节点 reject 时 `freeze_documents` 会把 `draft` 直接写成 `frozen` 并伪造 `from=approved` 事件，现 `freeze_documents` 校验 `doc_status` 源状态且 `_human_reject` 仅对 coding/test-code 阶段冻结（D-061）；③ `main.tsx` 提交控制命令未捕获网络/服务异常导致 busy 永久卡住，现 `try/finally` 复位并显示错误；④ 显式 `human_nodes` 同一 playbook 重复定义现启动期拒绝；另将 `_human_continue` 未知票种收敛为 NEEDS_HUMAN，并修正 glossary 交叉引用。
+- 回归测试：`tests/unit/test_human_node.py` 新增 3 条（rerun 拒绝、doc reject 保持 draft、重复 playbook 拒绝），修复前 3 条均红、修复后 `13 passed in 46.03s`。
+- 复核：`tools/verify/ticket_146a.py` … `ticket_146f.py` 重跑全部 exit 0；`ruff check` / `ruff format --check` / `mypy src/se` / `npm --prefix src/ui run build` / `tools/doc_check.py` 全部通过；`env -u PYTHONUTF8 -u PYTHONIOENCODING pytest -q` → `305 passed, 1 failed, 2 deselected`（唯一失败仍为既有偶发 `test_probe.py::test_leader_exit_with_live_grandchild_times_out_and_kills_tree`）。并发压力探针（8 个独立 coding 任务同时 human 等待）：超时 default approve 与批量 approve/supplement 两场景均 completed、8 请求/8 merge 事件、唯一 request_id/票 ID、无遗留 pending，run 正常封存。

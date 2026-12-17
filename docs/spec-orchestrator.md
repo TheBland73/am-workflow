@@ -21,7 +21,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - **确定性调度**：只看依赖、3 个编码槽、`allowed_files` 互斥和文档票限流；不按 phase 设屏障，不让 LLM 选票。
 - **客观判定**：只认退出码、`git diff`、探针、schema 与 C 域写入校验；票状态由编排器派生，agent 自述只进日志。
 - **干净返工**：每次失败丢弃 worktree 从 `main` 重来；每任务项最多 3 次；最后一次失败进只读隔离区等人工裁决。
-- **运行中唯一强制 HITL** 是 `needs_human` 裁决；不设 proposal 审批、不设合并前审批。
+- **运行中唯一强制 HITL** 是 `needs_human` 裁决；不设 proposal 审批、不设合并前审批。v2 起模板可显式启用 `human` 节点（opt-in，默认模板不启用，见 [spec-human-nodes.md](spec-human-nodes.md)）。
 - **持久化**：`state.json` 是唯一可写状态真源；`events.jsonl` 只追加审计；`layout.json` 由 F 本地页面服务防抖写盘，编排器从不读它做调度（D-073）。
 
 ## 3. User Stories
@@ -107,6 +107,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `FAIL_INTERRUPTED` | 票在启动对账时，或因 `pause(kill_running:true)` 中止运行中的编码 CLI 子进程树时变 `INTERRUPTED` |
 | `CONFIG_ERROR` | 派发时输入拼装失败；**不消耗 attempt** |
 | `MERGE_CONFLICT` | 合并 / rebase 冲突；**不消耗 attempt**，直接 `NEEDS_HUMAN` |
+| `FAIL_HUMAN` | 模板 human 节点被人工 `reject` 或超时默认 `reject`（v2，D-106；见 spec-human-nodes §4） |
 
 **票状态语义（7 值封闭集合，D-046）**
 
@@ -131,8 +132,9 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 3. `BLOCKED`：任一依赖为 `FAILED` / `NEEDS_HUMAN` / `BLOCKED`，且本任务不能继续。
 4. `DONE`：最后一次尝试 `outcome = PASS`。
 5. `RUNNING`：最后一次尝试有 `RUNNING` 票，或门 / 审查 / 合并节点正在执行。
-6. `READY`：依赖全部 `DONE`，没有进行中的尝试，`attempt < retry_limit`。
-7. `TODO`：依赖尚未全部 `DONE`，但没有终结失败的依赖。
+6. `WAITING_HUMAN`：任务停在模板 `human` 节点等待人工决定（v2，D-106；见 spec-human-nodes §4.1）。
+7. `READY`：依赖全部 `DONE`，没有进行中的尝试，`attempt < retry_limit`。
+8. `TODO`：依赖尚未全部 `DONE`，但没有终结失败的依赖。
 
 > 派生规则必须是纯函数、可单测。票链仍是唯一持久化执行状态；`tasks[].status` 只是编排器每次原子写 `state.json` 时写入的派生视图，F 只读，启动对账 / 恢复时重新派生并覆盖。禁止把 `tasks[].status` 当第二真源，禁止外部写。
 
@@ -144,15 +146,17 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `completed` | 所有任务项 `DONE` + changelog 已生成 + 目录已封存 |
 | `failed` | 人工 `reject`，或不可恢复的启动 / 配置 / 校验 / 内部错误 |
 | `needs_human` | 没有可派发工作，且至少 1 个任务项 `NEEDS_HUMAN` |
+| `waiting_human` | 没有可派发工作，无 `NEEDS_HUMAN`，且至少 1 个任务项 `WAITING_HUMAN`（v2，D-106） |
 | `running` | 其余情况（包括仍有独立分支可跑） |
 
-优先级：`completed` / `failed` 终态优先；其次 `paused`；其次 `needs_human`；否则 `running`。`paused` 不自动恢复：人工处理完裁决后要显式 `resume`。
+优先级：`completed` / `failed` 终态优先；其次 `paused`；其次 `needs_human`；其次 `waiting_human`；否则 `running`。`paused` 不自动恢复：人工处理完裁决后要显式 `resume`。
 
 **`state.json` 形状（本节是唯一定义处，A9）**
 
 - 顶层字段：`run_id`、`seq`、`status`、`project_path`、`graph_ref`、`config`、`versions`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`。
 - `seq`：单调递增整数，从 1 开始；每次原子写 `state.json` 递增一次。`events.jsonl` 每行带同源 `seq`（D-070）。
-- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`、`human_accept?`（`adjudicate accept` 生效后的标记）、`retry_reasons?`（人工 `adjudicate retry` 理由，注入后续 `prior_evidence`），以及编排器派生并写入的 `status`（G-56 的 7 值）。
+- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`、`human_accept?`（`adjudicate accept` 生效后的标记）、`retry_reasons?`（人工 `adjudicate retry` 理由，注入后续 `prior_evidence`），以及编排器派生并写入的 `status`（G-85 的 8 值，v2 含 `WAITING_HUMAN`）。
+- `human?`：v2 可选顶层字段 `human.requests[]`，记录模板 human 节点的 pending 与历史请求（G-86；形状见 [spec-human-nodes.md](spec-human-nodes.md) §4.2）；旧 run 缺失该字段按无请求处理。
 - `tickets[]`：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`（7 值）、`input_hash`、`worktree?`、`evidence`、`error?`。
 - `spec-runtime.md` §4.7 只是示例；两处不一致时以本节为准。
 
@@ -211,7 +215,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `decision` | 否 | — | — | 按 `pass` / `fail` 路由 |
 | `rework` | 是 | `fixer` | `coding` / `test-code` | 返工入口 |
 | `merge` | 否 | — | — | rebase / merge；冲突 → `NEEDS_HUMAN` |
-| `human` | 否 | — | — | v1 保留，模板不使用（D-054 无强制人工节点） |
+| `human` | 否 | — | — | v2 启用（opt-in，D-105）：停在 `WAITING_HUMAN` 等人工决定；schema 与挂点见 [spec-human-nodes.md](spec-human-nodes.md) §2-§3 |
 
 `edges` 的 `condition` 只取 `pass` / `fail`；没有条件的边表示无条件流转。`edges` 是数据边，不限制入度；F 按 L327-328 做视觉折叠（多边先相交、相交段实线），只改画法、不改 `edges` 数据。`playbooks` 声明 `entry` 与 `retry_entry`，返工不靠回边，靠编排器在新尝试中从 `retry_entry` 进入，因此外层图始终无环。
 
@@ -318,7 +322,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 ### 4.7 人工裁决与 run 状态
 
-**唯一强制 HITL**：`needs_human` 裁决。不设 proposal 审批、不设合并前审批（D-054）。
+**唯一强制 HITL**：`needs_human` 裁决。不设 proposal 审批、不设合并前审批（D-054）。v2 起模板可显式声明 `human` 节点作为流程步骤（D-105~D-108，见 [spec-human-nodes.md](spec-human-nodes.md)），默认模板不启用。
 
 **控制命令**（沿用 B 域文件通道，D-019）：
 
@@ -326,8 +330,9 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 |---|---|
 | `pause` | 停止派发新票；运行中的票默认跑完；`kill_running: true` 在编码 CLI 子进程运行中消费时终止整棵子进程树并中断当前尝试（即使 run 已 `paused` 也生效）；无 `RUNNING` 票时等价普通 `pause` |
 | `resume` | 恢复派发；全局双杀暂停后也必须显式 resume |
-| `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE` 或存在 `RUNNING` 票时拒绝，文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
+| `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE`、存在 `RUNNING` 票或停在 `WAITING_HUMAN`（待决人工节点）时拒绝（分别 `TASK_DONE` / `TASK_RUNNING`），文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
 | `adjudicate` | `task_id` + `decision`（`accept` / `reject` / `retry`）+ 非空 `reason`，只对 `NEEDS_HUMAN` 任务项有效；未知字段忽略 |
+| `resolve-human` | v2：`task_id` + `node_id` + `action`（`approve` / `reject` / `supplement`）+ 非空 `reason` + `role`（+ `supplement` 时非空 `input`，可选 `actor`），只对 `WAITING_HUMAN` 模板人工节点请求有效；拒绝码与幂等规则见 [spec-human-nodes.md](spec-human-nodes.md) §5 |
 
 **裁决语义**：
 
@@ -343,7 +348,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 幂等键只由 `control/done/` 中的文件名构成：`done/` 已有同名文件时视为已处理、跳过执行并移除重复的待处理文件；被拒请求**不占用幂等键**，可直接重新提交（改文件名亦可）。
 - `pause` 默认只停止派发新票，当前 `RUNNING` 票跑完当前尝试；`kill_running:true` 在编码 CLI 子进程运行期间被消费时终止整棵子进程树，票记 `INTERRUPTED`、尝试记 `FAIL_INTERRUPTED`，attempt 不回退，清空 `state.running`，原 worktree 删除（耗尽时按隔离规则保留），run 进入 `paused`、常驻进程存活且不封存，命令移入 `control/done/`。即使 run 已因前一个 `kill_running:false` 命令处于 `paused`，后续 `kill_running:true` 仍中断仍在运行的子进程树；无 `RUNNING` 票时等价普通 `pause`；已在完成边界的票保持正常 `DONE`。`resume` 清除暂停并恢复派发与状态；未耗尽任务重新入队重试，耗尽任务保持 `paused` 直到显式 `resume`（暂停期间立即持久化重算后的下游 `BLOCKED` 等任务状态），`resume` 后收敛为 `NEEDS_HUMAN` 且不重试。运行中轮询只消费 `pause`；若存在针对 `NEEDS_HUMAN` 任务项的有效 `adjudicate reject`，立即取消并杀掉运行中的子进程树，但该命令仍留到执行器返回、子进程树死亡且 worktree 清理后的边界再终态处理并封存；`accept` / `retry` / `rerun-ticket` 等其他命令继续延后到该边界。
 - **#36 范围边界**：`kill_running:true` 只覆盖编排器消费 `pause` 时正在运行的编码 CLI 子进程树（父/子/孙）；进程内 `direct` 规划调用、探针执行期间的中途取消、编排器崩溃后的启动对账不在本票实现范围（启动对账仍按 §4.9 / D-013 规范另行实现）。消费点在每次票派发前，覆盖规划票、编码票与返工重试票；编码 CLI 子进程运行期间也会按短间隔轮询 `control/`。
-- **常驻模式（#33）**：CLI `se run` 使用常驻模式（公开入口 `se.run(..., wait_for_control=True)` / `Orchestrator.run_to_completion(..., wait_for_control=True)`）：run 在 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`，不空转；只有 run 进入 `completed` 或 `failed` 才封存并退出。默认不开启等待开关时保持旧行为：在 `needs_human` / `paused` 立即返回未封存 `run_dir`。
+- **常驻模式（#33）**：CLI `se run` 使用常驻模式（公开入口 `se.run(..., wait_for_control=True)` / `Orchestrator.run_to_completion(..., wait_for_control=True)`）：run 在 `paused` / `needs_human` / `waiting_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`（并评估 human 节点超时），不空转；只有 run 进入 `completed` 或 `failed` 才封存并退出。默认不开启等待开关时保持旧行为：在 `needs_human` / `waiting_human` / `paused` 立即返回未封存 `run_dir`。
 - 同一任务项同一时刻只允许一个活跃票；`rerun-ticket` 遇到 `RUNNING` 票直接拒绝。
 - `rerun-ticket` 忽略 `attempt` 等未识别字段（不使用）；轮次由编排器按 `已有 attempts 数量 + 1` 计算。
 - 编排器会在每次编码/规划/返工票派发前消费 `control/`；编码 CLI 子进程运行期间按短间隔轮询消费（使 `pause(kill_running:true)` 能及时终止进程树）；此外，执行器返回之后、票状态派生落盘之前（票仍为 `RUNNING`）也会消费一次，使运行期间投递的 `rerun-ticket` 按 `TASK_RUNNING` 拒绝、`pause` 及时生效。
@@ -367,7 +372,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - `state.json` 只由编排器写，temp + rename 原子替换；形状以 §4.1 为唯一定义处，本节不重复字段。
 - `graph.json` 见 4.2；`layout.json` 只由 F 本地页面服务防抖写盘（D-073）；`events.jsonl` 只追加，**仅用于审计与展示，不可重放、不参与状态恢复**（D-013）。恢复只认 `state.json`。
-- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
+- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`，以及 v2 human 节点事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`（D-106）。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
 - **启动对账**：`RUNNING` 票 → `INTERRUPTED`（计入 attempt）；清理其 worktree / 分支后重新入队；`DONE` 票与已合并分支保留；隔离区保留；清理状态中记录的孤儿 PID。
 - **中断计次**：派发时 attempt 已递增，重启或 `pause(kill_running:true)` 中断都不回退；人工 `adjudicate retry` 可归零（D-059）。
 
@@ -445,7 +450,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 精确事件 schema（F 域；事件名与粒度见 [F-observability.md](F-observability.md)，字段表见 [spec-ui.md](spec-ui.md) §1）；
 - changelog 机器版格式（C 域 Q-17）；
 - 超时、tick 间隔、attempt 上限的具体数值（G 域）；
-- `human` 节点在 v2 的启用方式（v1 模板不使用）。
+- ~~`human` 节点在 v2 的启用方式（v1 模板不使用）。~~ → **已定：D-105 ~ D-108 / [spec-human-nodes.md](spec-human-nodes.md)**（opt-in `[human]` 配置、`waiting_human` / `WAITING_HUMAN`、`resolve-human`、超时默认/升级与 UI）。
 
 **纪律**
 
@@ -476,3 +481,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | D-057 | run 状态语义 |
 | D-058 | 配置错误分启动期与派发期处理 |
 | D-059 | 中断的尝试计入一次失败 |
+| D-105 | 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema（v2） |
+| D-106 | human 节点运行时状态、事件与持久化（v2） |
+| D-107 | 新增 `resolve-human` 控制命令边界（v2） |
+| D-108 | 页面服务接受 `resolve-human` 并展示等待人工态（v2） |
