@@ -246,7 +246,7 @@ def test_unknown_harness_is_rejected_before_creating_a_run(tmp_path: Path) -> No
     assert not (tmp_path / "runs").exists()
 
 
-def test_pi_harness_without_args_uses_explicit_argv(
+def test_pi_harness_uses_the_registered_headless_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_path = tmp_path / "se.toml"
@@ -265,11 +265,22 @@ def test_pi_harness_without_args_uses_explicit_argv(
 
     se.run("pi coding", config=config, runs_dir=tmp_path / "runs")
 
-    # pi is registered in G-75 but has no headless flags in the v1 registry,
-    # so it is passed through as the operator's explicit argv.
+    # #153: pi is a registered harness, so the config default keeps its headless
+    # flags and receives the coder role's model and --tools capability mapping.
     executor = captured["executor"]
     assert isinstance(executor, CliAgentExecutor)
-    assert executor.command == ("pi",)
+    coder_model = load_roles()["coder"].model
+    assert executor.command == (
+        "pi",
+        "-p",
+        "--mode",
+        "json",
+        "--no-mcp",
+        "--model",
+        coder_model,
+        "--tools",
+        "read,write,edit,bash",
+    )
     assert isinstance(captured["direct_executor"], PlanningExecutor)
 
 

@@ -88,7 +88,8 @@
 - **一票一子进程**：票被派发时起一个独立子进程，进程结束即该次执行结束，不常驻、不复用。（D-006）
 - **两种执行器**：编码票（会改被试项目文件）交外包 CLI；文档票（只出判断或文本）由自研 runner 直调模型。（D-008）
 - **三条硬边界**：① 超时、重试、杀进程树只由编排器决定；② 完成判据只认客观产物（退出码、git diff、探针结果、文件系统变化），不认自述；③ 两种执行器返回同一 `OutputContract`。（D-009）
-- **首个 CLI harness = Claude Code**：`claude -p` headless + JSON 输出；第二个接 `pi`；`dsh` 不作为 v1 前置。接入前必须过四条验收：非交互一条命令跑完并退出、可指定工作目录、可拿到退出码 + 最终结果、过程日志可落指定路径。版本号写入 event log；升级版本必须重跑基线。（D-010）
+- **CLI harness 注册表（D-105 / D-108）**：`claude`（首个，`claude -p` headless + JSON 输出）、`pi`（1.8.0 基线，`pi -p --mode json --no-mcp`）、`dsh`（0.3.0-rc.3 基线，`dsh --profile headless --json --approval-policy never`）三个真实 harness 均已注册；全部以 stdin 喂 prompt、按注册表 headless 旗标启动，`CliAgentExecutor` 不再硬编码 harness 常量。接入前必须过四条验收：非交互一条命令跑完并退出、可指定工作目录、可拿到退出码 + 最终结果、过程日志可落指定路径（清单与验法见 `docs/harness-adapters.md`）；升级版本必须重跑基线。版本号写入 `manifest.json` 的 `versions.harness` 与 `run_started` 事件的 `harness` 字段（`"<name> <version>"`；版本不可解析只记 `<name>`；显式 argv 自定义 harness 不写该键）。（D-010 / D-107）
+- **安装 / 版本前检（D-107）**：注册 harness 在 run 创建前与编码票派发前做可执行文件存在性与最低兼容版本检查（claude ≥ 2.0.0、pi ≥ 1.8.0、dsh ≥ 0.3.0）；失败抛 `HarnessError`（`not_installed` / `version_incompatible`），不创建 run、不消耗 attempt（派发期按 `config_error` + `NEEDS_HUMAN` 处理）；子进程无法启动统一为 `launch_failed`。`se run` CLI 打印单行明确错误并返回非 0。
 - **输出契约校验**：所有执行结果按 schema 校验；解析失败即算一次失败，不做"尽力解析"。（D-014；schema 本身由 E4 定义）
 
 ### 4.2 状态、目录与仓库

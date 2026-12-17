@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
 
 import se
+from ..runtime import HarnessError
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -20,7 +22,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run ``se run --idea <text>`` in-process and print the new run-id."""
     args = _build_parser().parse_args(argv)
     if args.command == "run":
-        run_dir = se.run(args.idea, wait_for_control=True)
+        try:
+            run_dir = se.run(args.idea, wait_for_control=True)
+        except HarnessError as error:
+            # #153: missing / incompatible harness fails before the run exists;
+            # print one clear line instead of a traceback.
+            print(f"错误：{error}", file=sys.stderr)
+            return 1
         print(run_dir.name)
         return 0
     return 2

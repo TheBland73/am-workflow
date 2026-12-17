@@ -1011,6 +1011,42 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 harness 适配器注册表：每个 harness 一份 HarnessSpec
+- 日期：2026-12-17
+- 域：B 运行时骨架 / E 执行层
+- 决策：已注册 harness 统一由 `src/se/runtime/_internal/harness_registry.py` 的 `HARNESS_SPECS` 描述：headless argv、stdin prompt 契约、模型旗标、能力映射、版本探测参数与最低兼容版本、stdout 解析器、子进程环境清理、运行期动态参数；`CliAgentExecutor` 只按注册表解析，不再硬编码 claude 常量。新增 harness = 加一条 `HarnessSpec` + 能力映射 + 测试 / 文档，不改编排器。注册表是 harness 名单的唯一来源：`se.runtime.harness_names()` 公开，角色加载（`load_roles`）与 `se.run` 的未知 harness 拒绝都查它。
+- 背景：#153；v1 只有 claude 硬编码常量，`pi` 只登记在配置槽与文档里；spec-execution 已要求「启动时校验 adapter 注册表存在该 harness」，实现一直缺位。
+- 放弃方案：① 每加一个 harness 改 `CliAgentExecutor` 分支——D-010「加 harness = 加 adapter」失效；② 只把 `pi` 塞进一个名字 → 旗标字典——版本 / 能力 / 解析 / 环境仍分散，也支撑不了没有 `--model`、没有工具白名单的 DSH。
+- 影响：新增 `runtime/_internal/harness_registry.py`；调整 `cli_agent.py`、`capabilities.py`、`runtime/__init__.py`、`roles/_internal/loader.py`、`config/__init__.py`；公开 API 新增 `harness_names()` 与 `capabilities_to_harness_args()`。
+- 状态：accepted
+
+## D-106 能力映射按 harness 分离：claude 用 --allowedTools、pi 用 --tools、dsh 用权限预设
+- 日期：2026-12-17
+- 域：E 执行层
+- 决策：中立能力词表（`fs:read` / `fs:write` / `shell`；`network` 与 `mcp:*` 仍拒绝，D-041）由各 harness 的 mapper 翻成原生参数：claude → `--allowedTools`；pi → `--tools`（空能力映射为 `--no-tools`，避免默认工具集被放开；固定追加 `--no-mcp` 维持 v1 无 MCP 边界）；dsh → `--permission-mode`（含 `fs:write` 或 `shell` → `workspace-write`，否则 `read-only`）并加 `--approval-policy never`。DSH headless 没有逐工具白名单与 `--model`，模型由 DSH profile 决定，能力映射只到权限预设；`skills` 不在 v1 能力词表内，不映射成 harness 旗标。
+- 背景：#153「能力映射（tools/skills/network 等）与权限协商」；D-025 中立词表；D-041 v1 拒绝项与闭集。
+- 放弃方案：① 把 harness 原生旗标写进 `role.yaml`——换 harness 要改七份角色配置（D-025 已拒绝）；② 为 DSH / skills 放宽能力词表——v1 闭集与 direct 角色空能力约束被破坏，且没有消费方。
+- 影响：`capabilities_to_harness_args(harness, capabilities)` 公开；`capabilities_to_claude_args` 保留兼容；映射表由 `tests/unit/test_harness_adapters.py` 钉住。
+- 状态：accepted
+
+## D-107 安装前检与版本记录：run 前失败即停，版本写 manifest 与 run_started
+- 日期：2026-12-17
+- 域：B 运行时骨架 / G 工程基建
+- 决策：注册 harness 在 `se.run` 创建 run 目录之前做安装 / 版本前检（`CliAgentExecutor.preflight()`）：可执行文件不可解析 → `HarnessError(kind="not_installed")`；`--version` 核心版本低于最低兼容版本（claude ≥ 2.0.0、pi ≥ 1.8.0、dsh ≥ 0.3.0）→ `version_incompatible`；版本无法解析不阻塞（记录为未版本化）。失败时 CLI 打印单行明确错误（无 traceback）并返回非 0，不创建 run 目录。成功 run 在 `manifest.json.versions.harness` 与 `run_started` 事件的 `harness` 字段记录 `"<name> <version>"`（未版本化只记 `<name>`；显式 argv 自定义 harness 不写该键）；`state.json` 顶层键集合不变。编码票派发前复检同一前检，失败按派发期配置错误处理（`config_error` + `NEEDS_HUMAN`，不消耗 attempt）。子进程无法启动统一抛 `HarnessError(kind="launch_failed")`。
+- 背景：#153「未安装或版本不兼容时在启动前给出明确错误；版本写入 manifest/events」；D-010「版本号写入 event log」；spec-runtime §4.1 版本基线。
+- 放弃方案：① 只在子进程启动时让 OSError 暴露——用户看到 `FileNotFoundError` 且已建 run、烧尝试；② 把版本塞进 `state.versions` 新键——F 域约定 manifest 是唯一展示来源，测试也冻结了 state 顶层键；③ 对任何可执行文件都强制 `--version` 解析——既有脚本化假 claude（`claude.cmd`）不支持 `--version`，会误杀既有回归路径。
+- 影响：`HarnessError` 与 `preflight()` 公开；`orchestrator.py` 增加 run 前与派发前前检；`cli/__init__.py` 捕获 `HarnessError`；`tests/unit/test_harness_adapters.py`、`tests/e2e/test_harness_adapters_e2e.py` 覆盖。
+- 状态：accepted
+
+## D-108 真实 harness 基线：pi 1.8.0 与 DSH 0.3.0-rc.3（四条接入验收）
+- 日期：2026-12-17
+- 域：B 运行时骨架 / E 执行层
+- 决策：在 claude 之外新增并注册两个真实 harness：**pi 1.8.0**（`pi -p --mode json --no-mcp`，stdin prompt，`--tools` 能力白名单，`--session-dir logs/<ticket>/pi-session` 留过程日志，模型 `--model` 取角色 `model.cli`、operator 旗标优先）与 **DSH 0.3.0-rc.3**（`dsh --profile headless --json --approval-policy never`，stdin prompt，`--add-dir logs/<ticket>` 允许写 `result.json`，`--permission-mode` 由能力映射，不注入 `--model`；子进程清理宿主 DSH 会话变量，保留 `DSH_HOME` 与凭据 env）。两者均通过 D-010 四条接入验收与真实 `se run` live 验收（证据见 DEVLOG）；claude 行为逐字节保持。输出解析优先级：`result.json`（bare envelope 或 `{"envelope": ...}`）→ 各 harness stdout（claude JSON 回复 / pi JSONL 最后一条 assistant 文本 / DSH JSONL `final.text`）抽取统一信封。最低兼容版本即本机验证基线；升级 harness 后重跑 live 基线。
+- 背景：#153「至少新增一个真实 harness adapter（如 DSH）通过离线契约测试和一次手动 live 验收」「v1 的 Claude/Pi 路径和全部回归通过」；D-010 四条验收；D-104 假 harness 验参数、真跑只做最终验收。
+- 放弃方案：① 只接 DSH 不接 pi——spec-execution 已声明 v1 实现 claude 与 pi，继续留着「pi 没有 headless 旗标」等于文档与实现继续漂移；② 给 DSH 传 `--model`——DSH headless 没有该参数；③ 让 pi 用默认工具集——空能力会悄悄放开默认工具，违反 D-025 / D-041。
+- 影响：`harness_registry.py` 增加 pi / dsh spec；`config` 新增 `dsh_bin` / `dsh_args`；新增 `docs/harness-adapters.md`、`tests/unit/test_harness_adapters.py`、`tests/e2e/test_harness_adapters_e2e.py`、`tools/verify/ticket_153a.py` ~ `ticket_153f.py`；live 证据入 DEVLOG。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1087,3 +1123,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-17 | 新增 D-105 ~ D-108（harness 适配器注册表、能力映射、安装前检与版本记录、真实 harness 基线 pi 1.8.0 / DSH 0.3.0-rc.3）；glossary 登记 G-83 ~ G-86；新增 `docs/harness-adapters.md` 与 #153 六张票（153a–153f） |
