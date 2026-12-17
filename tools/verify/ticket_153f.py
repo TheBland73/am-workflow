@@ -5,21 +5,24 @@
 
 默认（离线、稳定、不联网、不要求真实 harness）：三条真实 CLI ``se run --idea``
 端到端，分别为假 claude（**不支持 --version** 的 legacy 包装，验证前检不误杀既有
-路径、版本未知记 ``claude``）、假 pi（1.8.0）、假 dsh（0.3.0-rc.3）；断言
+路径、版本未知记 ``claude``）、假 pi（1.8.0，**最小配置 args=[]，不传 --model**；
+B1：claude 命名空间的 role.model 不得注入 pi）、假 dsh（0.3.0-rc.3）；断言
 manifest.versions.harness / run_started.harness / logs / argv / cwd / T1.1 DONE。
+假 dsh 的 env 断言覆盖 6 个 DSH 会话/权限变量（含 DSH_PERMISSION_MODE）被清理。
 
 ``--live`` 或 ``SE_LIVE_HARNESS=1`` 追加真实 harness live 验收（需 DEEPSEEK_API_KEY，
 从环境或 Windows 用户级环境变量读取）：
 
-- 真实 DSH 0.3.0-rc.3 与真实 pi 1.8.0 各尝试一次真实 ``se run --idea`` 跑到
+- 真实 DSH 0.3.0-rc.3 与真实 pi 1.8.0（同样最小配置、走 pi 自身默认模型）各尝试
+  一次真实 ``se run --idea`` 跑到
   completed（manifest.versions.harness == "dsh 0.3.0-rc.3" / "pi 1.8.0"）；逐条记录
   ① 一条命令非交互退出 ② cwd 生效（写进票 worktree / 合回 project/src/app.py）
   ③ 退出码 0 + 最终结果信封 ④ 过程日志（DSH: stdout NDJSON/stderr/result.json；
   pi: stdout JSONL/pi-session/result.json）。
 - 若真实模型随机性使全链路未完成，按 acceptance 允许：记录原因与重试，改用
   **适配器级真实编码票验收**（最小输入包 + 临时 run 目录/worktree，直接
-  ``CliAgentExecutor(...).with_cwd(...).run(...)``）并断言返回码 0、result 信封
-  可解析、文件已写、日志落盘。
+  ``CliAgentExecutor(...).with_cwd(...).run(...)``，同样不传 --model、走默认模型）
+  并断言返回码 0、result 信封可解析、文件已写、日志落盘。
 - 环境变量：``SE_LIVE_DSH_BIN`` / ``SE_LIVE_PI_BIN`` 可覆盖可执行文件；``SE_LIVE_TIMEOUT_S``
   （默认 600）与 ``SE_LIVE_RETRIES``（默认 1 次额外重试）可调。
 """
@@ -49,6 +52,7 @@ DSH_SESSION_VARS = (
     "DSH_PROFILE_DIR",
     "DSH_SHELL",
     "DSH_WEB_URL",
+    "DSH_PERMISSION_MODE",
 )
 KNOWN_DSH_BIN = Path(
     r"C:\Users\程子恒\AppData\Local\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
@@ -87,13 +91,13 @@ def _offline_expected_argv(
             "Read,Glob,Grep,Write,Edit,NotebookEdit,Bash",
         ]
     if harness == "pi":
+        # B1: minimal config (empty pi_args); the claude-namespace role.model is
+        # not injected, so pi uses its own default model -> no --model here.
         return [
             "-p",
             "--mode",
             "json",
             "--no-mcp",
-            "--model",
-            "deepseek-flash",
             "--tools",
             "read,write,edit,bash",
             "--session-dir",
@@ -126,7 +130,8 @@ def _check_offline(tmp: Path) -> None:
             },
             [],
         ),
-        ("pi", {"version": "1.8.0"}, ["--model", "deepseek-flash"]),
+        # B1: minimal pi config (no --model): role.harness=claude != default=pi.
+        ("pi", {"version": "1.8.0"}, []),
         ("dsh", {"version": "0.3.0-rc.3"}, []),
     ]
     summary: list[str] = []
@@ -153,6 +158,7 @@ def _check_offline(tmp: Path) -> None:
                     "DSH_PROFILE_DIR": "C:/dsh/profiles/desktop-153f",
                     "DSH_SHELL": "1",
                     "DSH_WEB_URL": "http://127.0.0.1:9/153f",
+                    "DSH_PERMISSION_MODE": "bypassPermissions",
                 }
             )
 
@@ -213,6 +219,17 @@ def _check_offline(tmp: Path) -> None:
             record["argv"] == expected_argv,
             f"{harness} 离线 argv 异常：\n  got={record['argv']!r}\n  want={expected_argv!r}",
         )
+        if harness == "claude":
+            H._assert(
+                H.arg_value(record["argv"], "--model") == coder_model,
+                f"claude 回归：default=claude 应注入 coder.model：{record['argv']!r}",
+            )
+        else:
+            H._assert(
+                "--model" not in record["argv"],
+                f"B1：{harness} 最小配置（role.harness=claude != default={harness}）"
+                f"不得注入 role.model：{record['argv']!r}",
+            )
         worktree = H.worktree_path(work, run_id)
         H._assert(
             Path(record["cwd"]).resolve() == worktree.resolve(),
@@ -278,9 +295,12 @@ def _check_offline(tmp: Path) -> None:
         )
 
         summary.append(f"{harness}={label!r}")
+        model_note = (
+            f"model={coder_model} (role)" if harness == "claude" else "no --model (harness default)"
+        )
         print(
             f"  offline {harness}: completed run_id={run_id} manifest.harness={label!r} "
-            f"T1.1=DONE argv={' '.join(record['argv'][:6])}... cwd=worktree logs OK"
+            f"T1.1=DONE {model_note}; argv={' '.join(record['argv'][:6])}... cwd=worktree logs OK"
         )
     print("  offline runs: " + ", ".join(summary))
 
@@ -449,7 +469,8 @@ def _live_full_attempt(
     """One real ``se run --idea`` attempt; returns details + ``success`` flag."""
     work = root / f"full_{harness}_try{attempt}"
     work.mkdir(parents=True)
-    args = ["--model", "deepseek-flash"] if harness == "pi" else []
+    # B1: minimal config for pi too -> pi's own default model (no --model).
+    args: list[str] = []
     H.write_harness_config(
         work,
         harness,
@@ -588,17 +609,12 @@ def _live_fallback(
             "result.json holds the envelope",
         ],
     )
-    if harness == "pi":
-        args = ("--model", "deepseek-flash")
-    else:
-        args = ()
+    # B1 minimal path: no operator --model and no role model -> harness default.
     coder = load_roles()["coder"]
     executor = CliAgentExecutor(
         str(binary),
-        harness_args=args,
         timeout_s=timeout_s,
         capabilities=coder.capabilities,
-        model=coder.model,
     )
 
     try:
@@ -745,8 +761,9 @@ def main() -> int:
         live_root = Path(tempfile.mkdtemp(prefix="se-verify-153f-live-"))
         _check_live(live_root)
     print(
-        "OK 153f offline: fake claude (legacy no --version -> 'claude'), fake pi ('pi 1.8.0'), "
-        "fake dsh ('dsh 0.3.0-rc.3'); all completed T1.1 DONE with argv/cwd/logs/versions asserted"
+        "OK 153f offline: fake claude (legacy no --version -> 'claude'; injects coder.model), "
+        "fake pi minimal (no --model -> 'pi 1.8.0'), fake dsh (6 session/permission env vars "
+        "scrubbed -> 'dsh 0.3.0-rc.3'); all completed T1.1 DONE with argv/cwd/logs/versions asserted"
     )
     return 0
 

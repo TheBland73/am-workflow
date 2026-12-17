@@ -782,7 +782,7 @@
       "离线端到端：临时 `pi.cmd`（脚本化假 pi：读 stdin prompt、输出 pi JSONL、写 src/app.py 与 result.json）作为 `pi_bin`，`se.toml` `[harness] default = \"pi\"`；`se run --idea` 经真实 CLI 入口跑到 completed（T1.1 DONE），假 pi 记录的 argv 含 `--tools read,write,edit,bash` 与 `--session-dir .../logs/T1.1-a1-N_code/pi-session`，cwd 为 worktree，日志齐全。",
       "`uv run python tools/verify/ticket_153b.py` 退出 0（离线假 pi；真实 pi live 验收见 153f）。"
     ],
-    "note": "src 净约 200–350 行：harness_registry 增加 pi spec 与 JSONL 解析、capabilities 增加 pi 映射、cli_agent 动态参数接线；不改 orchestrator 调度逻辑。"
+      "note": "src 净约 200–350 行：harness_registry 增加 pi spec 与 JSONL 解析、capabilities 增加 pi 映射、cli_agent 动态参数接线；不改 orchestrator 调度逻辑。QA 审计后 D-109 补充：role.model.cli 仅当 role.harness == [harness] default 时注入；default=pi 的最小配置不注入 --model、用 pi 自身默认模型；operator 用 pi_args 覆盖。D-110 补充：stdout 回退只认最后一条 assistant 文本且四键完整，result.json 仍允许 partial。"
   },
   {
     "no": "153c",
@@ -869,6 +869,6 @@
       "证据入档：`DEVLOG.md` 记录 live 命令、原始输出摘要（exit code、run-id、manifest versions、T1.1 status、日志路径、pytest 计数）；`PROGRESS.md` 各票 DONE 证据；`BACKLOG.json` 状态更新；最终全量门禁通过（先 `npm --prefix src/ui run build`，后 `uv run ruff check .` / `ruff format --check .` / `mypy src/se` / `pytest -q`）。",
       "D-098 变异验证（153b/153d 至少各一次）：临时改坏实现（如 pi headless 去掉 `--mode json`、preflight 最低版本阈值改小）→ verify 红；恢复 → 绿；两次输出进 DEVLOG；恢复后改动文件 sha256 与基线一致。"
     ],
-    "note": "verify-only（不改 src/；只新增 tools/verify/ticket_153f.py 及必要 helper）；live 运行会产生少量真实模型调用（DeepSeek flash），结果只用于验收记录。"
+      "note": "verify-only（不改 src/；只新增 tools/verify/ticket_153f.py 及必要 helper）；live 运行会产生少量真实模型调用（DeepSeek flash），结果只用于验收记录。QA 审计后 live 的 pi 全链路改为最小配置（无 --model、走 pi 默认模型），D-109 见 DEVLOG QA 段。"
   }
 ]

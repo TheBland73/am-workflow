@@ -9,17 +9,22 @@
 
 1. 能力映射：fs:read→read；fs:write→write,edit；shell→bash；固定顺序
    read,write,edit,bash；空能力→``--no-tools``；拒绝 network/mcp/未知词；
-2. headless argv ``pi -p --mode json --no-mcp``，*pi_args* 按序追加，role model
-   追加为 ``--model``（pi_args 已有 --model 时不重复），能力参数在末尾；
+2. headless argv ``pi -p --mode json --no-mcp``，*pi_args* 按序追加；直接构造
+   ``CliAgentExecutor("pi", model=...)`` 仍注入 ``--model``（pi_args 已有 --model
+   时不重复），能力参数在末尾；B1：``se.run`` 只在 ``role.harness == default`` 时
+   注入 role.model，``default="pi"`` 最小配置（空 pi_args）不得出现 ``--model``；
 3. 运行期追加 ``--session-dir <run>/logs/<ticket>/pi-session``（已指定
    --session-dir / --no-session 时不追加），cwd 为票 worktree，stdin prompt
    带 input JSON，日志四件套落 logs/<ticket>/；
-4. 输出解析：result.json 优先（bare 或 {"envelope": ...}）；无 result.json 时从
-   pi JSONL 的最后一条 assistant message 的 text 块提取信封（纯 JSON / 代码围栏 /
-   前后说明文字 / agent_end.messages 均可），tool 事件与更早 assistant 消息不干扰；
-5. 离线端到端：临时 pi.cmd 作为 pi_bin，se.toml default="pi"，真实 CLI 跑到
-   completed（T1.1 DONE）；记录 argv（含 --tools 全能力与 --session-dir）、cwd、
-   prompt、env、日志与 manifest/run_started 版本。
+4. 输出解析（B2 收紧）：result.json 优先（bare 或 {"envelope": ...}）且允许
+   partial 信封；无 result.json 时**只取事件流最后一条 assistant 消息**的文本
+   （message_end / turn_end 与 agent_end.messages 按流顺序，后者覆盖前者），
+   stdout 回退要求四键齐全（partial 不得当结果）；纯 JSON / 代码围栏 / 前后说明
+   文字 / agent_end 均可，tool 事件与更早 assistant 消息不干扰；
+5. 离线端到端：临时 pi.cmd 作为 pi_bin，se.toml default="pi"，真实 CLI 分别以
+   **最小配置（无 --model）** 与 operator ``pi_args=["--model","deepseek-flash"]``
+   覆盖跑到 completed（T1.1 DONE）；记录 argv、cwd、prompt、env、日志与版本；
+   另验证 stdout partial 信封在 orchestrator 侧落 FAIL_CONTRACT/NEEDS_HUMAN。
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _harness_153_helper as H  # noqa: E402
 
 import se  # noqa: E402
+from se.config import load_config  # noqa: E402
 from se.runtime import CliAgentExecutor, capabilities_to_harness_args, harness_names  # noqa: E402
 
 FULL_CAPS = ("fs:read", "fs:write", "shell")
@@ -170,6 +176,10 @@ def _configure(fake: H.FakeHarness, **changes: Any) -> None:
         "result_wrapper": "bare",
         "self_report": "pi-default",
         "stdout_self_report": None,
+        "result_envelope": None,
+        "stdout_envelope": None,
+        "final_text": None,
+        "final_texts": None,
         "text_style": "plain",
         "pi_style": "message_end",
         "decoy_earlier": False,
@@ -318,6 +328,68 @@ def _check_direct_runs(tmp: Path) -> None:
         H._assert(
             parsed.get("payload") == {} and "files_modified" in parsed,
             f"pi stdout {label} 信封字段不完整：{parsed!r}",
+        )
+
+    # --- B2: only the LAST assistant message counts; stdout needs all 4 keys --
+    _configure(
+        fake,
+        result_mode="stdout",
+        self_report="must-not-be-used",
+        decoy_earlier=True,
+        final_text="I could not complete the ticket.",
+    )
+    last_not_envelope = executor.run(H.ticket(), work / "run_last_not_envelope")
+    H._assert(
+        last_not_envelope["returncode"] == 0,
+        f"pi last-message-not-envelope 运行失败：{last_not_envelope!r}",
+    )
+    H._assert(
+        last_not_envelope["result"] is None,
+        "pi 早期 assistant 消息里的信封不得被采用：最后一条非信封时 result 必须为 None，"
+        f"实际 {last_not_envelope['result']!r}",
+    )
+    H._assert(
+        "earlier assistant message (must be ignored)" in last_not_envelope["stdout"],
+        "测试前提：stdout 里应含早期信封（decoy）",
+    )
+
+    _configure(
+        fake,
+        result_mode="stdout",
+        self_report="must-not-be-used",
+        pi_style="agent_end",
+        decoy_earlier=True,
+        final_text="I could not complete the ticket.",
+    )
+    agent_end_not_envelope = executor.run(H.ticket(), work / "run_agent_end_not_envelope")
+    H._assert(
+        agent_end_not_envelope["result"] is None,
+        "pi agent_end 最后 assistant 文本非信封时不应回退到更早 message_end 的信封："
+        f"{agent_end_not_envelope['result']!r}",
+    )
+
+    # stdout fallback requires the complete 4-key envelope; a partial mapping is
+    # not a result.
+    partial_cases = [
+        ("payload_only", {"payload": 1}),
+        ("missing_self_report", {"files_modified": [], "evidence": [], "payload": {}}),
+    ]
+    for label, partial in partial_cases:
+        _configure(fake, result_mode="stdout", stdout_envelope=partial)
+        partial_outcome = executor.run(H.ticket(), work / f"run_stdout_partial_{label}")
+        H._assert(
+            partial_outcome["result"] is None,
+            f"pi stdout 部分信封（{label}）不得当结果：{partial_outcome['result']!r}",
+        )
+
+    # result.json keeps accepting a partial envelope (status derivation names the
+    # missing keys; existing #153 semantics).
+    for label, partial in partial_cases:
+        _configure(fake, result_mode="result_json", result_envelope=partial)
+        partial_result = executor.run(H.ticket(), work / f"run_result_partial_{label}")
+        H._assert(
+            partial_result["result"] == partial,
+            f"pi result.json 部分信封（{label}）应被接受：{partial_result['result']!r}",
         )
 
     # --- with_cwd clone + operator-provided --session-dir ---------------------
@@ -552,6 +624,158 @@ def _check_e2e(tmp: Path) -> None:
     )
 
 
+def _check_minimal_e2e(tmp: Path) -> None:
+    """B1: default=pi + pi_bin + empty pi_args must NOT inject the role model."""
+    work = tmp / "pi_minimal"
+    work.mkdir()
+    fake = H.write_fake_harness(work, "pi", version="1.8.0", self_report="pi minimal fake")
+    H.write_harness_config(work, "pi", fake.wrapper, [])
+    proc = H.run_cli(
+        work,
+        "153b minimal pi e2e",
+        env_extra={"SE_VERIFY_153_MARKER": "pi-minimal-153b"},
+        timeout=300,
+    )
+    run_id = H.run_id_of(proc)
+    run_dir = work / "runs" / run_id
+    state = H.state_of(run_dir)
+    manifest = H.manifest_of(run_dir)
+    events = H.events_of(run_dir)
+    H._assert(state["status"] == "completed", f"最小配置 pi e2e 未 completed：{state['status']!r}")
+    task = H.task_of(state, "T1.1")
+    H._assert(
+        task is not None and task.get("status") == "DONE", f"最小配置 pi T1.1 未 DONE：{task!r}"
+    )
+    H._assert(task.get("attempt") == 1, f"最小配置 pi T1.1 attempt 异常：{task.get('attempt')!r}")
+    H._assert(
+        [item.get("outcome") for item in task.get("attempts") or []] == ["PASS"],
+        f"最小配置 pi T1.1 attempts 异常：{task.get('attempts')!r}",
+    )
+    records = fake.records("run")
+    H._assert(len(records) == 1, f"最小配置 pi 编码票调用次数 {len(records)} != 1")
+    argv = records[0]["argv"]
+    logs = H.log_dir_of(run_dir)
+    expected_argv = [
+        "-p",
+        "--mode",
+        "json",
+        "--no-mcp",
+        "--tools",
+        "read,write,edit,bash",
+        "--session-dir",
+        str(logs / "pi-session"),
+    ]
+    H._assert(
+        "--model" not in argv,
+        f"B1：default='pi' + 空 pi_args 不应注入 claude 命名空间的 role.model：{argv!r}",
+    )
+    H._assert(
+        argv == expected_argv,
+        f"最小配置 pi argv 异常：\n  got={argv!r}\n  want={expected_argv!r}",
+    )
+    H._assert(
+        manifest["versions"].get("harness") == "pi 1.8.0",
+        f"最小配置 pi manifest.versions.harness 异常：{manifest['versions']!r}",
+    )
+    H._assert(
+        events[0].get("harness") == "pi 1.8.0",
+        f"最小配置 pi run_started.harness 异常：{events[0]!r}",
+    )
+    H.assert_logs(run_dir)
+    H._assert((logs / "pi-session" / "session.jsonl").is_file(), "最小配置 pi 缺 pi-session")
+    print(
+        "  se.run minimal pi: default=pi + pi_bin + empty pi_args -> completed T1.1=DONE; "
+        "argv has no --model (pi default model)"
+    )
+
+
+def _check_space_path(tmp: Path) -> None:
+    """A wrapper under a temp dir whose name contains spaces (preflight + run)."""
+    work = tmp / "dir with space"
+    work.mkdir()
+    fake = H.write_fake_harness(work, "pi", version="1.8.0", self_report="pi spaced path")
+    worktree = work / "worktree dir"
+    worktree.mkdir()
+    executor = CliAgentExecutor(
+        str(fake.wrapper), cwd=worktree, timeout_s=40, capabilities=FULL_CAPS
+    )
+    preflight = executor.preflight()
+    H._assert(
+        preflight["version"] == "1.8.0",
+        f"含空格路径 preflight.version 异常：{preflight!r}",
+    )
+    H._assert(
+        Path(preflight["executable"]).resolve() == fake.wrapper.resolve(),
+        f"含空格路径 preflight.executable 异常：{preflight!r}",
+    )
+    run_dir = work / "run dir"
+    outcome = executor.run(H.ticket(), run_dir)
+    H._assert(outcome["returncode"] == 0, f"含空格路径 pi 运行失败：{outcome!r}")
+    H._assert(
+        isinstance(outcome["result"], dict)
+        and outcome["result"].get("self_report") == "pi spaced path",
+        f"含空格路径 pi 信封未解析：{outcome['result']!r}",
+    )
+    record = fake.records("run")[-1]
+    H._assert(
+        Path(record["cwd"]).resolve() == worktree.resolve(),
+        f"含空格路径 pi cwd 异常：{record['cwd']!r}",
+    )
+    session_values = H.arg_values(record["argv"], "--session-dir")
+    H._assert(
+        len(session_values) == 1
+        and Path(session_values[0]).resolve() == (H.log_dir_of(run_dir) / "pi-session").resolve(),
+        f"含空格路径 pi --session-dir 异常：{record['argv']!r}",
+    )
+    H._assert(
+        (H.log_dir_of(run_dir) / "pi-session" / "session.jsonl").is_file(),
+        "含空格路径 pi 未创建 pi-session",
+    )
+    H.assert_logs(run_dir)
+    print(
+        "  spaced path: preflight + run OK with pi.cmd under 'dir with space' "
+        "(cwd/run/session contain spaces)"
+    )
+
+
+def _check_partial_stdout_contract(tmp: Path) -> None:
+    """B2 e2e: a partial stdout envelope must fail the contract (not become DONE)."""
+    work = tmp / "pi_partial_contract"
+    work.mkdir()
+    fake = H.write_fake_harness(work, "pi", version="1.8.0")
+    fake.update(result_mode="stdout", stdout_envelope={"payload": 1})
+    H.write_harness_config(work, "pi", fake.wrapper, [])
+    run_dir = se.run(
+        "153b partial stdout", config=load_config(work / "se.toml"), runs_dir=work / "runs"
+    )
+    state = H.state_of(run_dir)
+    task = H.task_of(state, "T1.1")
+    H._assert(
+        state["status"] == "needs_human", f"partial stdout 应 needs_human：{state['status']!r}"
+    )
+    H._assert(
+        task is not None and task.get("status") == "NEEDS_HUMAN",
+        f"partial stdout T1.1 应 NEEDS_HUMAN：{task!r}",
+    )
+    outcomes = [item.get("outcome") for item in (task or {}).get("attempts") or []]
+    H._assert(
+        outcomes == ["FAIL_CONTRACT"] * 3,
+        f"partial stdout 应落 FAIL_CONTRACT（不是 PASS）：{outcomes!r}",
+    )
+    H._assert(
+        not any(
+            item.get("status") == "DONE"
+            for item in state["tasks"]
+            if item.get("kind") in {"coding", "test-code"}
+        ),
+        "partial stdout 不应让编码任务 DONE",
+    )
+    print(
+        "  stdout partial envelope e2e: T1.1 NEEDS_HUMAN, 3 x FAIL_CONTRACT "
+        "(partial is not a result)"
+    )
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -562,11 +786,15 @@ def main() -> int:
         _check_capabilities()
         _check_argv()
         _check_direct_runs(tmp)
+        _check_space_path(tmp)
         _check_e2e(tmp)
+        _check_minimal_e2e(tmp)
+        _check_partial_stdout_contract(tmp)
     print(
-        "OK 153b pi argv=-p --mode json --no-mcp + model + --tools; --session-dir isolation; "
-        "result.json priority + JSONL fallbacks; real CLI e2e completed (T1.1 DONE); "
-        "manifest/run_started harness='pi 1.8.0'"
+        "OK 153b pi argv=-p --mode json --no-mcp + --tools; direct model injection; "
+        "--session-dir isolation; result.json priority (partial allowed) + last-message-only "
+        "stdout fallback (4 keys required); operator override + minimal se.run (no --model); "
+        "spaced path; manifest/run_started harness='pi 1.8.0'"
     )
     return 0
 

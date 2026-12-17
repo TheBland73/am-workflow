@@ -13,7 +13,8 @@
    mode=explicit、harness=None/version=None，不存在→not_installed；
 2. 版本兼容：claude<2.0.0 / pi<1.8.0 / dsh<0.3.0 → HarnessError(kind=
    version_incompatible)，消息含当前版本、最低版本、可执行文件路径；0.3.0-rc.3
-   满足 0.3.0 且原始串保留；
+   满足 0.3.0 且原始串保留；``--version`` 里先出现 ``Node v22.19.0`` /
+   ``python 3.15.3`` 等运行时 banner 时忽略 banner 行，取 harness 版本行；
 3. ``se.run`` 在创建 run 目录之前前检：not_installed / version_incompatible 均
    抛 HarnessError，且不产生 runs/<run-id>；CLI 打印单行错误到 stderr、非 0、
    无 Traceback；
@@ -251,6 +252,51 @@ def _check_preflight_unparseable(tmp: Path) -> None:
         f"legacy 包装 preflight.mode 异常：{legacy_preflight!r}",
     )
     print("  unparseable/unsupported --version: version=None, no error (legacy claude wrapper)")
+
+
+def _check_version_banner(tmp: Path) -> None:
+    """NIT: a runtime banner line (Node/Python) must not become the harness version."""
+    work = tmp / "preflight_banner"
+    work.mkdir()
+    ok = H.write_fake_harness(work, "pi", version=None, version_text="Node v22.19.0\n1.8.0\n")
+    preflight = CliAgentExecutor(str(ok.wrapper), timeout_s=10).preflight()
+    H._assert(
+        preflight["version"] == "1.8.0",
+        f"banner 场景应取 harness 版本 1.8.0，而不是 Node 22.19.0：{preflight!r}",
+    )
+    H._assert(preflight["harness"] == "pi", f"banner 场景 harness 异常：{preflight!r}")
+    H._assert(preflight["version"] != "22.19.0", f"banner 场景误取 Node 版本：{preflight!r}")
+
+    low = H.write_fake_harness(
+        work / "low", "pi", version=None, version_text="Node v22.19.0\n1.7.9\n"
+    )
+    error = _expect_harness_error(
+        lambda: CliAgentExecutor(str(low.wrapper), timeout_s=10).preflight(),
+        "banner + 1.7.9 应仍判 version_incompatible",
+    )
+    message = str(error)
+    H._assert(error.kind == "version_incompatible", f"banner 低版本 kind 异常：{error.kind!r}")
+    H._assert(
+        error.version == "1.7.9",
+        f"banner 低版本应取 harness 版本 1.7.9，而不是 Node 22.19.0：{error.version!r}",
+    )
+    H._assert("1.7.9" in message and "1.8.0" in message, f"banner 低版本消息异常：{message}")
+
+    dsh = H.write_fake_harness(
+        work / "dsh",
+        "dsh",
+        version=None,
+        version_text="python 3.15.3\ndsh 0.3.0-rc.3\n",
+    )
+    dsh_preflight = CliAgentExecutor(str(dsh.wrapper), timeout_s=10).preflight()
+    H._assert(
+        dsh_preflight["version"] == "0.3.0-rc.3",
+        f"python banner 场景应取 dsh 0.3.0-rc.3：{dsh_preflight!r}",
+    )
+    print(
+        "  version banner: Node v22.19.0 / python 3.15.3 ignored; harness version "
+        "1.8.0 / 1.7.9(incompatible) / 0.3.0-rc.3 used"
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -624,6 +670,7 @@ def main() -> int:
         _check_error_contract()
         _check_preflight_success(tmp)
         _check_preflight_version_errors(tmp)
+        _check_version_banner(tmp)
         _check_preflight_unparseable(tmp)
         _check_preflight_not_installed(tmp)
         _check_run_preflight(tmp)
@@ -633,7 +680,8 @@ def main() -> int:
     print(
         "OK 153d preflight not_installed/version_incompatible/version=None; before-run-dir + "
         "CLI single-line error; manifest/run_started harness; explicit argv no harness key; "
-        "dispatch recheck -> NEEDS_HUMAN attempt=0 config_error; launch_failed"
+        "dispatch recheck -> NEEDS_HUMAN attempt=0 config_error; launch_failed; "
+        "runtime version-banner lines ignored"
     )
     return 0
 

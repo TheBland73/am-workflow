@@ -143,6 +143,9 @@ def test_pi_harness_full_run_completes_with_version_recorded(tmp_path: Path) -> 
     record = _record(run_dir)
     argv = record["argv"]
     assert argv[:4] == ["-p", "--mode", "json", "--no-mcp"]
+    # Minimal pi config: the coder role declares harness claude, so its model
+    # name is not injected into pi (D-109); pi uses its own default model.
+    assert "--model" not in argv
     assert argv[argv.index("--tools") + 1] == "read,write,edit,bash"
     assert Path(argv[argv.index("--session-dir") + 1]).name == "pi-session"
     cwd = Path(record["cwd"]).resolve()
@@ -150,6 +153,26 @@ def test_pi_harness_full_run_completes_with_version_recorded(tmp_path: Path) -> 
     logs = run_dir / "logs" / "T1.1-a1-N_code"
     for name in ("input.json", "stdout.log", "stderr.log", "result.json"):
         assert (logs / name).is_file(), name
+
+
+def test_pi_minimal_config_with_operator_model_override(tmp_path: Path) -> None:
+    """The documented pi setup passes ``--model deepseek-flash`` via ``pi_args`` once."""
+    pi = _wrapper(
+        tmp_path,
+        "pi",
+        _script(
+            "1.8.0",
+            [
+                '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"DONE"}]}}'
+            ],
+        ),
+    )
+    config = _config(tmp_path, "pi", pi, 'pi_args = ["--model", "deepseek-flash"]')
+    run_dir = se.run("pi operator model", config=config, runs_dir=tmp_path / "runs")
+    assert _json(run_dir / "state.json")["status"] == "completed"
+    argv = _record(run_dir)["argv"]
+    assert argv.count("--model") == 1
+    assert argv[argv.index("--model") + 1] == "deepseek-flash"
 
 
 def test_dsh_harness_full_run_completes_with_version_recorded(tmp_path: Path) -> None:

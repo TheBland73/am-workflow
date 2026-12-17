@@ -31,8 +31,10 @@ from .capabilities import (
     capabilities_to_pi_args,
 )
 
-#: Keys of the unified output envelope (D-026).  Partial envelopes are still
-#: accepted here so the status derivation can name the missing keys.
+#: Keys of the unified output envelope (D-026).  ``result.json`` may carry a
+#: partial envelope so status derivation can name the missing keys; stdout
+#: fallback (``extract_envelope``) requires the complete four-key envelope so a
+#: fragment of prose/JSON is never mistaken for the final result (#153 / D-110).
 _ENVELOPE_KEYS = frozenset({"files_modified", "evidence", "payload", "self_report"})
 
 #: First ``major.minor.patch`` token in a ``--version`` reply; a pre-release or
@@ -56,11 +58,20 @@ BASE_SCRUBBED_ENV = frozenset(
     }
 )
 
-#: Host DSH session variables that must not leak into a headless DSH child
-#: (#153); the child starts its own session.  ``DSH_HOME`` and credential
-#: variables stay so the child reaches the operator's profile and provider.
+#: Host DSH session/permission variables that must not leak into a headless DSH
+#: child (#153); the child starts its own session and its permission mode must
+#: come from the adapter's ``--permission-mode`` capability mapping, never from
+#: an inherited ambient override.  ``DSH_HOME`` and credential variables stay so
+#: the child reaches the operator's profile and provider.
 DSH_SESSION_ENV = frozenset(
-    {"DSH_SESSION_ID", "DSH_PROFILE", "DSH_PROFILE_DIR", "DSH_SHELL", "DSH_WEB_URL"}
+    {
+        "DSH_SESSION_ID",
+        "DSH_PROFILE",
+        "DSH_PROFILE_DIR",
+        "DSH_SHELL",
+        "DSH_WEB_URL",
+        "DSH_PERMISSION_MODE",
+    }
 )
 
 
@@ -179,12 +190,16 @@ def _assistant_text(message: Any) -> str:
 
 
 def _envelope_of(value: Any, *, depth: int) -> Mapping[str, Any] | None:
-    """Return the unified envelope carried by *value*, or ``None``."""
+    """Return the complete unified envelope carried by *value*, or ``None``.
+
+    Only all four envelope keys are accepted on the stdout fallback path; a
+    partial mapping (allowed in ``result.json``) is not a usable final result.
+    """
     if isinstance(value, Mapping):
         inner = value.get("envelope")
-        if isinstance(inner, Mapping) and (_ENVELOPE_KEYS & set(inner)):
+        if isinstance(inner, Mapping) and _ENVELOPE_KEYS <= set(inner):
             return inner
-        if _ENVELOPE_KEYS & set(value):
+        if _ENVELOPE_KEYS <= set(value):
             return value
         return None
     if isinstance(value, str) and depth < 2:
@@ -197,8 +212,8 @@ def extract_envelope(text: str | None, *, depth: int = 0) -> Mapping[str, Any] |
 
     Handles a bare JSON object, a fenced ``json`` block, and a JSON object
     embedded in prose (the last parseable object wins).  Only objects carrying
-    at least one unified-envelope key are accepted so unrelated JSON in an
-    answer is never mistaken for the result.
+    the complete four-key unified envelope are accepted, so unrelated JSON or a
+    partial fragment in the final answer is never mistaken for the result.
     """
     if not isinstance(text, str) or not text.strip():
         return None
@@ -268,56 +283,55 @@ def result_from_claude_stdout(stdout: str | None) -> Any:
 def result_from_pi_stdout(stdout: str | None) -> Any:
     """Extract the envelope from a ``pi --mode json`` JSONL event stream.
 
-    The final assistant message is the last assistant ``message_end`` /
-    ``turn_end`` message (``agent_end.messages`` is the fallback); tool events
-    and streaming ``message_update`` events are ignored.
+    Only the **last assistant message** of the stream is considered: later
+    ``message_end`` / ``turn_end`` messages (and the assistant entries of
+    ``agent_end.messages``) replace earlier ones in stream order.  An envelope
+    printed in an earlier assistant message (a plan, a quoted example, a
+    retracted draft) must never become the ticket result (#153 / D-110); tool
+    events and streaming ``message_update`` events are ignored.
     """
-    texts: list[str] = []
+    final_text: str | None = None
     for event in _jsonl_events(stdout):
         kind = event.get("type")
         if kind in {"message_end", "turn_end"}:
             message = event.get("message")
             if isinstance(message, Mapping) and message.get("role") == "assistant":
-                text = _assistant_text(message)
-                if text.strip():
-                    texts.append(text)
+                final_text = _assistant_text(message)
         elif kind == "agent_end":
             messages = event.get("messages")
             if isinstance(messages, list):
-                for message in reversed(messages):
+                for message in messages:
                     if isinstance(message, Mapping) and message.get("role") == "assistant":
-                        text = _assistant_text(message)
-                        if text.strip():
-                            texts.append(text)
-                        break
-    for text in reversed(texts):
-        envelope = extract_envelope(text)
-        if envelope is not None:
-            return envelope
-    return None
+                        final_text = _assistant_text(message)
+    if final_text is None or not final_text.strip():
+        return None
+    return extract_envelope(final_text)
 
 
 def result_from_dsh_stdout(stdout: str | None) -> Any:
     """Extract the envelope from a ``dsh headless --json`` JSONL event stream.
 
-    ``final.text`` is the final answer; concatenated ``text`` events are the
-    fallback when a ``final`` event is missing.
+    The last ``final.text`` is the final answer.  Only when a run has **no**
+    ``final`` event at all are the streaming ``text`` events concatenated as the
+    fallback; an earlier ``text`` event must not win over a final answer that
+    lacks an envelope (#153 / D-110).
     """
-    finals: list[str] = []
+    last_final_text: str | None = None
     texts: list[str] = []
+    has_final = False
     for event in _jsonl_events(stdout):
         kind = event.get("type")
-        if kind == "final" and isinstance(event.get("text"), str):
-            finals.append(event["text"])
+        if kind == "final":
+            has_final = True
+            text = event.get("text")
+            last_final_text = text if isinstance(text, str) else None
         elif kind == "text" and isinstance(event.get("text"), str):
             texts.append(event["text"])
-    for text in reversed(finals):
-        envelope = extract_envelope(text)
-        if envelope is not None:
-            return envelope
-    if texts:
-        return extract_envelope("".join(texts))
-    return None
+    if has_final:
+        return extract_envelope(last_final_text) if last_final_text is not None else None
+    if not texts:
+        return None
+    return extract_envelope("".join(texts))
 
 
 # --------------------------------------------------------------------------- #
@@ -325,15 +339,35 @@ def result_from_dsh_stdout(stdout: str | None) -> Any:
 # --------------------------------------------------------------------------- #
 
 
+#: Lines mentioning a host runtime are wrapper banners, not the harness version.
+_RUNTIME_LINE_MARKERS = ("node", "python", "npm", "pnpm", "bun", "deno")
+
+
 def parse_version(text: str | None) -> tuple[str, tuple[int, int, int]] | None:
-    """Return ``(recorded_version, numeric_core)`` from a ``--version`` reply."""
+    """Return ``(recorded_version, numeric_core)`` from a ``--version`` reply.
+
+    Lines mentioning a runtime (``node`` / ``python`` / ``npm`` ...) are treated
+    as wrapper banners and skipped, so a wrapper printing
+    ``Node v22.19.0\\npi 1.8.0`` records ``1.8.0`` rather than the Node version.
+    The first version on the remaining lines wins.  If every line is a runtime
+    banner (e.g. a wrapper that only printed ``Node v22.19.0``) the reply is
+    unparsable: the banner version is never adopted as the harness version.
+    """
     if not text:
         return None
-    match = _VERSION_TOKEN.search(text)
-    if match is None:
-        return None
-    token = match.group(0)
-    return token, (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    cleaned = _ANSI_ESCAPE.sub("", text)
+    lines = cleaned.splitlines()
+    filtered = [
+        line
+        for line in lines
+        if not any(marker in line.lower() for marker in _RUNTIME_LINE_MARKERS)
+    ]
+    for line in filtered:
+        match = _VERSION_TOKEN.search(line)
+        if match is not None:
+            token = match.group(0)
+            return token, (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    return None
 
 
 def version_core(version: str | None) -> tuple[int, int, int] | None:

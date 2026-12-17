@@ -14,11 +14,13 @@
 3. 配置：新增 ``dsh_bin``（默认 "dsh"）与 ``dsh_args``（默认空数组，非数组拒绝），
    ``[harness] default="dsh"`` 生效；
 4. 运行期追加 ``--add-dir <run>/logs/<ticket>``，cwd 为票 worktree，stdout.log
-   保存 --json NDJSON、stderr 落 stderr.log；子进程清理宿主 DSH 会话变量
-   （DSH_SESSION_ID / DSH_PROFILE / DSH_PROFILE_DIR / DSH_SHELL / DSH_WEB_URL），
-   保留 DSH_HOME 与 DEEPSEEK_API_KEY；
-5. 输出解析：result.json 优先（bare 或 {"envelope": ...}）；否则取 final.text，
-   缺失时拼接 text 事件并提取信封（纯 JSON / 代码围栏 / 前后说明文字均可）；
+   保存 --json NDJSON、stderr 落 stderr.log；子进程清理宿主 DSH 会话/权限变量
+   （DSH_SESSION_ID / DSH_PROFILE / DSH_PROFILE_DIR / DSH_SHELL / DSH_WEB_URL /
+   DSH_PERMISSION_MODE），保留 DSH_HOME 与 DEEPSEEK_API_KEY；
+5. 输出解析（B2 收紧）：result.json 优先（bare 或 {"envelope": ...}）且允许
+   partial 信封；否则只取**最后一个 final.text**；仅当没有任何 final 事件时才拼接
+   text 事件；stdout 回退要求四键齐全，早期 text/信封与 partial 不得当结果；
+   纯 JSON / 代码围栏 / 前后说明文字均可；
 6. 离线端到端：临时 dsh.cmd 作为 dsh_bin，se.toml default="dsh"，真实 CLI 跑到
    completed（T1.1 DONE），记录 argv（--permission-mode workspace-write 与
    --add-dir）、cwd、env、日志与 manifest/run_started 版本。
@@ -27,6 +29,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import sys
 import tempfile
@@ -48,6 +51,7 @@ DSH_SESSION_VARS = (
     "DSH_PROFILE_DIR",
     "DSH_SHELL",
     "DSH_WEB_URL",
+    "DSH_PERMISSION_MODE",
 )
 DSH_SENTINELS = {
     "DSH_SESSION_ID": "host-session-153c",
@@ -55,6 +59,7 @@ DSH_SENTINELS = {
     "DSH_PROFILE_DIR": "C:/dsh/profiles/desktop-153c",
     "DSH_SHELL": "1",
     "DSH_WEB_URL": "http://127.0.0.1:9/153c",
+    "DSH_PERMISSION_MODE": "bypassPermissions",
     "DSH_HOME": "C:/dsh-home-153c",
     "DEEPSEEK_API_KEY": "sk-153c-offline",
     "SE_VERIFY_153_MARKER": "dsh-153c",
@@ -254,6 +259,10 @@ def _configure(fake: H.FakeHarness, **changes: Any) -> None:
         "result_wrapper": "bare",
         "self_report": "dsh-default",
         "stdout_self_report": None,
+        "result_envelope": None,
+        "stdout_envelope": None,
+        "final_text": None,
+        "final_texts": None,
         "text_style": "plain",
         "dsh_style": "final",
         "decoy_earlier": False,
@@ -405,6 +414,89 @@ def _check_direct_runs(tmp: Path) -> None:
         f"dsh text-only 信封字段不完整：{parsed!r}",
     )
 
+    # --- B2: a final event suppresses the text fallback; only the last final --
+    _configure(
+        fake,
+        result_mode="stdout",
+        self_report="must-not-be-used",
+        decoy_earlier=True,
+        final_text="I could not complete the ticket.",
+    )
+    final_not_envelope = executor.run(H.ticket(), work / "run_final_not_envelope")
+    H._assert(
+        final_not_envelope["returncode"] == 0,
+        f"dsh final-not-envelope 运行失败：{final_not_envelope!r}",
+    )
+    H._assert(
+        final_not_envelope["result"] is None,
+        "dsh 存在 final 时只取最后一个 final.text；final 非信封时不得回退到 text 事件里的"
+        f" EARLIER 信封：{final_not_envelope['result']!r}",
+    )
+    H._assert(
+        "decoy text event 1" in final_not_envelope["stdout"],
+        "测试前提：stdout 里应含早期 text 信封（decoy）",
+    )
+
+    earlier_envelope_json = json.dumps(
+        {
+            "files_modified": [{"path": "src/app.py", "change": "created"}],
+            "evidence": [{"type": "artifact", "ref": "src/app.py", "summary": "created"}],
+            "payload": {},
+            "self_report": "EARLIER-FINAL",
+        },
+        ensure_ascii=False,
+    )
+    _configure(
+        fake,
+        result_mode="stdout",
+        final_texts=[earlier_envelope_json, "I could not complete the ticket."],
+    )
+    last_final_not_envelope = executor.run(H.ticket(), work / "run_last_final_not_envelope")
+    H._assert(
+        last_final_not_envelope["result"] is None,
+        "dsh 应只取最后一个 final.text（不能取更早 final 的信封）："
+        f"{last_final_not_envelope['result']!r}",
+    )
+    _configure(
+        fake,
+        result_mode="stdout",
+        final_texts=["I could not complete the ticket.", earlier_envelope_json],
+    )
+    last_final_envelope = executor.run(H.ticket(), work / "run_last_final_envelope")
+    H._assert(
+        isinstance(last_final_envelope["result"], dict)
+        and last_final_envelope["result"].get("self_report") == "EARLIER-FINAL",
+        f"dsh 最后一个 final.text 若是信封应被采用：{last_final_envelope['result']!r}",
+    )
+
+    # stdout fallback requires the complete 4-key envelope (partial is not a result).
+    partial_cases = [
+        ("payload_only", {"payload": 1}),
+        ("missing_self_report", {"files_modified": [], "evidence": [], "payload": {}}),
+    ]
+    for label, partial in partial_cases:
+        _configure(fake, result_mode="stdout", stdout_envelope=partial)
+        partial_outcome = executor.run(H.ticket(), work / f"run_stdout_partial_{label}")
+        H._assert(
+            partial_outcome["result"] is None,
+            f"dsh stdout 部分信封（{label}）不得当结果：{partial_outcome['result']!r}",
+        )
+    _configure(fake, result_mode="stdout", dsh_style="text_only", stdout_envelope={"payload": 1})
+    text_only_partial = executor.run(H.ticket(), work / "run_text_only_partial")
+    H._assert(
+        text_only_partial["result"] is None,
+        f"dsh text 拼接后只有部分信封也不得当结果：{text_only_partial['result']!r}",
+    )
+
+    # result.json keeps accepting a partial envelope (existing #153 semantics).
+    for label, partial in partial_cases:
+        _configure(fake, result_mode="result_json", result_envelope=partial)
+        partial_result = executor.run(H.ticket(), work / f"run_result_partial_{label}")
+        H._assert(
+            partial_result["result"] == partial,
+            f"dsh result.json 部分信封（{label}）应被接受：{partial_result['result']!r}",
+        )
+
     # --- with_cwd clone --------------------------------------------------------
     alt = work / "alt"
     alt.mkdir()
@@ -445,8 +537,9 @@ def _check_direct_runs(tmp: Path) -> None:
     )
     _configure(fake)
     print(
-        "  direct runs: --add-dir logs dir, cwd, env scrub (5 session vars; DSH_HOME/key kept), "
-        "result.json priority, final/text fallbacks, clone, exit code"
+        "  direct runs: --add-dir logs dir, cwd, env scrub (6 session/permission vars; "
+        "DSH_HOME/key kept), result.json priority, last-final-only/text-only fallbacks, "
+        "4-key stdout, partial result.json, clone, exit code"
     )
 
 
@@ -595,8 +688,9 @@ def main() -> int:
         _check_e2e(tmp)
     print(
         "OK 153c dsh argv=--profile headless --json --approval-policy never + dsh_args + "
-        "--permission-mode; no --model; --add-dir logs; DSH session env scrubbed; "
-        "result.json/final/text parsing; real CLI e2e completed (T1.1 DONE); "
+        "--permission-mode; no --model; --add-dir logs; DSH session/permission env scrubbed "
+        "(incl DSH_PERMISSION_MODE); result.json (partial allowed) / last-final-only / "
+        "text-only 4-key stdout parsing; real CLI e2e completed (T1.1 DONE); "
         "manifest/run_started harness='dsh 0.3.0-rc.3'"
     )
     return 0

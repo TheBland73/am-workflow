@@ -265,11 +265,49 @@ def test_pi_harness_uses_the_registered_headless_flags(
 
     se.run("pi coding", config=config, runs_dir=tmp_path / "runs")
 
-    # #153: pi is a registered harness, so the config default keeps its headless
-    # flags and receives the coder role's model and --tools capability mapping.
+    # #153 / D-109: pi is a registered harness, so the config default keeps its
+    # headless flags and --tools capability mapping.  The coder role declares
+    # ``harness: claude``, so its model name (a claude-namespace id) is NOT
+    # injected into pi: pi falls back to its own configured default model.
     executor = captured["executor"]
     assert isinstance(executor, CliAgentExecutor)
-    coder_model = load_roles()["coder"].model
+    assert executor.command == (
+        "pi",
+        "-p",
+        "--mode",
+        "json",
+        "--no-mcp",
+        "--tools",
+        "read,write,edit,bash",
+    )
+    assert "--model" not in executor.command
+    assert isinstance(captured["direct_executor"], PlanningExecutor)
+
+
+def test_pi_harness_operator_model_override_is_passed_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The documented minimal pi setup overrides the model via ``pi_args``."""
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        '[harness]\ndefault = "pi"\npi_args = ["--model", "deepseek-flash"]\n', encoding="utf-8"
+    )
+    config = load_config(config_path)
+    captured: dict[str, Any] = {}
+
+    class _Capture:
+        def __init__(self, runs_dir: Any, **kwargs: Any) -> None:
+            captured.update(kwargs)
+
+        def run_to_completion(self, idea: str) -> Path:
+            return Path("captured-run")
+
+    monkeypatch.setattr(se, "Orchestrator", _Capture)
+
+    se.run("pi coding", config=config, runs_dir=tmp_path / "runs")
+
+    executor = captured["executor"]
+    assert isinstance(executor, CliAgentExecutor)
     assert executor.command == (
         "pi",
         "-p",
@@ -277,11 +315,11 @@ def test_pi_harness_uses_the_registered_headless_flags(
         "json",
         "--no-mcp",
         "--model",
-        coder_model,
+        "deepseek-flash",
         "--tools",
         "read,write,edit,bash",
     )
-    assert isinstance(captured["direct_executor"], PlanningExecutor)
+    assert executor.command.count("--model") == 1
 
 
 @pytest.mark.parametrize("value", ['"foo"', "{ a = 1 }"])

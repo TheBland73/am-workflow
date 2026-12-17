@@ -175,9 +175,43 @@ def _check_guide() -> None:
         ],
         "docs/harness-adapters.md live 验收 / CI 回归",
     )
+
+    # ⑥ B1 模型命名空间 / role.harness；B2 stdout 收紧；DSH_PERMISSION_MODE.
+    _assert_groups(
+        guide,
+        [
+            ("模型命名空间", "role.harness"),
+            ("role.harness", "role.yaml.harness", "角色声明的 harness"),
+            ("role.model.cli", "model.cli"),
+            ("不注入", "不会注入", "不传", "不追加"),
+            ("DSH_PERMISSION_MODE",),
+            ("Node v22", "运行时 banner", "banner"),
+            ("四键", "四个信封键"),
+            ("最后一条 assistant", "最后一条 assistant 消息"),
+            ("final",),
+            ("部分信封", "partial"),
+        ],
+        "docs/harness-adapters.md 模型命名空间 / stdout 四键 / DSH_PERMISSION_MODE",
+    )
+
+    # §7 must be its own numbered section: live steps + CI regression.
+    section7 = _section(guide, "## 7")
+    _assert_groups(
+        section7,
+        [
+            ("live",),
+            ("CI",),
+            ("假 harness", "fake harness", "脚本化假", "假 claude"),
+            ("SE_LIVE_HARNESS", "--live"),
+            ("DEEPSEEK_API_KEY",),
+            ("ticket_153f.py",),
+        ],
+        "docs/harness-adapters.md §7 live 验收步骤与 CI 回归",
+    )
     print(
         "  guide: 4 acceptance items, 3-adapter table + flags, HarnessSpec steps, "
-        "error kinds, manifest/run_started, live+CI"
+        "error kinds, manifest/run_started, §7 live+CI, model namespace/role.harness, "
+        "four-key stdout, DSH_PERMISSION_MODE"
     )
 
 
@@ -212,6 +246,8 @@ def _check_synced_docs() -> None:
             ("版本",),
             ("manifest", "run_started", "versions", "events"),
             ("2.0.0", "1.8.0", "0.3.0"),
+            ("D-109", "role.harness", "模型命名空间"),
+            ("D-110", "四键", "最后一条"),
         ],
         "spec-runtime §4.1（注册表/版本基线/版本写入位置）",
     )

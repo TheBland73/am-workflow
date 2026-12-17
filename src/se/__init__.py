@@ -78,6 +78,13 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
     # invalid coder capability must raise here instead of being mistaken for the
     # explicit-argv branch below.
     capabilities_to_harness_args(harness.default, capabilities)
+    # #153 / D-109: ``role.model.cli`` is namespaced by the harness the role
+    # declares (``coder.harness``). When ``[harness] default`` switches the CLI
+    # carrier to another harness (e.g. pi while the roles still declare claude),
+    # the other harness' model name must not be injected: the target harness
+    # uses its own default model and the operator may override it via
+    # ``<name>_args`` (e.g. ``pi_args = ["--model", "deepseek-flash"]``).
+    model = coder.model if coder.harness == harness.default else None
     try:
         # A registered harness must keep its registry flags and the stdin prompt;
         # ``_args`` only extends the argv. The coder role's capabilities map to
@@ -88,7 +95,7 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
             harness_args=args,
             timeout_s=timeout_s,
             capabilities=capabilities,
-            model=coder.model,
+            model=model,
         )
     except ValueError:
         # ``harness.<name>_bin = <python>`` style fake harness: explicit argv.

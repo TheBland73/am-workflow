@@ -254,6 +254,9 @@ def _emit_pi(config, text):
         {"type": "tool_execution_start", "toolCallId": "call-1", "toolName": "write"},
         {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "write"},
     ]
+    if config.get("final_text") is not None:
+        # The last assistant message carries this verbatim text (no envelope).
+        text = config["final_text"]
     if config.get("decoy_earlier"):
         old = _envelope(config, "earlier assistant message (must be ignored)")
         events.append(
@@ -306,14 +309,20 @@ def _emit_dsh(config, text):
                 {"type": "text", "text": json.dumps(_envelope(config, "decoy text event 2"))}
             )
         events.append({"type": "text", "text": "Working on the ticket."})
-        events.append(
-            {
-                "type": "final",
-                "text": text,
-                "reason": {"kind": "completed"},
-                "session_id": "fake-dsh-session",
-            }
-        )
+        final_texts = config.get("final_texts")
+        if not isinstance(final_texts, list) or not final_texts:
+            if config.get("final_text") is not None:
+                text = config["final_text"]
+            final_texts = [text]
+        for value in final_texts:
+            events.append(
+                {
+                    "type": "final",
+                    "text": value,
+                    "reason": {"kind": "completed"},
+                    "session_id": "fake-dsh-session",
+                }
+            )
     _write_stdout("\n".join(json.dumps(event, ensure_ascii=False) for event in events) + "\n")
 
 
@@ -370,10 +379,14 @@ def _main():
         Path("src").mkdir(parents=True, exist_ok=True)
         Path("src/app.py").write_text(config.get("app_text", "print('ok')\n"), encoding="utf-8")
 
-    envelope = _envelope(config)
-    stdout_envelope = envelope
-    if config.get("stdout_self_report"):
-        stdout_envelope = _envelope(config, config["stdout_self_report"])
+    envelope = config.get("result_envelope")
+    if envelope is None:
+        envelope = _envelope(config)
+    stdout_envelope = config.get("stdout_envelope")
+    if stdout_envelope is None:
+        stdout_envelope = _envelope(config)
+        if config.get("stdout_self_report"):
+            stdout_envelope = _envelope(config, config["stdout_self_report"])
     text_style = config.get("text_style", "plain")
     stdout_text = _envelope_text(stdout_envelope, text_style)
 

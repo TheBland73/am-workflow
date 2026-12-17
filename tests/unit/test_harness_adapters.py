@@ -80,6 +80,7 @@ def _record_script(version: str, events: list[str], *, write_result: bool = True
         "    'cwd': os.getcwd(),",
         "    'env': {n: os.environ.get(n) for n in (",
         "        'DSH_SESSION_ID', 'DSH_PROFILE', 'DSH_PROFILE_DIR', 'DSH_HOME', 'DSH_WEB_URL',",
+        "        'DSH_PERMISSION_MODE',",
         "        'DEEPSEEK_API_KEY', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'SE_TEST_MARKER')},",
         "}",
         "Path(request['run_dir'], 'harness-record.json').write_text(",
@@ -324,6 +325,47 @@ def test_preflight_unparsable_version_is_recorded_unversioned(tmp_path: Path) ->
     assert probe["mode"] == "registered"
 
 
+def test_preflight_ignores_runtime_banner_versions(tmp_path: Path) -> None:
+    pi = _wrapper(tmp_path, "pi", _record_script("Node v22.19.0\npi 1.8.0", []))
+    assert CliAgentExecutor(str(pi), timeout_s=10).preflight()["version"] == "1.8.0"
+    low = _wrapper(tmp_path, "pi", _record_script("python 3.15.3\n1.7.9", []))
+    with pytest.raises(HarnessError) as caught:
+        CliAgentExecutor(str(low), timeout_s=10).preflight()
+    assert caught.value.kind == "version_incompatible"
+    assert caught.value.version == "1.7.9"
+    banner_only = tmp_path / "banner"
+    banner_only.mkdir()
+    only = _wrapper(banner_only, "pi", _record_script("Node v22.19.0", []))
+    # A banner-only reply is unparsable; the Node version is never adopted.
+    assert CliAgentExecutor(str(only), timeout_s=10).preflight()["version"] is None
+
+
+def test_dsh_last_final_with_non_string_text_does_not_use_an_earlier_final(tmp_path: Path) -> None:
+    earlier = json.dumps(ENVELOPE, ensure_ascii=False)
+    events = [
+        '{"type":"final","text":' + json.dumps(earlier) + "}",
+        '{"type":"final","text":123}',
+    ]
+    dsh = _wrapper(tmp_path, "dsh", _record_script(DSH_VERSION, events, write_result=False))
+    outcome, _ = _run(tmp_path, dsh)
+    assert outcome["returncode"] == 0
+    assert outcome["result"] is None
+
+
+def test_wrapper_in_a_path_with_spaces_preflights_and_runs(tmp_path: Path) -> None:
+    spaced = tmp_path / "dir with space"
+    spaced.mkdir()
+    pi = _wrapper(spaced, "pi", _record_script(PI_VERSION, []))
+    assert CliAgentExecutor(str(pi), timeout_s=30).preflight()["version"] == PI_VERSION
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    executor = CliAgentExecutor(str(pi), capabilities=("fs:read",), timeout_s=30).with_cwd(worktree)
+    outcome = executor.run(TICKET, tmp_path / "run")
+    assert outcome["returncode"] == 0
+    record = _record(tmp_path / "run")
+    assert Path(record["argv"][record["argv"].index("--session-dir") + 1]).name == "pi-session"
+
+
 def test_preflight_explicit_argv_mode(tmp_path: Path) -> None:
     probe = CliAgentExecutor([sys.executable, "-c", "pass"], timeout_s=10).preflight()
     assert probe["harness"] is None
@@ -370,6 +412,75 @@ def test_pi_stdout_jsonl_envelope_is_parsed_without_result_json(tmp_path: Path) 
     assert not (run_dir / "logs" / TICKET["id"] / "result.json").exists()
     stdout_log = (run_dir / "logs" / TICKET["id"] / "stdout.log").read_text(encoding="utf-8")
     assert "message_end" in stdout_log
+
+
+def test_pi_stdout_fallback_ignores_an_earlier_message_envelope(tmp_path: Path) -> None:
+    """#153 / D-110: only the last assistant message may supply the result."""
+    earlier = json.dumps(ENVELOPE, ensure_ascii=False)
+    events = [
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":'
+        + json.dumps(earlier)
+        + "}]}}",
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"I could not complete the ticket."}]}}',
+        '{"type":"agent_end","messages":[]}',
+    ]
+    pi = _wrapper(tmp_path, "pi", _record_script(PI_VERSION, events, write_result=False))
+    outcome, _ = _run(tmp_path, pi)
+    assert outcome["returncode"] == 0
+    assert outcome["result"] is None
+
+
+def test_pi_agent_end_last_assistant_is_the_final_message(tmp_path: Path) -> None:
+    """agent_end.messages supersedes an earlier (decoy) message_end envelope."""
+    earlier = json.dumps(dict(ENVELOPE, self_report="EARLIER"), ensure_ascii=False)
+    final = json.dumps(dict(ENVELOPE, self_report="final-answer"), ensure_ascii=False)
+    events = [
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":'
+        + json.dumps(earlier)
+        + "}]}}",
+        '{"type":"agent_end","messages":[{"role":"user","content":[{"type":"text","text":"prompt"}]},'
+        '{"role":"assistant","content":[{"type":"text","text":'
+        + json.dumps("Done:\n```json\n" + final + "\n```")
+        + "}]}]}",
+    ]
+    pi = _wrapper(tmp_path, "pi", _record_script(PI_VERSION, events, write_result=False))
+    outcome, _ = _run(tmp_path, pi)
+    assert isinstance(outcome["result"], dict)
+    assert outcome["result"]["self_report"] == "final-answer"
+
+
+def test_pi_stdout_partial_envelope_is_not_accepted(tmp_path: Path) -> None:
+    events = [
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"{\\"payload\\": 1}"}]}}',
+        '{"type":"agent_end","messages":[]}',
+    ]
+    pi = _wrapper(tmp_path, "pi", _record_script(PI_VERSION, events, write_result=False))
+    outcome, _ = _run(tmp_path, pi)
+    assert outcome["returncode"] == 0
+    assert outcome["result"] is None
+
+
+def test_result_json_partial_envelope_is_still_accepted_for_diagnostics(tmp_path: Path) -> None:
+    """result.json keeps the partial-envelope path so missing keys can be named."""
+    script = (
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "if '--version' in sys.argv[1:]:\n"
+        "    print('1.8.0')\n"
+        "    raise SystemExit(0)\n"
+        "raw = sys.stdin.buffer.read().decode('utf-8', 'replace').replace('\\r\\n', '\\n')\n"
+        "request = json.loads(raw.partition('\\n\\n')[2])\n"
+        "Path(request['run_dir'], 'harness-record.json').write_text('{}', encoding='utf-8')\n"
+        "Path(request['result_path']).write_text(json.dumps({'payload': {'task_id': 'T1.1'}}), encoding='utf-8')\n"
+        'print(\'{"type":"final","text":"done"}\')\n'
+    )
+    pi = _wrapper(tmp_path, "pi", script)
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    executor = CliAgentExecutor(str(pi), timeout_s=30).with_cwd(worktree)
+    outcome = executor.run(TICKET, tmp_path / "run")
+    assert outcome["returncode"] == 0
+    assert outcome["result"] == {"payload": {"task_id": "T1.1"}}
 
 
 def test_pi_run_adds_session_dir_and_keeps_tool_allowlist(tmp_path: Path) -> None:
@@ -422,6 +533,36 @@ def test_dsh_stdout_final_envelope_is_parsed_without_result_json(tmp_path: Path)
     assert outcome["result"]["self_report"] == "fake harness"
 
 
+def test_dsh_final_answer_without_envelope_does_not_fall_back_to_text_events(
+    tmp_path: Path,
+) -> None:
+    """#153 / D-110: an earlier text envelope never wins over the final answer."""
+    earlier = json.dumps(ENVELOPE, ensure_ascii=False)
+    events = [
+        '{"type":"text","text":' + json.dumps(earlier) + "}",
+        '{"type":"final","sessionId":"s-1","reason":{"kind":"completed"},"text":"I could not complete the ticket."}',
+    ]
+    dsh = _wrapper(tmp_path, "dsh", _record_script(DSH_VERSION, events, write_result=False))
+    outcome, _ = _run(tmp_path, dsh)
+    assert outcome["returncode"] == 0
+    assert outcome["result"] is None
+
+
+def test_dsh_text_only_stream_still_concatenates_when_no_final_event(tmp_path: Path) -> None:
+    body = json.dumps(ENVELOPE, ensure_ascii=False)
+    cut = len(body) // 2
+    events = [
+        '{"type":"text","text":' + json.dumps(body[:cut]) + "}",
+        '{"type":"text","text":' + json.dumps(body[cut:]) + "}",
+        '{"type":"done"}',
+    ]
+    dsh = _wrapper(tmp_path, "dsh", _record_script(DSH_VERSION, events, write_result=False))
+    outcome, _ = _run(tmp_path, dsh)
+    assert outcome["returncode"] == 0
+    assert isinstance(outcome["result"], dict)
+    assert outcome["result"]["self_report"] == "fake harness"
+
+
 def test_dsh_run_adds_log_dir_and_scrubs_host_session_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -430,6 +571,7 @@ def test_dsh_run_adds_log_dir_and_scrubs_host_session_env(
     monkeypatch.setenv("DSH_PROFILE_DIR", "C:/host/profile")
     monkeypatch.setenv("DSH_WEB_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("DSH_HOME", "C:/host/dsh-home")
+    monkeypatch.setenv("DSH_PERMISSION_MODE", "danger-full-access")
     monkeypatch.setenv("ANTHROPIC_DEFAULT_OPUS_MODEL", "host-opus")
     monkeypatch.setenv("SE_TEST_MARKER", "kept")
     dsh = _wrapper(tmp_path, "dsh", _record_script(DSH_VERSION, []))
@@ -452,6 +594,7 @@ def test_dsh_run_adds_log_dir_and_scrubs_host_session_env(
     assert env["DSH_PROFILE"] is None
     assert env["DSH_PROFILE_DIR"] is None
     assert env["DSH_WEB_URL"] is None
+    assert env["DSH_PERMISSION_MODE"] is None
     assert env["DSH_HOME"] == "C:/host/dsh-home"
     assert env["ANTHROPIC_DEFAULT_OPUS_MODEL"] is None
     assert env["SE_TEST_MARKER"] == "kept"
