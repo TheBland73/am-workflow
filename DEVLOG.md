@@ -1554,3 +1554,72 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 **Reviewer（独立只读）**：**APPROVE**，BLOCKING 无。核对修复完整性（仅契约校验通过才落盘，异常/非 Mapping/interrupted 跳过，`_write_payload` 返回错误仍参与 FAIL_CONTRACT）、失败优先级与各调用路径无回归、测试/verify 仅公开入口且覆盖可观察结果、无 `# type: ignore`/测试削弱/夹带修改、1 个 src 文件净 +2 合规。NIT 留档：① 记账需在转 DONE 前补齐（本次已补）；② B2 用覆写 `__iter__` 触发校验异常，与校验器内部迭代略耦合但不阻塞；③ 非字符串 content/document 由单测覆盖（9 用例含正常/非法内容类型）。
 
 **决策理由**：不把 `_write_payload` 调用改成仅在 `kind in {"doc","discussion"}` 或仅 formatter 成功时执行，而统一以 `contract_error is None` 为门控——因为所有进入 `_dispatch` 的结果（含无 `result_validator` 的普通文档/coding 路径）都遵守既有契约失败优先语义；这样既封堵 discussion 无效载荷夹带 artifact/content 的写盘漏洞，又不改变合法文档与 `_write_payload` 自身错误回填行为，改动最小且可独立回滚。
+
+## 2026-12-17 · #153 harness 适配器生态（pi / DSH 注册、安装前检与版本记录）（DONE）
+
+- 范围：issue #153 拆为 `153a`–`153f` 六张票（`BACKLOG.json`，均 `done`），分支 `feat/153-harness-adapters`，实现提交 `0676fe7`（9 个 src `.py`，+904 / −211；文档 10 份 + 新增 1 份；新测试 2 文件 + 改旧测试 2 文件；独立 verify 6 脚本 + 共享夹具）。
+- 提交统计：`git show --stat 0676fe7` → `harness_registry.py` 新 583 行、`cli_agent.py` 281 行改动、`capabilities.py` +96、`orchestrator.py` +73、`src/se/__init__.py` 42、`roles/_internal/loader.py` 16、`cli/__init__.py` 10、`config/__init__.py` 8、`runtime/__init__.py` 6。
+
+### 实现（按票）
+
+- **153a 注册表 + claude 兼容迁移**：新增 `src/se/runtime/_internal/harness_registry.py`：`HarnessSpec`（headless argv、stdin 契约、`model_flag`、能力 mapper、`parse_stdout`、`version_args`/`min_version`、`scrub_env`、`run_args(log_dir, command)`）；`HARNESS_SPECS = {claude, pi, dsh}`；`HarnessError(kind ∈ not_installed/version_incompatible/launch_failed)`；`parse_version`/`version_core`；`resolve_executable`；`harness_key`/`harness_names`/`harness_spec`；`probe_harness`；`extract_envelope` 与 `result_from_{claude,pi,dsh}_stdout`。`cli_agent.py` 改为按 spec 组装 argv / 解析 / 环境清理（claude 旗标顺序、`--allowedTools`、模型追加、`with_cwd` 克隆、stdin prompt、stdout 解析逐字节不变）；`capabilities.py` 抽取 `_granted()` 并新增 `capabilities_to_pi_args` / `capabilities_to_dsh_args` / `capabilities_to_harness_args`（旧 `capabilities_to_claude_args` 保留）；`runtime/__init__.py` 导出 `HarnessError`、`harness_names`、`capabilities_to_harness_args`；`roles/_internal/loader.py` 启动时拒绝未注册 harness（懒加载避免 runtime↔roles 循环）。
+- **153b pi 适配器**：`headless_args=("-p","--mode","json","--no-mcp")`；`--model` 取角色 `model.cli`（`pi_args` 已含 `--model` 时不重复）；能力映射 `fs:read→read`、`fs:write→write,edit`、`shell→bash`（合并顺序 `read,write,edit,bash`；空能力→`--no-tools`）；运行期追加 `--session-dir logs/<ticket>/pi-session`（operator 已给 `--session-dir`/`--no-session` 时不重复）；无 `result.json` 时从 pi JSONL 最后一条 assistant 文本（`message_end`/`turn_end`，`agent_end.messages` 兜底）提取信封（纯 JSON / 围栏 / 散文均可）。
+- **153c DSH 适配器**：`headless_args=("--profile","headless","--json","--approval-policy","never")`；能力映射含 `fs:write` 或 `shell` → `--permission-mode workspace-write`，否则 `read-only`；**不注入 `--model`**（DSH headless 无该旗标，模型由 DSH profile 决定）；运行期追加 `--add-dir logs/<ticket>`（workspace-write 下允许写 `result.json`）；清理宿主 DSH 会话 env（`DSH_SESSION_ID`/`DSH_PROFILE`/`DSH_PROFILE_DIR`/`DSH_SHELL`/`DSH_WEB_URL`，保留 `DSH_HOME` 与凭据 env）；`config` 新增 `dsh_bin`（默认 `dsh`）/`dsh_args`（TOML 字符串数组，类型校验与其它 `*_args` 一致）；无 `result.json` 时从 DSH JSONL `final.text`（缺失时拼接 `text` 事件）提取信封。
+- **153d 安装/版本前检与版本记录**：`CliAgentExecutor.preflight() -> {harness, version, executable, mode, min_version}`；`Orchestrator._preflight_harness` 在 `run_to_completion` 的 `start()` **之前**调用（失败抛 `HarnessError`，不创建 `runs/<run-id>`）；在 `_dispatch_coding_attempt` 开头复检（失败转 `DispatchConfigError` → `config_error(phase="dispatch")` + 任务 `NEEDS_HUMAN` + 不消耗 attempt）；`Popen` OSError → `HarnessError(kind="launch_failed")`；`cli.main` 捕获 `HarnessError` 打印单行 `错误：...` 到 stderr、返回 1、无 traceback；成功 run 写 `manifest.versions.harness = "<name> <version>"`（不可解析→`<name>`；显式 argv 不写键）与 `run_started` 事件 `harness` 字段；`state.json` 12 键不变。最低兼容版本：claude ≥ 2.0.0、pi ≥ 1.8.0、dsh ≥ 0.3.0（`0.3.0-rc.3` 按数字核心视为满足）。`_harness_executor` 在非注册且缺失的 `*_bin` 上直接以注册名 + `harness.<name>_bin` 提示报 `not_installed`。
+- **153e 文档**：新增 `docs/harness-adapters.md`（四条接入验收清单、三适配器对照表、`HarnessSpec` 新增步骤、错误分类、版本记录规则、live 验收、Windows/PATHEXT、Benchmark 关系）；同步 `docs/README.md`、`spec-runtime.md` §4.1、`spec-execution.md`、`spec-infra.md` §1.3/§2.1、`spec-ui.md` §1.2、`CONTEXT.md`、`glossary.md`（G-83 适配器注册表 / G-84 安装前检 / G-85 最低兼容版本 / G-86 适配器错误）、`DECISIONS.md`（D-105 注册表 / D-106 能力映射 / D-107 前检与版本记录 / D-108 真实 harness 基线）。
+- **153f verify-only**：`tools/verify/ticket_153f.py`（离线三假 harness 真实 CLI e2e + `--live` 真实 DSH/pi 验收）与共享夹具 `_harness_153_helper.py`；不改 src。
+
+### 独立 verify（verify-author 不参与实现；D-098）
+
+六个脚本均为 `uv run python tools/verify/ticket_153x.py`，全部 exit 0；行数与 sha256：
+
+| 脚本 | 行数 | sha256（前 16） | 关键输出 |
+|---|---:|---|---|
+| `ticket_153a.py` | 519 | `a76583651a9b82ef` | `OK 153a registry=HarnessSpec names sorted incl claude; capabilities claude==legacy; claude argv/stdin/envelopes/cwd unchanged; unknown role/default harness rejected; regression pytest green`；含 55 passed 既有回归 |
+| `ticket_153b.py` | 575 | `4637d25189544fca` | `OK 153b pi argv=-p --mode json --no-mcp + model + --tools; --session-dir isolation; result.json priority + JSONL fallbacks; real CLI e2e completed (T1.1 DONE); manifest/run_started harness='pi 1.8.0'` |
+| `ticket_153c.py` | 606 | `95e9b269beb2e649` | `OK 153c dsh argv=--profile headless --json --approval-policy never + dsh_args + --permission-mode; no --model; --add-dir logs; DSH session env scrubbed; result.json/final/text parsing; real CLI e2e completed (T1.1 DONE); manifest/run_started harness='dsh 0.3.0-rc.3'` |
+| `ticket_153d.py` | 642 | `c1f92da6e8beb24c` | `OK 153d preflight not_installed/version_incompatible/version=None; before-run-dir + CLI single-line error; manifest/run_started harness; explicit argv no harness key; dispatch recheck -> NEEDS_HUMAN attempt=0 config_error; launch_failed` |
+| `ticket_153e.py` | 376 | `e88a16505d9beee7` | `OK 153e ... doc_check exit 0 / 0 ERROR`（D 108 条 / G 86 条） |
+| `ticket_153f.py` | 755 | `046b5ac160a9afa9` | 离线 `OK 153f offline: fake claude (legacy no --version -> 'claude'), fake pi ('pi 1.8.0'), fake dsh ('dsh 0.3.0-rc.3'); all completed T1.1 DONE...`；live `OK 153f live real dsh=0.3.0-rc.3 + pi=1.8.0 acceptance evidence recorded above` |
+| `_harness_153_helper.py` | 574 | `e310891a0f5d62b7` | 共享假 harness / 临时 se.toml / 真实 CLI 夹具 |
+
+说明：verify 脚本由独立 verify-author 编写；因实现与其编写同期落地，**未捕捉到初始红**（其早期失败来自脚本自身细节：Windows 文本模式 stdin 把 `\n\n` 变 `\r\n\r\n`、probe 输出追加的干扰等），已如实记录；D-098 变异验证按下节补做（153b / 153d）。
+
+### 真实 harness live 验收（手动 + `ticket_153f.py --live`）
+
+环境（2026-12-17，本机 Windows / 中文路径）：`dsh --version` → `0.3.0-rc.3`（`C:\Users\程子恒\AppData\Local\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd`）；`pi --version` → `1.8.0`（`C:\Users\程子恒\.pi\agent\bin\pi.cmd`）；`DEEPSEEK_API_KEY` 取自用户级环境变量。真实模型只用于最终验收（D-104），参数调试全部用假 harness 完成。
+
+**手动全链路 1 — DSH**（`live-dsh`，`se.exe run --idea "做一个简单的待办清单"`，exit 0）：
+- run `20261217T083424733719Z-58c21829`：`state.status=completed`、`T1.1=DONE`（attempt 1/1）、`ticket_finished(exit_code=0)`、merge commit `2db62bc`、`project/src/app.py` 已合入；`manifest.versions={"se":"0.1.0","harness":"dsh 0.3.0-rc.3"}`、`run_started.harness="dsh 0.3.0-rc.3"`、`manifest.sealed_at=2026-12-17T08:35:42.114310Z`；日志 `logs/T1.1-a1-N_code/{input.json 1346B, stdout.log 204173B(--json NDJSON), stderr.log 244B, result.json 442B}`；T1.1-a1-N_code `ticket_dispatched` 08:34:26.297 → `ticket_finished` 08:35:42.095（约 75.8s）；`result.json` 信封含 `files_modified[{path:src/app.py,change:created}]` 与 `self_report`。
+- `ticket_153f.py --live` 复跑：run `20261217T085815727414Z-b1a16bfc`（`full_dsh_try1`）→ `completed`、T1.1 DONE、`manifest/run_started harness="dsh 0.3.0-rc.3"`、`project/src/app.py=True`、日志四件套齐全；live 根保留 `%TEMP%\se-verify-153f-live-reuar2ut`。
+
+**手动全链路 2 — pi**（`live-pi`，`[harness] default="pi"` + `pi_args=["--model","deepseek-flash"]`，`se.exe run --idea "做一个简单的待办清单"`，exit 0）：
+- run `20261217T083556394241Z-bd6e5fac`：`completed`、`T1.1=DONE`（attempt 1/1）、`ticket_finished(exit_code=0)`、merge commit `8d37e0f`、`project/src/app.py` 已合入；`manifest.versions={"se":"0.1.0","harness":"pi 1.8.0"}`、`run_started.harness="pi 1.8.0"`；日志 `logs/T1.1-a1-N_code/{input.json 1342B, stdout.log 1614763B(JSONL), stderr.log 134B, result.json 425B, pi-session/2026-12-17T08-35-58-420Z_...jsonl 111822B}`；T1.1-a1-N_code 08:35:58.059 → 08:36:24.586（约 26.5s）。
+- `ticket_153f.py --live` 复跑：run `20261217T085916623899Z-21ac6785`（`full_pi_try1`）→ `completed`、T1.1 DONE、`manifest/run_started harness="pi 1.8.0"`、`project/src/app.py=True`、`pi-session` 存在。
+
+**四条接入验收逐条证据**（D-010 / `docs/harness-adapters.md` §3）：
+
+| # | 检查项 | DSH 证据 | pi 证据 |
+|---:|---|---|---|
+| 1 | 非交互一条命令跑完并退出 | `se run` 单命令 exit 0 → run completed（约 78s 全链）；`dsh --version` exit 0 | `se run` 单命令 exit 0 → run completed（约 28s 全链）；`pi --version` exit 0 |
+| 2 | 可指定工作目录 | `ticket.worktree=.se/worktrees/<run>/T1.1-a1-N_code`，DSH 在其 cwd 写 `src/app.py` 并被合并到 `project/main`；离线 verify 断言 `record.cwd==worktree` | 同左；离线 verify 断言 `record.cwd==worktree` |
+| 3 | 退出码 + 最终结果 | `ticket_finished(exit_code=0)`；`result.json` 统一信封可解析（`self_report`：Implemented src/app.py ...） | 同左（`result.json` 信封可解析，`files_modified=["src/app.py"]`） |
+| 4 | 过程日志落指定路径 | `logs/<ticket>/{input.json,stdout.log(--json NDJSON),stderr.log,result.json}`；运行期 `--add-dir` 指向该日志目录 | 同左 + `pi-session/<ts>_<uuid>.jsonl`（`--session-dir`） |
+
+### D-098 变异验证（`mutation_153_log.txt`；基线 sha256 `6e9362828df4b13cf7b6402f40ff509bb8566ec9ecb4a39c2de4c3c6337b34a5`）
+
+- **153b**：把 `_PI.headless_args` 去掉 `--mode json` → `ticket_153b.py` exit 1：`AssertionError: pi 全能力 argv 异常：('pi', '-p', '--no-mcp', '--model', 'role-model', '--tools', 'read,write,edit,bash')`；恢复后 sha256 与基线一致 → 复跑 exit 0。
+- **153d**：把 `_PI.min_version` 从 `(1, 8, 0)` 改为 `(1, 0, 0)`（`min_version_text` 仍 `1.8.0`）→ `ticket_153d.py` exit 1：`AssertionError: pi 低版本 1.7.9 未触发 version_incompatible：应抛 HarnessError，实际没有抛`；恢复后 sha256 与基线一致 → 复跑 exit 0。
+
+### 门禁（最终，先 build；verify 与门禁均在提交前工作区复跑）
+
+`npm --prefix src/ui run build` → `✓ built in 467ms`；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `149 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 34 source files`；`uv run pytest -q` → `357 passed, 2 deselected in 185.05s`；`uv run python tools/doc_check.py` → `D 108 条 / G 86 条 / 0 ERROR，1 WARN（历史待确认术语）`。既有 claude 回归全绿：`tests/unit/test_cli_agent.py`、`test_capabilities.py`、`test_se_run_wiring.py`、`test_run_smoke.py`、`test_roles.py`、`test_config.py`、`tests/e2e/test_run_full_flow.py`（96 passed）。
+
+### 设计决策与边界（D-105 ~ D-108）
+
+- **DSH 不传 `--model`**：`dsh headless --help` 无该旗标；模型由 DSH profile 决定（`role.model.cli` 对 dsh 不生效，文档明示）。
+- **DSH 用 `--add-dir logs/<ticket>` 而非把 `result.json` 放 worktree**：结果文件属 run 日志，放 worktree 会被当成被试项目 diff（drift）；`--add-dir` 是 headless 帮助里为 workspace-write 提供的显式扩展目录。
+- **版本不可解析不阻塞**：既有 verify 的脚本化 `claude.cmd` 不支持 `--version`（ticket_15b/25/26/27/29 等），强阻塞会误杀回归路径；此时 `versions.harness="claude"`（只记名）。可解析且低于最低版本才报 `version_incompatible`。
+- **前检时机**：run 创建前失败为 `HarnessError`（无 run 目录、无事件）；编码票派发前复检失败按 D-058 派发期配置错误（`config_error` + `NEEDS_HUMAN`，attempt=0）；`Popen` 失败统一 `launch_failed`。
+- **范围外/后续**：skills / MCP / network 的逐项映射（v1 能力闭集仍拒绝 network 与 `mcp:*`，skills 不在词表、不映射为 harness 旗标；D-106 / `docs/harness-adapters.md` §4）；Benchmark 质量/成本对比（依赖 #138 / #139 在途 PR，见指南 §6）；DSH profile 级工具面细化（当前工具面由 profile 决定）。
+- **已知限制**：claude 最低兼容 2.0.0 以 v1 基线（示例 2.1.341）为准，本机无 claude CLI 未复验；DSH 自身 session 落 `DSH_HOME/sessions`（adapter 只清会话 env，不改 `DSH_HOME`）；pi 的 `stdout.log` 事件流较大（1.6MB/票，pi 自身输出特性）。
