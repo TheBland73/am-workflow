@@ -65,9 +65,13 @@
 | `paths.worktrees_dir` | `.se/worktrees` | worktree 根（D-016） |
 | `paths.roles_dir` | `roles` | 角色目录 |
 | `paths.skills_dir` | `skills` | 全局 skill |
-| `harness.default` | `claude` | cli 角色缺省 harness（D-010 / D-041） |
-| `harness.claude_bin` | `claude` | Claude Code 可执行名 |
-| `harness.pi_bin` | `pi` | Pi 可执行名 |
+| `harness.default` | `claude` | cli 角色缺省 harness；必须是已注册 harness（`claude` / `pi` / `dsh`，D-010 / D-105） |
+| `harness.claude_bin` | `claude` | Claude Code 可执行名或路径（D-010） |
+| `harness.pi_bin` | `pi` | Pi 可执行名或路径（D-108） |
+| `harness.dsh_bin` | `dsh` | DSH 可执行名或路径（D-108） |
+| `harness.claude_args` | `[]` | 追加到 claude 注册 headless 旗标后的 argv（TOML 字符串数组） |
+| `harness.pi_args` | `[]` | 追加到 pi 注册 headless 旗标后的 argv（TOML 字符串数组） |
+| `harness.dsh_args` | `[]` | 追加到 dsh 注册 headless 旗标后的 argv（TOML 字符串数组） |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
 
@@ -220,7 +224,7 @@ se/
 | `src/se/contracts` | `__init__.py` | `check_schema`、`check_vocab`、`check_refs`、`validate_envelope`、`validate_payload`、`version_hash` |
 | `src/se/orchestrator` | `__init__.py` | `Orchestrator`、`RunStore`、`GraphBuilder`、`ControlConsumer`、`DocArtifactWriter`、`Sealer` |
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |
-| `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness` |
+| `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`（含 `preflight()`）、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness`、`HarnessError`、`harness_names()`、`capabilities_to_harness_args()` |
 | `src/se/tracker` | `__init__.py` | `TrackerAdapter`、`MarkdownTracker` |
 | `src/se/vcs` | `__init__.py` | `GitAdapter`、`CliGit` |
 | `src/se/probe` | `__init__.py` | `ProbeRunner` |
@@ -399,4 +403,3 @@ jobs:
 | Python e2e | `uv run pytest -m e2e` |
 | UI lint / type / 生成 | `npm --prefix src/ui run lint`、`typecheck`、`gen:check` |
 | UI 单测 / 契约测 / 构建 / e2e | `npm --prefix src/ui run test:unit`、`test:contract`、`build`、`test:e2e` |
-

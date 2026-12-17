@@ -17,7 +17,7 @@ from ...changelog import ChangelogWriter
 from ...config import Config, load_config
 from ...probe import ProbeRunner
 from ...roles import load_roles
-from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
+from ...runtime import ExecutorAdapter, HarnessError, planning_request, validate_role_payload
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
 from . import adjudicate, attempts, control
@@ -58,6 +58,23 @@ def _safe_component(value: object, what: str) -> str:
 def _now() -> str:
     """Return the current UTC instant in the event/state timestamp format."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _harness_label(probe: Mapping[str, Any] | None) -> str | None:
+    """Return ``"<name> <version>"`` for a registered harness probe (#153).
+
+    ``None`` for an explicit-argv carrier (custom command); a registered harness
+    whose version could not be parsed is recorded by name only.
+    """
+    if not isinstance(probe, Mapping):
+        return None
+    name = probe.get("harness")
+    if not isinstance(name, str) or not name:
+        return None
+    version = probe.get("version")
+    if isinstance(version, str) and version:
+        return f"{name} {version}"
+    return name
 
 
 def _pid_of(outcome: Mapping[str, Any]) -> int | None:
@@ -266,6 +283,10 @@ class Orchestrator:
         self._role_cache: dict[str, Any] | None = None
         self._wait_for_control = False
         self._paused = False
+        # #153: the last harness install/version probe (registered carriers) and
+        # its ``"<name> <version>"`` event/manifest label.
+        self._harness_probe: dict[str, Any] | None = None
+        self._harness_label: str | None = None
         # #35a: ``reject`` defers ``manifest.sealed_at`` until the command file
         # has been moved to ``control/done/`` so no write follows the seal.
         self._pending_seal: str | None = None
@@ -286,6 +307,33 @@ class Orchestrator:
             self._seed(run_dir, tickets)
         return run_dir
 
+    def _preflight_harness(self, *, at_dispatch: bool = False) -> None:
+        """Run the harness install/version preflight (#153).
+
+        Before ``start()`` a failure propagates as ``HarnessError``: no run
+        directory is created and ``se.run`` never reaches the child spawn. At a
+        coding dispatch the same failure is a dispatch-time configuration error
+        (D-058): the task becomes ``NEEDS_HUMAN`` without spending an attempt.
+        Executors without a ``preflight`` method (fake harnesses, custom test
+        executors) are left untouched.
+        """
+        preflight = getattr(self._executor, "preflight", None)
+        if not callable(preflight):
+            return
+        try:
+            probe = preflight()
+        except HarnessError as error:
+            if at_dispatch:
+                raise attempts.DispatchConfigError(str(error)) from error
+            raise
+        if not isinstance(probe, Mapping):
+            return
+        self._harness_probe = dict(probe)
+        label = _harness_label(probe)
+        if label is not None:
+            self._harness_label = label
+            self._versions["harness"] = label
+
     def run_to_completion(self, idea: str = "", *, wait_for_control: bool = False) -> Path:
         """Create one run, freeze its graph (D-043), and drive the ticket chain.
 
@@ -303,6 +351,9 @@ class Orchestrator:
         """
         self._wait_for_control = wait_for_control
         self._paused = False
+        # #153: install/version preflight happens before the run directory exists
+        # so a missing/incompatible harness fails fast with a clear error.
+        self._preflight_harness()
         run_dir = self.start(idea)
         graph = json.loads(GraphBuilder(run_dir).freeze_template().read_text(encoding="utf-8"))
         state = self._read_state(run_dir)
@@ -315,6 +366,7 @@ class Orchestrator:
                 "project_path": state["project_path"],
                 "max_concurrency": run_config.get("max_concurrency"),
                 "template_frozen_at": graph["template_frozen_at"],
+                **({"harness": self._harness_label} if self._harness_label else {}),
             },
             {
                 "event": "template_frozen",
@@ -1357,6 +1409,10 @@ class Orchestrator:
         """Cut a clean worktree and dispatch one coding / rework ticket (D-052)."""
         if self._executor is None:
             raise attempts.DispatchConfigError("no CLI executor is injected")
+        # #153: re-check the harness right before dispatch; a harness that
+        # disappeared after the run start is a configuration error (no attempt
+        # budget spent), not three FAIL_CONTRACT retries.
+        self._preflight_harness(at_dispatch=True)
         kind = task.get("kind")
         if kind not in {"coding", "test-code"}:
             raise attempts.DispatchConfigError(f"unsupported task kind {kind!r}")
@@ -2829,13 +2885,14 @@ class Orchestrator:
         state["tasks"] = list(tasks.values())
         state["queue"] = [ticket["id"] for ticket in state["tickets"]]
         run_config = state.get("config", {}).get("run", {})
-        events: list[dict[str, Any]] = [
-            {
-                "event": "run_started",
-                "project_path": state["project_path"],
-                "max_concurrency": run_config.get("max_concurrency"),
-            }
-        ]
+        run_started_event: dict[str, Any] = {
+            "event": "run_started",
+            "project_path": state["project_path"],
+            "max_concurrency": run_config.get("max_concurrency"),
+        }
+        if self._harness_label:
+            run_started_event["harness"] = self._harness_label
+        events: list[dict[str, Any]] = [run_started_event]
         events.extend(
             {
                 "event": "task_created",

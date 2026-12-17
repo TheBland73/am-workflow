@@ -34,7 +34,7 @@
 
 | # | 事件 | 触发时机 | 字段（除共同信封） | 界面拿它做什么 |
 |---:|---|---|---|---|
-| 1 | `run_started` | 编排器通过启动校验，run 开始调度前 | `project_path`、`max_concurrency`、`template_frozen_at?` | 顶部进入 `running`；初始化时间线；触发首次读取 `graph.json` / `state.json` |
+| 1 | `run_started` | 编排器通过启动校验，run 开始调度前 | `project_path`、`max_concurrency`、`template_frozen_at?`、`harness?`（已注册 harness 的版本标签，如 `dsh 0.3.0-rc.3`；显式 argv 自定义 harness 无此字段） | 顶部进入 `running`；初始化时间线；触发首次读取 `graph.json` / `state.json` |
 | 2 | `template_frozen` | 流程模板与规划任务项冻结后 | `template_frozen_at`、`node_count`、`edge_count`、`planning_task_ids[]` | 右图首次可画；左树建立规划阶段分组；标记“模板已冻结” |
 | 3 | `task_created` | 任务项被创建（规划期或 `task.md` 校验后追加） | `task_id`、`phase`、`kind`、`deps[]`、`playbook` | 左树插入任务项；更新 phase 进度分母；追加时间线 |
 | 4 | `ticket_selected` | 调度器从 ready 集选出下一张票 | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`reason` | 高亮“已选待派发”；展示确定性选票理由 |
