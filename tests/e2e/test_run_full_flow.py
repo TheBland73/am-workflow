@@ -67,8 +67,18 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     for task in state["tasks"]:
         assert task["attempt"] == 1
         assert [attempt["outcome"] for attempt in task["attempts"]] == ["PASS"]
-    # #30: the successful coding attempt dispatches a reviewer ticket after the gate.
-    assert [ticket["task_id"] for ticket in state["tickets"]] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    # #39a: P-DISCUSSION dispatches one real ticket per speech; #30 adds reviewer.
+    expected_tickets = ["P-DISCUSSION"] * 3 + [
+        "P-PROPOSAL",
+        "P-REQUIREMENT",
+        "P-SPEC",
+        "P-DESIGN",
+        "P-TEST",
+        "P-TASK",
+        "T1.1",
+        "T1.1",
+    ]
+    assert [ticket["task_id"] for ticket in state["tickets"]] == expected_tickets
     assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
 
     graph = _read_json(run_dir / "graph.json")
@@ -96,7 +106,7 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     created = [event for event in events if event["event"] == "task_created"]
     assert [event["task_id"] for event in created] == [*PLANNING_IDS, "T1.1"]
     finished = [event for event in events if event["event"] == "ticket_finished"]
-    assert [event["task_id"] for event in finished] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    assert [event["task_id"] for event in finished] == expected_tickets
     assert all(event["status"] == "DONE" for event in finished)
     # spec-ui event 14: phase two emits the task-area seal with its four fields.
     sealed_event = next(event for event in events if event["event"] == "task_graph_sealed")

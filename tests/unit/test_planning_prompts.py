@@ -16,7 +16,6 @@ from se.runtime import PLANNING_OUTPUT_SCHEMA, planning_request
 pytestmark = pytest.mark.unit
 
 TASKS = {
-    "P-DISCUSSION": "discussion.md",
     "P-PROPOSAL": "proposal.md",
     "P-REQUIREMENT": "requirement.md",
     "P-SPEC": "spec.md",
@@ -27,13 +26,6 @@ TASKS = {
 
 #: The fixed headings PlanningExecutor.verify (the C-domain doc gate) requires.
 GATE_HEADINGS = {
-    "P-DISCUSSION": (
-        "## R1",
-        "### pm-R1",
-        "### architect-R1",
-        "### planner-R1",
-        "## open_questions",
-    ),
     "P-PROPOSAL": ("## Context", "## Proposed Solution", "## ROI", "## 决策依据"),
     "P-REQUIREMENT": (
         "## 背景与目标",
@@ -128,3 +120,5 @@ def test_dependent_ticket_receives_upstream_context(tmp_path: Path) -> None:
 def test_unknown_task_id_fails_loudly(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match="不是规划票"):
         planning_request("T1.1", idea="x", run_dir=tmp_path)
+    with pytest.raises(KeyError, match="不是规划票"):
+        planning_request("P-DISCUSSION", idea="x", run_dir=tmp_path)

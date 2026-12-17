@@ -58,6 +58,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ticket_15e  # noqa: E402
 
 PLANNING = ticket_15e.PLANNING
+DOC_PLANNING = ticket_15e.DOC_PLANNING
 _DEPLOY = 'deploy_cmd: python -c "import sys; sys.exit(0)"\n'
 
 
@@ -322,10 +323,10 @@ def _split_messages(messages: Any) -> tuple[str, str]:
 
 
 def _infer_artifact(text: str, index: int) -> str:
-    matches = [artifact for _, artifact, *_ in PLANNING if artifact in text]
+    matches = [artifact for _, artifact, *_ in DOC_PLANNING if artifact in text]
     if len(matches) == 1:
         return matches[0]
-    return PLANNING[index % len(PLANNING)][1]
+    return DOC_PLANNING[index % len(DOC_PLANNING)][1]
 
 
 def _is_review(system: str, user: str, reviewer_prompt: str) -> bool:
@@ -400,6 +401,11 @@ class FakeProvider:
             with self._lock:
                 self.review_requests.append(record)
             return _review_content()
+        if ticket_15e._is_discussion_request(system, user):
+            with self._lock:
+                record["artifact"] = "discussion.md"
+                self.planning_requests.append(record)
+            return json.dumps(ticket_15e.DISCUSSION_PAYLOAD, ensure_ascii=False)
         with self._lock:
             index = self._index
             self._index += 1

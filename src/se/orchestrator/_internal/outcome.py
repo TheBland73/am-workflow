@@ -57,6 +57,9 @@ def finished_event(
         "status": status,
         "attempt": ticket["attempt_no"],
     }
+    for extra_key in ("round", "utterance_id"):
+        if extra_key in ticket:
+            event[extra_key] = ticket[extra_key]
     returncode = outcome.get("returncode")
     if returncode is not None:
         event["exit_code"] = returncode

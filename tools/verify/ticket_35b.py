@@ -57,6 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ticket_15e  # noqa: E402
 
 PLANNING = ticket_15e.PLANNING
+DOC_PLANNING = ticket_15e.DOC_PLANNING
 BODIES = ticket_15e.BODIES
 _REVIEWER_PROMPT = ""
 
@@ -73,6 +74,10 @@ _MARKERS = {
 }
 
 #: scenario -> artifact -> invalid attempts count (provider call index <= count).
+#: For ``discussion.md`` the count applies to speech requests: a failing
+#: attempt aborts on its first invalid pm-R1 speech, so 999 gives one failed
+#: request per attempt and 3 gives three failed pm-R1 requests before a4's
+#: three valid speeches (indices 4..6).
 _BAD_COUNTS: dict[str, dict[str, int]] = {
     "A": {"design.md": 999},
     "B": {"task.md": 999},
@@ -83,6 +88,15 @@ _BAD_COUNTS: dict[str, dict[str, int]] = {
     "G": {"discussion.md": 999},
     "H": {"design.md": 999},
     "I": {"design.md": 999},
+}
+
+#: Invalid speech payload for discussion requests that must fail C validation.
+_INVALID_SPEECH: dict[str, object] = {
+    "claim": "",
+    "evidence": [],
+    "risk": "",
+    "response_to": None,
+    "stop": False,
 }
 
 FAKE_CLAUDE = r"""
@@ -184,7 +198,7 @@ def _requested_artifact(text: str) -> str:
         match = re.search(pattern, text)
         if match:
             return match.group(1)
-    matches = [artifact for _, artifact, *_ in PLANNING if artifact in text]
+    matches = [artifact for _, artifact, *_ in DOC_PLANNING if artifact in text]
     if len(matches) == 1:
         return matches[0]
     return ""
@@ -307,12 +321,12 @@ class FakeProvider:
                 )
             return _review_content()
         scenario = next((value for marker, value in _MARKERS.items() if marker in combined), "A")
-        artifact = _requested_artifact(combined)
-        if not artifact:
-            with self._lock:
-                index = len(self.planning_requests)
-            artifact = PLANNING[index % len(PLANNING)][1]
+        is_discussion = ticket_15e._is_discussion_request(system, user)
+        artifact = "discussion.md" if is_discussion else _requested_artifact(combined)
         with self._lock:
+            if not artifact:
+                doc_count = sum(1 for item in self.planning_requests if item.get("kind") == "doc")
+                artifact = DOC_PLANNING[doc_count % len(DOC_PLANNING)][1]
             key = (scenario, artifact)
             index = self._counters.get(key, 0) + 1
             self._counters[key] = index
@@ -325,6 +339,7 @@ class FakeProvider:
                     "index": index,
                     "invalid": invalid,
                     "model": body.get("model"),
+                    "kind": "discussion" if is_discussion else "doc",
                 }
             )
             hold_key = self._hold_key
@@ -332,6 +347,9 @@ class FakeProvider:
             self._hold_started.set()
             if not self._hold_release.wait(timeout=120):
                 raise RuntimeError(f"35b provider hold timeout for {scenario}:{artifact}#{index}")
+        if is_discussion:
+            payload = dict(_INVALID_SPEECH) if invalid else dict(ticket_15e.DISCUSSION_PAYLOAD)
+            return json.dumps(payload, ensure_ascii=False)
         content = _invalid_frontmatter(artifact) if invalid else _valid_doc(artifact)
         payload = {"artifact": artifact, "content": content}
         return json.dumps(payload, ensure_ascii=False)
@@ -1774,14 +1792,20 @@ def _scenario_d(root: Path, base_url: str) -> None:
         )
         tickets = _tickets_for_task(final_state, "P-DISCUSSION")
         _assert(
-            [ticket.get("attempt_no") for ticket in tickets] == [1, 2, 3, 4]
-            and len({ticket.get("id") for ticket in tickets}) == 4,
-            f"#35b D 应有 4 张唯一规划票：{tickets!r}",
+            [ticket.get("attempt_no") for ticket in tickets] == [1, 2, 3, 4, 4, 4]
+            and len({ticket.get("id") for ticket in tickets}) == 6,
+            f"#35b D 应有 6 张唯一规划票（失败尝试各 1 张 + a4 3 条发言）：{tickets!r}",
         )
         _assert(
-            [ticket.get("status") for ticket in tickets] == ["FAILED", "FAILED", "FAILED", "DONE"],
-            f"#35b D 旧 NEEDS_HUMAN 票应结算 FAILED、a4 票 DONE："
+            [ticket.get("status") for ticket in tickets]
+            == ["FAILED", "FAILED", "FAILED", "DONE", "DONE", "DONE"],
+            f"#35b D 旧 NEEDS_HUMAN 票应结算 FAILED、a4 三张发言票 DONE："
             f"{[ticket.get('status') for ticket in tickets]!r}",
+        )
+        a4_tickets = [ticket for ticket in tickets if ticket.get("attempt_no") == 4]
+        _assert(
+            len(a4_tickets) == 3 and all("-a4-" in str(ticket.get("id")) for ticket in a4_tickets),
+            f"#35b D a4 成功尝试应有 3 张 -a4- 发言票：{a4_tickets!r}",
         )
         ticket4 = tickets[-1]
         _assert(
@@ -1797,8 +1821,8 @@ def _scenario_d(root: Path, base_url: str) -> None:
             f"ticket={ticket4.get('prior_evidence')!r}",
         )
         _assert(
-            provider.count("D", "discussion.md") == 4,
-            f"#35b D P-DISCUSSION 应重新调用模型 4 次（a4 新尝试），实际 "
+            provider.count("D", "discussion.md") == 6,
+            f"#35b D P-DISCUSSION 应调用模型 6 次（3 次失败 pm-R1 + a4 3 条发言），实际 "
             f"{provider.count('D', 'discussion.md')}",
         )
         _assert(

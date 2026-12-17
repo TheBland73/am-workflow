@@ -17,10 +17,11 @@ from ...changelog import ChangelogWriter
 from ...config import Config, load_config
 from ...probe import ProbeRunner
 from ...roles import load_roles
-from ...runtime import ExecutorAdapter, planning_request
+from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
 from . import adjudicate, attempts, control
+from .discussion import DiscussionRunner
 from .doc_contracts import coding_tasks_from_task_md, freeze_documents
 from .graph import GraphBuilder
 from .outcome import derive, finished_event
@@ -500,9 +501,14 @@ class Orchestrator:
                 node = _execute_node(playbooks[task["playbook"]], nodes)
                 limit = int(task.get("retry_limit") or default_limit)
                 try:
-                    finished = self._run_planning_task(
-                        run_dir, state, task, node, executor, probe, idea, limit
-                    )
+                    if task.get("id") == "P-DISCUSSION" or task.get("playbook") == "discussion.v1":
+                        finished = self._run_discussion_task(
+                            run_dir, state, task, executor, probe, idea, limit
+                        )
+                    else:
+                        finished = self._run_planning_task(
+                            run_dir, state, task, node, executor, probe, idea, limit
+                        )
                 except _RunTerminated:
                     # #35b: a reject consumed mid-dispatch already sealed the
                     # failed run; stop cleanly (CLI exits 0) with no later writes.
@@ -536,6 +542,184 @@ class Orchestrator:
                 return False
             if not self._wait_resident(run_dir, state):
                 return False
+
+    def _run_discussion_task(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        executor: ExecutorAdapter,
+        probe: Callable[[Mapping[str, Any], Path], int],
+        idea: str,
+        limit: int,
+    ) -> bool:
+        """Run one ``P-DISCUSSION`` task through the multi-round DiscussionRunner."""
+        task_id = str(task["id"])
+        cfg = state.get("config", {}).get("discussion", {})
+        max_rounds = max(1, int(cfg.get("max_rounds") or self._config.discussion.max_rounds))
+        while True:
+            if not self._control_gate(run_dir, state):
+                return False
+            attempts_list = task.setdefault("attempts", [])
+            attempt_no = len(attempts_list) + 1
+            unfinished = any(
+                item.get("task_id") == task_id
+                and item.get("kind") == "discussion"
+                and item.get("attempt_no") == attempt_no
+                for item in state["tickets"]
+            )
+            round_no = (
+                int(task.get("attempt", 0)) if unfinished else int(task.get("attempt", 0)) + 1
+            )
+            if not unfinished and round_no > limit:
+                task["status"] = "NEEDS_HUMAN"
+                self._persist(run_dir, state, [])
+                return True
+            started_at = _now()
+            ticket_ids: list[str] = []
+            prior = (
+                adjudicate.retry_prior_evidence(task)
+                if attempt_no > 1 or task.get("retry_reasons")
+                else None
+            )
+
+            def dispatch_utterance(
+                ticket: dict[str, Any], known_ids: set[str]
+            ) -> Mapping[str, Any]:
+                del known_ids
+                if prior:
+                    ticket["prior_evidence"] = list(prior)
+                    ticket["prompt"] = str(ticket.get("prompt", "")) + (
+                        "\n\nprior_evidence：\n"
+                        + json.dumps(prior, ensure_ascii=False, sort_keys=True)
+                    )
+                ticket["input_hash"] = hashlib.sha256(
+                    json.dumps(
+                        {k: v for k, v in ticket.items() if k != "input_hash"},
+                        sort_keys=True,
+                        ensure_ascii=False,
+                        default=str,
+                    ).encode("utf-8")
+                ).hexdigest()
+                state["tickets"].append(ticket)
+                state["queue"] = [
+                    item["id"] for item in state["tickets"] if item["status"] == "QUEUED"
+                ]
+                role = str(ticket["role"])
+
+                def validate(outcome: Mapping[str, Any]) -> str | None:
+                    result = outcome.get("result")
+                    if not isinstance(result, Mapping):
+                        return "discussion result missing envelope"
+                    if result.get("files_modified") != []:
+                        return "discussion envelope files_modified must be empty"
+                    if result.get("evidence") != []:
+                        return "discussion envelope evidence must be empty"
+                    payload = result.get("payload")
+                    try:
+                        validate_role_payload(role, "discussion", payload)
+                    except ValueError as exc:
+                        return f"invalid discussion speech: {exc}"
+                    return None
+
+                result = self._dispatch(
+                    run_dir,
+                    state,
+                    ticket,
+                    task,
+                    executor,
+                    lambda _t, _r: 0,
+                    terminal=False,
+                    emit_run_status=False,
+                    record_attempt=False,
+                    round_no=round_no,
+                    keep_task_active=True,
+                    result_validator=validate,
+                )
+                ticket_ids.append(str(ticket["id"]))
+                raw = result.get("result")
+                if result.get("outcome") == "PASS" and result.get("status") == "DONE":
+                    payload = raw.get("payload") if isinstance(raw, Mapping) else None
+                    return {"ok": True, "payload": payload}
+                return {"ok": False, "error": result.get("error") or str(result.get("outcome"))}
+
+            runner = DiscussionRunner(
+                run_dir=run_dir,
+                idea=idea,
+                task_id=task_id,
+                attempt_no=attempt_no,
+                max_rounds=max_rounds,
+                resume=unfinished,
+                gate=lambda: self._control_gate(run_dir, state),
+                dispatch=dispatch_utterance,
+            )
+            outcome = runner.run_attempt()
+            if outcome == "PAUSED":
+                if task.get("status") == "RUNNING":
+                    task["status"] = "READY"
+                    self._persist(run_dir, state, [])
+                return False
+            error: str | None = None
+            if outcome == "PASS":
+                try:
+                    probe_exit = probe({"task_id": task_id}, run_dir)
+                    if probe_exit != 0:
+                        error = f"discussion output failed C validation (exit {probe_exit})"
+                except Exception as exc:
+                    error = f"discussion C validation error: {type(exc).__name__}: {exc}"
+                if error is None:
+                    record = {
+                        "attempt_no": attempt_no,
+                        "entry_node": "N_discussion",
+                        "ticket_ids": ticket_ids,
+                        "outcome": "PASS",
+                        "started_at": started_at,
+                        "finished_at": _now(),
+                    }
+                    if prior:
+                        record["prior_evidence"] = list(prior)
+                    task["attempts"].append(record)
+                    task["attempt"] = round_no
+                    task["status"] = "DONE"
+                    self._persist(run_dir, state, [])
+                    return True
+            else:
+                error = "discussion speech failed contract"
+            (run_dir / "artifacts" / "discussion.md").unlink(missing_ok=True)
+            record = {
+                "attempt_no": attempt_no,
+                "entry_node": "N_discussion",
+                "ticket_ids": ticket_ids,
+                "outcome": "FAIL_CONTRACT",
+                "started_at": started_at,
+                "finished_at": _now(),
+            }
+            if prior:
+                record["prior_evidence"] = list(prior)
+            task["attempts"].append(record)
+            task["attempt"] = round_no
+            if round_no >= limit:
+                task["status"] = "NEEDS_HUMAN"
+                for item in reversed(state["tickets"]):
+                    if item.get("id") in ticket_ids:
+                        item["status"] = "NEEDS_HUMAN"
+                        break
+                self._persist(run_dir, state, [])
+                return True
+            task["status"] = "READY"
+            self._persist(
+                run_dir,
+                state,
+                [
+                    {
+                        "event": "retry_scheduled",
+                        "task_id": task_id,
+                        "attempt": attempt_no + 1,
+                        "reason": error or "FAIL_CONTRACT",
+                        "retry_limit": limit,
+                    }
+                ],
+            )
 
     def _run_planning_task(
         self,
@@ -2279,6 +2463,8 @@ class Orchestrator:
         drift_check: Callable[[Mapping[str, Any]], str | None] | None = None,
         review: Mapping[str, Any] | None = None,
         round_no: int | None = None,
+        keep_task_active: bool = False,
+        result_validator: Callable[[Mapping[str, Any]], str | None] | None = None,
     ) -> Mapping[str, Any]:
         """Run one ticket through the executor + probe and persist its verdict.
 
@@ -2315,6 +2501,10 @@ class Orchestrator:
             "attempt": ticket["attempt_no"],
             "input_hash": ticket["input_hash"],
         }
+        for extra_key in ("round", "utterance_id"):
+            if extra_key in ticket:
+                selected[extra_key] = ticket[extra_key]
+                dispatched[extra_key] = ticket[extra_key]
         spawn_seen = False
 
         def on_start(pid: int) -> None:
@@ -2381,6 +2571,11 @@ class Orchestrator:
                 contract_error = f"executor returned {type(raw).__name__}, expected Mapping"
             spawn_pid = _pid_of(outcome)
             if not interrupted:
+                if contract_error is None and result_validator is not None:
+                    try:
+                        contract_error = result_validator(outcome)
+                    except Exception as exc:
+                        contract_error = f"{type(exc).__name__}: {exc}"
                 payload_error = self._write_payload(run_dir, outcome)
                 if contract_error is None:
                     contract_error = payload_error
@@ -2484,7 +2679,7 @@ class Orchestrator:
         if record_attempt:
             task["attempts"].append(attempt_record)
         if outcome_name == "PASS":
-            task["status"] = "DONE"
+            task["status"] = "RUNNING" if keep_task_active else "DONE"
         elif outcome_name == "MERGE_CONFLICT":
             task["status"] = "NEEDS_HUMAN"
         else:
@@ -2525,6 +2720,7 @@ class Orchestrator:
             "error": error,
             "pid": spawn_pid,
             "record": attempt_record,
+            "result": outcome.get("result"),
         }
 
     def _gate_probe(

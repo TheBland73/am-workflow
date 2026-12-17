@@ -9,6 +9,7 @@ the orchestrator — not the executor — writes the artifact (spec-doc-contract
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,14 +28,6 @@ PLANNING_DOCS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
 
 # Fixed bodies from spec-doc-contracts §3: exact headings and required fields.
 _BODIES: dict[str, str] = {
-    "P-DISCUSSION": (
-        "## R1\n\n### pm-R1\n\nclaim: 先跑通最小端到端流程。\nevidence:\n- ref: D-090\n  quote: verify 必须覆盖 acceptance\n"
-        "risk: \nresponse_to: null\nstop: true\n\n"
-        "### architect-R1\n\nclaim: 执行器与编排器端口隔离。\nevidence:\n- ref: D-008\n  quote: 按是否写文件切分\n"
-        "risk: \nresponse_to: pm-R1\nstop: true\n\n"
-        "### planner-R1\n\nclaim: 规划阶段按依赖串行。\nevidence:\n- ref: spec-orchestrator.md\n  quote: doc-*.v1\n"
-        "risk: \nresponse_to: architect-R1\nstop: true\n\n## open_questions\n\n无\n"
-    ),
     "P-PROPOSAL": (
         "## Context\n\n从一句想法出发，先验证编排链路。\n\n## Proposed Solution\n\n代码内置固定模板。\n\n"
         "## ROI\n\n收益覆盖成本。\n\n## 决策依据\n\n接受占位文档风险。\n"
@@ -96,6 +89,63 @@ def _render(task_id: str, run_dir: Path, created_at: str) -> str:
     return assemble(hashlib.sha256(without_version.encode("utf-8")).hexdigest()[:8])
 
 
+def _discussion_response(ticket: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Deterministic speech envelope for the offline default discussion role."""
+    role = str(ticket.get("role") or "pm")
+    round_no = int(ticket.get("round") or 1)
+    uid = str(ticket.get("utterance_id") or f"{role}-R{round_no}")
+    transcript = str(ticket.get("discussion_transcript") or "")
+    prior = re.findall(r"^###\s+([a-z]+-R\d+)\s*$", transcript, re.M)
+    payload = {
+        "claim": f"{role} 主张：第 {round_no} 轮按最小闭环推进。",
+        "evidence": [
+            {
+                "ref": "docs/spec-execution.md#4.6",
+                "quote": "一次发言 = 一次 discussion 票派发",
+            }
+        ],
+        "risk": "",
+        "response_to": prior[-1] if prior else None,
+        "stop": False,
+    }
+    return {
+        "returncode": 0,
+        "pid": None,
+        "result": {
+            "files_modified": [],
+            "evidence": [],
+            "payload": payload,
+            "self_report": f"deterministic discussion speech {uid}",
+        },
+    }
+
+
+def _verify_discussion(text: str) -> bool:
+    """C-domain gate for discussion.md (spec-doc-contracts §3.8)."""
+    required = (
+        "doc_id: discussion",
+        "type: discussion",
+        "author_role: orchestrator",
+        "doc_status:",
+        "version:",
+        "depends_on:",
+        "created_at:",
+    )
+    if not (text.startswith("---\n") and all(field in text for field in required)):
+        return False
+    if "## open_questions" not in text:
+        return False
+    if not text.split("## open_questions", 1)[1].strip():
+        return False
+    ids = re.findall(r"^###\s+([a-z]+-R\d+)\s*$", text, re.M)
+    if not ids or len(ids) != len(set(ids)):
+        return False
+    for field in ("claim:", "evidence:", "risk:", "response_to:", "stop:"):
+        if field not in text:
+            return False
+    return True
+
+
 class PlanningExecutor:
     """Direct executor (G-77) rendering deterministic planning documents."""
 
@@ -108,6 +158,8 @@ class PlanningExecutor:
     ) -> Mapping[str, Any]:
         # A direct executor has no child process, so no pid is reported (D-008).
         del on_start
+        if ticket.get("kind") == "discussion":
+            return _discussion_response(ticket)
         if ticket.get("role") == "reviewer":
             return {
                 "returncode": 0,
@@ -159,6 +211,8 @@ class PlanningExecutor:
             text = (run_dir / "artifacts" / PLANNING_DOCS[task_id][0]).read_text(encoding="utf-8")
         except OSError:
             return 1
+        if task_id == "P-DISCUSSION":
+            return 0 if _verify_discussion(text) else 1
         fields = ("doc_id:", "type:", "doc_status:", "version:", "depends_on:", "author_role:")
         headings = [
             line for line in _BODIES[task_id].splitlines() if line.startswith(("## ", "### "))
