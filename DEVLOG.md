@@ -1491,3 +1491,20 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 **门禁（worktree，先 build）**：`npm --prefix src/ui run build` → `✓ built in 386ms`；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `134 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 33 source files`；`uv run pytest -q` → `302 passed, 2 deselected in 86.04s`（日志 `.se/ctx/stage3/logs/39b_pytest.log`）。回归 `ticket_39a` / `ticket_15e` / `ticket_23` 均 exit 0（日志 `39b_old_verify_*.log`）。
 
 **Reviewer（独立只读）**：**APPROVE**，BLOCKING 无；核对严格校验/重试耗尽/open_questions 五字段/文档三态与 D-069 哈希/C 校验/下游全文与 `discussion@version`/测试与 D-098 证据/预算（4 文件净 +32）与账本一致。NON-BLOCKING 留档：① #39a 既有 `_dispatch` 在 `result_validator` 置 `contract_error` 后仍调用 `_write_payload`，构造的无效发言若携带 `artifact/content` 额外键可能写出其他 `.md`（discussion.md 随后会删除）；本票不改通用派发路径，建议后续独立票收紧为 `contract_error is None` 才落盘；② DEVLOG 行号 :626 起返回行（条件在 :625，无影响）；③ verify B 未断言失败票 error 文本、C 未覆盖 not-last open_questions（实现已拒绝）；④ 下游标签为派发时 draft version，freeze 后 depends_on 重写为 frozen version，已在 DEVLOG 说明。
+
+## 2026-12-16 · #40 stage3-e2e-verify（DONE，verify-only）
+
+**边界**：仅新增 `tools/verify/ticket_40.py` 与共享夹具 `tools/verify/_stage3_e2e_helper.py`、账本记录；`src/` 改动 0，`roles/` 0，未改既有 verify。阶段 3 全部功能票 #38 / #39a / #39b 已完成。
+
+**Verify（D-098，独立 Verify Author）**：
+- `tools/verify/ticket_40.py`（228 行，sha256 `285b85855ad156292b12eeb46ddc54c857a4b8a23ac95b0ea39aedba8b1adfa7`）覆盖 5 个公开 `se run` 离线端到端场景：① 正常收敛（3 次讨论请求 pm→architect→planner、sealed、project/main 含 `src/app.py`、frozen/D-069 哈希/open_questions=无/提案需求全文+版本标签/DAG 33/40/T1.1 封存完成）；② stop=true（risk 非空+planner stop，3 次仅 R1，五字段 open_questions）；③ max_rounds=2 未收敛（6 calls、R1/R2 无 R3、3 条五字段 open_questions 完整、frozen、下游请求含三条风险与版本标签）；④ 无效发言（首条 response_to=pm-R99）→ attempt1 FAIL_CONTRACT → attempt2 收敛（4 calls，重试成功）；⑤ 持续无效 → 3 次耗尽 NEEDS_HUMAN/run needs_human/未封存/无隔离区/2 次 retry_scheduled。
+- 重复夹具按阶段说明抽为 `tools/verify/_stage3_e2e_helper.py`（843 行，sha256 `063093e671e45a5723eec1958cb7c2638c6f2cd538114977633899e7b5ea7f98`，仅 verify 支持代码，非生产 src）：loopback 假 provider/handler、假 claude CLI、临时 se.toml/env、场景 runner 与公共文档/graph/open_questions/状态检查。
+- 初始红（干净 `git archive 115cd0516f4f3f7b0eae2103ffe4cdadac73fb48` 快照复制 ticket_40.py + helper，日志 `.se/ctx/stage3/logs/40_verify_red_initial.log`）：`AssertionError: #40 normal convergence 期望 3 次讨论调用 roles=['pm', 'architect', 'planner']，实际 0 次 roles=[]` / exit 1。
+- 绿（`.se/ctx/stage3/logs/40_verify_green.log`）：`OK #40 stage3 e2e converge=(3 calls,sealed,app.py); stop=(3 calls,R1,5-fields); max_rounds=(6 calls,R1/R2,3 open_questions,frozen); retry=(4 calls,attempt2 PASS); invalid=(3 attempts,needs_human/unsealed,2 retries)` / exit 0。
+- 变异验证（D-098）：备份 `discussion.py` sha256 `215ab481d4a0c52dce47c10318a590aff6e1d5f6bcb3025e81485c14701240e9`；把 `TRANSCRIPT_PLACEHOLDER` 改坏 → verify 红：`AssertionError: #40 4 attempt2 首条缺占位文本` / exit 1（`40_verify_mutation_red.log`）；恢复后 sha256 一致 → 绿（`40_verify_mutation_green.log`）。
+
+**门禁（worktree，先 build）**：`npm --prefix src/ui run build` → `✓ built in 386ms`；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `136 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 33 source files`；`uv run pytest -q` → `302 passed, 2 deselected in 87.12s`（日志 `.se/ctx/stage3/logs/40_pytest.log`）。
+
+**范围调研记录**：`docs/spec-scope.md` 提到的“proposal 后的独立多智能体评价”在现有 `docs/spec-*.md` 与 `docs/DECISIONS.md` 中没有独立 playbook、角色输入或产物契约依据；按用户要求不自行发明，留作后续阶段决策/建票。
+
+**Reviewer（独立只读）**：**APPROVE**，BLOCKING 无；核对 verify-only 边界（相对 main 仅 BACKLOG/DEVLOG/PROGRESS + ticket_40.py + `_stage3_e2e_helper.py`，src/roles/tests 0 改动）、公开 `se run`/loopback 离线 harness、5 场景覆盖与断言未弱化、helper 抽取保持覆盖、D-098 基线初始红/绿/变异证据、门禁日志、账本行号与文件哈希一致。NON-BLOCKING 留档：部分断言检查假 provider 自身 payload 属夹具自检（行为仍由请求数/状态/产物覆盖）；场景 4 未断言错误文本；初始红日志未打印基线 SHA（记录于 DEVLOG）；场景 5 未重复校验非法请求 schema；helper 中收敛 open_questions 只检查存在 `无` 行——均为非阻断。
