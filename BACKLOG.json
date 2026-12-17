@@ -686,5 +686,26 @@
       "verify 由独立 Verify Author 编写并记录初始红、绿与 D-098 变异验证；受影响旧 verify 脚本按新逐发言协议由 Verify Author 更新并复跑通过"
     ],
     "note": "预估 src 净 ≤500 行、≤5 文件；实际净 481 行 / 5 个 src `.py`（新增 discussion.py 229 行 + orchestrator.py +196 + outcome.py +3 + planning.py +54 + planning_prompts.py -1；roles/pm/prompt.md 旧 P-DISCUSSION 块移除按 D-102 不计入）。"
+  },
+  {
+    "no": "39b",
+    "slug": "discussion-failures-open-questions",
+    "title": "发言校验、失败重试、open_questions 与下游",
+    "deps": [
+      "39a"
+    ],
+    "estimate": 180,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_39b.py",
+    "verify_placeholder_fixed": true,
+    "acceptance": [
+      "发言载荷严格校验：claim 非空；evidence 非空且每项含非空 ref/quote；risk 字符串；response_to 为 null 或之前已存在发言 ID；stop 布尔；无效发言判该讨论票失败（FAIL_CONTRACT），不进入 discussion.md，P-DISCUSSION 不进入 DONE",
+      "讨论票失败接入普通文档票失败/重试/耗尽语义：无效发言按任务项 attempt 预算重试；连续耗尽后 P-DISCUSSION 为 NEEDS_HUMAN、run 未封存、保留证据；最终成功记录中发言 ID 不重复、无无效发言内容",
+      "重试粒度选任务 attempt 级（依据 D-035/D-053 与现有文档票状态机），在 DEVLOG 说明理由",
+      "最终产物契约：frontmatter type=discussion/author_role=orchestrator，doc_status draft->approved->frozen；末尾必须有 ## open_questions（缺失即校验失败）；收敛写“无”；未收敛按最终轮非空 risk 逐条确定性派生五字段 question/positions/default_choice/recheck_trigger/rechecker（trigger 可判定，rechecker 为 human 或项目角色名）；PASS 后 approved、封存 frozen 并记录版本哈希",
+      "下游：P-PROPOSAL 与 P-REQUIREMENT 请求拿到最终完整 discussion.md 全文（含 open_questions）及上游版本标签 discussion@<version>；保持 proposal/requirement 文档章节与校验契约",
+      "通过公开 se.run 离线场景验收：无效发言重试成功与持续无效耗尽；未收敛五字段及下游请求包含；收尾完整 run 中 discussion.md frozen、其它规划文档与封存/状态计数正常；verify 由独立 Verify Author 编写并记录初始红/绿/D-098 变异验证"
+    ],
+    "note": "src 净 +32 行、4 个 src `.py`（discussion.py +18、orchestrator.py +4、planning.py +1、planning_prompts.py +9；≤5 文件 / ≤500 行）。"
   }
 ]

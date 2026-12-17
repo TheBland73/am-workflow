@@ -95,7 +95,16 @@ def _upstream_text(task_id: str, run_dir: Path | None) -> str:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        parts.append(f"--- {stem} ---\n{text.strip()}")
+        version = next(
+            (
+                line.partition(":")[2].strip()
+                for line in text.splitlines()
+                if line.startswith("version:")
+            ),
+            "",
+        )
+        label = f"{stem}@{version}" if version else stem
+        parts.append(f"--- {label} ---\n{text.strip()}")
     return "\n\n".join(parts) if parts else "（无）"
 
 

@@ -586,7 +586,6 @@ class Orchestrator:
             def dispatch_utterance(
                 ticket: dict[str, Any], known_ids: set[str]
             ) -> Mapping[str, Any]:
-                del known_ids
                 if prior:
                     ticket["prior_evidence"] = list(prior)
                     ticket["prompt"] = str(ticket.get("prompt", "")) + (
@@ -620,6 +619,11 @@ class Orchestrator:
                         validate_role_payload(role, "discussion", payload)
                     except ValueError as exc:
                         return f"invalid discussion speech: {exc}"
+                    response_to = (
+                        payload.get("response_to") if isinstance(payload, Mapping) else None
+                    )
+                    if response_to is not None and response_to not in known_ids:
+                        return f"discussion response_to unknown utterance {response_to!r}"
                     return None
 
                 result = self._dispatch(

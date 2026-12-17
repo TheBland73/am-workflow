@@ -1470,3 +1470,24 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 
 
 **Reviewer（独立只读）**：首轮 BLOCK 两项均为记录不一致：① DEVLOG 行号/行数/旧 `test_control_pause_resume` 更新声明与最终树不符、变异 hash 晚于最终编辑；已更新最终行号与 hash 并重做 D-098 变异（红→恢复→绿）；② 未在 DEVLOG 明示 `response_to` 存在性校验延后到 #39b；已补“有意留到 #39b”说明（含未收敛五字段、上游版本标签）。同时按 reviewer 非阻断建议把未完 attempt 判断改为「存在同 task_id/attempt_no 的 discussion 票」（`orchestrator.py:564-572`），覆盖 adjudicate retry 后的暂停恢复。其余非阻断留档：`ticket_finished` 事件不带 kind/role/input_hash（`ticket_selected/dispatched` 已带全）；默认 max_rounds=3 仅在 verify 末尾通过公开配置断言而非 3 轮端到端；`planning_prompts.py` docstring 仍称七张规划票（无行为影响）。
+
+## 2026-12-16 · #39b discussion-failures-open-questions（DONE）
+
+**实现**（分支 `feat/39b-discussion-failures-open-questions`；src 净 +32 行 / 4 个 `.py`，D-096/D-102 合规）：
+- `src/se/orchestrator/_internal/discussion.py:129`：`open_questions_text` 按最终轮每条非空 `risk` 确定性派生五字段块（`question` / `positions` 汇总最终轮各方主张 / `default_choice` 先按风险提出方主张推进 / `recheck_trigger: 进入 P-REQUIREMENT 前` / `rechecker: human`）；收敛仍写“无”。（五字段块由代码派生，不新增模型调用。）
+- `src/se/orchestrator/_internal/orchestrator.py:626`：发言结果校验新增 `response_to` 存在性校验——必须为 `null` 或本 attempt 之前已成功发言的 ID（`known_ids` 为派发时 transcript 快照），否则返回 contract error → 该发言票 `FAILED` / `FAIL_CONTRACT`，不追加 `discussion.md`。
+- `src/se/runtime/_internal/planning_prompts.py`：`_upstream_text` 读取上游 frontmatter `version` 并输出 `--- <doc>@<version> ---` 标签，使 P-PROPOSAL/P-REQUIREMENT 请求携带 `discussion@<version>` 上游版本信息及完整 discussion.md 全文（含 open_questions）。
+- `src/se/runtime/_internal/planning.py:136-140`：`_verify_discussion` 收紧 C 校验——`## open_questions` 必须为末尾唯一一节且非空，其后不得再出现 `## ` 章节；缺失即返回非零。
+- 测试：`tests/unit/test_discussion_runner.py` 新增 `test_invalid_response_to_fails_attempt_and_retries`（`pm-R99` 无效引用触发 FAIL_CONTRACT 后重试成功，记录 `[1,2,2,2]` 票、无无效内容），并在 stop 用例断言五字段与可判定 trigger。
+
+**重试粒度决策（用户要求记录理由）**：选**任务项 attempt 级**而非发言票内重试。依据：D-035 / spec §4.6 规定“无证据的 claim 判无效发言，按一次失败尝试处理”；D-053 的熔断/重试计次单位是任务项 attempt（每任务最多 3 次）；现有文档票状态机也是 `FAIL_CONTRACT` → `retry_scheduled` → 新 attempt 票 `P-DISCUSSION-a<attempt_no>-*`。因此无效发言使该发言票 `FAIL_CONTRACT` 并中止当前 P-DISCUSSION attempt，新 attempt 重置 discussion.md 草稿并从首发言重跑，保证最终成功记录无重复发言 ID、无失败 attempt 残留；耗尽后任务与最后失败发言票 `NEEDS_HUMAN`，不创建隔离区，run 未封存。
+
+**Verify（D-098，独立 Verify Author）**：`tools/verify/ticket_39b.py`（1033 行，sha256 `71841443256aa389210d22bc808c892842bddf95b958072f2183905fd20a84c7`；由独立 verify-author 编写；公开 `se run` CLI + loopback 假 provider/fake claude 离线覆盖 A 无效 response_to 重试成功、B 持续无效耗尽 NEEDS_HUMAN/未封存/无隔离区、C 未收敛五字段 open_questions + P-PROPOSAL/P-REQUIREMENT 请求含全文/版本标签 + frozen/D-069 哈希/状态流转、D 公开 `se.runtime.PlanningExecutor.verify` 对缺失 open_questions 返回非零）。
+- 初始红（#39a 基线，日志 `.se/ctx/stage3/logs/39b_verify_red_initial.log`）：`AssertionError: #39b invalid then retry 讨论调用应为首轮非法 pm + attempt2 的 pm/architect/planner 共 4 次，实际 3 次 roles=['pm', 'architect', 'planner']` / exit 1（#39a 未校验 response_to 存在性，首轮非法发言被接受）。
+- 绿（`.se/ctx/stage3/logs/39b_verify_green.log`）：`OK #39b response_to retry=A(4 calls, attempt=2); persistent invalid=B(3 attempts, needs_human/unsealed); unconverged=C(3 calls, 3 open_questions, discussion@008e446a); verify D original=0 missing_open_questions=1` / exit 0。
+- 说明：初版 verify 曾用最终 frozen 版本断言请求内 `discussion@<version>`，但 P-PROPOSAL/P-REQUIREMENT 在 freeze 之前派发；经 Verify Author 修正为校验请求内注入的 discussion.md draft version 与标签一致，最终 frozen 版本单独对 D-069 哈希。
+- 变异验证：备份 orchestrator sha256 `2fb2e91ae90cff3a90fa904489c60fb25d3dd6ee644396b401fb336aff6673e9`；禁用 response_to 存在性校验 → verify 红：`AssertionError: #39b invalid then retry 讨论调用应为首轮非法 pm + attempt2 的 pm/architect/planner 共 4 次，实际 3 次` / exit 1（`39b_verify_mutation_red.log`）；恢复后 sha256 一致 → 绿（`39b_verify_mutation_green.log`）。
+
+**门禁（worktree，先 build）**：`npm --prefix src/ui run build` → `✓ built in 386ms`；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `134 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 33 source files`；`uv run pytest -q` → `302 passed, 2 deselected in 86.04s`（日志 `.se/ctx/stage3/logs/39b_pytest.log`）。回归 `ticket_39a` / `ticket_15e` / `ticket_23` 均 exit 0（日志 `39b_old_verify_*.log`）。
+
+**Reviewer（独立只读）**：**APPROVE**，BLOCKING 无；核对严格校验/重试耗尽/open_questions 五字段/文档三态与 D-069 哈希/C 校验/下游全文与 `discussion@version`/测试与 D-098 证据/预算（4 文件净 +32）与账本一致。NON-BLOCKING 留档：① #39a 既有 `_dispatch` 在 `result_validator` 置 `contract_error` 后仍调用 `_write_payload`，构造的无效发言若携带 `artifact/content` 额外键可能写出其他 `.md`（discussion.md 随后会删除）；本票不改通用派发路径，建议后续独立票收紧为 `contract_error is None` 才落盘；② DEVLOG 行号 :626 起返回行（条件在 :625，无影响）；③ verify B 未断言失败票 error 文本、C 未覆盖 not-last open_questions（实现已拒绝）；④ 下游标签为派发时 draft version，freeze 后 depends_on 重写为 frozen version，已在 DEVLOG 说明。
