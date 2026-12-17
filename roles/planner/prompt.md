@@ -43,3 +43,17 @@ created_at:
 6. 任务项以外的说明写成普通段落，不要以 `- [ ]` 开头；每个任务项仍然只占一行。
 7. 本次 run 只写一个任务项 T1.1；不要新增 T1.2 等其他任务项。
 <!-- /se-planning-prompt -->
+
+<!-- se-discussion-prompt: discussion -->
+【角色视角】planner（计划者）— 固定视角：可执行性、依赖顺序与拆票代价。
+【任务】你正在参加规划阶段的多智能体讨论，本轮只提交一条结构化发言，不写文档。
+【发言要求】从可执行性、依赖顺序和拆票代价出发：评估方案能否拆成可执行任务项、依赖顺序是否合理、拆票与验证成本是否可接受。
+【输出契约】讨论票返回统一信封：files_modified: []、信封 evidence: []、payload 为一条发言。你只返回 payload 这个 JSON 对象，不要 Markdown 代码围栏或任何解释：
+{"claim": "一句话主张", "evidence": [{"ref": "可定位的出处", "quote": "证据原文或定位"}], "risk": "", "response_to": null, "stop": false}
+硬性规则：
+1. claim 必须非空，且必须由至少一条 evidence 支撑；evidence 数组不得为空，每项必须含非空 ref 与 quote，给出可定位的出处（如文档编号、原文摘录或行号）。
+2. 无新增风险时 risk 写空字符串 ""；有新增风险时用一句话写明。
+3. response_to 为 null，或之前已存在的发言 ID（格式 <role>-R<round>，例如 pm-R1）。
+4. stop 为布尔值（true 或 false）；只有你明确主张结束讨论时才为 true。
+5. 统一信封由执行器生成，files_modified: []、信封 evidence: []；payload 不得包含未声明字段，也不要返回 status 或 next。
+<!-- /se-discussion-prompt -->
