@@ -23,12 +23,16 @@ Design constraints (D-105 / D-107):
 
 from __future__ import annotations
 
-import re
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 USAGE_RECORD_SCHEMA_VERSION = "usage-record/1"
 USAGE_SUMMARY_SCHEMA_VERSION = "usage-summary/1"
+
+#: Upper bound for ``retention_days`` (100 years): keeps date arithmetic far
+#: from ``datetime`` overflow while accepting any realistic retention window.
+MAX_RETENTION_DAYS = 36500
 
 #: Closed vocabularies of the contract (also mirrored in the JSON Schemas).
 USAGE_EXECUTORS = ("cli", "direct")
@@ -278,12 +282,6 @@ USAGE_SUMMARY_SCHEMA: dict[str, Any] = {
     },
 }
 
-#: Sanitisation limits enforced when a record is built (D-108).
-MAX_TOOL_NAMES = 32
-MAX_MODEL_LEN = 80
-_TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
-_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}$")
-
 
 def _type_matches(value: Any, expected: str) -> bool:
     if expected == "null":
@@ -314,6 +312,8 @@ def _errors(value: Any, schema: Mapping[str, Any], path: str) -> list[str]:
         allowed = [str(item) for item in expected]
         if not any(_type_matches(value, item) for item in allowed):
             return [f"{path}: 类型应为 {'/'.join(allowed)}，实际为 {type(value).__name__}"]
+    if isinstance(value, float) and not math.isfinite(value):
+        return [f"{path}: 数值必须是有限数"]
 
     if "const" in schema and value != schema["const"]:
         errors.append(f"{path}: 必须等于 {schema['const']!r}")
@@ -376,9 +376,44 @@ def _errors(value: Any, schema: Mapping[str, Any], path: str) -> list[str]:
     return errors
 
 
+def _record_semantics(record: Mapping[str, Any]) -> list[str]:
+    """Cross-field invariants of a schema-valid ``usage-record/1`` (#157 QA).
+
+    JSON Schema alone cannot express these: ``tokens.total`` must equal the
+    four buckets, ``tool_calls.by_name`` must add up to ``tool_calls.total`` and
+    ``errors`` cannot exceed ``total`` (plus finiteness in ``_errors``).
+
+    Deliberately *not* rejected here: literal metric values on an
+    ``unavailable`` record or a ``cost.source`` that disagrees with ``usd``.
+    ``record_usage`` always normalises those away for ledger-written records,
+    and the summariser never counts an unavailable record — so an injected
+    "poisoned" unavailable record is ignored rather than making the whole
+    summary unreadable (the aggregation layer has its own defence in depth).
+    """
+    errors: list[str] = []
+    tokens = record["tokens"]
+    computed = tokens["input"] + tokens["output"] + tokens["cache_read"] + tokens["cache_write"]
+    if tokens["total"] != computed:
+        errors.append(f"$.tokens.total: 应等于四桶之和 {computed}，实际为 {tokens['total']}")
+    calls = record["tool_calls"]
+    if calls is not None:
+        counted = sum(calls["by_name"].values())
+        if counted != calls["total"]:
+            errors.append(f"$.tool_calls.by_name: 总和 {counted} 应等于 total {calls['total']}")
+        if calls["errors"] > calls["total"]:
+            errors.append("$.tool_calls.errors: 不能大于 total")
+    return errors
+
+
 def validate_usage_record(record: Any) -> None:
-    """Raise ``ValueError`` unless *record* satisfies ``usage-record/1``."""
+    """Raise ``ValueError`` unless *record* satisfies ``usage-record/1``.
+
+    Checks the JSON Schema first, then the cross-field invariants
+    (:func:`_record_semantics`).
+    """
     errors = _errors(record, USAGE_RECORD_SCHEMA, "$")
+    if not errors and isinstance(record, Mapping):
+        errors = _record_semantics(record)
     if errors:
         raise ValueError("usage-record 不合契约：" + "; ".join(errors[:6]))
 
@@ -388,56 +423,3 @@ def validate_usage_summary(summary: Any) -> None:
     errors = _errors(summary, USAGE_SUMMARY_SCHEMA, "$")
     if errors:
         raise ValueError("usage-summary 不合契约：" + "; ".join(errors[:6]))
-
-
-def sanitize_tool_name(name: Any) -> str:
-    """Allow-list one tool name; anything unexpected collapses to ``other``."""
-    if isinstance(name, str):
-        candidate = name.strip()
-        if _TOOL_NAME_RE.fullmatch(candidate):
-            return candidate
-    return "other"
-
-
-def sanitize_model(name: Any) -> str | None:
-    """Allow-list a model id (no spaces/control chars); invalid → ``None``."""
-    if isinstance(name, str):
-        candidate = name.strip()
-        if _MODEL_RE.fullmatch(candidate) and len(candidate) <= MAX_MODEL_LEN:
-            return candidate
-    return None
-
-
-def sanitize_tool_calls(total: Any, errors: Any, by_name: Mapping[str, Any]) -> dict[str, Any]:
-    """Normalise and bound a reported tool-call breakdown.
-
-    Names are allow-listed (:func:`sanitize_tool_name`) and at most
-    ``MAX_TOOL_NAMES`` buckets are kept; every further bucket is folded into
-    ``other`` so ``sum(by_name.values())`` stays equal to the reported total.
-    """
-
-    def _clean(value: Any) -> int:
-        return value if type(value) is int and value >= 0 else 0
-
-    def _clean_name(raw: Any) -> str:
-        return sanitize_tool_name(raw)
-
-    cleaned: dict[str, int] = {}
-    for raw_name, count in by_name.items():
-        amount = _clean(count)
-        if amount == 0:
-            continue
-        name = _clean_name(raw_name)
-        cleaned[name] = cleaned.get(name, 0) + amount
-    if len(cleaned) > MAX_TOOL_NAMES:
-        ordered = sorted(cleaned.items(), key=lambda item: (-item[1], item[0]))
-        kept = dict(ordered[: MAX_TOOL_NAMES - 1])
-        overflow = sum(count for _, count in ordered[MAX_TOOL_NAMES - 1 :])
-        if overflow:
-            kept["other"] = kept.get("other", 0) + overflow
-        cleaned = kept
-    return {
-        "total": max(_clean(total), sum(cleaned.values())),
-        "errors": min(_clean(errors), max(_clean(total), sum(cleaned.values()))),
-        "by_name": dict(sorted(cleaned.items())),
-    }

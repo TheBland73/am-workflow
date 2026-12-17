@@ -17,6 +17,7 @@ import pytest
 from se.config import load_config
 from se.orchestrator import Orchestrator
 from se.runtime import CliAgentExecutor, PlanningExecutor
+from se.usage import load_usage
 
 pytestmark = pytest.mark.unit
 
@@ -461,6 +462,12 @@ def test_reject_during_active_child_cancels_then_cleans_before_seal(tmp_path: Pa
         and event.get("status") == "DONE"
         for event in events
     )
+    # #157: the interrupted T2.1 execution must still get its one usage record.
+    records = load_usage(run_dir)
+    assert len(records) == executor.calls == 2
+    assert [record["ticket"] for record in records] == [t1["id"], t2["id"]]
+    assert records[1]["error_code"] == "interrupted"
+    assert records[1]["status"] == "unavailable"
 
 
 class _TwoTaskPlanner(PlanningExecutor):

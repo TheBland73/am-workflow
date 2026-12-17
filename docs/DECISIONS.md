@@ -1018,6 +1018,7 @@
 - 背景：#157 验收「与事件日志和封存一致性：…不改变 ticket 判定真源」；F5 原为节点/票粒度事件（F-observability §4），tool/token 数据原先只从 harness 日志旁路看。
 - 放弃方案：① 把 usage 塞进 `events.jsonl`（改 20 事件表 + UI 契约 + 与 state.seq 对齐，并让旁观数据进入判定通道）；② 写进 `state.json.tasks[]`（破坏 12 键与判定真源）；③ 继续只从 harness 日志旁路看（无版本化契约、不可查询、不可聚合）。
 - 影响：`src/se/usage/_internal/ledger.py`（写入）、`orchestrator.py`（`_dispatch` / `_run_review` 接线）、`RunStore` 骨架不变（usage 文件首次执行时创建）；F-observability / spec-runtime §4.14 / spec-ui §2.1 §8 同步；`state.json` 12 键、events 20 事件与既有测试不变。
+- 与旧决策关系：**部分取代 D-072** 的「tool / token 级不进观测契约」表述（D-072 的只读静态服务 / 轮询 / 无推送 / 无回放仍有效）；观测仍不进 events（D-013 不改）。
 - 状态：accepted
 
 ## D-106 用量来源自动识别与统一上报形状（`outcome["usage"]`），token 口径固定
@@ -1036,6 +1037,7 @@
 - 背景：#157 验收「定义 JSON Schema 或指标契约，至少覆盖 CLI 与 direct 两类执行器」「成本与执行器报告一致」。
 - 放弃方案：① 只写文档散文、无机器校验（契约会漂）；② 手写 `schemas/*.json` 双份（违反 G-71 单源，且生成器不存在）；③ 给 direct 内置价目估算成本（价格易变、无权威来源，且与“执行器报告一致”冲突）。
 - 影响：`src/se/usage/__init__.py`、`_internal/contract.py`、`_internal/summary.py`、`_internal/ledger.py`、`_internal/query.py`；`tests/unit/test_usage_contract.py`、`test_usage_ledger.py`、`test_usage_cli.py`；docs `usage-observability.md` §2。
+- 校验：`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量（`tokens.total` = 四桶和、`tool_calls.by_name` 之和 = `total`、`errors ≤ total`、拒绝 NaN/Inf）；`unavailable` 的残留字段与 `cost.source`/`usd` 一致性不拒（`record_usage` 归一化；聚合层只计 reported 的防御见 D-109）；`retention_days` 上限 36500；`model`/tool 名为字符级白名单（信任边界见 docs §7）。
 - 状态：accepted
 
 ## D-108 脱敏（allow-list）与保留（retention_days + 只清理 usage 侧车的 prune）
@@ -1045,6 +1047,7 @@
 - 背景：#157 验收「脱敏与保留策略有文档和自动化测试」。
 - 放弃方案：① 黑名单删字段（漏一个就泄）；② 记账本时连 prompt/result 一起存以便离线复算（隐私/体积/密钥风险）；③ 在 `se gc`/编排器里顺手删 run 产物（越界到 #158、碰封存只读）。
 - 影响：`ledger.py`（sanitize/allow-list）、`contract.py`（`sanitize_tool_calls`）、`retention.py`、`query.py`、`cli`（prune）；`tests/unit/test_usage_ledger.py`、`test_usage_cli.py`；docs §7。
+- 例外与信任边界：① `se usage prune` 允许删除已封存 run 的 `usage.jsonl` / `usage.json` 两个侧车——这是 spec-infra 「不做按文件清理」的唯一例外（通用 run 产物仍只经 `se gc` 整 run 删除；#158 另议）；② `retention_days` 上限 36500；③ `model` / tool 名为字符级白名单（非内容语义脱敏），provider 自报标识符被信任，见 `docs/usage-observability.md` §7。
 - 状态：accepted
 
 ## D-109 降级策略与开关：`[usage] enabled`、`unavailable` 记录、异常吞掉、只读回退
@@ -1054,6 +1057,7 @@
 - 背景：#157 验收「未启用或不支持上报的 harness 自动降级，不影响调度正确性」；#153 已确立「既有假 claude 不支持 `--version` → 不阻塞」的降级先例。
 - 放弃方案：① 缺 usage 就失败/重试（把观测问题变成调度问题）；② 只支持新 harness、旧 harness 直接忽略（无法解释成本缺口，也没有 degraded 列表）；③ `enabled=false` 时也写空账本（用户明确关掉却仍有文件）。
 - 影响：`config/__init__.py`（`_UsageConfig` + bool 校验）、`orchestrator.py`（`_record_usage` / `_usage_error_code`）、`usage/_internal/summary.py`（loaders）、`query.py`（`summary_for_run`）；`tests/unit/test_usage_ledger.py`、`tests/e2e/test_usage_ledger_e2e.py`；docs §8。
+- 早退落账：`_dispatch` 的 one-shot `flush_usage` 在 `drift_check` 的 git 基础设施异常、`_consume_control` / on_poll 触发 `_RunTerminated` 等执行后早退路径上也先写记录再抛；git / 控制基础设施异常不属于执行层错误 → `error_code=null`（被中断的 outcome 仍按 `interrupted` 映射）；未进入执行则无记录。`--json` 无 usage 时提示走 stderr、stdout 为空。
 - 状态：accepted
 
 ## D-110 只读 UI 用量面板与 #158 边界：`/data/usage.json`、不改判定、不新增事件

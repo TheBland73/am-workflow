@@ -363,3 +363,60 @@ def test_prune_usage_direct_api_respects_now_and_retention_days(tmp_path: Path) 
         usage.prune_usage(runs, retention_days=0)
     with pytest.raises(FileNotFoundError):
         usage.prune_usage(tmp_path / "nope")
+
+
+def test_show_json_without_usage_keeps_stdout_empty(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = _build_run(tmp_path / "runs", "run-a", with_usage=False)
+    code = main(["usage", "show", "--run", str(run), "--json"])
+    assert code == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "无 usage 记录" in captured.err
+
+
+def test_summary_for_run_recomputes_tampered_or_foreign_summary(tmp_path: Path) -> None:
+    run = _build_run(tmp_path / "runs", "run-a")
+    summary_path = run / "usage.json"
+    original = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    tampered = json.loads(json.dumps(original))
+    tampered["totals"]["tokens"]["total"] = 1
+    tampered["totals"]["cost_usd"] = 999.0
+    summary_path.write_text(json.dumps(tampered), encoding="utf-8")
+    fresh = usage.summary_for_run(run)
+    assert fresh is not None
+    assert fresh["totals"]["tokens"]["total"] == original["totals"]["tokens"]["total"] == 125
+    assert fresh["totals"]["cost_usd"] == original["totals"]["cost_usd"]
+
+    foreign = json.loads(json.dumps(original))
+    foreign["run_id"] = "some-other-run"
+    summary_path.write_text(json.dumps(foreign), encoding="utf-8")
+    fixed = usage.summary_for_run(run)
+    assert fixed is not None and fixed["run_id"] == run.name
+
+    # An empty ledger is consistent only with an empty summary: a records>0
+    # snapshot must not be trusted when usage.jsonl is gone.
+    (run / "usage.jsonl").unlink()
+    summary_path.write_text(json.dumps(original), encoding="utf-8")
+    assert usage.summary_for_run(run) is None
+
+
+def test_prune_summary_only_respects_days_override_and_rejects_huge_days(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = tmp_path / "runs"
+    run = _build_run(runs, "summary-only", recorded_at="2026-01-01T00:00:00Z", days=30)
+    (run / "usage.jsonl").unlink()  # only usage.json remains
+    assert usage.prune_usage(runs, now="2026-01-20T00:00:00Z", apply=False)["eligible"] == []
+    override = usage.prune_usage(runs, now="2026-01-20T00:00:00Z", retention_days=7, apply=False)
+    assert override["eligible"] == ["summary-only"]
+
+    with pytest.raises(ValueError, match="retention_days"):
+        usage.prune_usage(runs, retention_days=10**9)
+    code = main(["usage", "prune", "--runs-dir", str(runs), "--days", "1000000000"])
+    assert code == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.out + captured.err
+    assert "错误" in captured.err

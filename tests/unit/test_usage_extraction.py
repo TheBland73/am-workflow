@@ -282,6 +282,19 @@ def test_cli_executor_harness_property(tmp_path: Path) -> None:
     assert explicit.harness is None
 
 
+def test_empty_usage_object_is_not_a_reported_harness(tmp_path: Path) -> None:
+    """QA NIT: ``usage:{}`` must degrade to unavailable, not a reported all-zero run."""
+    pi_events = ['{"type":"message_end","message":{"role":"assistant","content":[],"usage":{}}}']
+    outcome = _run_stdout(tmp_path, _stdout_jsonl([json.loads(pi_events[0])]))
+    assert "usage" not in outcome
+    dsh_events = [
+        '{"type":"status","phase":"step_end","usage":{}}',
+        '{"type":"final","text":"done"}',
+    ]
+    outcome2 = _run_stdout(tmp_path, _stdout_jsonl([json.loads(item) for item in dsh_events]))
+    assert "usage" not in outcome2
+
+
 # --------------------------------------------------------------------------- #
 # direct executors: Anthropic + OpenAI response.usage
 # --------------------------------------------------------------------------- #

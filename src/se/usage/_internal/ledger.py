@@ -25,15 +25,81 @@ from pathlib import Path
 from typing import Any
 
 from .contract import (
+    MAX_RETENTION_DAYS,
     USAGE_ERROR_CODES,
     USAGE_EXECUTORS,
     USAGE_RECORD_SCHEMA_VERSION,
     USAGE_REPORTERS,
-    sanitize_model,
-    sanitize_tool_calls,
     validate_usage_record,
 )
 from .summary import load_usage, summarize_usage
+
+#: Sanitisation limits/helpers enforced at the ledger boundary (D-108).
+MAX_TOOL_NAMES = 32
+MAX_MODEL_LEN = 80
+_TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}$")
+
+
+def sanitize_tool_name(name: Any) -> str:
+    """Allow-list one tool name; anything unexpected collapses to ``other``."""
+    if isinstance(name, str):
+        candidate = name.strip()
+        if _TOOL_NAME_RE.fullmatch(candidate):
+            return candidate
+    return "other"
+
+
+def sanitize_model(name: Any) -> str | None:
+    """Allow-list a model id (no spaces/control chars); invalid → ``None``."""
+    if isinstance(name, str):
+        candidate = name.strip()
+        if _MODEL_RE.fullmatch(candidate) and len(candidate) <= MAX_MODEL_LEN:
+            return candidate
+    return None
+
+
+def sanitize_tool_calls(total: Any, errors: Any, by_name: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalise and bound a reported tool-call breakdown.
+
+    Names are allow-listed (:func:`sanitize_tool_name`) and at most
+    ``MAX_TOOL_NAMES`` buckets are kept; every further bucket is folded into
+    ``other``.  ``sum(by_name.values())`` always equals ``total``: when the
+    harness reports a total larger than the named breakdown, the difference is
+    folded into ``other``; a smaller reported total is raised to the sum.
+    """
+
+    def _clean(value: Any) -> int:
+        return value if type(value) is int and value >= 0 else 0
+
+    def _clean_name(raw: Any) -> str:
+        return sanitize_tool_name(raw)
+
+    cleaned: dict[str, int] = {}
+    for raw_name, count in by_name.items():
+        amount = _clean(count)
+        if amount == 0:
+            continue
+        name = _clean_name(raw_name)
+        cleaned[name] = cleaned.get(name, 0) + amount
+    reported_total = _clean(total)
+    counted = sum(cleaned.values())
+    if reported_total > counted:
+        cleaned["other"] = cleaned.get("other", 0) + (reported_total - counted)
+    total_value = max(reported_total, counted)
+    if len(cleaned) > MAX_TOOL_NAMES:
+        ordered = sorted(cleaned.items(), key=lambda item: (-item[1], item[0]))
+        kept = dict(ordered[: MAX_TOOL_NAMES - 1])
+        overflow = sum(count for _, count in ordered[MAX_TOOL_NAMES - 1 :])
+        if overflow:
+            kept["other"] = kept.get("other", 0) + overflow
+        cleaned = kept
+    return {
+        "total": total_value,
+        "errors": min(_clean(errors), total_value),
+        "by_name": dict(sorted(cleaned.items())),
+    }
+
 
 _HARNESS_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 _VALID_ERROR_CODES = frozenset(USAGE_ERROR_CODES)
@@ -215,8 +281,10 @@ def record_usage(
     run_path = Path(run_dir)
     if not run_path.is_dir():
         raise FileNotFoundError(f"run 目录不存在：{run_path}")
-    if type(retention_days) is not int or retention_days < 1:
-        raise ValueError(f"retention_days 必须是正整数，当前为 {retention_days!r}")
+    if type(retention_days) is not int or not 1 <= retention_days <= MAX_RETENTION_DAYS:
+        raise ValueError(
+            f"retention_days 必须是 1..{MAX_RETENTION_DAYS} 的整数，当前为 {retention_days!r}"
+        )
     records = load_usage(run_path)
     seq = max((int(record["seq"]) for record in records), default=0) + 1
     stamp = recorded_at if isinstance(recorded_at, str) and recorded_at.strip() else _now_iso()

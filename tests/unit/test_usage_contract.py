@@ -338,6 +338,44 @@ def test_summary_matches_exports() -> None:
     assert usage.summarize_usage is summarize_usage
 
 
+def test_validator_enforces_cross_field_invariants() -> None:
+    """QA NIT: schema-valid records still have to satisfy the documented invariants."""
+    validate_usage_record(_record())
+    bad_total = _record()
+    bad_total["tokens"]["total"] = 999
+    with pytest.raises(ValueError, match="tokens.total"):
+        validate_usage_record(bad_total)
+    bad_calls = _record(tool_calls={"total": 5, "errors": 1, "by_name": {"read": 1}})
+    with pytest.raises(ValueError, match="by_name"):
+        validate_usage_record(bad_calls)
+    bad_errors = _record(tool_calls={"total": 2, "errors": 5, "by_name": {"read": 2}})
+    with pytest.raises(ValueError, match="errors"):
+        validate_usage_record(bad_errors)
+    bad_nan = _record()
+    bad_nan["cost"]["usd"] = float("nan")
+    with pytest.raises(ValueError, match="有限"):
+        validate_usage_record(bad_nan)
+    # Residual metrics on an unavailable record are deliberately tolerated by the
+    # validator; the summariser excludes every unavailable record from totals.
+    poisoned = _record(
+        status="unavailable",
+        reporter="none",
+        tokens=_tokens(9999, 9999, 9999, 9999),
+        cost={"usd": 9.99, "source": "reported"},
+        requests=999,
+        tool_calls={"total": 9, "errors": 9, "by_name": {"bash": 9}},
+    )
+    validate_usage_record(poisoned)
+    summary = _summary([_record(seq=1), poisoned])
+    assert summary["totals"]["tokens"]["total"] == 125
+    assert summary["totals"]["cost_usd"] == 0.0125
+
+
+def test_summarize_rejects_retention_above_max() -> None:
+    with pytest.raises(ValueError, match="retention_days"):
+        _summary([_record()], retention_days=10**9)
+
+
 # --------------------------------------------------------------------------- #
 # read-only loaders / degradation
 # --------------------------------------------------------------------------- #

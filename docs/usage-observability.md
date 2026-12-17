@@ -29,6 +29,8 @@
 
 JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`，`$id` 分别为 `usage-record/1`、`usage-summary/1`；`validate_usage_record(value)` / `validate_usage_summary(value)` 对非法值抛 `ValueError`（消息含字段路径），合法值通过。校验器覆盖本契约用到的 JSON-Schema 子集（`type` / `const` / `enum` / `required` / `properties` / `additionalProperties` / `minimum` / `items` / `anyOf`）。
 
+`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量：`tokens.total` 等于四桶之和；`tool_calls.by_name` 之和等于 `total` 且 `errors ≤ total`；NaN / Infinity 被拒绝。`unavailable` 的残留字段与 `cost.source`/`usd` 的一致性**不在** validator 拒绝（`record_usage` 写入时已归一化为全 0 / null / none；聚合层只计 `reported`，注入的残留值不会进入任何合计）。`load_usage` 跳过不合契约的行。
+
 > 关于 G-71（契约集 `schemas/` 由 pydantic 统一生成）：该生成器目前尚未落地（仓库根没有 `schemas/` 与生成脚本）。本契约因此把 JSON Schema 作为 `se.usage` 包内常量单源定义，**不**在 `schemas/` 手写第二份文件；将来生成器接管时以 `USAGE_RECORD_SCHEMA` / `USAGE_SUMMARY_SCHEMA` 为导出来源。
 
 ### 2.1 `usage-record/1` 字段（`additionalProperties: false`，未知键拒绝）
@@ -64,7 +66,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 
 **成本口径**：`cost.usd` **只记执行器 / harness 报告的值**（claude 的 `total_cost_usd`、pi 的 `usage.cost.total` 合计）；`source` 为 `"reported"`。没有报告值时 `usd=null, source="none"`（DSH 不报成本；direct provider 只报 tokens）。本票**不内置价目表、不做估算**；若 pi 的 `cost.totalFromProvider` 为 false 且 `cost.total=0`（本机 pin 的 deepseek-flash 如此），账本如实记录 reported `0`，不把它改写为估算值。需要估算时请外部基于 `tokens` 与自备价目表计算。
 
-**错误码（`error_code` 封闭枚举）**：`null`（无执行层错误）｜`timeout`（`outcome.timed_out`）｜`interrupted`（`outcome.interrupted`）｜`exit_nonzero`（子进程退出码 ≠ 0）｜`executor_error`（执行器抛异常）｜`contract`（结果契约校验失败）｜`provider_retryable` / `provider_fatal` / `provider_timeout` / `provider_contract`（direct 的 `ProviderError.kind` 映射）。门 / 漂移 / 审查失败不是 usage 错误 → `error_code=null`。
+**错误码（`error_code` 封闭枚举）**：`null`（无执行层错误）｜`timeout`（`outcome.timed_out`）｜`interrupted`（`outcome.interrupted`）｜`exit_nonzero`（子进程退出码 ≠ 0）｜`executor_error`（执行器抛异常）｜`contract`（结果契约校验失败）｜`provider_retryable` / `provider_fatal` / `provider_timeout` / `provider_contract`（direct 的 `ProviderError.kind` 映射）。判定顺序：`executor_error` → `outcome.error.kind`（`provider_*`，direct）→ `timed_out`（`timeout`）→ `interrupted` → exit≠0 → `contract`（validators 报错，或 `derive` 判 `FAIL_CONTRACT`）→ `null`。**注意**：doc / discussion 的 C 验证失败按既有契约派生为 `FAIL_CONTRACT`（不是 `FAIL_GATE`）→ `error_code="contract"`；普通 `FAIL_GATE` / `FAIL_DRIFT` / `FAIL_REVIEW` / `MERGE_CONFLICT` 失败不是 usage 错误 → `null`。orchestrator 基础设施异常（如 drift 的 git 调用失败、控制消费异常）也不是执行层错误 → `error_code=null`，但该次执行仍写一条记录。
 
 ### 2.2 `usage-summary/1` 结构
 
@@ -148,7 +150,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 
 ## 4. 账本写入与封存一致性
 
-- **写入时机**：`Orchestrator._dispatch`（planning / discussion / doc / coding 等全部 ticket 类型）与 `Orchestrator._run_review`（reviewer）在每次执行结束后调用 `se.usage.record_usage(...)`；`_dispatch` 的 `_RunTerminated` 提前退出路径不写。每次**实际执行**恰好一条记录（含失败 / 超时 / 中断 / executor 异常）。`duration_ms` = `finished_at − started_at` 的墙钟毫秒；`recorded_at` = `finished_at`；`error_code` 按 §2.4 映射。
+- **写入时机**：`Orchestrator._dispatch`（planning / discussion / doc / coding 等全部 ticket 类型）与 `Orchestrator._run_review`（reviewer）在每次执行结束后调用 `se.usage.record_usage(...)`；每次**实际执行**恰好一条记录（含失败 / 超时 / 中断 / executor 异常），由 `_dispatch` 内的 one-shot `flush_usage` 落账：正常路径在 `derive` 之后写；**执行已发生后的早退路径**（`drift_check` 抛 git 基础设施错误、`_consume_control` 或 on_poll 把 run 置 `failed` / `completed` 触发 `_RunTerminated`）也在抛异常 / 封存之前先写一条（前者 `error_code=null`，后者按 outcome 的 `interrupted` 等映射）；未进入执行的路径（如派发前配置错误）无记录。`duration_ms` = `finished_at − started_at` 的墙钟毫秒；`recorded_at` = `finished_at`；`error_code` 按 §2.4 映射。
 - **写入顺序**：`record_usage` 追加 `usage.jsonl`（`flush` + `os.fsync`）→ 原子重写 `usage.json`（同目录 temp + fsync + `os.replace`，Windows 短暂 `PermissionError` 有界重试）→ 编排器随后 `_persist`（事件 + state）→ … → 最后 `manifest.sealed_at`。**封存后不再写 usage**。
 - **并发/序号**：`seq` = 现有账本最大 `seq` + 1（`load_usage` 跳过坏行）；`record_usage` 缺 `usage.jsonl` 会自动创建；`usage.json` 缺失/损坏/落后于账本时，`summary_for_run` 只读地从 `usage.jsonl` 重算（不写回）。
 - **降级**：`[usage] enabled=false` 时 orchestrator 不调用 `record_usage`（不写任何 usage 文件）；`record_usage` 抛出的任何异常被 `_record_usage` 吞掉。`[usage] retention_days` 正整数（默认 30）写入 `usage.json.retention.days` 并决定 `expires_at`。
@@ -164,7 +166,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 | `se usage export --run <...> [--runs-dir DIR] [--records]` | 默认输出 summary 单行 JSON；`--records` 逐行输出账本记录；stdout 只含数据（提示走 stderr） | 同上 |
 | `se usage prune --runs-dir DIR [--days N] [--apply] [--json]` | 默认 **dry-run**；命中条件 = 已封存且 usage 侧车过期（`expires_at` < now；`expires_at` 取 `usage.json.retention`，缺则最后 `recorded_at` + days / manifest 配置 / 30）；`--apply` 只删 `usage.jsonl` 与 `usage.json`；未封存 / 未过期 / 无 usage 的 run 跳过；幂等 | 0；runs 目录不存在或非法 `--days` → 1 / 2 |
 
-`--run` 是可解析为目录的路径时直接使用；否则按 `--runs-dir`（缺省 `config.paths.runs_dir`，默认 `runs`）拼 run-id。`--json` 的 prune 报告：`{dry_run, scanned, eligible, removed, skipped:[{run,reason}], retention_days}`，`reason ∈ manifest-unreadable / unsealed / no-usage / no-timestamp / not-expired / delete-failed`；dry-run 时 `removed=[]`。**没有 usage 记录**（旧 run / `enabled=false`）时 `show`/`export` 输出明确提示且 exit 0，不 traceback。
+`--run` 是可解析为目录的路径时直接使用；否则按 `--runs-dir`（缺省 `config.paths.runs_dir`，默认 `runs`）拼 run-id。`show --json` 且无 usage 记录时：stdout 保持为空、提示走 stderr（保持 JSON-only 消费约定）；`--json` 的 prune 报告：`{dry_run, scanned, eligible, removed, skipped:[{run,reason}], retention_days}`，`reason ∈ manifest-unreadable / unsealed / no-usage / no-timestamp / not-expired / delete-failed`；dry-run 时 `removed=[]`。**没有 usage 记录**（旧 run / `enabled=false`）时 `show`/`export` 输出明确提示且 exit 0，不 traceback。
 
 **导出到外部可观测系统**：`se usage export --records` 的 JSONL 直接可被采集器消费；建议映射（本票不实现网络 exporter）：
 
@@ -195,12 +197,13 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 - 账本记录由 `record_usage` 从白名单字段**逐个构造**后交 `validate_usage_record` 校验（`additionalProperties:false`，未知键直接拒绝）；报告里多余的键（`api_key` / `prompt` / `stdout` / `args` / `result` / 任意未知字段）**不会**被复制进账本。
 - **绝不写入**：prompt / system 文本、`input.json`、stdout / stderr、`result.json`、`self_report`、tool 参数、tool 结果、环境变量、API key、文件内容。
 - tool 名：只接受 `[A-Za-z0-9_.:-]{1,64}`，其余归一为 `other`；`by_name` 最多 32 个桶（按计数降序保留 31 个具名 + `other` 合并余数；`total` 保持与 `by_name` 总和一致，`errors` clamp 到 `[0,total]`）。
+- **信任边界**：`model` 与 tool 名按上述**字符白名单**记录 provider 自报的标识符，不做内容语义审查——若 provider 把绝对路径 / 密钥形态的值塞进模型名且只含白名单字元，仍会入账（provider 自报标识符被信任为可观测元数据；prompt / 输出 / 参数 / 凭据不在账本中）。
 - `model`：只接受 `[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}`，否则 `null`；`ticket/task_id/node/kind/role` 截断到 200 字符；`harness` 只接受 `[A-Za-z0-9_.-]{1,32}`；`error_code`/`status`/`reporter`/`executor` 为封闭枚举。
 - 自动化测试：`tests/unit/test_usage_ledger.py`（哨兵密钥/prompt/stdout/result/tool 参数/结果不入账；未知键拒收；tool/model 归一与上限；坏 error_code 丢弃）、`tests/unit/test_usage_contract.py`（每层 additionalProperties 拒绝）；verify `ticket_157g.py` 另有端到端哨兵扫描。
 
 **保留（retention）**：
 
-- 配置 `[usage] retention_days`（正整数，默认 **30**）；`usage.json.retention = {days, expires_at}`，`expires_at = 最后 recorded_at + days`。
+- 配置 `[usage] retention_days`（正整数，默认 **30**，上限 **36500**）；`usage.json.retention = {days, expires_at}`，`expires_at = 最后 recorded_at + days`。
 - **保留期与 run 同生命周期**：usage 文件位于 run 目录内、封存后只读；通用 run/artifact 保留与自动清理归 #158。
 - 本票提供**仅针对 usage 侧车**的过期清理：`se usage prune --runs-dir DIR [--days N] [--apply] [--json]`。默认 dry-run 不改任何文件；`--apply` 只删除**已封存且已过期** run 的 `usage.jsonl` 与 `usage.json`（绝不动 `state.json` / `events.jsonl` / `artifacts/` / `logs/` / `manifest.json` / `graph.json` / `project/`）；未封存 run 一律跳过；重复执行幂等（第二次 `eligible=[]`）。
 - 自动化测试：`tests/unit/test_usage_ledger.py`（retention 元数据 / 非法配置）、`tests/unit/test_usage_cli.py`（dry-run 不改文件；apply 只删过期且已封存的 usage 侧车；未封存/未过期跳过；其他文件原样；幂等；`--days` 覆盖）、`tests/e2e/test_usage_ledger_e2e.py`（`retention_days=14` 语义与 `expires_at`）。
@@ -210,7 +213,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 ## 8. 性能开销与降级矩阵（D-109）
 
 - 提取只对每次执行已读入内存的 stdout / 响应做一次线性解析（无额外子进程、无网络、无文件重读）；账本每执行一条聚合记录（无逐 token / 逐事件明细），`usage.json` 体积随执行次数线性、极小；`record_usage` 为追加 + 原子重写快照（每执行一次）。
-- `[usage] enabled=false`：不解析不写（零开销）；未知/旧格式：不附报告，仅写一条 unavailable 记录；写账本失败：吞掉。
+- `[usage] enabled=false`：不写账本（stdout / response 的 usage 提取仍做一次线性解析，但无账本 IO、无额外子进程 / 网络）；未知/旧格式：不附报告，仅写一条 unavailable 记录；写账本失败：吞掉。
 - **调度正确性不变**：ticket 状态、outcome、attempts、run 状态、events、state、manifest 字段集、封存由既有逻辑决定；usage 仅在旁路。
 
 | 场景 | 行为 | 调度 / 判定 |

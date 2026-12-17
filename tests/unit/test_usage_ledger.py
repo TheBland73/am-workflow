@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -374,3 +375,48 @@ def test_usage_config_overrides(tmp_path: Path) -> None:
 def test_usage_config_rejects_invalid_values(tmp_path: Path, body: str) -> None:
     with pytest.raises((TypeError, ValueError)):
         _config(tmp_path, body)
+
+
+def test_tool_calls_total_is_normalised_to_the_by_name_sum(tmp_path: Path) -> None:
+    """QA NIT: the documented ``sum(by_name) == total`` invariant always holds."""
+    run_dir = _run_dir(tmp_path)
+    report = _report(tool_calls={"total": 100, "errors": 2, "by_name": {"read": 1}})
+    record = record_usage(run_dir, ticket=_ticket(), outcome={"usage": report}, duration_ms=1)
+    assert record["tool_calls"] == {
+        "total": 100,
+        "errors": 2,
+        "by_name": {"other": 99, "read": 1},
+    }
+    assert sum(record["tool_calls"]["by_name"].values()) == record["tool_calls"]["total"] == 100
+
+    counts_above_total = _report(tool_calls={"total": 1, "errors": 0, "by_name": {"read": 3}})
+    record2 = record_usage(
+        run_dir, ticket=_ticket(), outcome={"usage": counts_above_total}, duration_ms=1
+    )
+    assert record2["tool_calls"] == {"total": 3, "errors": 0, "by_name": {"read": 3}}
+
+    capped = _report(
+        tool_calls={"total": 40, "errors": 0, "by_name": {f"tool-{i}": 1 for i in range(40)}}
+    )
+    record3 = record_usage(run_dir, ticket=_ticket(), outcome={"usage": capped}, duration_ms=1)
+    calls = record3["tool_calls"]
+    assert len(calls["by_name"]) <= 32
+    assert sum(calls["by_name"].values()) == calls["total"] == 40
+
+
+def test_validator_rejects_cross_field_inconsistencies(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    base = record_usage(run_dir, ticket=_ticket(), outcome={"usage": _report()}, duration_ms=1)
+
+    bad_total = json.loads(json.dumps(base))
+    bad_total["tokens"]["total"] = 999
+    with pytest.raises(ValueError, match="tokens.total"):
+        validate_usage_record(bad_total)
+
+    bad_calls = json.loads(json.dumps(base))
+    bad_calls["tool_calls"]["total"] = 99
+    with pytest.raises(ValueError, match="by_name"):
+        validate_usage_record(bad_calls)
+
+    with pytest.raises(ValueError, match="retention_days"):
+        record_usage(run_dir, ticket=_ticket(), outcome={}, duration_ms=1, retention_days=10**9)

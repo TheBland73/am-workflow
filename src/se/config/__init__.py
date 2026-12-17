@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ..usage import MAX_RETENTION_DAYS
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RunConfig:
@@ -177,6 +179,11 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         )
     if config.ui.port > 65535:
         raise ValueError(f"配置项 ui.port 必须在 1..65535，当前为 {config.ui.port}")
+    if config.usage.retention_days > MAX_RETENTION_DAYS:
+        raise ValueError(
+            f"配置项 usage.retention_days 必须在 1..{MAX_RETENTION_DAYS}，"
+            f"当前为 {config.usage.retention_days}"
+        )
     _check_loopback_host(config.ui.host)
     return config
 

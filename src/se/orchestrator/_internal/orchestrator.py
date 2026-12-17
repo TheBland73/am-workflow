@@ -2671,6 +2671,33 @@ class Orchestrator:
         error: str | None = "internal error"
         executor_error: str | None = None
         interrupted = False
+        usage_recorded = False
+
+        def flush_usage(outcome_name: str | None = None, finished_at: str | None = None) -> None:
+            """Write this execution's one usage record; the first call wins.
+
+            Called after the verdict is derived on the normal path, and on the
+            post-execution early-exit paths (a git/drift infrastructure error,
+            or a control command that terminates the run) before the exception
+            is raised.  Every execution that actually ran is recorded exactly
+            once, always before any ``_persist``/seal that follows (#157).
+            """
+            nonlocal usage_recorded
+            if usage_recorded:
+                return
+            usage_recorded = True
+            self._record_usage(
+                run_dir,
+                ticket,
+                outcome,
+                started_at=started_at,
+                finished_at=finished_at or _now(),
+                executor_error=executor_error,
+                contract_error=contract_error,
+                harness=getattr(executor, "harness", None),
+                outcome_name=outcome_name,
+            )
+
         try:
             self._dispatch_active = True
             self._cancel_requested = False
@@ -2684,13 +2711,13 @@ class Orchestrator:
                     raw = run_any(ticket, run_dir)
             finally:
                 self._dispatch_active = False
-            if state.get("status") in {"failed", "completed"}:
-                raise _RunTerminated
             if isinstance(raw, Mapping):
                 outcome = raw
                 interrupted = bool(outcome.get("interrupted"))
             else:
                 contract_error = f"executor returned {type(raw).__name__}, expected Mapping"
+            if state.get("status") in {"failed", "completed"}:
+                raise _RunTerminated
             spawn_pid = _pid_of(outcome)
             if not interrupted:
                 if contract_error is None and result_validator is not None:
@@ -2719,11 +2746,16 @@ class Orchestrator:
                         # failure: do not burn an attempt by mislabelling it.
                         git_error = exc
         except _RunTerminated:
+            flush_usage()
             raise
         except Exception as exc:
             # A raising executor must still leave a persisted, reconcilable verdict.
             executor_error = f"{type(exc).__name__}: {exc}"
         if git_error is not None:
+            # A drift-check infrastructure error is not an execution-layer
+            # error (``error_code`` stays null), but the execution did happen:
+            # record it before raising so the ledger matches the dispatch count.
+            flush_usage()
             raise git_error
         # #34: consume control outside the executor error capture. The ticket is
         # still RUNNING in state here, before its outcome is derived, so a
@@ -2732,6 +2764,7 @@ class Orchestrator:
         # misread as an executor FAIL_CONTRACT.
         self._consume_control(run_dir, state)
         if state.get("status") in {"failed", "completed"}:
+            flush_usage()
             raise _RunTerminated
         if executor_error is not None:
             ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
@@ -2756,17 +2789,7 @@ class Orchestrator:
                 ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
                 error = f"{type(exc).__name__}: {exc}"
         finished_at = _now()
-        self._record_usage(
-            run_dir,
-            ticket,
-            outcome,
-            started_at=started_at,
-            finished_at=finished_at,
-            executor_error=executor_error,
-            contract_error=contract_error,
-            harness=getattr(executor, "harness", None),
-            outcome_name=outcome_name,
-        )
+        flush_usage(outcome_name=outcome_name, finished_at=finished_at)
         if not spawn_seen:
             # A direct executor has no child process, so pid stays null; the
             # dispatch is still recorded so no ticket finishes unseen (G-50).

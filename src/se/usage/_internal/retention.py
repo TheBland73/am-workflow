@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .query import _manifest_retention_days
+from .contract import MAX_RETENTION_DAYS
 from .summary import load_usage, load_usage_summary
 
 _USAGE_FILES = ("usage.jsonl", "usage.json")
@@ -51,9 +52,26 @@ def _run_expiry(run_dir: Path, override_days: int | None) -> tuple[int, datetime
         if moment is not None and (latest is None or moment > latest):
             latest = moment
     if latest is not None:
-        return days, latest + timedelta(days=days)
+        try:
+            return days, latest + timedelta(days=days)
+        except OverflowError:
+            return days, None
     if summary is not None:
-        return days, _parse_iso(summary.get("retention", {}).get("expires_at"))
+        old_expiry = _parse_iso(summary.get("retention", {}).get("expires_at"))
+        old_days = summary.get("retention", {}).get("days")
+        if (
+            override_days is not None
+            and old_expiry is not None
+            and type(old_days) is int
+            and old_days >= 1
+        ):
+            # Summary-only run (ledger missing): shift the recorded expiry by
+            # the --days override so a shorter/longer window still applies.
+            try:
+                return days, old_expiry + timedelta(days=override_days - old_days)
+            except OverflowError:
+                return days, None
+        return days, old_expiry
     return days, None
 
 
@@ -73,8 +91,12 @@ def prune_usage(
     with reason one of ``manifest-unreadable`` / ``unsealed`` / ``no-usage`` /
     ``no-timestamp`` / ``not-expired`` / ``delete-failed``.
     """
-    if retention_days is not None and (type(retention_days) is not int or retention_days < 1):
-        raise ValueError(f"retention_days 必须是正整数，当前为 {retention_days!r}")
+    if retention_days is not None and (
+        type(retention_days) is not int or not 1 <= retention_days <= MAX_RETENTION_DAYS
+    ):
+        raise ValueError(
+            f"retention_days 必须是 1..{MAX_RETENTION_DAYS} 的整数，当前为 {retention_days!r}"
+        )
     runs_path = Path(runs_dir)
     if not runs_path.is_dir():
         raise FileNotFoundError(f"runs 目录不存在：{runs_path}")

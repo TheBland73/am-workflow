@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .contract import (
+    MAX_RETENTION_DAYS,
     USAGE_RECORD_SCHEMA_VERSION,
     USAGE_SUMMARY_SCHEMA_VERSION,
     validate_usage_record,
@@ -136,8 +137,10 @@ def summarize_usage(
         raise ValueError("run_id 必须是非空字符串")
     if not isinstance(generated_at, str) or not generated_at.strip():
         raise ValueError("generated_at 必须是非空字符串")
-    if type(retention_days) is not int or retention_days < 1:
-        raise ValueError(f"retention_days 必须是正整数，当前为 {retention_days!r}")
+    if type(retention_days) is not int or not 1 <= retention_days <= MAX_RETENTION_DAYS:
+        raise ValueError(
+            f"retention_days 必须是 1..{MAX_RETENTION_DAYS} 的整数，当前为 {retention_days!r}"
+        )
 
     validated: list[dict[str, Any]] = []
     for index, record in enumerate(records):

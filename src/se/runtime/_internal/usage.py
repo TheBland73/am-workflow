@@ -186,6 +186,13 @@ def _pi_report(events: list[dict[str, Any]]) -> dict[str, Any] | None:
             usage = message.get("usage")
             if not isinstance(usage, Mapping):
                 continue
+            if not any(
+                usage.get(key) is not None
+                for key in ("input", "output", "cacheRead", "cacheWrite", "totalTokens")
+            ):
+                # An empty/irrelevant usage object is not a usage report: do not
+                # turn an old or unknown harness into a "reported all-zero" run.
+                continue
             requests += 1
             tokens["input"] += _nonneg_int(usage.get("input"))
             tokens["output"] += _nonneg_int(usage.get("output"))
@@ -246,6 +253,17 @@ def _dsh_report(events: list[dict[str, Any]]) -> dict[str, Any] | None:
         if kind == "status" and event.get("phase") == "step_end":
             usage = event.get("usage")
             if not isinstance(usage, Mapping):
+                continue
+            if not any(
+                usage.get(key) is not None
+                for key in (
+                    "inputTokens",
+                    "outputTokens",
+                    "cacheReadTokens",
+                    "cacheWriteTokens",
+                    "totalTokens",
+                )
+            ):
                 continue
             requests += 1
             tokens["input"] += _nonneg_int(usage.get("inputTokens"))

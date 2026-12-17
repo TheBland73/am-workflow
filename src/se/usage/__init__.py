@@ -15,6 +15,7 @@ never enters ``state.json`` or ``events.jsonl`` (D-105).
 """
 
 from ._internal.contract import (
+    MAX_RETENTION_DAYS,
     USAGE_ERROR_CODES,
     USAGE_EXECUTORS,
     USAGE_RECORD_SCHEMA,
@@ -32,6 +33,7 @@ from ._internal.query import render_usage_summary, summary_for_run
 from ._internal.retention import prune_usage
 
 __all__ = [
+    "MAX_RETENTION_DAYS",
     "USAGE_ERROR_CODES",
     "USAGE_EXECUTORS",
     "USAGE_RECORD_SCHEMA",

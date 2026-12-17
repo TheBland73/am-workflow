@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { isUsageSummary, usageLoadState } from "./usage.js";
 
 type RunState = { run_id?: string; status?: string };
 
@@ -72,8 +73,10 @@ function UsagePanel({ usage, load }: { usage: UsageSummary | null; load: UsageLo
       {load === "missing" && (
         <p>无 usage 记录（旧 run、usage 未启用或尚未执行）——不影响 run 状态与判定。</p>
       )}
-      {load === "error" && <p>无法读取 usage.json（降级显示，state 不受影响）。</p>}
-      {load === "ready" && usage && (
+      {load === "error" && (
+        <p>usage.json 字段缺失或类型异常（已降级显示，run 状态不受影响）。</p>
+      )}
+      {load === "ready" && usage && isUsageSummary(usage) && (
         <div>
           <p>
             records: {usage.records}（reported {usage.reported_records}，unavailable{" "}
@@ -156,6 +159,24 @@ function UsagePanel({ usage, load }: { usage: UsageSummary | null; load: UsageLo
   );
 }
 
+class UsageBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  render(): React.ReactNode {
+    if (this.state.failed) {
+      return <p>usage 面板显示降级（数据异常），run 状态不受影响。</p>;
+    }
+    return this.props.children;
+  }
+}
+
 function App() {
   const [state, setState] = useState<RunState | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
@@ -169,19 +190,17 @@ function App() {
       .catch(() => active && setState(null));
     fetch("/data/usage.json")
       .then((response) => {
-        if (response.status === 404) {
-          if (active) setUsageLoad("missing");
-          return null;
-        }
+        if (response.status === 404) return { value: null };
         if (!response.ok) throw new Error(`usage ${response.status}`);
-        return response.json();
+        return response.json().then((value) => ({ value }));
       })
-      .then((value) => {
+      .then(({ value }) => {
         if (!active) return;
-        if (value) {
+        const state = usageLoadState(value);
+        if (state === "ready") {
           setUsage(value as UsageSummary);
-          setUsageLoad("ready");
         }
+        setUsageLoad(state);
       })
       .catch(() => active && setUsageLoad("error"));
     return () => {
@@ -194,7 +213,9 @@ function App() {
       <h1>SE run view</h1>
       <p>run: {state?.run_id ?? "—"}</p>
       <p>status: {state?.status ?? "—"}</p>
-      <UsagePanel usage={usage} load={usageLoad} />
+      <UsageBoundary>
+        <UsagePanel usage={usage} load={usageLoad} />
+      </UsageBoundary>
     </main>
   );
 }

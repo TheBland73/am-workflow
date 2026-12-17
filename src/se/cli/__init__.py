@@ -76,7 +76,12 @@ def _usage_show(args: argparse.Namespace) -> int:
         return 1
     summary = usage_api.summary_for_run(run_dir)
     if summary is None:
-        print("该 run 无 usage 记录（usage 未启用、旧 run 或尚未执行）")
+        if args.as_json:
+            # Keep stdout machine-readable (JSON-only contract for --json):
+            # the hint goes to stderr like export does.
+            print("该 run 无 usage 记录（usage 未启用、旧 run 或尚未执行）", file=sys.stderr)
+        else:
+            print("该 run 无 usage 记录（usage 未启用、旧 run 或尚未执行）")
         return 0
     if args.as_json:
         print(json.dumps(summary, ensure_ascii=False))

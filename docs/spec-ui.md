@@ -365,8 +365,8 @@ C ─ ─ ─ ┘  汇入点   实线段
 ## 8. 用量与成本面板（#157 / D-105 ~ D-110）
 
 - 数据源：只读 `/data/usage.json`（`usage-summary/1`，唯一聚合来源）；`/data/usage.jsonl` 只读可访问（导出/调试），**前端不自行聚合账本**，不在前端重算合计（D-107 / G-85）。
-- 展示：总 tokens（`input` / `output` / `cache_read` / `cache_write` / `total`）、成本 USD 与完整性（`cost.usd=null` →「未上报」；`cost_complete=false` →「不完整」，**不得把未上报显示为 0**）、`requests`、`tool_calls.total/errors(+by_name)`、`records/reported/unavailable`、`degraded` 票、`retention.days/expires_at`、`by_executor` 与 `by_ticket` 简表。
-- 降级：`usage.json` 缺失（旧 run / `usage.enabled=false`）→ 显示「无 usage 记录」，**不影响** run 状态 / 图 / 左树 / 日志显示；JSON 损坏 → 面板降级提示，其余视图照常。
+- 展示：总 tokens（`input` / `output` / `cache_read` / `cache_write` / `total`）、成本 USD 与完整性（`cost.usd=null` →「未上报」；`cost_complete=false` →「不完整」，**不得把未上报显示为 0**）、`requests`、`tool_calls.total/errors`、`records/reported/unavailable`、`degraded` 票、`retention.days/expires_at`、`by_executor` 与 `by_ticket` 简表。
+- 降级：`usage.json` 缺失（旧 run / `usage.enabled=false`）→ 显示「无 usage 记录」，**不影响** run 状态 / 图 / 左树 / 日志显示；JSON 损坏、**或合法 JSON 但字段缺失 / 类型错误** → 面板降级提示（形状守卫 `src/ui/src/usage.js` + `UsageBoundary`），其余视图照常；前端绝不因 usage 数据抛错卸载 root。
 - 边界：只读；不写 `state.json`、不新增事件 / 时间线条目、不参与任何判定；`usage.json` 不是状态真源（状态仍只认 `state.json`）。
 - 路由：`/data/usage.json`、`/data/usage.jsonl` 加入允许读取表（§2.1）；其余路径白名单 / 穿越 / 点文件 / 封存门规则不变。
 - 契约、来源、脱敏与保留详情：[usage-observability.md](usage-observability.md)。

@@ -42,18 +42,25 @@ def summary_for_run(
 ) -> dict[str, Any] | None:
     """Return the best available ``usage-summary/1`` for *run_dir*, or ``None``.
 
-    A self-consistent ``usage.json`` wins.  If it is missing/invalid or its
-    record count lags behind the ledger, the summary is recomputed from
-    ``usage.jsonl`` (read-only; nothing is written back).
+    The on-disk ``usage.json`` is trusted only when it equals a read-only
+    re-aggregation of ``usage.jsonl`` (same run id, record count, tokens, cost,
+    groups, degraded list and retention).  Anything missing, corrupt, stale,
+    tampered or belonging to another run is recomputed from the ledger;
+    nothing is written back.
     """
     run_path = Path(run_dir)
     records = load_usage(run_path)
     summary = load_usage_summary(run_path)
-    if summary is not None and summary.get("records") == len(records):
-        if retention_days is None or summary.get("retention", {}).get("days") == retention_days:
-            return summary
     if not records:
-        return summary
+        # An empty ledger is consistent only with an empty, same-run summary.
+        if (
+            summary is not None
+            and retention_days is None
+            and summary.get("records") == 0
+            and summary.get("run_id") == run_path.name
+        ):
+            return summary
+        return None
     days = retention_days
     if days is None:
         if summary is not None:
@@ -64,12 +71,22 @@ def summary_for_run(
             days = _manifest_retention_days(run_path) or 30
     if type(days) is not int or days < 1:
         days = 30
-    return summarize_usage(
+    stamp = generated_at
+    if stamp is None and summary is not None:
+        candidate_stamp = summary.get("generated_at")
+        if isinstance(candidate_stamp, str) and candidate_stamp.strip():
+            stamp = candidate_stamp
+    if stamp is None:
+        stamp = _now_iso()
+    fresh = summarize_usage(
         records,
         run_id=run_path.name,
-        generated_at=generated_at or _now_iso(),
+        generated_at=stamp,
         retention_days=days,
     )
+    if summary is not None and summary == fresh:
+        return summary
+    return fresh
 
 
 def _cost_text(totals: Mapping[str, Any]) -> str:
