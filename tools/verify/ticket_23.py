@@ -9,7 +9,8 @@ On unmodified ``main`` this script must fail with an ``AssertionError`` because
 ``roles/`` does not exist yet; it must never leak ``FileNotFoundError`` or
 ``ImportError``.  The assertions below cover the ticket's acceptance:
 
-1. ``roles/`` has exactly the seven lower-case role directories.
+1. ``roles/`` has exactly the eight lower-case role directories (#44a / D-105
+   added the eighth role ``evaluator``; the original seven remain).
 2. Every directory contains ``role.yaml`` / ``prompt.md`` / ``output.schema.json``.
 3. ``se.roles.load_roles()`` returns a dict keyed by role code.
 4. Six single-point mutations of a temporary ``roles/`` copy are rejected:
@@ -39,6 +40,7 @@ ROLES = ROOT / "roles"
 EXPECTED_ROLES = (
     "architect",
     "coder",
+    "evaluator",
     "fixer",
     "planner",
     "pm",
@@ -202,7 +204,7 @@ def main() -> int:
     _assert(isinstance(loaded, dict), f"load_roles() 必须返回 dict；实际：{type(loaded).__name__}")
     _assert(
         set(loaded) == set(EXPECTED_ROLES),
-        f"load_roles() 的键必须是七角色代码；实际：{sorted(loaded)}",
+        f"load_roles() 的键必须是八角色代码；实际：{sorted(loaded)}",
     )
     print(f"OK load_roles()：{len(loaded)} 个角色")
 

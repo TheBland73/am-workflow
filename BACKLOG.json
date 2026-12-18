@@ -827,9 +827,9 @@
     "deps": [
       42
     ],
-    "estimate": 220,
+    "estimate": 445,
     "src_files": 4,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_44a.py",
     "acceptance": [
       "roles/evaluator/{role.yaml,prompt.md,output.schema.json}：direct/空能力/三席独立视角提示块/严格 review schema；pm prompt 增 P-GOAL 与 author-revision 块，pm outputs 增 goal",
@@ -837,7 +837,7 @@
       "config 新增 [evaluation] max_revisions 默认 2 / checklist_version；公开 evaluation prompt/schema 入口",
       "verify 包根入口覆盖角色/配置/提示词；旧 test_roles 与 ticket_23 七角色断言由 Verify Author 按新契约更新并记录理由；初始红/变异/门禁/独立审查"
     ],
-    "note": "预估 4 个 src/ 生产 .py 文件，净约 220 行；roles/ 数据不计。"
+    "note": "实际 4 个 src/ 生产 .py 文件，+448/-3=净 445 行（≤500）；roles/evaluator 与 roles/pm 数据文件按 D-102 不计。Verify Author 同步更新 tests/unit/test_roles.py 与 tools/verify/ticket_23.py（7→8 角色，保留全部严格负面用例与 6 份 prompt 基线哈希）；config evaluation.max_revisions 非负整数（0 合法）。"
   },
   {
     "no": "44b",
