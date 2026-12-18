@@ -1,21 +1,23 @@
 # spec · 文档契约层（C 域）
 
-> 状态：C 域定稿（2026-12-11）｜ 依据：`DECISIONS.md` D-060 ~ D-069；上游 D-005 / D-038 / D-039 / D-041 / D-042 / D-044 / D-045 / D-046 / D-049 / D-051 / D-054 / D-058 / D-068
-> 本文件是运行层文档的**唯一契约**。其他域只引用本文件，不重复定义字段。
+> 状态：C 域定稿（2026-12-11）；阶段 3.2 评价记录契约扩展（2026-12-19）｜ 依据：`DECISIONS.md` D-060 ~ D-069、D-105 ~ D-109；上游 D-005 / D-038 / D-039 / D-041 / D-042 / D-044 / D-045 / D-046 / D-049 / D-051 / D-054 / D-058 / D-068
+> 本文件是运行层文档的**唯一契约**。其他域只引用本文件，不重复定义字段。评价记录的字段/枚举/规则模板以 [spec-evaluation.md](spec-evaluation.md) 为准；本文件只定义其运行目录归属、白名单、schema 引用、不可变、封存、清理与 UI 读取权限。
 > 总原则：P1 一个概念只在一处定义；P2 能算出来的不存，必须存的只有一个写者；P3 改旧决策只追加新条目 + `supersedes`。
 
 ## 0. 范围与两层
 
-C 域只定义两类文件：
+C 域定义以下几类文件：
 
 | 层 | 根路径 | 谁写 | 命名 | 本 spec 是否定义 |
 |---|---|---|---|---|
 | 开发层规矩文件 | `/docs/` | 人 | 全大写，仅四份 | 是（§9） |
 | 运行层契约产物 | `runs/<run-id>/artifacts/` | 编排器（内容来自角色 payload 或纯代码） | 全小写（`CHANGELOG.md` 例外） | 是（§1–§8） |
+| 运行层评价记录 | `runs/<run-id>/targets/`、`evaluations/`、`acceptances/` | 编排器 / `EvaluationRunner`（纯代码冻结与模板生成） | 全小写（`human-decisions/hd-NNNN.json|md` 等） | 是（§11 与 [spec-evaluation.md](spec-evaluation.md)） |
 
 - **Windows 大小写不敏感**：不得靠文件名大小写区分两份文件；两层靠目录物理隔离；任何提及一律写全路径。
 - `docs/` 下的 `spec-*.md`、`README.md`、域文件**不改名**；全大写规则只约束开发层四份规矩文件。
 - `tasks.md`（开发层规矩文件，复数）与 `task.md`（运行层产物，单数）**不是同一个文件**；v1 运行层只定义 `task.md`，`tasks.md` 不进入运行层。
+- `artifacts/proposal.md` 自阶段 3.2 起只保留为“当前可读副本”；评价与下游消费的冻结真源是 `targets/proposal-0001-rN.md`（§11）。
 
 ## 1. 运行层产物布局
 
@@ -33,7 +35,8 @@ runs/<run-id>/artifacts/
   CHANGELOG.md
 ```
 
-- `artifacts/` 下**只允许**上述文件与 `review/` 子目录；不得新增其他子目录或文件名。
+- `artifacts/` 下**只允许**上述文件与 `review/` 子目录；不得新增其他子目录或文件名。评价记录不放进 `artifacts/`，而放在运行级 `targets/`、`evaluations/`、`acceptances/`（§11）。
+- `artifacts/proposal.md` 在新建 run 中仍作为初始 proposal 文档产出；自阶段 3.2 起它**只保留为当前可读副本**，每次方案修订后由运行器把新快照内容原子同步到该文件；评价与需求规格的冻结真源是 `targets/proposal-0001-rN.md` 快照及其哈希，不得把可变的 `artifacts/proposal.md` 当作唯一输入。
 - `review/<task-id>.md` 每个任务项一份，避免不同任务项互相覆盖；同一任务项的多次尝试写同一路径，最新一次覆盖，历史 attempts 见 `state.json`；`task-id` 取任务项 `id`。
 - 产物写入一律 temp + rename 原子替换；`changelog.ndjson` 追加写后 `fsync`。
 - 校验失败 = 该文档票 `FAILED`，`artifacts/` 不留半成品。
@@ -52,6 +55,7 @@ runs/<run-id>/artifacts/
 | `author_role` | string | 是 | `pm` / `architect` / `planner` / `tester` / `reviewer` / `orchestrator` | 编排器 | 全部 |
 | `created_at` | string | 是 | ISO-8601 | 编排器 | F |
 
+- `evaluator`（第 8 个角色）不是 `artifacts/` frontmatter 文档的作者；它只写评价记录 `evaluations/<eval-id>/reviews/<seat>.json`（`evaluation_review`），评价报告 `evaluation.md` 由程序按 `se.evaluation.report.v1` 生成（不套用本节的 artifacts frontmatter，见 §11 与 [spec-evaluation.md](spec-evaluation.md) §8）。
 - `doc_status` 在状态 / UI 中序列化为 `doc:<value>`，例如 `doc:draft`（D-046、D-061）。
 - 未知 frontmatter 字段一律拒写（W3）；`version` 行不参与自身哈希计算（D-069）。
 
@@ -271,10 +275,12 @@ runs/<run-id>/artifacts/
 | `coder`（`test-code`） | none | none | read | read | read | read（只读） | none | none | read | read |
 | `fixer`（`coding` 返工） | none | none | read | read | read | **none** | read | none | read | read |
 | `fixer`（`test-code` 返工） | none | none | read | read | read | read（只读） | read | none | read | read |
+| `evaluator`（评价三席，共用一个模板） | read（冻结快照；非 artifacts 副本） | none | none | none | none | none | none | none | read | read |
 | 编排器 | read / write | read / write | read / write | read / write | read / write | read / write | read / write | read / write | read / write | read / write（封存时生成） |
 | 人 | none | none | none | none | none | none | none | none | read | read |
 
 - **`test.md` 对 `coding` 必须是 `none`**；对 `test-code` 只能是 `read`，不得 `write`（D-038）。
+- `evaluator` 的 `evaluation_review` 输出不进入 `artifacts/` 九类产物，而作为正式评审记录写入 `evaluations/<eval-id>/reviews/<seat>.json`（`requirement` / `feasibility` / `delivery` 三席，`evaluation_review`）；三席共用同一 `evaluator` 角色模板，不拆成三个角色。新增第 8 个角色 `evaluator` 不改变原七个运行层角色的 artifacts 读写权限。评价记录的写者/读者/白名单/不可变规则见 §11。
 - 矩阵是权限**上限**；实际输入包仍由 `role.yaml.inputs` 与切片规则决定，角色不得自行扩大上下文（D-036、D-041）。
 - `docs/` 下四份开发层规矩文件由人写；运行层角色只读（见 §9）。
 
@@ -358,11 +364,12 @@ runs/<run-id>/artifacts/
 - 闭环依赖：
 
 ```text
-discussion → proposal → requirement → spec → {design, test} → task → review/<task-id> → changelog
+discussion → goal（targets/goal.json）→ proposal r1 → 评价轮次 E1（evaluations/eval-0001/）→ 修改要求/作者回应 → proposal r2 → … → AcceptanceRecord（acceptances/）→ requirement → spec → {design, test} → task → review/<task-id> → changelog
 ```
 
 - `test.md` 必须先于 `task.md` 产出稳定 TC ID；`task.md` 同时依赖 `design@<version>` 与 `test@<version>`（D-049）。
-- 文档失败重跑生成新版本；同一路径原子替换，旧版本不保留为文件（版本与哈希记入 `state.json` / `events.jsonl` 供审计）；下游 `depends_on` 必须指向当前版本；run 封存后全部冻结。
+- 评价门阶段：`proposal` 每次修订生成新的冻结快照 `targets/proposal-0001-rN.md` 与新 `evaluations/eval-NNNN/` 目录；旧快照与旧轮次不覆盖；`artifacts/proposal.md` 只是当前可读副本；`P-REQUIREMENT` 只消费有效 `AcceptanceRecord`（`acceptances/acceptance-NNNN.json`）解析出的被接受版本。
+- 文档失败重跑生成新版本；同一路径原子替换，旧版本不保留为文件（版本与哈希记入 `state.json` / `events.jsonl` 供审计）；下游 `depends_on` 必须指向当前版本；run 封存后全部冻结。评价记录（`targets/`、`evaluations/`、`acceptances/`）例外地按版本/轮次保留旧文件，永不原地覆盖。
 
 ## 9. 开发层规矩文件（v1 四份）
 
@@ -375,7 +382,7 @@ discussion → proposal → requirement → spec → {design, test} → task →
 
 - A1–A7 / B1–B5 的其余内容一律标 v2，不再合并进 `AGENTS.md`（D-067）。
 - 开发层四份全大写；运行层产物除 `CHANGELOG.md` 外全小写；`docs/` 下 `spec-*.md`、`README.md`、域文件保持现有命名（D-067）。
-- 权限：这四份文件由人 `write`；编排器与七个运行层角色只 `read`；运行层不得写 `docs/`。
+- 权限：这四份文件由人 `write`；编排器与八个运行层角色（含 `evaluator`）只 `read`；运行层不得写 `docs/`。
 
 ## 10. 决策索引
 
@@ -403,3 +410,66 @@ discussion → proposal → requirement → spec → {design, test} → task →
 | D-067 | 开发层四份全大写、运行层产物全小写；`tasks.md` ≠ `task.md` |
 | D-068 | `changelog.ndjson` 真源 + `CHANGELOG.md` 派生物 |
 | D-069 | 版本 = 内容哈希前 8 位，三处同一算法 |
+
+## 11. 运行层评价记录目录契约（阶段 3.2，D-105 ~ D-109）
+
+> 本节定义评价记录在运行目录中的归属、白名单、schema 引用、不可变、哈希、原子写、封存、清理与 UI 读取权限。记录字段、枚举、规则与报告模板以 [spec-evaluation.md](spec-evaluation.md) 为唯一权威；这里不重复字段表。
+
+### 11.1 布局与目录白名单
+
+运行目录新增三个合法运行级目录（与 `artifacts/` 并列，不属于 `artifacts/`）：
+
+```text
+runs/<run-id>/
+  targets/
+    goal.json
+    proposal-0001-r1.md
+    proposal-0001-r2.md
+  evaluations/
+    eval-0001/
+      plan.json
+      request.json
+      input-snapshot.json
+      reviews/{requirement,feasibility,delivery}.json
+      decision.json
+      evaluation.md
+      revision-request.json
+      author-response.json
+      human-decisions/hd-0001.json
+      human-decisions/hd-0001.md
+    eval-0002/...
+  acceptances/
+    acceptance-0001.json
+```
+
+- 运行目录合法顶层白名单：`manifest.json`、`state.json`、`events.jsonl`、`graph.json`、`layout.json`、`artifacts/`、`logs/`、`quarantine/`、`control/`、`project/`、`targets/`、`evaluations/`、`acceptances/`。
+- `targets/` 只允许 `goal.json` 与方案快照 `proposal-<id>-r<N>.md`；`evaluations/<eval-id>/` 只允许上表列出的文件与 `reviews/`、`human-decisions/` 两个子目录；`acceptances/` 只允许 `acceptance-NNNN.json`。不得把这些文件写进 `artifacts/`。
+- `artifacts/` 白名单保持 §1 不变；`artifacts/proposal.md` 只保留为**当前可读副本**，不是冻结快照，不得作为评价或需求消费的唯一依据。
+- 未知文件 / 未知子目录不读取、不写入；`check-schema` 对评价目录执行同样的路径与命名白名单校验（全小写，`human-decisions/hd-NNNN.json|md` 等）。
+
+### 11.2 schema 与校验引用
+
+- 11 个持久化记录 kind 与 schema 版本固定：`goal_snapshot`（`se.evaluation.goal.v1`）、`proposal_revision`（`se.evaluation.proposal_revision.v1`）、`evaluation_plan`（`se.evaluation.plan.v1`）、`evaluation_request`（`se.evaluation.request.v1`）、`input_snapshot`（`se.evaluation.input_snapshot.v1`）、`review`（`se.evaluation.review.v1`）、`decision`（`se.evaluation.decision.v1`）、`revision_request`（`se.evaluation.revision_request.v1`）、`author_response`（`se.evaluation.author_response.v1`）、`human_decision`（`se.evaluation.human_decision.v1`）、`acceptance_record`（`se.evaluation.acceptance_record.v1`）；嵌入的 `Finding` 另有 `validate_record("finding", ...)`。
+- 正式保存的三份评审、决定、修改要求、作者回应、人工决定与接受记录必须按声明 schema 校验；`se.evaluation.validate_record(kind, record)` 是机器校验入口，非法字段/枚举/版本/跨字段约束一律拒绝（`EvaluationContractError`，`ValueError` 子类）。
+- 评价报告 `evaluation.md` 不使用 §2 的 artifacts frontmatter，而使用固定模板 `se.evaluation.report.v1` 的 YAML 头（`report_type` / `report_version` / `evaluation_id`）与固定八节（见 [spec-evaluation.md](spec-evaluation.md) §8）；`human-decisions/hd-NNNN.md` 固定标题 `# 人工决定报告` 与五节。`check-schema` 对二者执行固定模板契约检查，不套用 `task.md` / `design.md` 的 W1–W4 规则。
+- 字段表与字段级校验见 `spec-evaluation.md` §4（GoalSnapshot / ProposalRevision / EvaluationPlan / EvaluationRequest / InputSnapshot / Review / Finding / Decision / RevisionRequest / AuthorResponse / HumanDecision / AcceptanceRecord）；本节不复制第二份字段定义（P1）。
+
+### 11.3 哈希与不可变性
+
+- 内容哈希：文本 `content_hash(text)` 先归一 `\r\n`/`\r` 为 `\n`，UTF-8 + SHA-256 hex，返回 `sha256:<64hex>`；规范 JSON 哈希 `canonical_hash(value)` 按 `json.dumps(ensure_ascii=False, sort_keys=True, separators=(",", ":"))` + UTF-8 + SHA-256 返回同一格式；`version_of(value)` 为 canonical hash 前 8 位。
+- 所有冻结与正式记录（`targets/`、`evaluations/` 下 `plan.json` / `request.json` / `input-snapshot.json` / `reviews/` / `decision.json` / `evaluation.md` / `revision-request.json` / `author-response.json` / `human-decisions/`、`acceptances/`）写入后**不可变、不可覆盖**；同一轮重跑不覆盖旧轮次，方案新修订不改写旧快照字节。
+- 写入采用同目录临时文件 + `fsync` + 原子替换；目标已存在且内容 canonical 相同幂等返回，不同内容抛 `EvaluationContractError` / `ImmutabilityError`（`ValueError` 子类）。`artifacts/proposal.md` 当前可读副本可原子覆盖为新快照内容，但哈希校验只看 `targets/` 冻结快照。
+- 每条阻断项可追溯到具体方案修订、目标锚点或规则依据；每个决定可追溯到同轮评审与计划/规则版本。
+
+### 11.4 封存、manifest 与清理
+
+- `manifest.json` 冻结评价元信息：`{"cycle_id": "ecycle-0001", "policy_version": "se-evaluation-policy-v1", "template_version": "se.evaluation.report.v1", "checklist_version": "se-evaluation-checks-v1", "max_revisions": <config>}`；`manifest.sealed_at` 非空即封存（G-69），封存时最后写入 `sealed_at`，之后不得新增或修改 `targets/`、`evaluations/`、`acceptances/` 中任何文件；编排器拒绝启动已封存 run；UI 写端点返回 `409 RUN_SEALED`。
+- run 完成/失败时才封存；评价等待人工决定时 run 为 `needs_human` / `paused`，不封存，常驻模式继续等待 `evaluation-decision`。
+- 清理（`se gc`）只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；不按文件清理、不裁剪历史轮次、不删除未 sealed run；未封存 run 永远不删。
+- 封存后评价记录只读；历史报告与旧轮次按当时模板版本与记录保存，不能热替换模板或手改文件。
+
+### 11.5 UI / F 域读取白名单
+
+- F 域后续（阶段 4）只读白名单扩展：`runs/<run-id>/targets/`、`runs/<run-id>/evaluations/`、`runs/<run-id>/acceptances/`；允许读取的内容为冻结快照、`evaluation.md`、`reviews/<seat>.json`、`decision.json`、`revision-request.json`、`author-response.json`、`human-decisions/`、`AcceptanceRecord` 与 `plan.json` / `request.json` / `input-snapshot.json`；只读展示，不修改任何评价记录。
+- F 仍只读 `state.json` / `graph.json` / `events.jsonl` / `manifest.json` / `artifacts/` / `logs/` / `quarantine/` / `control/rejected/`；评价展示的数据来源同时包含 `state.evaluation` 与上述只读目录；页面不得从事件重放猜正式决定，不调用评审模型，不把按钮当已生效决定。
+- 阶段 4 之外（v1）不改 UI/页面；仅锁定只读白名单与展示数据要求（详见 `spec-ui.md` §2.1 / §1.2）。

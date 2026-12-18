@@ -1,8 +1,8 @@
 # spec · UI（F 域）
 
-> 状态：定稿（2026-12-12）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075
-> 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1 §4.2 §4.7 §4.9、[spec-runtime.md](spec-runtime.md) §4.2 §4.4 §4.7、[spec-doc-contracts.md](spec-doc-contracts.md)、[glossary.md](glossary.md) G-56 ~ G-68
-> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。
+> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；**v1 不改 UI，阶段 4 才接页面/表单**）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109
+> 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1 §4.2 §4.7 §4.9、[spec-runtime.md](spec-runtime.md) §4.2 §4.4 §4.7、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-evaluation.md](spec-evaluation.md)、[glossary.md](glossary.md) G-56 ~ G-98
+> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约；**v1 不改 UI/页面，也不修改 `src/ui`**（包括页面服务），页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验留到阶段 4。阶段 3.2/#46 的人工决定由操作员/测试/人直接写 `control/<uuid>.json` 文件通道，由编排器消费。
 
 ## 1. 事件表
 
@@ -30,17 +30,17 @@
 - 缺 `seq`、缺 `event`、JSON 解析失败的行：跳过并计入“事件解析失败”计数，不进入时间线。
 - 事件只驱动时间线、日志与高亮；**不得用事件改写任何状态**。状态只读 `state.json`。
 
-### 1.2 20 个事件
+### 1.2 28 个事件
 
 | # | 事件 | 触发时机 | 字段（除共同信封） | 界面拿它做什么 |
 |---:|---|---|---|---|
-| 1 | `run_started` | 编排器通过启动校验，run 开始调度前 | `project_path`、`max_concurrency`、`template_frozen_at?` | 顶部进入 `running`；初始化时间线；触发首次读取 `graph.json` / `state.json` |
+| 1 | `run_started` | 编排器通过启动校验，run 开始调度前 | `project_path`、`max_concurrency`、`template_frozen_at?`、`evaluation?` | 顶部进入 `running`；初始化时间线；触发首次读取 `graph.json` / `state.json` |
 | 2 | `template_frozen` | 流程模板与规划任务项冻结后 | `template_frozen_at`、`node_count`、`edge_count`、`planning_task_ids[]` | 右图首次可画；左树建立规划阶段分组；标记“模板已冻结” |
 | 3 | `task_created` | 任务项被创建（规划期或 `task.md` 校验后追加） | `task_id`、`phase`、`kind`、`deps[]`、`playbook` | 左树插入任务项；更新 phase 进度分母；追加时间线 |
 | 4 | `ticket_selected` | 调度器从 ready 集选出下一张票 | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`reason` | 高亮“已选待派发”；展示确定性选票理由 |
-| 5 | `ticket_dispatched` | 子进程启动 | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`attempt`、`pid`、`input_hash`、`worktree?` | 票进入 `RUNNING`；任务进入 `RUNNING`；日志面板绑定 `logs/<ticket>/` |
+| 5 | `ticket_dispatched` | 子进程启动（`direct` 票 pid 为 null，D-092） | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`attempt`、`pid`、`input_hash`、`worktree?` | 票进入 `RUNNING`；任务进入 `RUNNING`；日志面板绑定 `logs/<ticket>/` |
 | 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误 |
-| 7 | `outcome_derived` | 本次尝试的 `outcome` 算出后 | `task_id`、`attempt`、`outcome`（8 值）、`ticket?`、`reason?` | 任务状态刷新；尝试历史写入一条；显示门 / 审查 / 契约结论 |
+| 7 | `outcome_derived` | 本次尝试的 `outcome` 算出后 | `task_id`、`attempt`、`outcome`（9 值，含阶段 3.2 新增的 `NEEDS_HUMAN`）、`ticket?`、`reason?` | 任务状态刷新；尝试历史写入一条；显示门 / 审查 / 契约结论 |
 | 8 | `retry_scheduled` | 还有预算、安排下一次尝试 | `task_id`、`attempt`（下一次）、`reason`、`retry_limit` | 左树显示 attempt `n/N`；时间线标记“将重试” |
 | 9 | `quarantine_created` | 尝试耗尽，最后一次失败 worktree 转入隔离区 | `task_id`、`attempt`、`quarantine_path`、`outcome` | 任务进入 `NEEDS_HUMAN`；隔离区面板出现条目 |
 | 10 | `adjudication_received` | 编排器消费到 `adjudicate` 命令 | `task_id`、`decision`（accept/reject/retry）、`reason`、`command_file` | 裁决面板显示“已收到”；时间线记录人工动作 |
@@ -49,11 +49,21 @@
 | 13 | `changelog_appended` | 一条 changelog 写入 `changelog.ndjson` | `task_id`、`ticket`、`attempt`、`changelog_seq`、`commit`、`status`（SUCCESS/FAILED/FIXED/ROLLBACK/HUMAN_ACCEPT）、`files_modified[]` | 底部 changelog 面板追加一行；任务详情可跳转 |
 | 14 | `task_graph_sealed` | `task.md` 校验通过、coding / test-code 任务项追加后 | `task_graph_sealed_at`、`task_count`、`coding_task_count`、`test_code_task_count` | 左树停止新增任务；显示“任务区已封存”；右图标记冻结 |
 | 15 | `run_status_changed` | run 状态变化 | `from`、`to`（5 值）、`reason`、`needs_human_count` | 顶部状态横幅切换；暂停 / 恢复按钮可用性切换 |
-| 16 | `config_error` | 启动校验或派发时输入拼装失败 | `phase`（`startup` / `dispatch`）、`code`、`message`、`task_id?`、`ticket?`、`path?` | 启动期：顶部 `failed` + 错误面板；派发期：任务 `NEEDS_HUMAN` + 错误卡片 |
+| 16 | `config_error` | 启动校验或派发时输入拼装失败 | `phase`（`startup` / `dispatch`）、`code`、`message`、`task_id?`、`ticket?`、`path?` | 启动期：顶部 `failed` + 错误面板；派发期：任务 `NEEDS_HUMAN` + 错误卡片（含 `ACCEPTANCE_INVALID`） |
 | 17 | `startup_reconciled` | 启动对账完成 | `interrupted_tickets[]`、`cleaned_worktrees[]`、`orphan_pids[]`、`quarantines[]`、`attempt_not_reset` | 顶部显示“已恢复”横幅；时间线列出中断票；隔离区刷新 |
 | 18 | `run_completed` | 全部任务 `DONE` + changelog 生成 + 封存完成 | `completed_at`、`task_count`、`changelog_path`、`sealed` | 顶部 `completed`；禁用干预；显示封存标记 |
-| 19 | `run_failed` | 人工 reject 或不可恢复错误 | `failed_at`、`reason`、`phase`（startup/config/validation/internal/human_reject）、`task_id?`、`ticket?` | 顶部 `failed`；错误面板；禁用干预（除查看） |
+| 19 | `run_failed` | 人工 reject / 人工 terminate / 不可恢复错误 | `failed_at`、`reason`、`phase`（startup/config/validation/internal/human_reject/human_terminate）、`task_id?`、`ticket?` | 顶部 `failed`；错误面板；禁用干预（除查看） |
 | 20 | `doc_status_changed` | 编排器按 D-061 推进文档 `doc_status` | `artifact`（`artifacts/` 相对路径）、`doc_id`、`from`、`to`（`draft` / `approved` / `frozen`） | 更新文档徽章（`doc:approved` / `doc:frozen`）；时间线追加一条状态推进记录；不改变票 / 任务 / run 状态 |
+| 21 | `goal_snapshot_frozen` | `P-GOAL` 成功冻结 `targets/goal.json` | `goal_id`、`version`、`content_hash`、`path` | 时间线标记目标已冻结；评价面板显示目标版本 |
+| 22 | `evaluation_round_started` | 评价轮次写入 `request.json` / `input-snapshot.json` | `evaluation_id`、`cycle_id`、`round_no`、`proposal_revision_id`、`proposal_hash` | 评价面板/时间线新增一轮；显示评审方案修订 |
+| 23 | `evaluation_review_completed` | 某席位有效评审保存为 `reviews/<seat>.json` | `evaluation_id`、`round_no`、`seat`、`review_id`、`review_hash` | 三席评审卡逐张标记完成；显示意见数 |
+| 24 | `evaluation_decision_recorded` | 本轮 `decision.json` 写入 | `evaluation_id`、`round_no`、`decision_id`、`outcome`（pass/revise/needs_human）、`rule_id`、`reason_codes[]` | 显示规则决定卡、触发原因与下一步；刷新 `state.evaluation` |
+| 25 | `evaluation_author_revised` | 作者产出新修订快照 `targets/proposal-0001-rN.md` | `evaluation_id`、`round_no`、`proposal_revision_id`、`proposal_hash`、`parent_revision_id` | 时间线追加新修订；刷新当前方案版本 |
+| 26 | `evaluation_acceptance_recorded` | `acceptances/acceptance-NNNN.json` 写入 | `acceptance_id`、`evaluation_id`、`decision_id`、`human_decision_id`、`proposal_revision_id`、`proposal_hash`、`acceptance_kind` | 显示接受记录/条件/豁免；标出下游允许使用的版本 |
+| 27 | `evaluation_human_decision_recorded` | 消费到有效 `evaluation-decision` 并写 `HumanDecision` | `human_decision_id`、`evaluation_id`、`decision`（accept/request_revision/terminate/retry_evaluation）、`reason`、`command_file` | 决策包显示人工决定；时间线记录人工动作；不覆盖自动决定 |
+| 28 | `evaluation_terminated` | 人决定 `terminate` 生效 | `evaluation_id`、`human_decision_id`、`reason` | 评价时间线标记终止；保留下游阻塞与全部历史 |
+
+- 阶段 3.2 只新增事件行与字段，v1 不改 UI；阶段 4 页面才渲染上述评价事件与评价面板。
 
 ## 2. 读取契约
 
@@ -71,20 +81,27 @@ runs/<run-id>/artifacts/
 runs/<run-id>/logs/
 runs/<run-id>/quarantine/
 runs/<run-id>/control/rejected/
+runs/<run-id>/targets/          # 阶段 3.2 起：只读评价冻结快照（goal.json / proposal-0001-rN.md）
+runs/<run-id>/evaluations/      # 阶段 3.2 起：只读评价记录（plan/request/input-snapshot/reviews/decision/evaluation.md/...）
+runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptance-NNNN.json）
 ```
 
-**读清单之外的路径一律不碰**：`project/`、`.se/`、`control/done/`、`control/` 根下的待处理命令、`artifacts/` 之外的其他目录等，均不得请求、列举或推断。
+- `targets/`、`evaluations/`、`acceptances/` 是**只读展示来源**（允许读取/展示）；v1 不改 UI/页面，阶段 4 才实现评价面板与决策包表单；页面不得写入这些目录，也不得从事件重放猜正式决定。
+- **读清单之外的路径一律不碰**：`project/`、`.se/`、`control/done/`、`control/` 根下的待处理命令、`artifacts/` 之外未列出的目录、评价目录中未列出的文件等，均不得请求、列举或推断。`artifacts/proposal.md` 只作为当前可读副本展示，不当作冻结方案真源。
 
 ### 2.2 逐文件降级规则
 
 | 文件 | 读什么 | 文件缺失 | 字段缺失 / 非法 |
 |---|---|---|---|
-| `state.json` | `run_id`、`seq`、`status`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine` | 顶部显示 `state unavailable`；右图 / 左树可画结构，但所有状态显示 `—`；时间线禁用；不推导 | 缺 `seq` → 时间线禁用；缺 `tasks[]` / `tickets[]` → 对应栏为空；状态值不在封闭集合 → 显示 `—`，不映射到近似值 |
+| `state.json` | `run_id`、`seq`、`status`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`、`evaluation`（评价进度/指针/预算，见 `spec-orchestrator.md` §4.1） | 顶部显示 `state unavailable`；右图 / 左树可画结构，但所有状态显示 `—`；时间线禁用；不推导 | 缺 `seq` → 时间线禁用；缺 `tasks[]` / `tickets[]` → 对应栏为空；缺 `evaluation` → 评价面板显示 unavailable，其他栏照常；评价状态/值不在封闭集合 → 显示 `—`，不映射到近似值 |
 | `graph.json` | `workflow.nodes[]`（`id` / `type` / `label` / `role?` / `ticket_kind?`）、`workflow.edges[]`（`from` / `to` / `condition?`）、`workflow.playbooks`、`tasks[]`（`id` / `phase` / `kind` / `deps` / `allowed_files` / `anchors`）、`template_frozen_at`、`task_graph_sealed_at` | 右图显示 `graph unavailable`；左树退化为 `state.tasks[]` 平铺，phase 显示 `—` | 缺 `label` → 用 `type` 或 `id`；缺 `role` → 不显示角色徽章；未知 `type` → 灰色 `unknown`，不改数据；缺 `edges` → 只画节点 |
 | `events.jsonl` | 每行 JSON；按 §1 解析 | 时间线显示 `no events`；不影响状态 | 行解析失败 / 缺 `seq` / 缺 `event` / `run_id` 不匹配 → 跳过并计数；缺 `ts` → 时间显示 `—` |
 | `layout.json` | `viewport`、`nodes`（节点 ID → `{x, y}`） | 全部节点自动布局；不自动写盘，直到用户拖动 / 缩放 | 缺 `viewport` → 默认 fit view；缺某节点坐标 → 该节点自动布局；坐标非数字 / JSON 非法 → 该文件视为缺失并提示；未知节点 ID 忽略渲染 |
-| `manifest.json` | `roles[]` 每项 `role`、`model`、`executor`；`versions.*` | 角色 / 版本面板显示 `manifest unavailable`；不影响图与状态 | 缺 `roles` → 角色表空；缺 `model` / `executor` → `—`；未知 `role` 代码 → 跳过该行；`versions` 缺失 → 版本表空。字段名固定，见 §2.3 |
-| `artifacts/` | 九类产物 + `review/<task-id>.md`；frontmatter 的 `doc_status` / `version` / `type` / `doc_id` / `created_at` / `depends_on` | 对应产物显示 `not produced`；不创建占位文件 | 缺 `doc_status` → `—`；`doc_status` 不在 `draft/approved/frozen` → `—` + 警告，**不发明第四态**；未知文件 / 未知子目录不读取 |
+| `manifest.json` | `roles[]` 每项 `role`、`model`、`executor`；`versions.*`；`evaluation`（策略/模板/检查表版本与 `max_revisions`，阶段 3.2） | 角色 / 版本面板显示 `manifest unavailable`；不影响图与状态 | 缺 `roles` → 角色表空；缺 `model` / `executor` → `—`；未知 `role` 代码 → 跳过该行；`versions` 缺失 → 版本表空；`evaluation` 缺失 → 评价面板版本信息显示 `—`（不回读 `se.toml`）。字段名固定，见 §2.3 |
+| `artifacts/` | 九类产物 + `review/<task-id>.md`；frontmatter 的 `doc_status` / `version` / `type` / `doc_id` / `created_at` / `depends_on`。`proposal.md` 仅当前可读副本 | 对应产物显示 `not produced`；不创建占位文件 | 缺 `doc_status` → `—`；`doc_status` 不在 `draft/approved/frozen` → `—` + 警告，**不发明第四态**；未知文件 / 未知子目录不读取；不得把 `proposal.md` 当冻结方案真源 |
+| `targets/` | `goal.json`（`GoalSnapshot`）；`proposal-<id>-r<N>.md` 冻结快照及其哈希 | 对应目标/方案显示 `not produced`；不创建占位文件 | 缺文件 → `—`；JSON/哈希非法 → 显示 `unreadable`，不推测内容；未知文件不读取；只读 |
+| `evaluations/` | `evaluations/<eval-id>/` 下 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md` | 评价节点显示 `not evaluated`；不创建占位文件 | 缺某文件 → 对应卡片显示 `—`，不补造结论；`decision.json` 缺失不解释为通过；未知文件 / 未知子目录不读取；报告模板版本不符 → 显示错误提示，不改写报告 |
+| `acceptances/` | `acceptance-NNNN.json`（`AcceptanceRecord`：`acceptance_kind`、`proposal_revision_id`、`proposal_hash`、`waived_blocking_findings`、`conditions`、`advisory_findings`） | 显示“尚无接受记录”；不创建占位文件 | 缺字段 / JSON 非法 → 显示 `unreadable`；哈希与 `targets/` 快照不一致 → 标记失效/不可消费，不展示为已接受；未知文件不读取 |
 | `logs/` | `logs/<ticket>/result.json`；同目录下的 `*.log` / `*.txt` | 选中票无日志 → 隐藏日志标签页 | `result.json` 缺失 → 显示原始日志；解析失败 → 原样展示并标 `unparsed`；不假设其他固定文件名 |
 | `quarantine/` | `quarantine/<task-id>/` 目录存在性；文件列表 | 隐藏隔离区面板 | 目录不可读 → 显示 `quarantine unavailable`；文件内容不解析，只列文件名 |
 | `control/rejected/` | `<uuid>.json`、`<uuid>.reason.json`（若存在） | 隐藏“被拒”面板 | 缺 reason → 显示 `rejected (no reason)`；reason 解析失败 → 原样展示 |
@@ -97,19 +114,28 @@ runs/<run-id>/control/rejected/
 {
   "roles": [
     {"role": "pm", "model": "claude-sonnet-5-5", "executor": "direct"},
+    {"role": "evaluator", "model": "claude-opus-5-5", "executor": "direct"},
     {"role": "coder", "model": "claude-opus-5-5", "executor": "cli"}
   ],
   "versions": {
     "harness": "claude 2.1.341",
     "git": "2.52.0"
+  },
+  "evaluation": {
+    "cycle_id": "ecycle-0001",
+    "policy_version": "se-evaluation-policy-v1",
+    "template_version": "se.evaluation.report.v1",
+    "checklist_version": "se-evaluation-checks-v1",
+    "max_revisions": 2
   }
 }
 ```
 
-- 展示值只读 `model` 与 `executor`；`role` 仅作行键与七角色校验，不作为展示内容。
-- `roles[]`：`role` 必须是七个角色代码之一（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer`）；`model` 为展示字符串；`executor` ∈ `cli` / `direct`。
+- 展示值只读 `model` 与 `executor`；`role` 仅作行键与八角色校验，不作为展示内容。
+- `roles[]`：`role` 必须是八个角色代码之一（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer` / `evaluator`）；`model` 为展示字符串；`executor` ∈ `cli` / `direct`。
 - `versions`：对象；界面逐项显示键与值，不解释语义。
-- 字段名 `roles` / `role` / `model` / `executor` / `versions` 冻结；G 域以后只许加字段，不许改名（D-075）。
+- `evaluation`（阶段 3.2）：对象；只读展示 `cycle_id` / `policy_version` / `template_version` / `checklist_version` / `max_revisions`；字段缺失显示 `—`，不推断。
+- 字段名 `roles` / `role` / `model` / `executor` / `versions` / `evaluation` 冻结；G 域以后只许加字段，不许改名（D-075）。
 - 缺字段一律显示 `—`，不推断、不回读 `roles/` 目录、不读 `role.yaml`。
 
 ## 3. 视图结构
@@ -133,24 +159,44 @@ runs/<run-id>/control/rejected/
 ```
 
 - **左树**：`phase → 任务项 → 票` 三级。phase 来自 `graph.tasks[].phase`；任务状态来自 `state.tasks[].status`；票状态来自 `state.tickets[].status`。任务项展开后显示最新一次尝试的票链，历史尝试可展开但默认折叠。
-- **右图**：只读渲染 `graph.json.workflow`；节点 `label` 原样显示（可以是 `JQA Audit` 这类岗位 / 动作文案），**不显示 agent 个体名**。`role` 只能是七个角色代码之一（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer`），只用于校验与徽章；工具节点不填 `role`，不得把 `JQA Audit` 写进 `role`。图上只叠加任务状态徽章，票状态不画在图上。不提供节点 / 边编辑、不提供节点拖入图、不重排节点顺序。
+- **右图**：只读渲染 `graph.json.workflow`；节点 `label` 原样显示（可以是 `JQA Audit` / `Evaluation` 这类岗位 / 动作文案），**不显示 agent 个体名**。`role` 只能是八个角色代码之一（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer` / `evaluator`），只用于校验与徽章；`type: evaluation` 节点按 `spec-orchestrator.md` §4.2 渲染，工具节点不填 `role`，不得把 `JQA Audit` 写进 `role`。图上只叠加任务状态徽章，票状态不画在图上。不提供节点 / 边编辑、不提供节点拖入图、不重排节点顺序。
 - **底部日志**：`events.jsonl` 时间线（按 `seq` 排序，只显示已确认事件）+ 当前选中票的 `logs/<ticket>/`。支持按 offset 往回翻看，不做状态重演。
 - **隔离区与裁决面板**：只读展示 `quarantine/<task-id>/` 与 `NEEDS_HUMAN` 任务；提供 `adjudicate` 的 `accept` / `reject` / `retry` 表单，提交走 §5。
 - **产物面板**：只读展示 `artifacts/` 九类与 `review/<task-id>.md`；文档状态显示为 `doc:` 三态。
 - **被拒命令面板**：只读展示 `control/rejected/` 与原因。
 - **不做可视化编程**：不提供流程编辑、节点 / 边编辑、状态手工修改、prompt 修改、手动勾选、强制 merge。
 
-### 3.2 四套状态分栏
+### 3.2 状态分栏（封闭集合，不得混用）
 
 | 状态 | 显示栏位 | 字段映射 | 封闭枚举 | 不得混用 |
 |---|---|---|---|---|
-| run 状态 | 顶部横幅 | `state.status` | `running` / `paused` / `needs_human` / `completed` / `failed`（5） | 不用于任务 / 票 / 文档徽章 |
-| 任务状态 | 左树任务行；右图节点徽章（同字段只读镜像） | `state.tasks[].status` | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN`（7） | 不用于票详情、不用于文档 |
-| 票状态 | 任务详情 / 底部日志 | `state.tickets[].status` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` / `FAILED_DRIFT` / `INTERRUPTED` / `NEEDS_HUMAN`（7） | 不用于左树任务行、不用于顶部 |
-| 文档状态 | 产物面板 | `artifacts/**.md` frontmatter `doc_status`，显示时加 `doc:` 前缀 | `doc:draft` / `doc:approved` / `doc:frozen`（3） | 不参与 run / 任务 / 票判定 |
+| run 状态 | 顶部横幅 | `state.status` | `running` / `paused` / `needs_human` / `completed` / `failed`（5） | 不用于任务 / 票 / 文档 / 评价徽章 |
+| 任务状态 | 左树任务行；右图节点徽章（同字段只读镜像） | `state.tasks[].status` | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN`（7） | 不用于票详情、不用于文档 / 评价 |
+| 票状态 | 任务详情 / 底部日志 | `state.tickets[].status` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` / `FAILED_DRIFT` / `INTERRUPTED` / `NEEDS_HUMAN`（7） | 不用于左树任务行、不用于顶部 / 评价 |
+| 文档状态 | 产物面板 | `artifacts/**.md` frontmatter `doc_status`，显示时加 `doc:` 前缀 | `doc:draft` / `doc:approved` / `doc:frozen`（3） | 不参与 run / 任务 / 票 / 评价判定 |
+| 评价状态（阶段 3.2，只读；阶段 4 展示） | 评价面板（未来） | `state.evaluation.status` | `pending` / `running` / `waiting_human` / `accepted` / `terminated` / `execution_failed`（6） | 不替代 run / 任务 / 票 / 文档状态 |
+| 评价决定结果（阶段 3.2，只读；阶段 4 展示） | 规则决定卡（未来） | `evaluations/<eval-id>/decision.json` 的 `outcome` | `pass` / `revise` / `needs_human`（3；显示为“通过”/“退回修改”/“等待人工决定”） | 不当作 run / 任务状态；不被人工决定覆盖 |
+| 人工决定类型（阶段 3.2，只读；阶段 4 展示） | 决策包 / 时间线（未来） | `human-decisions/hd-NNNN.json` 的 `decision` | `accept` / `request_revision` / `terminate` / `retry_evaluation`（4） | 不替代自动决定或 `adjudicate` 枚举 |
 
-- 未知值一律显示 `—`，并附“未知状态值”警告；不得映射到近似值，不得创造第五种状态。
+- 未知值一律显示 `—`，并附“未知状态值”警告；不得映射到近似值，不得创造第五种 / 第七种状态。
 - phase 进度条只是展示聚合：`DONE 任务数 / 任务总数`；不是状态，不写盘、不回写。
+- 评价相关命名空间独立于既有 run / 任务 / 票 / 文档状态，不得混用；阶段 3.2 只锁定枚举与只读来源，v1 不改 UI/页面。
+
+### 3.3 评价展示数据要求（阶段 4 实现，v1 不改 UI）
+
+阶段 4 页面必须仅凭 `state.json.evaluation`、评价事件与只读 `targets/` / `evaluations/` / `acceptances/` 回答以下问题，不能靠翻原始长日志或重新问模型：
+
+1. **运行总览评价节点**：当前方案修订、评价轮次、进度与结果；结果旁给一句原因（如“有 1 条必须修改问题”“需要你决定采用哪种范围”“评审执行失败，方案尚未被评价”）；建议与警告分开，不显示评分或红色质量百分比。
+2. **一次评价详情**：
+   - 顶部事实：原始目标版本（`GoalSnapshot` 版本与哈希）、方案版本与哈希、评价计划/规则/检查表/模板版本、第几轮、剩余修改次数；
+   - 三张评审卡：分别对应 `requirement` / `feasibility` / `delivery`（固定顺序，不按返回时间重排）；读 `reviews/<seat>.json`，展示运行状态与意见数，可展开阻断项/建议项（`Finding` 的 `severity`/`kind`/`category`/`target`/`claim`/`evidence`/`rationale`/`missing_material`/`required_change`/`affected_goal_or_rule`/`status`）；材料缺失类问题显示“需要补充什么”，不伪造原文跳转；
+   - 规则决定卡：读 `decision.json`，显示 `outcome`（固定中文三种显示）、`rule_id`、`reason_codes` 与仍打开的阻断项；可用“来自 1 条需求意见、1 条技术意见”作计数说明，不显示支持票/反对票或共识度百分比；
+   - 本轮复盘：读 `prior_finding_results` 与 `prior_finding_reviews`，显示上一轮哪些问题已解决/撤回/仍未解决、本轮新增哪些；相同主题可归组显示，但保留原始来源，不删除原始意见；修改次数读 `budget` 与 `human-decisions/`/`budget_adjustments`。
+3. **整个评价周期时间线**：按顺序展示 `方案 r1 → 评价 E1 → 修改要求 → 作者回应 → 方案 r2 → 评价 E2 → 人工决定 → 接受记录`；点击任意节点回到当时冻结的 `targets/` / `evaluations/` / `human-decisions/` 版本，旧页面与旧意见不因新版本生成而改变。
+4. **决策包与人工决定**：`waiting_human` 节点展示 `evaluation.md`/`decision.json`/人工决定报告，说明为什么停下、选择及后果、建议及其身份、接受风险与条件；人工决定后同时显示原自动决定与 `HumanDecision`，标明豁免项与下游约束。阶段 3.2/#46 由操作员/测试/人直接写 `control/<uuid>.json` 文件通道；**v1 不改 UI，也不修改 `src/ui` 页面服务**；阶段 4 才实现 `evaluation-decision` 表单与 `POST /control` 校验。
+5. **接受记录**：读 `acceptances/acceptance-NNNN.json` 展示被接受的方案版本、`acceptance_kind`（自动 / 人工 / 人工豁免）、豁免问题与风险、下游条件与建议项；`P-REQUIREMENT` 是否解锁只以有效 `AcceptanceRecord` 为准。
+6. **禁止展示**：共识度/票数伪装的百分比、模型隐藏思维链、以生成长度或发言次数作通过依据、将按钮状态当已生效决定（以保存成功的记录与 `state.json` 为准）。页面不调用评审模型决定通过与否，不重算规则结果。
+7. **报告展示**：`evaluation.md` 按 `se.evaluation.report.v1` 原文渲染；模板版本与运行冻结版本不一致时显示错误提示，不改写报告；人工决定报告 `hd-NNNN.md` 固定标题与五节。
 
 ## 4. 时间对齐
 
@@ -194,7 +240,7 @@ Idempotency-Key: <uuid-v4>
 - 服务端不调用编排器、不读 `state.json`、不做语义判断；编排器仍只轮询 `control/`。
 - 只允许 loopback；拒绝非 `127.0.0.1` 的 `Origin`（若请求带 `Origin`）。
 
-### 5.2 四个命令的确切 JSON
+### 5.2 命令的确切 JSON
 
 ```json
 {"type":"pause","kill_running":false}
@@ -212,16 +258,24 @@ Idempotency-Key: <uuid-v4>
 {"type":"adjudicate","task_id":"T2.1","decision":"accept","reason":"reviewed quarantine; human accept"}
 ```
 
+> **未来契约（阶段 4 / 操作员文件通道）**：以下 `evaluation-decision` 形状从阶段 3.2/#46 起由操作员/测试/人直接写 `runs/<run-id>/control/<uuid>.json` 使用（不经过页面服务，**v1 不修改 `src/ui`**）；阶段 4 才在页面服务 `POST /control` 中增加该类型的 body 形状校验与表单。当前 UI 服务不声称接受该类型。
+
+```json
+{"type":"evaluation-decision","evaluation_id":"eval-0001","decision":"accept","reason":"reviewed with controlled risk","required_changes":["需求阶段把离线冲突行为列为显式验收项"]}
+```
+
 | `type` | 必填字段 | 可选字段 | 校验 |
 |---|---|---|---|
 | `pause` | `type` | `kill_running`（boolean，默认 `false`） | `kill_running` 非 boolean → `400 INVALID_BODY` |
 | `resume` | `type` | — | 多余字段忽略 |
 | `rerun-ticket` | `type`、`task_id` | — | `task_id` 必须是非空字符串；`attempt` 等未识别字段忽略（轮次由编排器计算） |
 | `adjudicate` | `type`、`task_id`、`decision`、`reason` | — | `decision` ∈ `accept` / `reject` / `retry`；`reason` 非空字符串 |
+| `evaluation-decision`（阶段 4 的 `POST /control` 契约；阶段 3.2/#46 直接写 `control/<uuid>.json`，不修改 `src/ui`） | `type`、`evaluation_id`、`decision`、`reason`、`required_changes` | — | `evaluation_id` 非空字符串；`decision` ∈ `accept` / `request_revision` / `terminate` / `retry_evaluation`；`reason` 非空字符串；`required_changes` 必须是 list 且元素为非空字符串（允许 `[]`）；阶段 4 服务端校验缺失/类型错 → `400 INVALID_BODY` |
 
 - 未知 `type` / 缺失 `type` → `400 INVALID_TYPE`，不落文件。
 - JSON 解析失败 / 必填字段缺失 / 类型错误 → `400 INVALID_BODY`，不落文件。
 - 未知字段忽略（与编排器一致），但不会写入额外字段的语义。
+- `evaluation-decision` 是阶段 3.2 新增的独立命令类型，**不复用** `adjudicate` 枚举；其命令 JSON 形状与编排器语义从阶段 3.2/#46 起生效，但**阶段 3.2 不实现页面表单、不修改 `src/ui` 页面服务**——操作员/测试/人直接按上述形状写 `runs/<run-id>/control/<uuid>.json`。阶段 4 才在页面服务为 `evaluation-decision` 增加 `POST /control` body 形状校验、表单项与幂等响应；v1 不得声称当前 UI 服务已接受该类型。
 
 ### 5.3 响应与幂等
 
@@ -257,10 +311,17 @@ Idempotency-Key: <uuid-v4>
 | `MERGE_FAILED` | `adjudicate accept` 合入隔离区失败（如冲突）；任务保持 `NEEDS_HUMAN`、隔离区保留、run 不封存，可在修复后重新提交（被拒不占幂等键） |
 | `DOC_VALIDATION_FAILED` | 文档 / 讨论票 `adjudicate accept` 时最后产物未通过 C 校验；任务保持 `NEEDS_HUMAN`、state / events / changelog 不变，修复产物后可用同一文件名重新提交 |
 | `BUDGET_EXHAUSTED` | `rerun-ticket` 目标任务项当前预算已耗尽，只能 `adjudicate retry` |
-| `INVALID_COMMAND` | 编排器侧解析失败 |
+| `INVALID_COMMAND` | 编排器侧解析失败（含 `evaluation-decision` 缺字段/非法 decision/空 reason/`required_changes` 非法） |
+| `EVALUATION_NOT_FOUND` | `evaluation-decision` 的目标 `evaluations/<id>/` 或 `state.evaluation` 当前评价不存在 |
+| `EVALUATION_NOT_WAITING_HUMAN` | `state.evaluation.waiting_human` 为空或 evaluation_id 不同（已接受、已终止或正在运行） |
+| `EVALUATION_NOT_EXECUTION_FAILED` | 质量型 `needs_human`（有 `decision.json` outcome `needs_human`）上提交 `retry_evaluation` |
+| `EVALUATION_INCOMPLETE` | `execution_failed`（无质量型 `decision.json`）上提交 `accept` 或 `request_revision` |
+| `REQUEST_CHANGES_REQUIRED` | `evaluation-decision` 的 `request_revision` 未给出非空 `required_changes` |
+| `ACCEPT_CONDITIONS_REQUIRED` | `evaluation-decision` 的 `accept` 面对仍 open 的阻断项却未指定 `required_changes`（带风险放行必须写条件） |
 
 - 界面只读 `control/rejected/`，按 `uuid` 分组显示原命令与原因；缺原因文件显示 `rejected (no reason)`。
 - 界面不删除、不改写 `control/rejected/` 中的任何文件。
+- 上表评价拒绝码由**编排器**在消费 `control/` 中的 `evaluation-decision` 命令时产生（阶段 3.2/#46 由直接写文件通道触发）；阶段 3.2 不修改 `src/ui`，UI 页面服务对 `evaluation-decision` 的 `POST /control` 校验与表单展示留到阶段 4。
 
 ## 6. `layout.json` schema
 
