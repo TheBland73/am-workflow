@@ -1557,7 +1557,7 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 
 ## 2026-12-18 · #157 tool / token 级观测契约（usage 旁路账本、查询、UI 面板与保留）（DONE）
 
-- **issue #157**「[Future] tool / token 级观测契约」（labels enhancement/roadmap/future/needs-adr）；分支 `feat/157-usage-observability`（基于 main `102ba48`）；实现提交 `01a9efc`（42 文件 +12878 / −15）→ QA 修复 `3405374`（23 文件 +694 / −114，见「QA 审计」）→ 记录 `c1bb66b` + 本记录更新。按 issue 验收拆为 **157a / 157h / 157b / 157c / 157d / 157e / 157f / 157g** 八张票（`BACKLOG.json`，全部 done；`h` 是提审前从 a 拆出的聚合/读取票）。
+- **issue #157**「[Future] tool / token 级观测契约」（labels enhancement/roadmap/future/needs-adr）；分支 `feat/157-usage-observability`（基于 main `102ba48`）；实现提交 `01a9efc`（42 文件 +12878 / −15）→ QA 修复 `3405374`（23 文件 +694 / −114）+ `2cf619c`（6 文件 +130 / −30）→ 记录 `c1bb66b` + 本记录更新（见「QA 审计」）。按 issue 验收拆为 **157a / 157h / 157b / 157c / 157d / 157e / 157f / 157g** 八张票（`BACKLOG.json`，全部 done；`h` 是提审前从 a 拆出的聚合/读取票）。
 - **与 #153 的关系**：本分支基于 main 时 #153 的 harness 注册表 PR #177 仍未合入（main 只有 claude harness）。因此 usage 来源**按 stdout 内容自动识别**（claude JSON / pi JSONL / DSH JSONL），不依赖 harness 名、版本或注册表；#153 合入后可把识别结果接进 `HarnessSpec`（不冲突；两份 PR 都改 `docs/DECISIONS.md`、`glossary.md`、`spec-*`，D/G 编号均自 D-105 / G-83 起 → 合并时按先合者重排；`docs/harness-adapters.md` 只在 #153 分支，本分支未引用）。
 - **issue #157 下有一条 `olthros` 于 2026-12-17T05:08:38Z 的评论 `1111`**（按用户早先要求未去动评论；PR 会 `Closes #157`）。
 
@@ -1618,9 +1618,9 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 - 未跑 `SE_PROVIDER=1` 的整条真实 provider run（假 provider 全链 + 真实 provider 直调已覆盖 issue“真实或假 provider run”）；未做真实 claude/dsh live（main 上 #153 尚未合入，pi/DSH 未注册）。
 - **脱敏/降级/保留**：verify 157g 端到端哨兵（prompt/API key/result/tool arg/tool result/self_report 在 stdout.log 真实存在但 `usage.jsonl`/`usage.json` 全文无）、`enabled=false`、注入 `record_usage` 异常与基线调度一致、真实 run 的 prune（dry-run 不改 / apply 只删过期已封存 usage 侧车 / 未封存/未过期跳过 / 幂等）。
 
-### 门禁（QA 修复后最终，2026-12-18 07:52，先 build；`3405374` 工作树）
+### 门禁（QA 修复后最终，2026-12-18 08:05，先 build；`2cf619c` 工作树）
 
-`npm --prefix src/ui run build` → `✓ built in 408ms`（dist 147.35 kB，`index-C09HtzLL.js`）；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `162 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 41 source files`；`uv run python tools/doc_check.py` → `D 110 条 / G 90 条 / 0 ERROR，1 WARN（历史待确认术语）`；`uv run pytest -q` → **`414 passed, 2 deselected in 147.90s`**（main 基线 311；初版 404 + QA 回归 10）。八条 verify（157a–157h）全部 exit 0。既有回归：`tests/e2e/test_run_full_flow.py`、`test_run_smoke.py`、`test_cli_agent.py`、`test_direct_model.py`、`test_openai_model.py`、`test_config.py`、`tests/e2e/ui` 全绿。
+`npm --prefix src/ui run build` → `✓ built in 408ms`（dist 147.35 kB，`index-C09HtzLL.js`）；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `162 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 41 source files`；`uv run python tools/doc_check.py` → `D 110 条 / G 90 条 / 0 ERROR，1 WARN（历史待确认术语）`；`uv run pytest -q` → **`415 passed, 2 deselected in 148.70s`**（main 基线 311；初版 404 → QA 回归 10 → +1 控制异常回归 = 415；QA 复审复跑 150.22s 亦通过）。八条 verify（157a–157h）全部 exit 0。既有回归：`tests/e2e/test_run_full_flow.py`、`test_run_smoke.py`、`test_cli_agent.py`、`test_direct_model.py`、`test_openai_model.py`、`test_config.py`、`tests/e2e/ui` 全绿。
 
 ### QA 审计（独立只读；`qa-auditor-157`）
 
@@ -1638,7 +1638,24 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 4. 未改 / 保留：D-072 原文（只由 D-105 声明部分取代）；unavailable 残留字段 validator 不拒（保留聚合防御，docs 明示）；`157e` 初版曾 1 次并发偶发红（verify-author 已加端口 / 构建重试，之后 5+ 次全绿）。
 5. verify 脚本未改（sha256 同 157a–h 冻结表）；`157g` / `157c` 在修复后复跑仍 green（含错误码映射、早退路径回归）。
 
-**第 2 轮复审（`3405374`）：<PENDING>**
+**第 2 轮复审（`3405374`）：REQUEST CHANGES（B2 已修；余 1 项 B1 残留）**
+
+- 确认 **B2 已修**（`tests/e2e/test_usage_ui.py` 5 passed；`UsagePanel` SSR 探针输入 `{}` / 缺 `totals` 不再抛错、`load="error"` 正常显示降级文案；新 bundle 含新降级文案）；`git_error` 路径 10 票→10 条、coding 1 条 `unavailable` / `error_code=None` 正确；NIT 复核无新阻塞；复跑 414 passed、ruff / format / mypy / doc_check 绿、`157c` / `157g` 绿。
+- **B1（残留）**：reject 路径的 `flush_usage()` 在 `_consume_control` 之后，但 `_consume_control` 内的 pending reject 已 `_seal` → T2.1 记录写在 `manifest.sealed_at` 之后（时序观测：`record_usage(T2.1) -> manifest.sealed_at 已是 …`）；且 `_consume_control` 抛异常（例如 `_seal` OSError）时仍漏 T2.1（实测 records==1）。违反 docs「封存前写完；封存后不再写 usage」与「控制消费异常仍写记录」。
+
+**Lead 修复（`2cf619c`，6 文件 +130 / −30）：**
+
+- `_dispatch`：在调用 `_consume_control` **之前**判断 `state.status ∈ {failed, completed} 或 _pending_reject_requested(...)` → 先 `flush_usage()`（pending reject 在 `_consume_control` 内部 `_seal` 之前落账）；`_consume_control` 用 `try/except BaseException` 包住 → 异常时先 `flush_usage()` 再 raise；`_pending_reject_requested` 自身异常按“将终止”处理先 flush；正常路径仍在 `derive` 之后记录（保留 outcome_name→contract 映射）；one-shot 保证不重复。
+- 回归测试：`test_kill_running.py::test_reject_during_active_child…` 加 spy 记录写入时 `manifest.sealed_at` → `[None, None]`，封存后再次 `run_once()` 不改 usage 文件字节；新增 `test_control_consumption_failure_still_records_the_interrupted_execution`（monkeypatch `Orchestrator._seal` 抛 OSError → 2 条记录、T2.1 `interrupted`、`sealed_at is None`）。
+- docs §4 / D-109 补「pending reject 在 `_consume_control` 的 `_seal` 之前先 flush；`_consume_control` 抛异常在 re-raise 前 flush」。
+- 门禁：`415 passed, 2 deselected in 148.70s`（+1 控制异常回归）；ruff / format / mypy / doc_check 全过；`157c` / `157f` / `157g` verify exit 0。
+
+**第 3 轮复审（`2cf619c`）：APPROVE（无 BLOCKING）**
+
+- 确认 pre-flush 位于 `_consume_control` 之前（orchestrator.py:2772-2782）；reject 时序探针 `sealed_at_at_record == [None, None]`、最终 2 条 `[('T1.1','exit_nonzero'), ('T2.1','interrupted')]`；`_seal` 抛 OSError 探针 `executor.calls == 2`、2 条记录、T2.1 interrupted、`sealed_at is None`。
+- 新回归测试（reject 顺序 / 封存后只读、控制异常、git_error）+ UI 守卫本轮复跑 8 passed；`157c`（10 场景）/ `157g`（6 场景）exit 0；全量 `pytest -q` 二次复跑 **415 passed, 2 deselected in 150.22s**；ruff / format / mypy / doc_check exit 0。B2 与其余修复保持有效，无新 BLOCKING。
+- 备注：既有计时敏感用例 `test_cli_agent_normal_exit_drains_orphaned_descendant` 在 QA 首轮全量中偶发失败 1 次（orphan 仍存活）；该用例不在本次改动范围，单跑 2/2 通过、全量复跑通过，非本提交阻塞。
+- 记录更新：`DEVLOG` / `PROGRESS` 的 QA 段与场景计数（a5 / b14 / c10 / d10 / e4 / f7 / g6 / h5）、最终 src 规模（157a 480/3、157h 247/1、157b 445/4、157c 497/3、157d 462/3、157e UI 297/3）在记录提交中修正；`157c` 497 仍 ≤500。
 
 ### 备注 / 后续
 
