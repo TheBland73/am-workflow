@@ -809,16 +809,16 @@
       "43a",
       "43b"
     ],
-    "estimate": 320,
+    "estimate": 479,
     "src_files": 2,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_43c.py",
     "acceptance": [
       "实现 render_evaluation_report：se.evaluation.report.v1 固定头+八章节/排序/空值/固定用词/确定性",
       "E19 三种结论与首次/返工报告；E20 缺字段/哈希不符/模板版本不一致抛 EvaluationReportError 且不放行",
       "verify 仅用包根入口并覆盖 E19/E20；初始红/变异/门禁/独立审查记录"
     ],
-    "note": "预估 2 个 src/ 生产 .py 文件，净约 320 行。"
+    "note": "实际 2 个 src/ 生产 .py 文件，净 479 行（report.py 476 + __init__.py +3，≤500）；实现期间 864→476 行压缩满足预算；Reviewer 两轮 blocking（§7 已关闭旧 finding 泄漏、§8 revision_request 路径/哈希错配、author_response fallback 路径）修复后 APPROVE。"
   },
   {
     "no": "44a",

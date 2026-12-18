@@ -9,6 +9,7 @@ from ._internal.models import default_evaluation_plan, validate_record, version_
 from ._internal.prompts import GOAL_OUTPUT_SCHEMA, REVIEW_OUTPUT_SCHEMA
 from ._internal.prompts import REVISION_AUTHOR_OUTPUT_SCHEMA
 from ._internal.prompts import author_revision_request, evaluator_system_prompt, goal_request
+from ._internal.report import EvaluationReportError, render_evaluation_report
 from ._internal.rules import build_revision_request, decide_round
 from ._internal.rules import validate_review_against_request
 
@@ -26,6 +27,7 @@ __all__ = [
     "SCHEMA_VERSIONS",
     "SEAT_LABELS",
     "EvaluationContractError",
+    "EvaluationReportError",
     "ImmutabilityError",
     "author_revision_request",
     "build_revision_request",
@@ -33,6 +35,7 @@ __all__ = [
     "content_hash",
     "decide_round",
     "default_evaluation_plan",
+    "render_evaluation_report",
     "evaluator_system_prompt",
     "goal_request",
     "validate_record",
