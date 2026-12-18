@@ -1557,7 +1557,7 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 
 ## 2026-12-18 · #158 运行产物策略化保留、自动清理与成本预算治理（DONE）
 
-- **issue #158**「[Future] 运行产物策略化保留、自动清理与成本预算治理」（labels enhancement / roadmap / future / needs-adr）。分支 `feat/158-retention-budget`（基于 main `102ba48`）；实现提交 **`b47b9b8`** feat(158)（见 `git show --stat`）；记录提交 = 本提交。拆为 **158a–158k** 11 张票（`BACKLOG.json` 全 done）。
+- **issue #158**「[Future] 运行产物策略化保留、自动清理与成本预算治理」（labels enhancement / roadmap / future / needs-adr）。分支 `feat/158-retention-budget`（基于 main `102ba48`）；实现提交 **`b47b9b8`** feat(158)；QA 修复 **`fa8619f`** fix(158)；证据 **`8104565`** + 本提交。拆为 **158a–158k** 11 张票（`BACKLOG.json` 全 done）。
 - **与 main / 在途 PR 的关系**：main 上 `se gc` 只有 spec-infra §1.4 文档、无实现 → 本票用 `se.retention.gc_runs` 落地并保持既有契约；#157 usage 观测未合入 → 本票预算**只消费可选 `outcome["usage"]`**（形状与 #157 报告一致：`tokens.total`、`cost.usd`、`reporter`、`model`），不引入 `se.usage` 依赖、不解析 harness 日志、不读 `usage.jsonl`；D 编号自 D-105、G 自 G-83（与 #153 / #157 等在途 PR 编号冲突属预期，合并时按先合者重排）。
 - **安全不变量**：只处理 `runs_dir` 的直接子目录、只整 run 目录删除/移动；绝不写 run 目录；未封存 / 非终态 / `NEEDS_HUMAN` / pinned / protect / hidden / symlink 永不清理；不新增事件名（20 事件表不变）、不改 `state.json` 顶层 12 键与 manifest 字段集；`[retention]`、`[budget]` 默认全关（`enabled=false`、阈值 0）→ 默认零行为变化；`se.run` 默认行为不变。
 
@@ -1566,20 +1566,20 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 | 票 | 内容 | src 文件（新增行） | 合计 |
 |---|---|---|---:|
 | 158a | `se.ops` 治理审计底座 + 原子写 | `src/se/ops/__init__.py` 191 | 191（1 文件） |
-| 158b | `[retention]` 配置 + `RetentionPolicy` + pins | `retention/__init__.py` 36 + `_internal/__init__.py` 1 + `_internal/policy.py` 56 + `_internal/pins.py` 148 + `config` retention 段 ~10 | 251（5 文件） |
-| 158c | 只读扫描 + `retention-plan/1` 判定 | `_internal/plan.py` 294 | 294（1 文件） |
-| 158d | delete / archive / restore + 审计 | `_internal/apply.py` 146 | 146（1 文件） |
-| 158e | `se gc` 契约引擎 + corrupt 检测 | `_internal/gc.py` 168 | 168（1 文件） |
-| 158f | CLI（`se gc` / `se retention …`）+ `se.run` 自动清理 | `cli/__init__.py` 271 + `se/__init__.py` 28 | 299（2 文件） |
-| 158g | `[budget]` + `BudgetPolicy` + 账本 + `evaluate_budget` | `budget/__init__.py` 48 + `_internal/__init__.py` 1 + `_internal/policy.py` 67 + `_internal/ledger.py` 338 + `config` budget 段 ~28 | 482（5 文件） |
-| 158h | 预算记账接线 + 编码 before_dispatch / run_once 闸门 + resume 宽限 | `orchestrator/_internal/orchestrator.py` +206、`run_store.py` +5 | 211（2 文件） |
+| 158b | `[retention]` 配置 + `RetentionPolicy` + pins | `retention/__init__.py` 36 + `_internal/__init__.py` 1 + `_internal/policy.py` 56 + `_internal/pins.py` 208 + `config` retention 段 ~18 | 319（5 文件） |
+| 158c | 只读扫描 + `retention-plan/1` 判定 | `_internal/plan.py` 323 | 323（1 文件） |
+| 158d | delete / archive / restore + 审计 | `_internal/apply.py` 151 | 151（1 文件） |
+| 158e | `se gc` 契约引擎 + corrupt 检测 | `_internal/gc.py` 188 | 188（1 文件） |
+| 158f | CLI（`se gc` / `se retention …`）+ `se.run` 自动清理 | `cli/__init__.py` 283 + `se/__init__.py` 28 | 311（2 文件） |
+| 158g | `[budget]` + `BudgetPolicy` + 账本 + `evaluate_budget` | `budget/__init__.py` 48 + `_internal/__init__.py` 1 + `_internal/policy.py` 67 + `_internal/ledger.py` 347 + `config` budget 段 ~27 | 490（5 文件） |
+| 158h | 预算记账接线 + 编码 before_dispatch / run_once 闸门 + resume 宽限 | `orchestrator/_internal/orchestrator.py` +217、`run_store.py` +5 | 222（2 文件） |
 | 158i | `se budget …` CLI + 可插拔对账（reconcile）+ 渲染 | `budget/_internal/reconcile.py` 218 + `_internal/render.py` 49 + `cli/_budget_cli.py` 72 | 339（2 文件） |
 | 158j | 文档 / ADR / glossary / spec 同步 | —（docs-only） | — |
 | 158k | 端到端验收 | —（verify-only） | — |
 
-- 合计 **src `.py` +2382 行（20 文件）**；每票 ≤5 个 src `.py`、≤500 行（158g 482、158f 299、158b 251、158h 211…；158g 起初含 `render_budget_status` 时 531 行 → 拆出 `_internal/render.py`（49 行）归 158i 后 482；158i 339）。157 的教训：建票时估算按实；`config` 的 45 行改动按 retention / budget 段分摊（~10 / ~28，其余为共享 bool/int 校验）。
-- **测试**：新增 `tests/unit/test_ops_audit.py` 12、`test_retention_policy.py` 13、`test_retention_plan.py` 7、`test_retention_apply.py` 5、`test_retention_gc.py` 5、`test_budget_ledger.py` 25、`test_budget_gate.py` 7、`test_governance_cli.py` 4、`tests/e2e/test_retention_auto.py` 2；`tests/conftest.py` 增 `make_run` 夹具。全量 `pytest` 311 → **391 passed, 2 deselected**（+80）。
-- **独立 verify**：12 文件 10973 行（`ticket_158a.py`–`ticket_158k.py` + `_governance_158_helper.py`）。
+- 合计 **src `.py` +2534 / −7 行（net 2527；20 文件）**（`git diff --numstat 102ba48 -- src/se`）；每票 ≤5 个 src `.py`、≤500 行（158g 490、158b 319、158c 323、158f 311、158h 222、158e 188、158d 151、158i 339、158a 191）。158g 起初含 `render_budget_status` 时 531 行 → 拆出 `_internal/render.py`（49 行）归 158i 后 482；QA 修复（长路径 / 别名 / 溢出 / 审计 +8 窗口）后 490，仍 ≤500。`config` 的 45 行改动按 retention / budget / 共享分摊（~18 / ~27）计入 158b / 158g。
+- **测试**：新增 `tests/unit/test_ops_audit.py` 12、`test_governance_hardening.py` 8（QA 回归：Windows pin/restore 别名、>MAX_PATH 长路径、`--older-than` 溢出、gc 审计失败、天文 tokens 安全 ratio）、`test_retention_policy.py` 13、`test_retention_plan.py` 7、`test_retention_apply.py` 5、`test_retention_gc.py` 5、`test_budget_ledger.py` 25、`test_budget_gate.py` 7、`test_governance_cli.py` 4、`tests/e2e/test_retention_auto.py` 2；`tests/conftest.py` 增 `make_run` 夹具。全量 `pytest` 311 → **399 passed, 2 deselected**（+88）。
+- **独立 verify**：12 文件 11001 行（`ticket_158a.py`–`ticket_158k.py` + `_governance_158_helper.py`）。
 
 ### 实现（按票）
 
@@ -1598,14 +1598,14 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 
 | 脚本 | 行数 | sha256 | 结果 |
 |---|---:|---|---|
-| `_governance_158_helper.py` | 706 | `97dec2cca25a971fb8d612ebaafff279cc46dc699f04e5e1e5de9a627615136f` | 共享夹具（`run_cli` 走公开 `se.cli.main`；关键路径保留真 `python -m se` 子进程） |
-| `ticket_158a.py` | 590 | `c1f45bf3bc2596fe3345a6fbb92f57e711a55b03f3e2ed953d178306aac89207` | 10/10 OK — ops 审计/seq/坏行/原子写/只读 |
-| `ticket_158b.py` | 592 | `3d1a3f511de7bf5fb1d79ac1955e8f717d53a1a04184f1cccf924ca86faca5bb` | 10/10 OK — `[retention]` 配置 + pins/审计 |
+| `_governance_158_helper.py` | 706 | `a7d5c66c1165dd167a38c1a4998fcfdb10cc1c1cb72461a1ed522025e2841a98` | 共享夹具（`run_cli` 走公开 `se.cli.main`；关键路径保留真 `python -m se` 子进程；QA 后去 `# type: ignore`） |
+| `ticket_158a.py` | 605 | `c79fb79fb2646c2f2a79f2bc6891b1009f7c2c412d2168dfc522a86c36bd3d69` | 10/10 OK — ops 审计/seq/坏行/原子写/只读 |
+| `ticket_158b.py` | 603 | `77b48a8ec983b044947259889ab705934f76ca3e72e76452b6058c97d4ad8ba2` | 10/10 OK — `[retention]` 配置 + pins/审计 |
 | `ticket_158c.py` | 996 | `b491fba344494f53b705170bf398eccbad56bbb0a74024b7fe63d242b9eee3a9` | 7/7 OK — 保护闭集 / TTL 边界 / keep_recent / 上限 / reasons 叠加 |
 | `ticket_158d.py` | 692 | `7a8b399058b37a00cc2a750755a5ef08104a7319d10a7d986ffcf4a53f7960a2` | 8/8 OK — dry-run/delete/archive/restore/失败继续/审计 |
-| `ticket_158e.py` | 620 | `20ca55e038c093d262c818b6fd29f7405a2a3042d130750cbcabb111b693fd26` | 5/5 OK — gc older-than/all-sealed/corrupt/保护/审计 |
+| `ticket_158e.py` | 622 | `695fd74dc89bfdd547f97315b609a1f08bc07231f8bdcac20c1ce3cf8142463a` | 5/5 OK — gc older-than/all-sealed/corrupt/保护/审计 |
 | `ticket_158f.py` | 945 | `cf3cfc9bd31935fccfd518fbcee41b38161a8d9f262521a6fbe6d7595feaa1ba` | 6/6 OK — gc/retention CLI + 退出码 + 自动清理 + `se run` 回归 |
-| `ticket_158g.py` | 1207 | `84742020d6e3964044d50cebe40251f5d0ee7db3cb18ed3745d176285c2595c8` | 10/10 OK — 配置/账本/seq/评估/breach 边界/审计 crossing/render |
+| `ticket_158g.py` | 1207 | `09058478fb2a0cb385b01c96b8a674124052315b16aa463f68012b0623f284d8` | 10/10 OK — 配置/账本/seq/评估/breach 边界/审计 crossing/render |
 | `ticket_158h.py` | 1301 | `1204e717462ce6a830f29debd47bfc5db96d5085d5e8e444652470fb20b9d643` | 8/8 OK — 记账（规划+编码+review）/ 四 scope / pause-宽限-再 pause / reject / warn / 无 usage / enabled=false |
 | `ticket_158i.py` | 1137 | `d0325686e0bc96ed042554fd92d84ed3b63ecbf22d11f5c06f1e442b28466204` | 7/7 OK — budget status/ledger/reconcile CLI + adapter + exit 0/1 |
 | `ticket_158j.py` | 699 | `62a2dd3bc29becf2f8fbfcb0dbb7370657d33a7ea35de33d211322a41d878792` | 5/5 OK — 文档/ADR/glossary/spec/README/CONTEXT/doc_check/BACKLOG/PROGRESS/DEVLOG |
@@ -1613,20 +1613,29 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 
 说明：verify-author 与实现并行编写；实现先落盘，**初始红未完整捕捉**（部分场景在实现前已红）——红→绿证据以 D-098 **变异验证**补足（下）。verify-author 后把多数 CLI 调用改为公开入口 `se.cli.main`（提速；真 `python -m se` 子进程保留在 158a/158f/158i/158k 关键路径），已获知悉并复跑全绿。
 
-### D-098 变异验证（`mutation_158_log.txt` 存工作目录，不入库）
+### D-098 变异验证（`mutation_158_log.txt` 存工作目录，不入库；QA 修复后重建基线重跑）
 
-- 基线 sha256：`plan.py` = `2d70521662f6d9f4a7d1549df8db863dc7af42cec640656e9d7067800bcb4838`；`ledger.py` = `b3fea4077d5d85083f878cb880c7659a31faf92fa60ddc69b4d0b70e41259972`；`gc.py` = `02a82dde27621d4499f1c7b474ebfd74d8849a4815c313de1f2a1168c3a142e1`。
-1. **158c TTL 边界**：把 `plan.py` 的 `if age_seconds >= ttl * 86400:` 改坏为 `>` → `ticket_158c.py` **exit 1**（A4 `TTL 边界入选集合错误：['c-10d1h', 'f-4d']`；A5 `r2 应 ttl+max-runs：['max-runs']`）→ **改回/恢复** 后 sha256 与基线一致 → `ticket_158c.py` **exit 0**（7/7 绿）。
-2. **158g exceeded 边界**：把 `ledger.py` 的 `if spent >= limit:` 改坏为 `>` → `ticket_158g.py` **exit 1**（A3 `cost 1.0 应 exceeded` 得 `budget.warn`；A5 `100/100 应 exceeded` 得 `warn`）→ **改回** 后 sha256 与基线一致 → `ticket_158g.py` **exit 0**（10/10 绿）。
-3. **158e 损坏检测**：把 `gc.py` 的 `corrupt.append(item.run_id)` 改坏为 `pass` → `ticket_158e.py` **exit 1**（A2 `corrupt 应恰为 status-not-terminal 的 run：[]`；A3 skip 闭集覆盖缺 status-not-terminal 等）→ **改回** 后 sha256 与基线一致 → `ticket_158e.py` **exit 0**（5/5 绿）。
+- 基线 sha256（QA 修复后最终 src）：`plan.py` = `cf593672f12f656682663f9c2b9102eabdd884c53129bc8f0bdff135ec07a7d5`；`ledger.py` = `3f0abb95e10c16ee9dd1d470f2608a9b5e9773319b791418c3b49fb4ee192c63`；`gc.py` = `05d39aba98acf75c084881ec863eee3a69488a1d64b201422c4203bd0ed336a3`。
+1. **158c TTL 边界**：把 `plan.py` 的 `if age_seconds >= ttl * 86400:` 改坏为 `>`（mutated sha `c3fad69c…`）→ `ticket_158c.py` **exit 1**（A4 `TTL 边界入选集合错误：['c-10d1h', 'f-4d']`；A5 `r2 应 ttl+max-runs：['max-runs']`）→ **改回/恢复** 后 sha256 与基线一致 → `ticket_158c.py` **exit 0**（7/7 绿）。
+2. **158g exceeded 边界**：把 `ledger.py` 的 `if spent >= limit:` 改坏为 `>`（mutated sha `6ced9337…`）→ `ticket_158g.py` **exit 1**（A3 `cost 1.0 应 exceeded` 得 `budget.warn`；A5 `100/100 应 exceeded` 得 `warn`）→ **改回** 后 sha256 与基线一致 → `ticket_158g.py` **exit 0**（10/10 绿）。
+3. **158e 损坏检测**：把 `gc.py` 的 `corrupt.append(item.run_id)` 改坏为 `pass`（mutated sha `8d8d2a74…`）→ `ticket_158e.py` **exit 1**（A2 `corrupt 应恰为 status-not-terminal 的 run：[]`；A3 skip 闭集覆盖缺 status-not-terminal 等）→ **改回** 后 sha256 与基线一致 → `ticket_158e.py` **exit 0**（5/5 绿）。
+- 结论：**OVERALL PASS** —— 三处改坏均红、改回后 sha256 与基线一致并恢复绿。
 
-### 门禁（最终，2026-12-18 00:0x，先 build）
+### 门禁（QA 修复后最终，先 build）
 
-`npm --prefix src/ui run build` → `✓ built in 658ms`（dist 142.06 kB，`index-C7xnkw3z.js`；UI 未改）；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `175 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 48 source files`；`uv run python tools/doc_check.py` → `D 112 条 / G 91 条 / 0 ERROR，1 WARN（历史）`；`uv run pytest -q` → **`391 passed, 2 deselected in 153.83s`**（main 基线 311；+80 新增测试）。verify 158a–158k 全部 exit 0（a10/b10/c7/d8/e5/f6/g10/h8/i7/j5/k7 场景）。既有回归：`tests/e2e/test_run_full_flow.py`、`test_run_smoke.py`、`tests/unit/test_attempts.py`、`test_kill_running.py`、`test_control_pause_resume.py`、`test_rerun_ticket.py`、`tests/e2e/ui` 全绿。
+`npm --prefix src/ui run build` → `✓ built in 650ms`（UI 未改）；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `176 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 48 source files`；`uv run python tools/doc_check.py` → `D 112 条 / G 91 条 / 0 ERROR，1 WARN（历史）`；`uv run pytest -q` → **`399 passed, 2 deselected in 192.81s`**（main 基线 311；+88 新增测试：80 原始 + 8 QA 回归）。verify 158a–158k 全部 exit 0（a10/b10/c7/d8/e5/f6/g10/h8/i7/j5/k7 场景；QA 修复后全量复跑）。既有回归：`tests/e2e/test_run_full_flow.py`、`test_run_smoke.py`、`tests/unit/test_attempts.py`、`test_kill_running.py`、`test_control_pause_resume.py`、`test_rerun_ticket.py`、`tests/e2e/ui` 全绿。
 
 ### QA 审计（独立只读）
 
-<QA_PLACEHOLDER_158>
+- **第 1 轮（`qa-auditor-158`，只读审计 HEAD `8104565`）：REQUEST CHANGES —— 4 BLOCKING + 11 NIT**。QA 另做 600 组随机对照探针（`plan_retention` 与独立参考模型 0 差异、totals 不变式成立）、junction-in-run 探针（victim 未受影响）、corrupt pins 探针（plan/apply/gc/pins 均 exit1 单行无 traceback、run 未动）；当时 pytest 391 / verify a–k 全绿。
+  - **B1（Windows 别名 pin 静默失效）**：`pin_run("RUN-ABCDEF12")` 被接受并报成功，但 pins 键非规范名 → plan/gc 精确匹配不到 → run 仍被删。**修**：`pins.py::_canonical_child_name`（`os.scandir` 精确名优先；Windows 唯一 casefold / 尾点空格别名 → 真实 `entry.name`）用于 pin/unpin/restore；`_pinned_run_ids` / `_protected_run_ids` 让 legacy mis-cased pins 与 `protect` 也大小写不敏感；返回值 / pins 键 / 审计一律规范名；新增 Windows 回归测试。
+  - **B2（gc 审计失败静默成功）**：`.se` 被普通文件阻断时 `se gc --yes` 删除成功、无审计、exit 0。**修**：`gc_runs` 返回 `audit_errors[]`（`gc.delete` / `gc.failed` 的审计失败都记；预检失败也写 `gc.failed`）；`_cmd_gc` 在 `failed` / `corrupt` / `audit_errors` / `deleted 且 audit_written=false` 时 exit 1；`_render_gc` 显示 audit 状态与 `AUDIT_FAILED`；docs §5/§7 同步；新增回归测试。
+  - **B3（Windows 长路径 >MAX_PATH）**：`dir_size` 静默少计、`rmtree` WinError 145 留半删目录（issue 范围明列「跨 Windows 路径长度与权限」）。**修**：`plan.py::extended_path`（Windows `\\?\` / UNC）、`dir_size` 与 `apply`/`gc` 的 `rmtree`、`_move_directory` 全走 extended-length 路径；新增 >260 字符 payload 的 plan 计量 / apply 删除 / gc 删除回归测试（本机 `LongPathsEnabled=0` 实测通过）；docs §5/§13 说明；不解析 8.3 短名。
+  - **B4（超大 `--older-than` 泄露 traceback）**：`800000d` / 超大整数 → `OverflowError`。**修**：`parse_duration` 上限 36500d；`gc_runs` 的 `moment - duration` 捕获 `OverflowError` → `ValueError`；CLI 单行 `错误：…` exit 1、无 traceback；新增测试。
+  - **NIT 修复**：① 清 `.se/ops/audit.jsonl` 残留（ops docstring、BACKLOG 158a/158k）→ `.se/audit.jsonl`；② docs 分开写 `retention.pin`（含 reason）/ `retention.unpin`（仅 run_id）；③ `Orchestrator.start()` 复位 `_budget_paused` / `_budget_grace`；④ `run_once` reject 后 seed ticket → `NEEDS_HUMAN` 并重算 `state.queue`（消除 needs_human + queue 非空矛盾）+ 测试断言；⑤ gc 预检失败也写 `gc.failed`；⑥ 删 `test_budget_ledger` 恒真断言、改为真实 `breaches: 1` 断言；⑦ tests + verify 全部去 `# type: ignore`（verify-author 机械替换 5 文件；verify 12 文件 10973 → 11001 行，新 sha 见上表）；⑧ docs 澄清 `--json` 在 runs-dir 早期错误时 stdout 为空；⑨ docs 明确 `--runs-dir` 是叶命令选项；⑩ `_safe_ratio` 防天文 tokens 的 `OverflowError` + docs 注明直接构造 `BudgetPolicy` 假定字段合法；⑪ 编码 `before_dispatch` 的 pause/grace/reject 由 verify 158h 覆盖（未加单测）。
+  - **修复后**：新增 `tests/unit/test_governance_hardening.py` 8 项（既有测试补断言）；`pytest -q` **399 passed, 2 deselected in 192.81s**；`ruff` / `mypy` / `doc_check` 全绿；verify 158a–158k 全绿；D-098 变异重建基线后 3/3 PASS；提交 `fa8619f`。
+- **第 2 轮（只读复审 `fa8619f`）**：<QA2_RESULT_158>
+
 
 ### 备注 / 后续
 
