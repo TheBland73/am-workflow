@@ -772,16 +772,16 @@
     "deps": [
       42
     ],
-    "estimate": 350,
-    "src_files": 2,
-    "status": "todo",
+    "estimate": 495,
+    "src_files": 3,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_43a.py",
     "acceptance": [
       "实现 se.evaluation 公开 constants/hash/default_evaluation_plan/validate_record（11 类记录）",
       "覆盖 GoalSnapshot/ProposalRevision/EvaluationPlan/EvaluationRequest/InputSnapshot/Review/Finding/Decision/RevisionRequest/AuthorResponse/HumanDecision/AcceptanceRecord 字段/enum/跨字段/版本/哈希校验",
       "verify 仅用 se.evaluation 包根入口，覆盖合法与非法变异；初始红/变异/门禁/独立审查记录"
     ],
-    "note": "预估 2 个 src/ 生产 .py 文件，净约 350 行。"
+    "note": "实际 3 个 src/ 生产 .py 文件：src/se/evaluation/__init__.py 27 + _internal/__init__.py 1 + _internal/models.py 467 = 495 行（≤500）。审查后补 revision_request 跨字段校验、明确 spec §4.7 prior_finding_reviews evidence minItems=1、显式 __all__；验证/审查证据见 DEVLOG #43a。"
   },
   {
     "no": "43b",

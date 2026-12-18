@@ -389,7 +389,7 @@ runs/<run-id>/
 }
 ```
 
-- 校验：`review_id == f"{evaluation_id}/{seat}/R{round_no}"`（`R` 大写）；`evaluation_id` / `cycle_id` / `round_no` / `seat` / `target` / `plan_ref` 与当前请求一致；`target.content_hash` 是方案内容哈希；`plan_ref.content_hash` 是计划 canonical 哈希；`status` 只能为 `complete`；`findings` 每项为合法 `Finding` 且 `seat` 与所属 review 一致、`target.revision == proposal_revision_id`；`prior_finding_reviews` 每项字段 `finding_id`、`resolution`、`reason`、`evidence`；`resolution` 枚举只有 `resolved`（已解决）、`unresolved`（仍未解决）、`withdrawn`（撤回原意见）；`evidence` 为数组，每项 `{source, ref, quote}`，`source` ∈ `proposal | goal | plan | discussion`，`ref` / `quote` 非空；`reason` 非空；`notes` 为字符串数组。
+- 校验：`review_id == f"{evaluation_id}/{seat}/R{round_no}"`（`R` 大写）；`evaluation_id` / `cycle_id` / `round_no` / `seat` / `target` / `plan_ref` 与当前请求一致；`target.content_hash` 是方案内容哈希；`plan_ref.content_hash` 是计划 canonical 哈希；`status` 只能为 `complete`；`findings` 每项为合法 `Finding` 且 `seat` 与所属 review 一致、`target.revision == proposal_revision_id`；`prior_finding_reviews` 每项字段 `finding_id`、`resolution`、`reason`、`evidence`；`resolution` 枚举只有 `resolved`（已解决）、`unresolved`（仍未解决）、`withdrawn`（撤回原意见）；`evidence` 为数组且 minItems 1（至少 1 项，须引用改动位置或理由依据），每项 `{source, ref, quote}`，`source` ∈ `proposal | goal | plan | discussion`，`ref` / `quote` 非空；`reason` 非空；`notes` 为字符串数组。
 - 从第二轮起，每席必须恰好覆盖上一轮本席提出的所有仍未关闭阻断项（见 §5.2），漏写即输出不完整（E12）；其他席位不能替原席位把问题划掉；新问题使用当前轮次的新 ID，不覆盖旧 ID。
 
 ### 4.8 Finding
