@@ -746,5 +746,163 @@
       "verify 由独立 Verify Author 编写；记录基线初始红、修复后绿、D-098 变异验证打红/回绿原始输出，恢复后改动文件 sha256 一致；完整门禁通过"
     ],
     "note": "单因果小修复，1 个 src/ 生产 .py 文件（orchestrator/_internal/orchestrator.py），净改动约 20 行以内；不改公开 API、讨论 schema、角色提示词、DiscussionRunner 或终止规则。"
+  },
+  {
+    "no": "157a",
+    "slug": "usage-contract",
+    "title": "用量观测契约：usage-record/1 与 usage-summary/1 JSON Schema 与校验",
+    "deps": [],
+    "estimate": 496,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157a.py",
+    "acceptance": [
+      "新增 `se.usage` 公开包（只导出包根）：`USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`（JSON Schema 常量，单源）、`USAGE_RECORD_SCHEMA_VERSION='usage-record/1'`、`USAGE_SUMMARY_SCHEMA_VERSION='usage-summary/1'`、封闭枚举常量（`USAGE_EXECUTORS` / `USAGE_STATUSES` / `USAGE_REPORTERS` / `USAGE_ERROR_CODES`）、`validate_usage_record`、`validate_usage_summary`；聚合/读取函数（`summarize_usage` / `load_usage` / `load_usage_summary`）由 157h 提供（包根最终也导出）。",
+      "record 契约覆盖：schema_version、run_id、seq(≥1)、recorded_at(ISO UTC)、ticket、task_id、attempt(≥1)、node、kind、role、executor∈{cli,direct}、harness(str|null)、status∈{reported,unavailable}、reporter∈{claude,pi,dsh,anthropic,openai,none}、model(str|null)、tokens{input,output,cache_read,cache_write,total 均 int≥0}、cost{usd:number≥0|null, source∈{reported,none}}、requests(int≥0|null)、tool_calls{total,errors,by_name}|null、duration_ms(int≥0)、error_code∈{null,timeout,interrupted,exit_nonzero,executor_error,contract,provider_retryable,provider_fatal,provider_timeout,provider_contract}；对象 additionalProperties=false（未知键拒绝）。",
+      "`validate_usage_record` / `validate_usage_summary` 对合法样本通过、对缺字段/错类型/负 token/非法枚举/未知键抛 `ValueError`（消息含字段路径）；`USAGE_RECORD_SCHEMA`/`USAGE_SUMMARY_SCHEMA` 本身是 dict 型 JSON Schema（含 $schema/type/required/properties/additionalProperties），样本与 schema 自洽。",
+      "测试只 import `se.usage` 包根；verify `tools/verify/ticket_157a.py` 由独立 verify-author 编写（只覆盖 schema / validate / 导出）；门禁通过。"
+    ],
+    "note": "src 3 文件（`src/se/usage/__init__.py`、`_internal/contract.py`、`_internal/__init__.py`），净约 496 行 ≤500（D-096）。原 157a 含聚合/读取共约 740 行超上限，按 D-094 / D-096 拆出 157h（聚合与读取）。JSON Schema 以包内常量单源定义（仓库根 `schemas/` 的 pydantic 生成器尚未落地，不另建手写文件；G-71 说明写进 docs）。"
+  },
+  {
+    "no": "157b",
+    "slug": "usage-extraction",
+    "title": "执行器用量提取：CLI stdout 自适应（claude/pi/DSH）+ direct provider usage → outcome['usage']",
+    "deps": [
+      "157a"
+    ],
+    "estimate": 360,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157b.py",
+    "acceptance": [
+      "新增 runtime 内部用量提取模块：CLI stdout 自动识别三种已知事件流（不依赖 harness 名/版本）：① claude `--output-format json` 的 `usage.input_tokens/output_tokens/cache_read_input_tokens/cache_creation_input_tokens` 与 `total_cost_usd`、`num_turns`；② pi `--mode json` JSONL：assistant `message_end` 的 `message.usage`（input/output/cacheRead/cacheWrite/totalTokens + cost.total）与 `tool_execution_start/end`；③ DSH `--json` JSONL：`status`(phase=step_end).usage（inputTokens/outputTokens/cacheReadTokens/cacheWriteTokens/totalTokens）与 `tool_call`/`tool_result`(status!=completed 计 error)。三者归一成同一 `usage` 报告形状：{reporter, harness, model, tokens{input,output,cache_read,cache_write,total}, cost{usd,source}, requests, tool_calls{total,errors,by_name}|null}。",
+      "`CliAgentExecutor.run` 的 outcome 在可识别 usage 时附 `usage` 报告（含 harness/模型名）；无 usage 输出（旧式假 claude、显式 argv、未知格式）时不附或为 None、不报错；returncode/result/stdout/stderr/timed_out/interrupted 语义逐项不变；`CliAgentExecutor` 增加 `harness` 只读属性（显式 argv→None）。",
+      "direct：`DirectModelExecutor`（Anthropic response.usage：input_tokens/output_tokens/cache_creation_input_tokens/cache_read_input_tokens）与 `OpenAICompatibleExecutor`（usage.prompt_tokens/completion_tokens/prompt_tokens_details.cached_tokens，input=prompt−cached、cache_read=cached）成功时记录 tokens，requests=实际尝试次数（last_attempts），model=响应/所选模型，reporter 分别为 anthropic/openai、cost.source='none'；`run` 的 outcome 附 `usage`；ProviderError/重试/超时/既有 outcome 键与错误分类不变；响应无 usage 时不附。",
+      "口径与真实数据一致（单测 fixture 用真实统计的合成数字）：pi 样例 13 条 assistant message_end → requests=13、tokens input=23124/output=3916/cache_read=202752/cache_write=0/total=229792、tool_calls total=21（bash 17/read 3/write 1）；DSH 样例 22 条 step_end → tokens input=73029/output=9310/cache_read=1205120/cache_write=0/total=1287459、tool_calls total=59/errors=1；不得重复计数（pi 的 message_end/turn_end/agent_end 不叠加；DSH step_end 只计一次）；claude JSON 样例含 total_cost_usd 时 cost.usd 与该值一致、source='reported'。",
+      "空/畸形 stdout、非 JSON 文本、负值/缺字段的安全处理（clamp 或忽略该字段、不抛异常）；测试只打公开入口（`CliAgentExecutor.run`、`DirectModelExecutor`/`OpenAICompatibleExecutor` 公开行为）；verify `tools/verify/ticket_157b.py` 独立编写；既有测试全绿；门禁通过。"
+    ],
+    "note": "src 4 文件：新 `src/se/runtime/_internal/usage.py`；`cli_agent.py`（outcome 附 usage + harness 属性）；`direct_model.py`、`openai_model.py`（捕获 response.usage）；净 ≤450 行。"
+  },
+  {
+    "no": "157c",
+    "slug": "usage-ledger",
+    "title": "用量账本接线：`_dispatch`/`_run_review` 写 usage.jsonl + usage.json；[usage] 配置与降级",
+    "deps": [
+      "157a",
+      "157b",
+      "157h"
+    ],
+    "estimate": 420,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157c.py",
+    "acceptance": [
+      "`se.usage.record_usage(run_dir, *, ticket, outcome, duration_ms, error_code=None, recorded_at=None, retention_days=30, harness=None)`（含公开导出）：从 ticket 身份 + outcome['usage'] 生成一条 `usage-record/1`，追加 `runs/<run-id>/usage.jsonl`（seq 从 1 单调递增）并原子重写 `usage.json`（summarize_usage 的 `usage-summary/1`，含 by_ticket/degraded/retention）；缺 usage 报告→`status='unavailable'`（reporter='none'、tokens 全 0、cost.usd=null、requests/tool_calls=null）；有报告→`status='reported'`；记录经 validate_usage_record 校验；写入前不存在的 usage.jsonl 自动创建。",
+      "orchestrator 接线：`_dispatch` 覆盖 planning/discussion/doc/coding 等全部 tick by 类型，`_run_review` 覆盖 reviewer；每次真实执行完成（含失败/超时/中断/executor 异常）恰好写一条记录（executor_error→error_code='executor_error'；timed_out→'timeout'；interrupted→'interrupted'；exit≠0→'exit_nonzero'；provider error kind→provider_*；契约校验失败→'contract'）；duration_ms 为该次执行墙钟耗时（>=0）；review 记录不缺失。",
+      "真实（假 harness）`se.run --idea` 到 completed 后：`usage.jsonl` 记录数=实际执行次数；`usage.json` totals/by_ticket 与账本一致；`state.json` 仍 12 键、`events.jsonl` 事件名仍在既有 20 事件表（**不新增事件**）、tickets/attempts/outcome/changelog 与未接线时一致；`manifest.json` 字段集不变（不新增 usage 字段）；usage 写入发生在对应事件持久化与 `manifest.sealed_at` 之前，封存后无 usage 写（mtime/内容不再变化）。",
+      "`[usage]` 配置：`enabled: bool = true`、`retention_days: int = 30`；`enabled=false` 的 run 完全不写 `usage.jsonl`/`usage.json`，run 仍 completed、T1.1 DONE、封存正常，`load_usage*` 返回 []/None；非法值（enabled 非 bool；retention_days≤0/非 int）load_config 抛 TypeError/ValueError；配置快照正常进入 manifest/state.config。",
+      "降级不影响调度：`enabled=true` 下采集/写账本任何异常（如 record_usage 抛错）必须被吞掉并继续——run 的 ticket 状态、outcome/attempts、run 状态、封存量与基线一致（测试用 monkeypatch 注入异常验证）；无 usage 的旧式假 claude/显式 argv 仍写 unavailable 记录并在 summary.degraded 列出。verify 独立编写；既有全量测试通过；门禁通过。"
+    ],
+    "note": "src 4 文件：新 `src/se/usage/_internal/ledger.py`、`src/se/usage/__init__.py`（导出）、`src/se/orchestrator/_internal/orchestrator.py`（两处调用 `_record_usage`）、`src/se/config/__init__.py`（`_UsageConfig` + bool 校验 + Config.usage）；净 ≤500 行。"
+  },
+  {
+    "no": "157d",
+    "slug": "usage-query-cli",
+    "title": "`se usage show/export/prune`：查询、外部导出与保留期清理",
+    "deps": [
+      "157c"
+    ],
+    "estimate": 380,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157d.py",
+    "acceptance": [
+      "`se usage show --run <run-dir|run-id> [--runs-dir DIR] [--json]`：默认输出人类可读摘要（总 tokens input/output/cache_read/cache_write/total、成本 USD 与是否完整/未上报、模型请求数、工具调用 total/errors/by_name、records/reported/unavailable 数、降级票、retention 天数与 expires_at）；`--json` 输出与 usage.json 等价的单对象 JSON（stdout 仅 JSON）；`--run` 为已存在目录则直接使用，否则按 `--runs-dir`（默认配置 paths.runs_dir）拼接 run-id。",
+      "`se usage export --run <...> [--runs-dir DIR] [--records]`：默认输出 usage.json 摘要单行 JSON；`--records` 输出 usage.jsonl 的合法记录（每行一条 JSON，无额外文案）；stdout 可被外部系统直接消费；文档给出 OTLP/外部字段映射。",
+      "`se usage prune --runs-dir DIR [--days N] [--apply] [--json]`：默认 dry-run（不改任何文件）列出命中项；命中条件=run 已封存（manifest.sealed_at 非空）且有 usage 侧车文件且过期（usage.json.retention.expires_at，或最后 recorded_at+days < now）；`--apply` **只删除** 该 run 的 `usage.jsonl` 与 `usage.json`（state/events/artifacts/logs/manifest/graph 原样），未封存 run 跳过（不删）、未过期跳过、幂等；`--days` 覆盖保留天数；输出（含 `--json`）有 scanned/eligible/removed/skipped 摘要。",
+      "降级：run 目录不存在 → stderr 单行中文错误 + 非 0；run 存在但无 usage 文件（旧 run/`usage.enabled=false`）→ show/export 输出明确提示（如“该 run 无 usage 记录”）且 exit 0、不 traceback；usage.json 损坏→回退读 usage.jsonl 或提示；usage.jsonl 坏行跳过；空账本优雅；`se usage --help`/`se --help` 正常列出；`se run` 既有行为/退出码不变（`tests/unit/test_run_smoke.py` 全绿）。",
+      "测试只打公开入口（`se.cli.main([...])` 或子进程 + `se.usage` 包根）；verify `tools/verify/ticket_157d.py` 独立编写；门禁通过。"
+    ],
+    "note": "src 4 文件：`src/se/usage/_internal/query.py`（新，渲染 show/export）、`src/se/usage/_internal/retention.py`（新，prune_usage）、`src/se/usage/__init__.py`（导出 prune_usage 等）、`src/se/cli/__init__.py`（usage 子命令）；净 ≤450 行。"
+  },
+  {
+    "no": "157e",
+    "slug": "usage-ui-panel",
+    "title": "UI 用量/成本面板（只读 /data/usage.json）+ 页面服务白名单",
+    "deps": [
+      "157c"
+    ],
+    "estimate": 150,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157e.py",
+    "acceptance": [
+      "`src/ui/server/index.ts` 的 DATA_FILES 增加 `usage.json` 与 `usage.jsonl`：`GET /data/usage.json`、`/data/usage.jsonl` 可只读访问（内容与 run 目录一致、Cache-Control no-store）；缺失→404；穿越/点文件/其他既有拒绝规则不变；`tests/e2e/ui/test_page_server.py` 既有全绿并新增 usage 路由用例。",
+      "`src/ui/src/main.tsx` 从 `/data/usage.json` 读取并展示用量/成本面板：总 tokens（input/output/cache_read/cache_write/total）、成本 USD（cost.usd=null 或 cost_complete=false 时明确显示“未上报/不完整”，不得显示为 0）、模型请求数、工具调用 total/errors、records/reported/unavailable 与降级票、retention 信息；至少展示按 executor 或按 ticket 的简表；usage.json 缺失（旧 run/未启用）时显示“无 usage 记录”且不影响 run 状态显示；不写 state.json、不参与判定。",
+      "仅改 UI 侧文件（`src/ui/src/main.tsx`、`src/ui/server/index.ts`）与对应测试/文档；`npm --prefix src/ui run build` 通过且产物大小合理；`tests/e2e/ui` 全绿。",
+      "verify `tools/verify/ticket_157e.py` 独立编写；既有门禁通过。"
+    ],
+    "note": "2 个 src/ui 文件（非 Python，不计 src .py 配额）；净约 120–180 行（含 TSX 面板与 server 白名单）。"
+  },
+  {
+    "no": "157f",
+    "slug": "usage-docs-adr",
+    "title": "用量观测契约文档、ADR（D-105+）、脱敏/保留策略与 spec 同步",
+    "deps": [
+      "157a",
+      "157c",
+      "157d",
+      "157e",
+      "157h"
+    ],
+    "estimate": 260,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157f.py",
+    "acceptance": [
+      "新增 `docs/usage-observability.md`（README 索引）：① 契约字段/单位/封闭枚举/版本化与 record/summary 示例；② 数据来源与解析（claude JSON / pi JSONL / DSH JSONL / direct provider / 显式 argv / 旧版 / 未启用）；③ 聚合与查询（`se usage show/export`、by_executor/harness/model/ticket、cost 完整性）；④ 脱敏策略（allowlist 字段、不存 prompt/stdout/stderr/result/tool 参数/凭据、tool 名白名单归一与上限、模型名截断、校验未知键拒绝）；⑤ 保留策略（`[usage] retention_days`、expires_at、`se usage prune` dry-run/apply 只处理已封存 run 的 usage 侧车、与 #158 边界、封存后只读一致性）；⑥ 性能开销与降级（每票一条聚合记录、无逐 token 明细、解析一次、失败不阻断调度）；⑦ 导出与 OTLP 字段映射；⑧ 已知限制（不估算价格/成本仅 reported、无实时推送、无采样）。",
+      "`docs/DECISIONS.md` 新增 ADR 决策（接主线上一个 D 号连续；内容：a 旁路账本独立于 state/events/manifest 判定真源；b 采集来源与自动识别 + 降级；c 契约/版本/成本口径；d 脱敏与保留；e 与 #158 边界与 UI 只读）；`docs/glossary.md` 新增术语（接主线 G 号连续；用量账本、用量记录、用量摘要、用量上报、上报降级、工具调用统计、用量保留、成本观测等）；`tools/doc_check.py` 0 ERROR 且 D/G 编号连续无缺号。",
+      "同步：`docs/F-observability.md`（F5 观测粒度修订、数据源/读取清单加入 usage.jsonl/usage.json、脱敏与保留说明、§10 不做清单更新）；`docs/spec-runtime.md`（§4.1 或合适小节写入用量上报/提取；Out of Scope 中“tool/token 不观测”句修订并注明 D 号）；`docs/spec-ui.md`（§2.1 允许读取路径加 usage.json/usage.jsonl；新增/更新用量与成本面板小节）；`docs/spec-infra.md`（§1.3 配置表加 `[usage] enabled/retention_days`；§2.1 公开 API 加 `se.usage` 符号；目录/依赖说明）；`docs/README.md`；`docs/CONTEXT.md`。",
+      "`BACKLOG.json` 已含 157a–157h 工单（本票由建票时写入）；`PROGRESS.md`/`DEVLOG.md` 记录实现/验证证据；文档内字段/枚举/默认值/命令/错误行为与实现一致（verify 用 doc_check + 关键字/结构断言 + 行为测试校验）。",
+      "verify `tools/verify/ticket_157f.py` 独立编写；门禁通过。"
+    ],
+    "note": "docs-only（不改 src）；文档新增约 150–220 行 + DECISIONS/glossary/spec 同步。"
+  },
+  {
+    "no": "157g",
+    "slug": "usage-acceptance",
+    "title": "用量观测端到端验收（假 provider run 聚合可查询、成本一致、降级、脱敏/保留）",
+    "deps": [
+      "157b",
+      "157c",
+      "157d",
+      "157e",
+      "157f",
+      "157h"
+    ],
+    "estimate": 320,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157g.py",
+    "acceptance": [
+      "独立 verify `tools/verify/ticket_157g.py`：用假 CLI harness（stdout 输出 pi/DSH/claude 形态 usage 事件流并报告成本）跑真实 `se run --idea`（公开入口）到 completed、T1.1 DONE；断言 `usage.jsonl`/`usage.json` 存在且可读、`se usage show --run <dir> --json` 与 usage.json 一致、`se usage export --records` 行数=账本记录数、`se usage show` 人类输出含 tokens/cost/请求/工具调用。",
+      "成本/tool/token 与执行器报告一致：假 harness 报告已知 tokens、cost（如 cost.total=0.012345）、tool calls；断言 usage.json totals/by_ticket 的 token 合计、cost_usd、requests、tool_calls 与报告逐项相等（无重复计数、无遗漏、无估算偏差）；同时覆盖 direct 执行器：构造离线 fake SDK client 的 response.usage 经 `DirectModelExecutor`/`OpenAICompatibleExecutor` 得到 outcome['usage'] 并进入账本；direct 无 reported cost 时 cost_usd=null、cost_complete=false。",
+      "降级：无 usage 的旧式假 claude run 仍 completed/T1.1 DONE，记录 status='unavailable'、degraded 含该票、totals 不含其 token；`[usage] enabled=false` 的 run 不写 usage 文件但 completed/封存正常；注入 record_usage 异常（monkeypatch）→ run 的 outcome/attempts/tickets/run 状态与基线一致；采集失败不改判定。",
+      "脱敏与保留：假 harness 的 stdout 含哨兵密钥/提示词片段/工具参数/结果文本 → `usage.jsonl`/`usage.json` 全文不出现任何哨兵或 prompt/输出文本，记录键严格等于契约允许集（额外字段被拒）；`usage.json.retention.expires_at` 正确；`se usage prune` dry-run 不改文件、`--apply` 仅删已封存且过期的 usage 侧车、未封存/未过期/其他文件原样，幂等。",
+      "验收证据进 DEVLOG/PROGRESS；记录 verify-author 初始红/绿与 D-098 变异验证（打红→恢复→绿，sha256 一致）；全量门禁通过。"
+    ],
+    "note": "verify-only（只新增 `tools/verify/ticket_157g.py` + helper；不改 src）；验收允许假 provider run（issue #157 验收明确“一次真实或假 provider run”）。"
+  },
+  {
+    "no": "157h",
+    "slug": "usage-summary-aggregate",
+    "title": "用量聚合与只读加载：summarize_usage 口径 + load_usage / load_usage_summary",
+    "deps": [
+      "157a"
+    ],
+    "estimate": 260,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_157h.py",
+    "acceptance": [
+      "`summarize_usage(records, *, run_id, generated_at, retention_days=30)`（`se.usage` 包根导出）输出 `usage-summary/1`：records/reported/unavailable、totals（tokens、cost_usd/cost_known_records/cost_complete、requests/requests_known_records、tool_calls/tool_calls_known_records、duration_ms）、by_executor、by_harness（null→'none'）、by_model（null→'unknown'）、by_ticket（按 seq；含 ticket/task_id/attempt/node/kind/role/executor/harness/reporter/status/model/tokens/cost_usd/cost_source/requests/tool_calls/tool_call_errors/duration_ms/error_code/recorded_at）、degraded、retention{days, expires_at=最后 recorded_at+days}。",
+      "聚合口径：仅 `status=='reported'` 的记录计入 token / cost / requests / tool_calls 合计（unavailable 不得被当 0 混入）；`cost_usd` 只加非空 usd，无已知成本→null；`cost_complete` 仅在 records>0 且 unavailable==0 且 cost_known_records==reported 时为 true；输入乱序按 seq 排序；空账本 / 全 unavailable 的摘要形状正确（expires_at=null / degraded 全列）；run_id/generated_at 非空、retention_days 正整数，非法 record→ValueError。",
+      "`load_usage(run_dir)` 读 `usage.jsonl`：坏行/空行/非对象/不合约记录跳过不抛，返回合法记录列表（缺失→[]）；`load_usage_summary(run_dir)` 读 `usage.json`（缺失/损坏/不合约→None）；两者只读不写盘、不依赖网络；任意目录优雅返回 []/None。",
+      "测试只 import `se.usage` 包根；verify `tools/verify/ticket_157h.py` 独立编写；门禁通过。"
+    ],
+    "note": "src 1 文件：`src/se/usage/_internal/summary.py`（244 行）；`usage/__init__.py` 的导出在 157a 已计。从 157a 拆出（原 157a 约 740 行，超 D-096 的 500 上限；聚合/读取可独立验收与回滚，D-094）。"
   }
 ]

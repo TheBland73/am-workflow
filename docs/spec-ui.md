@@ -55,6 +55,8 @@
 | 19 | `run_failed` | 人工 reject 或不可恢复错误 | `failed_at`、`reason`、`phase`（startup/config/validation/internal/human_reject）、`task_id?`、`ticket?` | 顶部 `failed`；错误面板；禁用干预（除查看） |
 | 20 | `doc_status_changed` | 编排器按 D-061 推进文档 `doc_status` | `artifact`（`artifacts/` 相对路径）、`doc_id`、`from`、`to`（`draft` / `approved` / `frozen`） | 更新文档徽章（`doc:approved` / `doc:frozen`）；时间线追加一条状态推进记录；不改变票 / 任务 / run 状态 |
 
+> **usage 观测不新增事件（#157 / D-105）**：tool / token / 成本 / 延迟记在旁路账本 `runs/<run-id>/usage.jsonl` 与 `usage.json`（`usage-record/1` / `usage-summary/1`），**不进 `events.jsonl`、`state.json` 或 `manifest.json`**，事件表保持 20 个。UI 用量与成本面板只读 `usage.json`（见 §8）；契约全文见 [usage-observability.md](usage-observability.md)。
+
 ## 2. 读取契约
 
 ### 2.1 允许读取的路径
@@ -67,6 +69,8 @@ runs/<run-id>/graph.json
 runs/<run-id>/events.jsonl
 runs/<run-id>/layout.json
 runs/<run-id>/manifest.json
+runs/<run-id>/usage.json
+runs/<run-id>/usage.jsonl
 runs/<run-id>/artifacts/
 runs/<run-id>/logs/
 runs/<run-id>/quarantine/
@@ -84,6 +88,8 @@ runs/<run-id>/control/rejected/
 | `events.jsonl` | 每行 JSON；按 §1 解析 | 时间线显示 `no events`；不影响状态 | 行解析失败 / 缺 `seq` / 缺 `event` / `run_id` 不匹配 → 跳过并计数；缺 `ts` → 时间显示 `—` |
 | `layout.json` | `viewport`、`nodes`（节点 ID → `{x, y}`） | 全部节点自动布局；不自动写盘，直到用户拖动 / 缩放 | 缺 `viewport` → 默认 fit view；缺某节点坐标 → 该节点自动布局；坐标非数字 / JSON 非法 → 该文件视为缺失并提示；未知节点 ID 忽略渲染 |
 | `manifest.json` | `roles[]` 每项 `role`、`model`、`executor`；`versions.*` | 角色 / 版本面板显示 `manifest unavailable`；不影响图与状态 | 缺 `roles` → 角色表空；缺 `model` / `executor` → `—`；未知 `role` 代码 → 跳过该行；`versions` 缺失 → 版本表空。字段名固定，见 §2.3 |
+| `usage.json` | `usage-summary/1`：`totals`、`by_executor`、`by_ticket`、`degraded`、`retention`（D-107） | 用量面板显示「无 usage 记录」（旧 run / `usage.enabled=false`）；不影响 run 状态展示 | JSON 非法 / 字段缺失 → 用量面板显示降级提示，其余视图照常；`cost.usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」 |
+| `usage.jsonl` | `usage-record/1` 逐行（只读导出 / 查询；UI 不自行聚合） | 视为无 usage 记录 | 坏行跳过（`load_usage`）；不经前端重算合计（合计只取 `usage.json`） |
 | `artifacts/` | 九类产物 + `review/<task-id>.md`；frontmatter 的 `doc_status` / `version` / `type` / `doc_id` / `created_at` / `depends_on` | 对应产物显示 `not produced`；不创建占位文件 | 缺 `doc_status` → `—`；`doc_status` 不在 `draft/approved/frozen` → `—` + 警告，**不发明第四态**；未知文件 / 未知子目录不读取 |
 | `logs/` | `logs/<ticket>/result.json`；同目录下的 `*.log` / `*.txt` | 选中票无日志 → 隐藏日志标签页 | `result.json` 缺失 → 显示原始日志；解析失败 → 原样展示并标 `unparsed`；不假设其他固定文件名 |
 | `quarantine/` | `quarantine/<task-id>/` 目录存在性；文件列表 | 隐藏隔离区面板 | 目录不可读 → 显示 `quarantine unavailable`；文件内容不解析，只列文件名 |
@@ -354,3 +360,13 @@ C ─ ─ ─ ┘  汇入点   实线段
 - 如果一条边两侧都不满足（例如同一坐标），默认按左侧处理；不新增第三种进入方向。
 - 自环 / 异常边不折叠，画在端口外侧虚线回路；不修改数据。
 - 所有折叠只发生在渲染层；`edges` 数组、节点顺序、状态字段均不变。
+
+
+## 8. 用量与成本面板（#157 / D-105 ~ D-110）
+
+- 数据源：只读 `/data/usage.json`（`usage-summary/1`，唯一聚合来源）；`/data/usage.jsonl` 只读可访问（导出/调试），**前端不自行聚合账本**，不在前端重算合计（D-107 / G-85）。
+- 展示：总 tokens（`input` / `output` / `cache_read` / `cache_write` / `total`）、成本 USD 与完整性（`cost.usd=null` →「未上报」；`cost_complete=false` →「不完整」，**不得把未上报显示为 0**）、`requests`、`tool_calls.total/errors`、`records/reported/unavailable`、`degraded` 票、`retention.days/expires_at`、`by_executor` 与 `by_ticket` 简表。
+- 降级：`usage.json` 缺失（旧 run / `usage.enabled=false`）→ 显示「无 usage 记录」，**不影响** run 状态 / 图 / 左树 / 日志显示；JSON 损坏、**或合法 JSON 但字段缺失 / 类型错误** → 面板降级提示（形状守卫 `src/ui/src/usage.js` + `UsageBoundary`），其余视图照常；前端绝不因 usage 数据抛错卸载 root。
+- 边界：只读；不写 `state.json`、不新增事件 / 时间线条目、不参与任何判定；`usage.json` 不是状态真源（状态仍只认 `state.json`）。
+- 路由：`/data/usage.json`、`/data/usage.jsonl` 加入允许读取表（§2.1）；其余路径白名单 / 穿越 / 点文件 / 封存门规则不变。
+- 契约、来源、脱敏与保留详情：[usage-observability.md](usage-observability.md)。

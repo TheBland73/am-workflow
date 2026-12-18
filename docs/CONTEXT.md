@@ -15,11 +15,12 @@
 
 | 模块 | 路径 | 一句话职责 | 公开入口 |
 |---|---|---|---|
-| 文档体系 | `docs/` | 决策域、术语、决策账本、活地图 | `README.md` |
-| CLI | `src/se/cli/` | 子命令入口：run / seal / check / gc | `main()` |
+| 文档体系 | `docs/` | 决策域、术语、决策账本、活地图、用量观测 | `README.md`、`usage-observability.md` |
+| CLI | `src/se/cli/` | 子命令入口：run / usage（show / export / prune） | `main()` |
 | 编排器 | `src/se/orchestrator/` | 读图、算依赖、派票、收结果、写状态、封存 | `Orchestrator` |
 | 执行层 | `src/se/agents/` | 角色、切片、契约校验、讨论、派生票状态 | `RoleRegistry` |
-| 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现 | `ExecutorAdapter` |
+| 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现；用量提取（`outcome["usage"]`） | `ExecutorAdapter` |
+| 用量观测 | `src/se/usage/` | usage 契约（`usage-record/1` / `usage-summary/1`）、账本、查询、保留清理 | `se.usage`（`load_usage`、`summarize_usage`、`record_usage`、`prune_usage`） |
 | 票源 | `src/se/tracker/` | 从 `task.md` 解析任务项 | `TrackerAdapter` |
 | git 适配 | `src/se/vcs/` | worktree / diff / rebase / merge / reset | `GitAdapter` |
 | 探针 | `src/se/probe/` | 跑测试、看退出码，只认客观结果 | `ProbeRunner` |
@@ -29,7 +30,7 @@
 | 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |
 | 角色配置 | `roles/` | 七角色 `role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
 | 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
-| 运行产物 | `runs/<run-id>/` | `artifacts/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
+| 运行产物 | `runs/<run-id>/` | `artifacts/`、`logs/`、`control/`、`quarantine/`、`project/`、`usage.jsonl`/`usage.json` | 整个目录 |
 
 ## 防漂移校验
 

@@ -18,6 +18,7 @@ import pytest
 from se.config import load_config
 from se.orchestrator import Orchestrator
 from se.runtime import PlanningExecutor
+from se.usage import load_usage
 
 pytestmark = pytest.mark.unit
 
@@ -335,6 +336,14 @@ def test_git_failure_during_drift_does_not_leave_a_running_ticket(tmp_path: Path
     assert all(ticket["status"] != "RUNNING" for ticket in state["tickets"])
     assert all(task["status"] != "RUNNING" for task in state["tasks"])
     assert _read_json(run_dir / "manifest.json")["sealed_at"] is not None
+    # #157: the coding execution actually ran before the git error — it must
+    # still have exactly one usage record (QA B1 regression).
+    records = load_usage(run_dir)
+    assert len(records) == len(state["tickets"]) == 10
+    coding = [record for record in records if record["kind"] == "coding"]
+    assert len(coding) == 1
+    assert coding[0]["status"] == "unavailable"
+    assert coding[0]["error_code"] is None  # git infra error is not an execution error
 
 
 def test_task_specific_retry_limit_is_used(tmp_path: Path) -> None:

@@ -31,6 +31,8 @@ from typing import Any, cast
 
 import anthropic
 
+from .usage import anthropic_usage_report
+
 #: HTTP statuses that are worth another attempt (429 + 408/409/425).
 _RETRYABLE_STATUS = frozenset({408, 409, 425, 429})
 
@@ -249,6 +251,9 @@ class DirectModelExecutor:
         self._max_tokens = max_tokens
         self._client: Any = client
         self._last_attempts = 0
+        # #157: last successful/attempted response's normalised usage report
+        # (side channel; never part of the payload contract).
+        self._last_usage: dict[str, Any] | None = None
 
     @property
     def last_attempts(self) -> int:
@@ -380,8 +385,13 @@ class DirectModelExecutor:
             if exc.kind == "timeout":
                 outcome["timed_out"] = True
                 outcome["timeout_s"] = self._timeout_s
+            if self._last_usage is not None:
+                outcome["usage"] = self._last_usage
             return outcome
-        return {"returncode": 0, "pid": None, "result": envelope}
+        outcome = {"returncode": 0, "pid": None, "result": envelope}
+        if self._last_usage is not None:
+            outcome["usage"] = self._last_usage
+        return outcome
 
     def complete(
         self,
@@ -399,6 +409,7 @@ class DirectModelExecutor:
         # Only retryable failures fall through to the next iteration.
         last_error: BaseException | None = None
         self._last_attempts = 0
+        self._last_usage = None
         for attempt in range(1, self._max_attempts + 1):
             self._last_attempts = attempt
             try:
@@ -436,6 +447,11 @@ class DirectModelExecutor:
             except anthropic.APIError as exc:
                 raise ProviderError("fatal", f"模型请求失败：{exc}", attempts=attempt) from exc
             else:
+                # Capture before parsing: a contract failure still consumed the
+                # reported tokens, and the outcome's error path keeps the report.
+                self._last_usage = anthropic_usage_report(
+                    response, model=chosen_model, attempts=attempt
+                )
                 return self._parse_response(response, schema, attempt)
 
             if attempt < self._max_attempts:
