@@ -1057,7 +1057,7 @@
 - 背景：#157 验收「未启用或不支持上报的 harness 自动降级，不影响调度正确性」；#153 已确立「既有假 claude 不支持 `--version` → 不阻塞」的降级先例。
 - 放弃方案：① 缺 usage 就失败/重试（把观测问题变成调度问题）；② 只支持新 harness、旧 harness 直接忽略（无法解释成本缺口，也没有 degraded 列表）；③ `enabled=false` 时也写空账本（用户明确关掉却仍有文件）。
 - 影响：`config/__init__.py`（`_UsageConfig` + bool 校验）、`orchestrator.py`（`_record_usage` / `_usage_error_code`）、`usage/_internal/summary.py`（loaders）、`query.py`（`summary_for_run`）；`tests/unit/test_usage_ledger.py`、`tests/e2e/test_usage_ledger_e2e.py`；docs §8。
-- 早退落账：`_dispatch` 的 one-shot `flush_usage` 在 `drift_check` 的 git 基础设施异常、`_consume_control` / on_poll 触发 `_RunTerminated` 等执行后早退路径上也先写记录再抛；git / 控制基础设施异常不属于执行层错误 → `error_code=null`（被中断的 outcome 仍按 `interrupted` 映射）；未进入执行则无记录。`--json` 无 usage 时提示走 stderr、stdout 为空。
+- 早退落账：`_dispatch` 的 one-shot `flush_usage` 在 `drift_check` 的 git 基础设施异常、pending reject 的 `_consume_control`（其内部 `_seal` 之前先 flush）、`_consume_control` 抛异常（re-raise 前 flush）、on_poll 触发 `_RunTerminated` 等执行后早退路径上也先写记录再抛；git / 控制基础设施异常不属于执行层错误 → `error_code=null`（被中断的 outcome 仍按 `interrupted` 映射）；未进入执行则无记录。`--json` 无 usage 时提示走 stderr、stdout 为空。
 - 状态：accepted
 
 ## D-110 只读 UI 用量面板与 #158 边界：`/data/usage.json`、不改判定、不新增事件

@@ -2762,7 +2762,25 @@ class Orchestrator:
         # ``rerun-ticket`` sees TASK_RUNNING and a pending pause takes effect
         # before the next dispatch boundary. A control exception must not be
         # misread as an executor FAIL_CONTRACT.
-        self._consume_control(run_dir, state)
+        #
+        # #157: a pending ``adjudicate reject`` seals the run *inside*
+        # ``_consume_control`` — the just-finished execution must be recorded
+        # before that seal.  Likewise, if control consumption itself raises,
+        # record it before propagating.  The normal (non-terminal) path still
+        # records after ``derive`` below.
+        try:
+            will_terminate = state.get("status") in {"failed", "completed"} or (
+                self._pending_reject_requested(run_dir, state)
+            )
+        except Exception:
+            will_terminate = True
+        if will_terminate:
+            flush_usage()
+        try:
+            self._consume_control(run_dir, state)
+        except BaseException:
+            flush_usage()
+            raise
         if state.get("status") in {"failed", "completed"}:
             flush_usage()
             raise _RunTerminated
