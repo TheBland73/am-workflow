@@ -746,5 +746,218 @@
       "verify 由独立 Verify Author 编写；记录基线初始红、修复后绿、D-098 变异验证打红/回绿原始输出，恢复后改动文件 sha256 一致；完整门禁通过"
     ],
     "note": "单因果小修复，1 个 src/ 生产 .py 文件（orchestrator/_internal/orchestrator.py），净改动约 20 行以内；不改公开 API、讨论 schema、角色提示词、DiscussionRunner 或终止规则。"
+  },
+  {
+    "no": "158a",
+    "slug": "ops-audit",
+    "title": "治理操作审计底座：`.se/ops/audit.jsonl` 只追加审计日志 + ops 根路径",
+    "deps": [],
+    "estimate": 200,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158a.py",
+    "acceptance": [
+      "新增 `se.ops` 公开包（只导出包根）：`AUDIT_SCHEMA_VERSION=\"ops-audit/1\"`、`ops_dir(runs_dir)`、`audit_path(runs_dir)`、`append_audit(runs_dir, *, event, actor, run_id=None, details=None, now=None) -> dict`、`read_audit(runs_dir, *, limit=None) -> list[dict]`、`write_json_atomic(path, payload) -> None`。",
+      "`ops_dir(runs_dir)` 恒为 `Path(runs_dir).resolve().parent / \".se\"`（不改磁盘）；`audit_path` = `<ops_dir>/audit.jsonl`；`write_json_atomic(path, payload)` 同目录临时文件 + flush + fsync + `os.replace` 原子写（UTF-8 JSON，尾换行；成功后无 `.tmp` 残留；失败清理临时文件）。",
+      "`append_audit(...)`：父目录不存在则创建；以 JSONL 只追加（flush + fsync）；返回记录 `{schema_version, seq, ts, event, actor, run_id, details}`；`seq` = 现有合法行最大 seq + 1（坏行跳过、不重排已有行）；`ts` 为 UTC ISO（`now` 接受 None / ISO 字符串 / datetime；naive 视为 UTC）；`event` 必须匹配 `^[a-z][a-z0-9_.-]*$`、`actor` 必须非空 str、`run_id` 为 None 或非空 str、`details` 为 None 或 Mapping，非法抛 `ValueError`/`TypeError`；调用方传入对象不被可变共享（存快照）。",
+      "`read_audit(runs_dir, *, limit=None)`：缺失文件→[]；坏行/非对象/缺关键字段（seq/event）的行跳过不抛；按出现/seq 升序返回；`limit=N`（正整数）返回最后 N 条；只读，不创建文件/目录；不写 `runs/<id>/` 内任何文件（封存兼容）。",
+      "测试只 import `se.ops` 包根；verify `tools/verify/ticket_158a.py` 由独立 verify-author 编写；既有套件全绿；门禁通过。"
+    ],
+    "note": "src 1 文件：`src/se/ops/__init__.py`（~200 行）。后续 158b–158i 的审计/原子写都走本包；不新增 run 事件名（20 事件表不变）。"
+  },
+  {
+    "no": "158b",
+    "slug": "retention-policy-pins",
+    "title": "保留策略模型与人工标记：`[retention]` 配置 + `RetentionPolicy` + pins（pin/unpin/list）",
+    "deps": [
+      "158a"
+    ],
+    "estimate": 330,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158b.py",
+    "acceptance": [
+      "`[retention]` 新配置节（`load_config` 默认值 / `se.toml` 覆盖 / `config` 快照）：`enabled=false`、`max_age_days=0`、`failed_max_age_days=0`、`max_runs=0`、`max_bytes=0`、`keep_recent=0`、`archive=false`。`0`/`false` 表示该规则关闭；`enabled`/`archive` 只接受 bool（int 0/1 拒绝）；整数项为非负 int（负值/字符串/bool 拒绝）；未知键/错类型 `ValueError`/`TypeError` 含 `retention.<key>`；既有配置校验（int/str 正数、bool 拒绝等）不回归。",
+      "`se.retention` 公开包根导出 `RetentionPolicy`（frozen dataclass，字段同上）、`PINS_SCHEMA_VERSION=\"ops-pins/1\"`、`pin_run`、`unpin_run`、`list_pins`；`config.retention` 即 `RetentionPolicy` 实例，`load_config(missing).retention == RetentionPolicy()`。",
+      "pins 存于 `<ops_dir>/pins.json`（`se.ops.ops_dir`），**不写 run 目录**；文档形状 `{\"schema_version\":\"ops-pins/1\",\"pins\":{run_id:{reason,pinned_at}}}`（原子写）。`pin_run(runs_dir, run_id, *, reason=None, now=None) -> dict`：`run_id` 必须是非空、无 `\\ / ..`、已存在的直接子目录（否则 `ValueError`/`FileNotFoundError`，不得创建/删除 run 目录）；写入/更新 `{run_id, reason, pinned_at}`；重复 pin 幂等（同 run 已有 pin 时保留 `pinned_at` 或更新时间均可，但结果仍为一条）；`reason` 为 None 或非空 str（≤200 字符）；审计 `retention.pin`（actor=\"cli\"，details 含 run_id/reason，经 `se.ops.append_audit`）。",
+      "`unpin_run(runs_dir, run_id) -> bool`：存在→移除并审计 `retention.unpin` 返回 True；不存在→False 不写审计；非法 run_id→`ValueError`。`list_pins(runs_dir) -> dict[str, dict]`：缺失→{}；按 run_id 排序返回副本；`pins.json` 损坏/结构非法→`ValueError`（fail-safe：不得当空 pins 继续清理）。",
+      "测试只 import `se.retention` / `se.config` / `se.ops` 包根；verify 独立编写；门禁通过。"
+    ],
+    "note": "src 5 文件：`src/se/retention/__init__.py`、`_internal/__init__.py`、`_internal/policy.py`、`_internal/pins.py` + `src/se/config/__init__.py` 改动（~330 行）。字段语义：TTL 按 status（completed 用 max_age_days；failed 用 failed_max_age_days，0 回退 max_age_days）；max_runs/max_bytes/keep_recent 是上限/保底。"
+  },
+  {
+    "no": "158c",
+    "slug": "retention-plan",
+    "title": "保留策略判定与 dry-run 报告：保护规则 / TTL / 上限 / keep_recent / pins / protect → `retention-plan/1`",
+    "deps": [
+      "158b"
+    ],
+    "estimate": 320,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158c.py",
+    "acceptance": [
+      "`se.retention` 包根导出 `RETENTION_PLAN_SCHEMA_VERSION=\"retention-plan/1\"` 与 `plan_retention(runs_dir, *, policy=None, now=None, protect=()) -> dict`：只读（不改任何文件/不建目录/不审计）；`policy=None`→`RetentionPolicy()`；`now` 支持 None / ISO 字符串 / datetime（naive 视为 UTC）；`protect` 为额外永不清理的 run_id 序列。报告 JSON：`schema_version`、`generated_at`（UTC ISO Z）、`runs_dir`（绝对路径 str）、`ops_dir`、`dry_run=true`、`policy`（全部字段）、`scanned`、`eligible[]`、`skipped[]`、`totals`。",
+      "扫描边界：只看 `runs_dir` 的直接子目录；不递归到 run 内部求 eligible；不跟随 symlink / junction（skip reason `symlink`）；隐藏目录（`.` 开头）skip `hidden`；`runs_dir` 不存在→`FileNotFoundError`；`runs_dir` 是文件→`NotADirectoryError` 或 `ValueError`。每个 scanned 的直接子目录恰出现在 eligible 或 skipped 之一（`scanned == len(eligible)+len(skipped)`），skipped 与 eligible 按 run_id 稳定排序（eligible 按 (sealed_at, run_id) 从旧到新）。",
+      "保护规则（先于 TTL/上限）：`manifest.json` 缺失/不可解析/非对象→`manifest-unreadable`；`sealed_at` 缺失/空/非字符串→`unsealed`；`sealed_at` 非合法 ISO→`sealed-at-invalid`；`state.json` 不可读/不可解析→`state-unreadable`；`state.status` 非 `completed|failed`（sealed 却 running/paused/needs_human 等）→`status-not-terminal`；任一 task `status==\"NEEDS_HUMAN\"`→`needs-human`；在 pins→`pinned`；在 protect→`protected`；非 run 结构目录（缺 manifest）→`manifest-unreadable`。以上 run 永不进 eligible。",
+      "TTL：对已封存 + terminal + 未受保护 run：`age = now - sealed_at`（秒）；`completed` 用 `max_age_days`，`failed` 用 `failed_max_age_days`（为 0 回退 `max_age_days`）；`ttl>0 且 age >= ttl*86400` → TTL 入选（reason `ttl`）；`ttl==0` 不按时间清理；`age_days` 为四舍五入到 2 位的小数/或带 `age_seconds`；`sealed_at` 未来/刚封存→不入选。",
+      "上限/保留：`keep_recent=K>0` → 在**可清理候选**中按 sealed_at 最新 K 个保护（skip `kept-recent`；K=0 不保护）；`max_runs>0`：把 scanned 的全部 run（含保护项）计入总 run 数，从最旧可清理候选依次选入直到 总数 ≤ max_runs；`max_bytes>0`：以全部 scanned run 的目录字节总和为起点（递归文件大小，不跟随 symlink；size 计算失败按已计部分或跳过该 run 并记录？至少不抛异常），从最旧可清理候选依次选入直到 总字节 ≤ max_bytes；两项可叠加，eligible reason 记 `max-runs`/`max-bytes`（与 `ttl` 可同时出现，去重、固定顺序 `ttl`,`max-runs`,`max-bytes`）。eligible 项：`{run_id, status, sealed_at, age_days, bytes, reasons[], action}`，`action = \"archive\" if policy.archive else \"delete\"`。",
+      "`totals`：`{runs, bytes, eligible_runs, eligible_bytes, kept_runs, kept_bytes, after_runs, after_bytes, over_capacity}`；`over_capacity` = 已选尽全部可清理候选后仍超 max_runs/max_bytes。skipped 项 `{run_id, reason, detail?}`，`reason` 封闭集合：`manifest-unreadable`, `unsealed`, `sealed-at-invalid`, `state-unreadable`, `status-not-terminal`, `needs-human`, `pinned`, `protected`, `kept-recent`, `within-ttl`, `retained`, `symlink`, `hidden`（不可清理但无更具体原因→`retained`）。测试只 import 包根；verify 独立；门禁通过。"
+    ],
+    "note": "src 2 文件：`src/se/retention/_internal/plan.py`（~300）+ `__init__.py` 导出追加；~300 行。只读；不得改盘（verify 应以文件哈希/mtime 断言）。"
+  },
+  {
+    "no": "158d",
+    "slug": "retention-apply",
+    "title": "保留策略执行：delete / archive 原子移动、restore、部分失败与审计",
+    "deps": [
+      "158c"
+    ],
+    "estimate": 300,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158d.py",
+    "acceptance": [
+      "`se.retention` 包根导出 `apply_retention(runs_dir, *, policy=None, now=None, dry_run=True, protect=(), actor=\"cli\") -> dict` 与 `restore_archive(runs_dir, run_id) -> dict`。`apply_retention(..., dry_run=True)` 与 `plan_retention(...)` 等价（`dry_run=true`）且**不写任何文件/目录/审计**。",
+      "`dry_run=False`：对 plan 的 eligible 逐项执行（`policy.archive=false`→整 run 目录删除；`archive=true`→整 run 目录移动到 `<ops_dir>/archive/<run_id>`，不复制—同卷 rename 优先）。返回报告在 plan 基础上加：`dry_run=false`、`deleted[]`（实际删除的 run_id）、`archived[]`（实际归档）、`failed[{run_id, error}]`、`audit_written`（bool）；`eligible` 含 `action`；全部 JSON 可序列化。若目标 archive 目录已有同名 run → 该项进 `failed`（不覆盖、原 run 保留），其余继续。",
+      "安全：只处理 plan 直接子目录 eligible 项；不跟随 symlink/junction；不删除 `runs_dir` 自身；不动非 eligible 的 run/pins/普通文件；`<ops_dir>/archive` 安全创建（若被占用/不可用→失败报告，不抛）；单项失败（权限/占用/目标冲突）→记 `failed` 并继续其余（不抛异常）；重复 apply 幂等（已删/已归档不再 eligible；无 eligible 时不建目录不写审计）；actor 参数写入审计与（可选）报告。",
+      "`restore_archive(runs_dir, run_id) -> dict`：把 `<ops_dir>/archive/<run_id>` 移回 `<runs_dir>/<run_id>`；成功→`{run_id, restored: True, destination: str}` 并审计 `retention.restore`（actor=\"cli\"）；归档不存在→`FileNotFoundError`；目标已存在→`FileExistsError`（不覆盖）；非法 run_id（空/含分隔符/`..`/隐藏）→`ValueError`。恢复后的 run 目录内容逐字节不变（与归档前快照一致），可被 `plan_retention` 重新扫描。",
+      "审计（经 `se.ops.append_audit`，只追加，**不写 run 目录**）：每个成功项一条 `retention.delete` / `retention.archive`（detail 含 run_id、bytes、status、sealed_at、reasons、actor）；失败项一条 `retention.failed`（details 含 run_id、error）；`restore` 一条 `retention.restore`；`dry_run=True` 不写审计。测试只 import 包根（+`se.ops`）；verify 独立；门禁通过。"
+    ],
+    "note": "src 2 文件：`src/se/retention/_internal/apply.py`（~260）+ `__init__.py` 导出追加；~280 行。失败清理可恢复：失败项原样保留并在下次 plan 中仍 eligible；归档可 restore。"
+  },
+  {
+    "no": "158e",
+    "slug": "retention-gc",
+    "title": "`se gc` 契约引擎：`--older-than` / `--all-sealed` 的 sealed-only 整 run 清理与损坏检测",
+    "deps": [
+      "158c",
+      "158d"
+    ],
+    "estimate": 260,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158e.py",
+    "acceptance": [
+      "`se.retention` 包根导出 `gc_runs(runs_dir, *, older_than=None, all_sealed=False, dry_run=True, now=None, protect=(), actor=\"cli\") -> dict`：`older_than` 接受 `<N>d|<N>h|<N>m` 字符串（N 正整数）或 `datetime.timedelta`；与 `all_sealed` 必须二选一（都给/都不给/非法 duration→`ValueError`）；以 `manifest.sealed_at` 为基准（`sealed_at <= now - duration`）。",
+      "入选条件全部满足：`manifest.json` 可解析、`sealed_at` 非空合法 ISO、`state.status ∈ {completed, failed}`、满足 older_than 或 all_sealed、未被 pin/protect、无 `NEEDS_HUMAN` task、非 symlink/junction。**未 sealed 的 run 永不删（即使 --all-sealed）**；`all_sealed` 时不看 TTL。",
+      "报告：`{dry_run: bool, runs_dir: str, deleted: [实际删除], would_delete: [dry-run 将删], skipped: [{run_id, reason}], failed: [{run_id, error}], corrupt: [run_id]}`；skip reasons：`manifest-unreadable`、`unsealed`、`sealed-at-invalid`、`state-unreadable`、`status-not-terminal`（sealed 但 state 非终态=损坏）、`needs-human`、`pinned`、`protected`、`too-recent`、`symlink`、`hidden`、`retained`（未命中 older-than）；`corrupt` = `status-not-terminal` 的 run（供 CLI 退出码 1 判定）。",
+      "`dry_run=True` 不删不改不审计；`dry_run=False` 整目录删除成功→`deleted` 且写审计 `gc.delete`（details: run_id、sealed_at、status、bytes）；删除失败→`failed`（原目录保留或已部分删除→尽力清理/报告，不静默成功）；重复调用幂等（已删不再出现，无 eligible→空报告不写审计）；只处理直接子目录、不删 runs_dir 自身、不动非 eligible 项/普通文件。",
+      "与 `spec-infra.md` §1.4 `se gc` 安全边界一致（含 `--runs-dir` 直接子目录、无需 `--yes` 由 CLI 层处理）；测试只 import `se.retention` 包根；verify 独立；门禁通过。"
+    ],
+    "note": "src 2 文件：`src/se/retention/_internal/gc.py`（~220）+ `__init__.py` 导出追加；~240 行。复用 plan 的清晰扫描/字节统计/安全工具（可内部 import plan 的 `_scan` 辅助；仅内部）。"
+  },
+  {
+    "no": "158f",
+    "slug": "governance-cli-auto",
+    "title": "治理 CLI（`se gc` / `se retention …`）与 `se.run` 末尾自动清理钩子",
+    "deps": [
+      "158e"
+    ],
+    "estimate": 380,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158f.py",
+    "acceptance": [
+      "`se gc [--runs-dir DIR] (--older-than D | --all-sealed) [--dry-run] [--yes] [--json]` 与 spec-infra §1.4 一致：`--runs-dir` 默认 `config.paths.runs_dir`；`--older-than`/`--all-sealed` 互斥且必给其一（argparse exit 2）；非 dry-run 且缺 `--yes`→打印计划（人类或 JSON）并 exit 2；`--dry-run` exit 0（`corrupt` 非空→exit 1；删除失败→1；成功→0）；`--json` stdout 仅 JSON（`dry_run/deleted/would_delete/skipped/failed/corrupt`），人类输出含将删/已删/跳过摘要；`--runs-dir` 不存在→stderr 单行中文错误 + exit 1、无 traceback。",
+      "`se retention plan [--runs-dir DIR] [--json]`（默认 dry-run，人类摘要含 scanned/eligible/skipped/totals；`--json` 输出 plan 报告）；`se retention apply [--runs-dir DIR] [--yes] [--json]`（缺 `--yes`→打印计划并 exit 2；有→执行并打印结果；有 failed 或异常→exit 1；成功→0；`--json` 仅 JSON）；`se retention pin <run-id> [--reason TEXT]`、`unpin <run-id>`、`pins [--json]`、`restore <run-id>`、`audit [--limit N] [--json]`；`--runs-dir` 对所有子命令生效；错误（run 不存在/缺参/坏 pins 等）→ stderr 单行中文、exit 1、无 traceback。",
+      "自动清理：`[retention] enabled=true` 时 `se.run(...)` 在 `run_to_completion` 正常返回后按 `config.retention` 执行一次 `apply_retention(..., dry_run=False, protect=[当前 run_id], actor=\"auto\")`；当前 run 永不入 eligible；`enabled=false`（默认）不执行；清理异常被吞掉、不影响 `se.run` 返回与 run 封存；审计 actor=\"auto\"（`retention.delete|archive`）；`wait_for_control` 两者路径一致。",
+      "`se run --idea` 既有行为不变（仍打印 run-id、exit 0；默认不触发清理）；`se --help`/`se gc --help`/`se retention --help` 不抛异常；CLI 只通过公开 API 调用 `se.retention` / `se.config`；不写 run 目录（除清理动作）。",
+      "测试：CLI 参数/退出码/`--json` 纯 JSON 解析 + e2e 自动清理（假 run + `se.run`）；verify 独立；门禁通过。"
+    ],
+    "note": "src 2 文件：`src/se/cli/__init__.py` 重写（~330，含 gc/retention 子命令与渲染）+ `src/se/__init__.py`（+~20，自动清理钩子）；~350 行。预算 CLI 归 158i，不在此票。"
+  },
+  {
+    "no": "158g",
+    "slug": "budget-policy-ledger",
+    "title": "预算策略、账本与评估：`[budget]` 配置 + `BudgetPolicy` + spend ledger + `evaluate_budget`",
+    "deps": [
+      "158a"
+    ],
+    "estimate": 480,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158g.py",
+    "acceptance": [
+      "`[budget]` 新配置节与 `se.budget.BudgetPolicy`（frozen dataclass）：`enabled=false`、`on_exceed=\"pause\"`（`warn|pause|reject`）、`warn_percent=80`（1..100 int）、`run_tokens=0`、`run_cost_usd=0.0`、`ticket_tokens=0`、`ticket_cost_usd=0.0`、`role_tokens=0`、`role_cost_usd=0.0`、`global_tokens=0`、`global_cost_usd=0.0`。0 表示该阈值关闭；tokens 为非负 int；USD 为非负有限 int/float（bool 拒绝）；`on_exceed` 非法、`warn_percent` 越界、负值/NaN/Inf→`ValueError`/`TypeError` 含 `budget.<key>`；既有配置校验不回归。",
+      "`se.budget` 公开包根导出：`BudgetPolicy`、`record_spend`、`load_ledger`、`evaluate_budget`、`render_budget_status`、`ledger_path`、`budget_dir`、`BUDGET_STATUS_SCHEMA_VERSION=\"budget-status/1\"`、`SPEND_SCHEMA_VERSION=\"budget-spend/1\"`。账本位于 `<ops_dir>/budget/ledger.jsonl`（`ledger_path(runs_dir)`；**不写 run 目录**）。",
+      "`record_spend(runs_dir, *, run_id, ticket_id, task_id=None, role=None, tokens=0, cost_usd=None, provider=None, model=None, recorded_at=None, policy=None) -> dict`：校验（run_id/ticket_id 非空 str；tokens 非负 int；cost_usd 为 None 或非负有限 number；role/provider/model 可空非空 str）；追加 JSONL（fsync、自动建目录、seq=现有合法最大 seq+1、坏行跳过）；事件 `{schema_version:\"budget-spend/1\", seq, recorded_at(UTC ISO Z), run_id, ticket_id, task_id, role, tokens, cost_usd, provider, model}`；`policy` 给出且 enabled 时比较 before/after：某 (scope,key,metric) 首次进入 warn 带→审计 `budget.warn`、首次达到/超过 limit→审计 `budget.exceeded`（details: scope/key/metric/limit/spent/ratio；已处于同态不重复告警）；不写 run 目录。`load_ledger(runs_dir)`：缺失→[]、坏行跳过、按 seq 升序。",
+      "`evaluate_budget(runs_dir, *, policy=None, run_id=None, now=None) -> dict`：`policy=None`→默认；报告 `{schema_version:\"budget-status/1\", generated_at, enabled, policy, run, by_ticket, by_role, global, breaches[], exceeded}`；`run_id` 给定时 `run={run_id,tokens,cost_usd,records}`、`by_ticket={ticket_id:{tokens,cost_usd,role,records}}`、`by_role={role:{tokens,cost_usd,records}}`，否则这三项为 None/{}；`global={tokens,cost_usd,runs,records}` 统计全账本；**仅 `enabled=true` 时计算 breaches**（disabled→`breaches=[]`,`exceeded=false`）。",
+      "breach 判定：对每个 scope 的 `tokens`/`cost_usd`，`limit>0` 且：`spent >= limit`→state=\"exceeded\"；否则 `spent*100 >= limit*warn_percent`→state=\"warn\"；`ratio=spent/limit`；每 scope/key/metric 至多一条；cost 只累加已知值（None 跳过；不含未上报的 0 误判）；scope=run/ticket/role 只在 `run_id` 给定时评估，global 始终评估（全账本，跨 run）。`render_budget_status(status)` 返回人类摘要（tokens/cost/各 scope/告警/超限列表；无告警有明确提示）。测试只 import 包根；verify 独立；门禁通过。"
+    ],
+    "note": "src 5 文件：`src/se/budget/__init__.py`、`_internal/__init__.py`、`_internal/policy.py`、`_internal/ledger.py` + `src/se/config/__init__.py` 改动；~480 行。"
+  },
+  {
+    "no": "158h",
+    "slug": "budget-gate",
+    "title": "预算闸门接线：outcome usage → spend；编码派发前 warn/pause/reject；resume 宽限；不丢状态",
+    "deps": [
+      "158g"
+    ],
+    "estimate": 380,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158h.py",
+    "acceptance": [
+      "记账：`config.budget.enabled` 时，`Orchestrator` 在每次 `_dispatch`（全部票型）与 `_run_review` 取得 outcome 后，若 `outcome[\"usage\"]` 为 mapping 且 `tokens.total` 为 ≥0 int → `se.budget.record_spend(...)`（run_id=run_dir.name、ticket_id、task_id、role、tokens=total、cost_usd=usage.cost.usd（finite ≥0 或 None）、provider=usage.reporter、model、policy=config.budget）；无 usage / 畸形 usage（负值/字符串/缺 tokens）/ record_spend 抛异常 → 不记或吞掉（不得改变 verdict/状态/events/attempts/封存）；`enabled=false` 不写 ledger/audit。",
+      "闸门：`evaluate_budget(runs_dir, policy=config.budget, run_id=run_dir.name)` 的 `exceeded=true` 时，在**编码 attempt 派发前**（`_run_coding_task.before_dispatch`）与 **`run_once` 种子路径**（选出 ticket 后、`_dispatch` 前）按 `on_exceed`：`warn`→继续；`pause`→`state.status=\"paused\"` + `run_status_changed`（to=paused，reason 含 budget）+ 审计 `budget.pause`（actor=orchestrator）+ 不耗 attempt（task.attempts/attempt 不变）；`reject`→task `NEEDS_HUMAN` + `config_error` 事件（phase=\"dispatch\"，code 含 budget，task_id 正确；**不新增事件名**）+ 审计 `budget.reject` + 不耗 attempt + run 走既有 needs_human/paused 派生；未超/未启用/仅 warn→正常派发。",
+      "可控恢复：`pause` 后经现有 `resume` 控制命令成功恢复时授予**一次宽限派发**（下一次闸门放行并审计 `budget.grace`；只一次；仍超限则再次 pause）；宽限只在本次 resume 后首次闸门消费；`warn` 不暂停；`reject` 后按现有 adjudicate retry / rerun 路径处理；全程 `state.json` 顶层 12 键、20 事件表、manifest 字段集、封存只读不变。",
+      "端到端（假 executor 上报 usage）：`Orchestrator` 的 `run_once`/编码 phase 至少覆盖：① run 级 token 超限 → `pause`：状态 paused、attempts 未增、run 未封存、resume 后一次宽限（再超→再次 paused）；② `reject`：task NEEDS_HUMAN、attempts 未增、config_error 事件、不丢已有 tickets/attempt 记录；③ ticket / role / global 三个 scope 各至少一例触发（global 由另一 run 的 ledger 记录累加触发）；④ `warn` 只审计告警、继续；⑤ 无 usage 的旧式 executor 不误触发、`enabled=false` 全关；⑥ 预算开启但未超限时与未开启调度结果一致。",
+      "既有 pause/kill_running/attempts/run_once/全量测试全绿；verify 独立；门禁通过。"
+    ],
+    "note": "src 2 文件：`src/se/orchestrator/_internal/orchestrator.py`（~+150：`_record_budget_spend`、`_budget_gate`、`_apply_resume` 宽限、`_dispatch`/`_run_review` 接线）+ `src/se/orchestrator/_internal/attempts.py`（~+12：`before_dispatch` 允许抛 `DispatchConfigError` → 走既有 on_config_error/NEEDS_HUMAN）。不改 state/events/manifest 形状。"
+  },
+  {
+    "no": "158i",
+    "slug": "budget-cli-reconcile",
+    "title": "预算 CLI（status/ledger/reconcile）与可插拔 provider 账单对账接口",
+    "deps": [
+      "158g"
+    ],
+    "estimate": 380,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158i.py",
+    "acceptance": [
+      "`se budget status [--runs-dir DIR] [--run RUN] [--json]`：用 `load_config()` 的 `[budget]` 为策略；`--run` 给定时评估该 run（run/by_ticket/by_role/global），否则只 global；人类摘要 + `--json` stdout 仅 JSON（== `evaluate_budget` 可序列化结果）；无记录/空账本→合法零值；`--runs-dir` 默认 `config.paths.runs_dir`。",
+      "`se budget ledger [--runs-dir DIR] [--run RUN] [--json]`：列账本事件（`--run` 过滤，保持 seq 升序）；`--json` stdout 仅 JSON 数组；缺失账本→空；人类逐条摘要；`--run` 不存在→合法空（不报错）。",
+      "`se.budget` 包根导出 `reconcile_statement(runs_dir, statement_path, *, adapter=None, format=None, now=None, actor=\"cli\") -> dict`、`jsonl_statement_adapter(path)`、`csv_statement_adapter(path)`、`RECONCILE_SCHEMA_VERSION=\"budget-reconcile/1\"`。statement 行：`provider`（非空 str）、`tokens`（非负 int，缺省 0）、`cost_usd`（非负有限 number，缺省 0）；`format` ∈ {jsonl,csv,None}（None 按扩展名；jsonl 每行一个对象；csv 表头至少 provider,tokens,cost_usd）；`adapter=` 可传自定义 callable `(Path)->Sequence[Mapping]`（**可插拔**，优先于 format）；非法 statement（缺 provider/负值/坏 JSON/坏 CSV/空文件）→`ValueError` 含行号或字段且不写审计。",
+      "对账报告：`{schema_version:\"budget-reconcile/1\", generated_at, statement_path, providers:[{provider, ledger_tokens, ledger_cost_usd, statement_tokens, statement_cost_usd, token_delta, cost_delta, matched}], ledger_only_providers:[...], statement_only_providers:[...], ledger_cost_unknown_records: int, reconciled: bool}`；ledger 按 `provider` 聚合（全账本；provider 为 None 的事件归 `unknown` 或计入 ledger_only? 明确：provider None→\"unknown\"）；`token_delta = statement_tokens - ledger_tokens`；`cost_delta = statement_cost_usd - ledger_cost_usd`（ledger cost 只加已知）；`matched` = `token_delta==0 且 abs(cost_delta)<1e-9`；`reconciled` = 两侧 provider 集合相同且全部 matched；`ledger_cost_unknown_records` = 该 provider ledger 中 cost_usd 为 null 的记录数（>0 时 cost 对账不应视为完整？`matched` 要求无 unknown 且 delta 0 → 文档明确）；写审计 `budget.reconcile`（actor；details: reconciled/statement_path/provider 数）。",
+      "`se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--json]`：stdout 人类摘要或仅 JSON 报告；`reconciled=false` exit 1（仍打印/输出报告）、true exit 0；非法 statement→stderr 单行中文、exit 1、无 traceback；不写 run/state/events；`se budget --help`/子命令 help 正常；测试只 import 包根；verify 独立；门禁通过。"
+    ],
+    "note": "src 3 文件：`src/se/budget/_internal/reconcile.py`（~190）+ `src/se/budget/__init__.py` 导出追加 + `src/se/cli/__init__.py` budget 子命令（~180 行追加）；~380 行。"
+  },
+  {
+    "no": "158j",
+    "slug": "governance-docs-adr",
+    "title": "治理文档与 ADR：保留/清理/预算/审计/恢复说明 + spec 同步 + glossary + 证据",
+    "deps": [
+      "158f",
+      "158h",
+      "158i"
+    ],
+    "estimate": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158j.py",
+    "acceptance": [
+      "新增 `docs/retention-budget.md`（或等价命名的治理指南）：保留策略字段/默认值/判定表/保护规则与 skip reason 闭集/报告 schema/`se gc` 与 `se retention` 用法/archive-restore/审计事件目录/自动清理边界；预算 scopes（run/ticket/role/global）与 token/USD 口径/warn→exceeded 判定/`on_exceed` 三态/暂停-恢复-宽限/reject/账本 schema/对账接口与自定义 adapter/恢复手册；与 #157 usage 报告（`outcome[\"usage\"]`）的可选关系与缺 usage 的降级；明确不做清单与边界。",
+      "`docs/DECISIONS.md` 新增 ADR（D-105 ~ D-112，编号连续、每条含 日期/域/决策/背景/放弃方案/影响/状态；含 supersedes/取代关系说明：D-085 的「不做按文件清理」由保留策略例外；`se gc` 契约落地；预算只消费可选 usage、无 usage 不误判；审计全局旁路不新增 20 事件/state 键；归档/恢复语义；pause/resume 宽限；对账可插拔；与 spec-infra/spec-runtime/spec-ui 边界）与历史行。",
+      "`docs/glossary.md` 新增术语（G-83 ~ G-9x 连续）：RetentionPolicy、retention-plan/1、pinned、archive/restore、gc、ops-audit/1、BudgetPolicy、spend ledger、budget breach（warn/exceeded）、on_exceed、budget grace、reconcile 等；术语与文档/实现一致。",
+      "同步 `docs/spec-infra.md`（§1.3 `[retention]`/`[budget]` 默认值表、§1.4 CLI 命令面 `se gc` + `se retention` + `se budget`、§2 src 树 `src/se/ops|retention|budget`、目录树 `.se/ops`/`.se/archive`/`.se/budget`、清理边界例外说明）、`docs/spec-runtime.md`（§4.14? 预算闸门/状态语义/不新增事件与 state 键）、`docs/F-observability.md`（审计旁路/查询，不新增事件）、`docs/spec-ui.md`（只读边界不变/不含本 PR UI）、`docs/README.md`、`docs/CONTEXT.md` 索引；`doc_check` 0 ERROR。",
+      "`BACKLOG.json` 158a–158k 齐全并 done；`PROGRESS.md` 158a–158k 行与 `DEVLOG.md` 的 158 段记录实现/verify/门禁/变异/QA 证据与行数（单票 ≤5 src `.py`、≤500 行）；验收对照表覆盖 issue #158 四条。"
+    ],
+    "note": "docs-only（src 不改）。D 编号自 D-105、G 自 G-83（与在途 PR 可能冲突，合并时按先合者重排——历史行注明）。"
+  },
+  {
+    "no": "158k",
+    "slug": "governance-verify",
+    "title": "治理端到端验收（verify-only）：策略清理/归档/恢复 + 预算暂停/拒绝/宽限 + 审计",
+    "deps": [
+      "158f",
+      "158h",
+      "158i"
+    ],
+    "estimate": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_158k.py",
+    "acceptance": [
+      "新增 `tools/verify/ticket_158k.py`（独立 verify-author 编写；不 import `_internal`、只打公开入口）：构造多 run 场景（旧/新、completed/failed、未封存、NEEDS_HUMAN、pinned、损坏/坏 manifest、含 artifact 的普通文件）+ 临时 `se.toml`，跑真 `se.run` / CLI 子进程（`uv run python -m se ...` 或 `se.cli.main`）覆盖 issue #158 四条验收。",
+      "保留：`se retention plan` dry-run 报告不改盘；`apply --yes` 准确删除/归档命中 run、保护 run 与普通文件不动；`se gc --older-than/--all-sealed` 契约与退出码；`restore` 恢复归档；`se.run` 末尾自动清理（enabled）不删当前 run；失败清理可重跑/可恢复。",
+      "预算：假 executor 上报 usage（run/ticket/role/global 四 scope）；`warn` 只告警；`pause`→paused 状态、attempts 未增、resume 后一次宽限、再超再 pause；`reject`→NEEDS_HUMAN + config_error、attempts 未增、无静默丢状态；`enabled=false` 全关；`se budget status/ledger/reconcile` 输出正确；`reconcile` 自定义 adapter；超限时既有判定/封存/state 12 键/20 事件表不变。",
+      "审计：清理/预算操作在 `.se/ops/audit.jsonl` 有对应事件（actor 区分 cli/auto/orchestrator），run 目录封存后无新增/修改；停 run 不被扫为 run；`doc_check` 0 ERROR；全量门禁全绿；D-098 变异验证（改坏实现→verify 红→恢复 sha256 一致→绿）记录。",
+      "最终报告：门禁数字、verify 各场景结果、acceptance 对照、遗留边界（未做 UI/通知/实时监控/真实账单 API 等）。"
+    ],
+    "note": "verify-only：只新增 `tools/verify/ticket_158*.py` + helper；不改 src/测试/文档。"
   }
 ]

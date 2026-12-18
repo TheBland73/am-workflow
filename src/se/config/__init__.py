@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import dataclasses
 import ipaddress
+import math
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from ..budget import BudgetPolicy
+from ..retention import RetentionPolicy
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -96,6 +100,8 @@ class Config:
     harness: _HarnessConfig = dataclasses.field(default_factory=_HarnessConfig)
     git: _GitConfig = dataclasses.field(default_factory=_GitConfig)
     log: _LogConfig = dataclasses.field(default_factory=_LogConfig)
+    retention: RetentionPolicy = dataclasses.field(default_factory=RetentionPolicy)
+    budget: BudgetPolicy = dataclasses.field(default_factory=BudgetPolicy)
 
 
 _SECTIONS: dict[str, type[Any]] = {
@@ -108,6 +114,16 @@ _SECTIONS: dict[str, type[Any]] = {
     "harness": _HarnessConfig,
     "git": _GitConfig,
     "log": _LogConfig,
+    "retention": RetentionPolicy,
+    "budget": BudgetPolicy,
+}
+
+#: Non-negative integer fields where ``0`` means "rule disabled" (#158).
+_ZERO_ALLOWED: dict[str, frozenset[str]] = {
+    "retention": frozenset(
+        {"max_age_days", "failed_max_age_days", "max_runs", "max_bytes", "keep_recent"}
+    ),
+    "budget": frozenset({"run_tokens", "ticket_tokens", "role_tokens", "global_tokens"}),
 }
 
 
@@ -144,6 +160,11 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
     for key in ("claude_args", "pi_args"):
         if isinstance(harness_data.get(key), list):
             harness_data[key] = tuple(harness_data[key])
+    budget_data = dict(data["budget"])
+    for key in ("run_cost_usd", "ticket_cost_usd", "role_cost_usd", "global_cost_usd"):
+        value = budget_data.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            budget_data[key] = float(value)
     config = Config(
         run=_RunConfig(**data["run"]),
         timeouts=_TimeoutsConfig(**data["timeouts"]),
@@ -154,6 +175,8 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         harness=_HarnessConfig(**harness_data),
         git=_GitConfig(**data["git"]),
         log=_LogConfig(**data["log"]),
+        retention=RetentionPolicy(**data["retention"]),
+        budget=BudgetPolicy(**budget_data),
     )
     _validate_values(config)
     if config.model.provider not in {"anthropic", "openai"}:
@@ -162,6 +185,14 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         )
     if config.ui.port > 65535:
         raise ValueError(f"配置项 ui.port 必须在 1..65535，当前为 {config.ui.port}")
+    if config.budget.on_exceed not in {"warn", "pause", "reject"}:
+        raise ValueError(
+            f"配置项 budget.on_exceed 必须是 warn/pause/reject，当前为 {config.budget.on_exceed!r}"
+        )
+    if not 1 <= config.budget.warn_percent <= 100:
+        raise ValueError(
+            f"配置项 budget.warn_percent 必须在 1..100，当前为 {config.budget.warn_percent}"
+        )
     _check_loopback_host(config.ui.host)
     return config
 
@@ -185,8 +216,22 @@ def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
     if type(template) is int:
         if type(value) is not int:
             raise TypeError(f"配置项 {name} 必须是整数，当前为 {value!r}")
+        if value == 0 and key in _ZERO_ALLOWED.get(section, frozenset()):
+            return
+        if value < 0:
+            raise ValueError(f"配置项 {name} 必须是非负整数，当前为 {value!r}")
         if value <= 0:
             raise ValueError(f"配置项 {name} 必须是正整数，当前为 {value!r}")
+    elif type(template) is bool:
+        if type(value) is not bool:
+            raise TypeError(f"配置项 {name} 必须是布尔值，当前为 {value!r}")
+    elif type(template) is float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError(f"配置项 {name} 必须是数字，当前为 {value!r}")
+        if not math.isfinite(float(value)):
+            raise ValueError(f"配置项 {name} 必须是有限数字，当前为 {value!r}")
+        if float(value) < 0:
+            raise ValueError(f"配置项 {name} 必须是非负数，当前为 {value!r}")
     elif type(template) is str:
         if type(value) is not str:
             raise TypeError(f"配置项 {name} 必须是字符串，当前为 {value!r}")

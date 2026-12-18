@@ -59,3 +59,43 @@ def fake_harness_toml():
         )
 
     return _write
+
+
+def _make_run_dir(
+    runs_dir: Path,
+    run_id: str,
+    *,
+    status: str = "completed",
+    sealed_at: str | None = "2026-01-01T00:00:00Z",
+    tasks: list[dict] | None = None,
+    payload_bytes: int = 0,
+) -> Path:
+    """Create a minimal run directory for retention / governance tests (#158)."""
+    run = Path(runs_dir) / run_id
+    for sub in ("artifacts", "logs", "control/done", "control/rejected", "quarantine"):
+        (run / sub).mkdir(parents=True, exist_ok=True)
+    manifest: dict = {"run_id": run_id, "sealed_at": sealed_at}
+    state: dict = {
+        "run_id": run_id,
+        "status": status,
+        "tasks": list(tasks or []),
+        "tickets": [],
+        "queue": [],
+        "running": [],
+    }
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (run / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    (run / "events.jsonl").write_text("", encoding="utf-8")
+    if payload_bytes:
+        (run / "artifacts" / "blob.bin").write_bytes(b"x" * payload_bytes)
+    return run
+
+
+@pytest.fixture
+def make_run():
+    """Return a helper that creates a minimal sealed/unsealed run directory."""
+
+    def _factory(runs_dir: Path, run_id: str, **kwargs) -> Path:
+        return _make_run_dir(runs_dir, run_id, **kwargs)
+
+    return _factory
