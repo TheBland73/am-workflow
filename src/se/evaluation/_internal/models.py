@@ -426,12 +426,9 @@ def _revision_request(value: Any, path: str) -> None:
     eid = o["evaluation_id"]
     _need(o["request_id"] == "revreq-" + eid.split("-", 1)[1], path, "request_id")
     _need(_budget_ok(o["budget"]), path, "budget")
-    trev = o["target"]["proposal_revision_id"]
     for item in o["items"]:
         fid = item["finding_id"]
-        _need(fid.startswith(eid + "/"), path, "item evaluation_id")
         _need(item["seat"] == fid.split("/")[1], path, "item seat")
-        _need(item["target"]["revision"] == trev, path, "item revision")
     _order([item["finding_id"] for item in o["items"]], path + ".items")
 
 

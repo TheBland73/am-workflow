@@ -790,16 +790,16 @@
     "deps": [
       "43a"
     ],
-    "estimate": 250,
-    "src_files": 2,
-    "status": "todo",
+    "estimate": 484,
+    "src_files": 3,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_43b.py",
     "acceptance": [
       "实现 decide_round 与 build_revision_request，覆盖 E01–E12/E15–E18 规则",
       "blocking 优先级/owner_decision/争议/无进展/预算耗尽/不完整输入不生成决定/pure 不可变/无终止自动结果",
       "verify 仅用包根入口并覆盖全部规则路径；初始红/变异/门禁/独立审查记录"
     ],
-    "note": "预估 2 个 src/ 生产 .py 文件，净约 250 行。"
+    "note": "实际 3 个 src/ 生产 .py 文件：新增 _internal/rules.py 482 + __init__.py +5 + models.py -3 = 净 +484 行（≤500）；含跨轮澄清（RevisionRequest 保留旧 finding_id/target、author_response 归属上一轮）；旧 verify ticket_43a.py 由 Verify Author 同步并在 DEVLOG 记录理由与变异重跑。"
   },
   {
     "no": "43c",

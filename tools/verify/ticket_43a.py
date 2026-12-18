@@ -622,6 +622,36 @@ def _revision_request() -> dict[str, Any]:
     }
 
 
+def _revision_request_cross_round() -> dict[str, Any]:
+    """跨轮遗留 prior finding：保留原 finding_id 与原 Finding.target（spec §4.10）。"""
+    finding = _finding("eval-0001", "feasibility", 1)
+    item = {
+        "finding_id": finding["id"],
+        "seat": finding["seat"],
+        "severity": "blocking",
+        "kind": finding["kind"],
+        "summary": finding["claim"],
+        "evidence": copy.deepcopy(finding["evidence"]),
+        "target": copy.deepcopy(finding["target"]),
+        "required_change": finding["required_change"],
+        "resolved_when": "原提出席位在后续轮次复核确认已解决或撤回",
+        "blocking": True,
+    }
+    return {
+        "schema_version": "se.evaluation.revision_request.v1",
+        "request_id": "revreq-0002",
+        "evaluation_id": "eval-0002",
+        "cycle_id": "ecycle-0001",
+        "round_no": 2,
+        "target": {
+            "proposal_revision_id": "proposal-0001-r2",
+            "content_hash": PROPOSAL_HASH_R2,
+        },
+        "budget": {"max_revisions": 2, "revisions_used": 1, "revisions_remaining": 1},
+        "items": [item],
+    }
+
+
 def _author_response(
     action: str = "fixed",
     *,
@@ -976,6 +1006,11 @@ def _valid_fixtures() -> list[tuple[str, dict[str, Any], str]]:
             "decision R6 budget exhausted",
         ),
         ("revision_request", _revision_request(), "revision_request"),
+        (
+            "revision_request",
+            _revision_request_cross_round(),
+            "revision_request cross-round prior finding",
+        ),
         ("author_response", _author_response("fixed"), "author_response fixed"),
         ("author_response", _author_response("disputed"), "author_response disputed"),
         (
@@ -1652,14 +1687,8 @@ def _check_revision_request_negatives(api: Any) -> None:
     bad_finding_id = copy.deepcopy(record)
     bad_finding_id["items"][0]["finding_id"] = "bad-id"
     _expect_error(api, "revision_request", bad_finding_id, "revision_request item finding_id 非法")
-    eval_prefix_mismatch = copy.deepcopy(record)
-    eval_prefix_mismatch["items"][0]["finding_id"] = "eval-0002/feasibility/F01"
-    _expect_error(
-        api,
-        "revision_request",
-        eval_prefix_mismatch,
-        "revision_request item finding_id evaluation 前缀与 record.evaluation_id 不一致",
-    )
+    # spec §4.10：跨轮遗留项允许 finding_id 前缀属于更早 evaluation_id，且
+    # target.revision 可保留更早方案修订；不再将二者视为非法。
     item_seat_mismatch = copy.deepcopy(record)
     item_seat_mismatch["items"][0]["seat"] = "requirement"
     _expect_error(
@@ -1667,14 +1696,6 @@ def _check_revision_request_negatives(api: Any) -> None:
         "revision_request",
         item_seat_mismatch,
         "revision_request item seat 与 finding_id seat 不一致",
-    )
-    item_revision_mismatch = copy.deepcopy(record)
-    item_revision_mismatch["items"][0]["target"]["revision"] = "proposal-0001-r2"
-    _expect_error(
-        api,
-        "revision_request",
-        item_revision_mismatch,
-        "revision_request item target.revision 与 record target.proposal_revision_id 不一致",
     )
     for bad_target_key in ("anchor", "revision"):
         mutated = copy.deepcopy(record)
