@@ -50,7 +50,7 @@ def _scenario_exports() -> None:
         "write_json_atomic",
     ):
         H.check(name in exported, f"A1 se.ops.__all__ 应导出 {name}，实际 {sorted(exported)!r}")
-    module_file = Path(ops.__file__).resolve()  # type: ignore[arg-type]
+    module_file = Path(str(ops.__file__)).resolve()
     H.check(
         module_file.is_relative_to((H.REPO / "src").resolve()),
         f"A1 se.ops 应来自当前 worktree 源码，实际 {module_file}",
@@ -383,33 +383,47 @@ def _scenario_append_validation() -> None:
     with H.temp_work("se-verify-158a-valid-") as root:
         runs_dir = root / "runs"
         path = root / ".se" / "audit.jsonl"
-        bad_events = ["", "Upper", "1abc", "a b", "a/b", "a:b", "bad event", "évent", None, 7]
+        bad_events: list[Any] = [
+            "",
+            "Upper",
+            "1abc",
+            "a b",
+            "a/b",
+            "a:b",
+            "bad event",
+            "évent",
+            None,
+            7,
+        ]
         for value in bad_events:
             H.expect_raises(
                 (ValueError, TypeError),
-                lambda value=value: ops.append_audit(runs_dir, event=value, actor="cli"),  # type: ignore[arg-type]
+                lambda value=value: ops.append_audit(runs_dir, event=value, actor="cli"),
                 f"A3 非法 event {value!r} 应抛 ValueError/TypeError",
             )
-        for actor in ["", "   ", None, 7]:
+        bad_actors: list[Any] = ["", "   ", None, 7]
+        for actor in bad_actors:
             H.expect_raises(
                 (ValueError, TypeError),
-                lambda actor=actor: ops.append_audit(runs_dir, event="ok.event", actor=actor),  # type: ignore[arg-type]
+                lambda actor=actor: ops.append_audit(runs_dir, event="ok.event", actor=actor),
                 f"A3 非法 actor {actor!r} 应抛 ValueError/TypeError",
             )
-        for run_id in ["", "   ", 7, ["r"]]:
+        bad_run_ids: list[Any] = ["", "   ", 7, ["r"]]
+        for run_id in bad_run_ids:
             H.expect_raises(
                 (ValueError, TypeError),
                 lambda run_id=run_id: ops.append_audit(
                     runs_dir, event="ok.event", actor="cli", run_id=run_id
-                ),  # type: ignore[arg-type]
+                ),
                 f"A3 非法 run_id {run_id!r} 应抛 ValueError/TypeError",
             )
-        for details in [["a"], "text", 3, 1.5]:
+        bad_details: list[Any] = [["a"], "text", 3, 1.5]
+        for details in bad_details:
             H.expect_raises(
                 (ValueError, TypeError),
                 lambda details=details: ops.append_audit(
                     runs_dir, event="ok.event", actor="cli", details=details
-                ),  # type: ignore[arg-type]
+                ),
                 f"A3 非法 details {details!r} 应抛 ValueError/TypeError",
             )
         H.check(not path.exists(), f"A3 event/actor/run_id/details 校验失败不应落盘审计：{path}")
@@ -424,9 +438,10 @@ def _scenario_append_validation() -> None:
                 lambda now=now: ops.append_audit(runs_dir, event="ok.event", actor="cli", now=now),
                 f"A3 非法 now {now!r} 应抛 ValueError",
             )
+        bad_now: Any = 123
         H.expect_raises(
             TypeError,
-            lambda: ops.append_audit(runs_dir, event="ok.event", actor="cli", now=123),  # type: ignore[arg-type]
+            lambda: ops.append_audit(runs_dir, event="ok.event", actor="cli", now=bad_now),
             "A3 非法 now 类型应抛 TypeError",
         )
         H.check(not path.exists(), f"A3 now 校验失败不应落盘审计：{path}")

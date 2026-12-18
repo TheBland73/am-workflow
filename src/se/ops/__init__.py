@@ -116,7 +116,7 @@ def append_audit(
     details: Mapping[str, Any] | None = None,
     now: str | datetime | None = None,
 ) -> dict[str, Any]:
-    """Append one audit event to ``.se/ops/audit.jsonl`` and return the record.
+    """Append one audit event to ``<ops_dir>/audit.jsonl`` (``.se/audit.jsonl``) and return the record.
 
     ``seq`` continues from the highest valid existing line (bad lines are
     ignored and never rewritten).  ``ts`` is normalised to UTC ISO-8601.

@@ -74,7 +74,7 @@ def _scenario_defaults_exports_and_toml() -> None:
             f"A1 BudgetPolicy.{key} 默认应为 {value!r}，实际 {actual!r}",
         )
     try:
-        setattr(default, "run_tokens", 9)  # type: ignore[misc]
+        setattr(default, "run_tokens", 9)
     except (dataclasses.FrozenInstanceError, AttributeError):
         pass
     else:

@@ -74,6 +74,7 @@
 | `retained` | 其余未入选项（未命中任何清理规则） |
 | `symlink` / `hidden` | 见上 |
 
+- **Windows run_id 别名**：`pin_run` / `unpin_run` / `restore_archive` 先用 `os.scandir` 把输入规范成真实目录名（精确名优先；Windows 上大小写不敏感 / 尾点空格别名唯一匹配时取 `entry.name`；不做 8.3 短名解析）；pins 键、审计与返回值一律用规范名。`protect` 与 legacy 的 mis-cased pins 键在 plan / gc 中按 Windows 大小写不敏感匹配，避免「pin 成功但 run 仍被删」。
 - `age = now − sealed_at`（UTC 秒）。`completed` 用 `max_age_days`；`failed` 用 `failed_max_age_days`（为 0 回退 `max_age_days`）。`ttl > 0 且 age >= ttl × 86400` → TTL 入选（reason `ttl`；边界 `>=`）。
 - `keep_recent`：对「已通过固定保护、未被 pin/protect 的候选」按 `(sealed_at, run_id)` 从新到旧取 `keep_recent` 个 → `kept-recent`。
 - 上限（`max_runs` / `max_bytes`）：
@@ -137,17 +138,17 @@ eligible 项：`run_id`、`status`、`sealed_at`、`age_days`（2 位小数，�
 
 - **只删 sealed 且 terminal 的整 run**。入选条件全部满足：manifest 可解析；`sealed_at` 非空合法 ISO；`state.status ∈ {completed, failed}`；`--older-than` 时 `sealed_at <= now − duration`（`--all-sealed` 时不看时间）；无 `NEEDS_HUMAN` task；不在 pins / protect；非 symlink/junction；非 hidden。**未 sealed 的 run 永不删（即使 `--all-sealed`）**。
 - 损坏（`sealed_at` 非空但 `state.status` 非终态）→ `skipped` 里 `status-not-terminal` **且** `corrupt[]` 列出；CLI 退出码 `1`（不删除）。
-- 报告 `{dry_run, runs_dir, deleted[], would_delete[], skipped[{run_id, reason}], failed[{run_id, error}], corrupt[], audit_written}`（`dry_run=true` 时 `deleted=[]`、`would_delete` 为将删列表；`dry_run=false` 时 `deleted` 为实际删除、`would_delete=[]`）。
+- 报告 `{dry_run, runs_dir, deleted[], would_delete[], skipped[{run_id, reason}], failed[{run_id, error}], corrupt[], audit_written, audit_errors[{run_id, event, error}]}`（`dry_run=true` 时 `deleted=[]`、`would_delete` 为将删列表；`dry_run=false` 时 `deleted` 为实际删除、`would_delete=[]`）。
 - skip reason 闭集：`manifest-unreadable`、`unsealed`、`sealed-at-invalid`、`state-unreadable`、`status-not-terminal`、`needs-human`、`pinned`、`protected`、`too-recent`、`symlink`、`hidden`（`retained` 仅保留在文档闭集，gc 未命中 older-than 统一记 `too-recent`）。
-- 删除成功 → `deleted[]` + 审计 `gc.delete`（details：`run_id`、`sealed_at`、`status`、`bytes`、`actor`）；删除失败 → `failed[]`，原目录保留（或尽力清理残留）并审计 `gc.failed`（best-effort）。
+- 删除成功 → `deleted[]` + 审计 `gc.delete`（details：`run_id`、`sealed_at`、`status`、`bytes`、`actor`）；删除失败 → `failed[]`，原目录保留（或尽力清理残留）并审计 `gc.failed`；**审计写入失败不静默**：记 `audit_errors[]`、`audit_written` 如实反映（`gc.delete` / `gc.failed` 的审计失败都进 `audit_errors`）。`--older-than` 上限 **36500d**（超出 / 与 now 组合溢出 → `ValueError` 单行错误）。**Windows 长路径**：`dir_size`、删除、移动对 runs 子树使用 `\\?\` extended-length 路径（>260 字符 payload 可正确计量/删除，即使 `LongPathsEnabled=0`）；不解析 8.3 短名。
 - `dry_run=true` 不写任何文件/审计；重复执行幂等。
-- **CLI 退出码**：`0` 成功 / dry-run（无损坏、无失败）；`1` 存在 `failed` 或 `corrupt`（或 runs-dir 错误）；`2` 非 dry-run 未给 `--yes`（先打印计划/JSON，**不删**）或参数错误（argparse）。`--json` 在 exit 1 时仍先输出完整 JSON 报告（stdout 仅 JSON），错误信息只在 stderr。
+- **CLI 退出码**：`0` 成功 / dry-run（无损坏、无失败）；`1` 存在 `failed` / `corrupt` / `audit_errors`，或 `deleted` 非空但 `audit_written=false`，或 runs-dir / 参数语义错误；`2` 非 dry-run 未给 `--yes`（先打印计划/JSON，**不删**）或 argparse 用法错误。`--json` 在 `failed` / `corrupt` / `audit_errors` 的 exit 1 时仍先输出完整 JSON 报告（stdout 仅 JSON）；runs-dir 不存在等早期错误时 stdout 为空、stderr 单行 `错误：…`。
 
 与 `se retention` 的区别：`gc` 用显式 `--older-than/--all-sealed`（不看 `[retention]` 配置、不归档、无 keep_recent/上限）；`se retention` 按 `[retention]` 策略（TTL + 上限 + keep_recent + archive）。两者共享「只整 run、封存+终态、保护 unsealed/needs-human/pinned/symlink」的安全边界与 `.se/audit.jsonl`。
 
 ## 6. CLI 命令面
 
-全局选项：`--config PATH`（`se.toml`；可放在 `se` 后或叶命令后）、`--runs-dir DIR`（默认 `config.paths.runs_dir`）。`--json` 时 **stdout 仅输出一个 JSON 值**；人类可读摘要走 stdout（`--json` 之外的场景）。错误统一 stderr 单行 `错误：<message>`、退出码 1、无 traceback。argparse 用法错误退出码 2。
+选项：`--config PATH`（`se.toml`；可放在 `se` 后或叶命令后）；`--runs-dir DIR` 是**叶命令选项**（必须写在子命令之后，如 `se gc --runs-dir runs …`；默认 `config.paths.runs_dir`）。`--json` 时 **stdout 仅输出一个 JSON 值**（runs-dir 不存在等早期错误除外：stdout 为空）；人类可读摘要走 stdout（`--json` 之外的场景）。错误统一 stderr 单行 `错误：<message>`、退出码 1、无 traceback（`--older-than` 溢出等也是单行 ValueError）。argparse 用法错误退出码 2。
 
 ```text
 se gc [--runs-dir DIR] (--older-than D | --all-sealed) [--dry-run] [--yes] [--json]
@@ -181,7 +182,8 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 
 | event | actor | 触发 | details（关键键） |
 |---|---|---|---|
-| `retention.pin` / `retention.unpin` | cli | pin/unpin | `run_id`、`reason` |
+| `retention.pin` | cli | pin | `run_id`、`reason` |
+| `retention.unpin` | cli | unpin | `run_id` |
 | `retention.delete` / `retention.archive` | cli / auto | apply 成功项 | `run_id`、`bytes`、`status`、`sealed_at`、`reasons`、`actor`（archive 另加 `archive_path`） |
 | `retention.failed` | cli / auto | apply 失败项 | 同上 + `error` |
 | `retention.restore` | cli | restore 成功 | `run_id`、`source`、`destination` |
@@ -192,7 +194,7 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 | `budget.grace` | orchestrator | resume 后一次宽限被消费 | `run_id`、`task_id`、`breaches` |
 | `budget.reconcile` | cli | 对账完成（含不一致） | `statement_path`、`reconciled`、`providers`、`ledger_only_providers`、`statement_only_providers` |
 
-- 审计**不参与**任何判定；写审计失败被吞掉（apply 记 `audit_errors` 并在 CLI 返回 1；orchestrator 的 `budget.*` 审计失败不影响调度）。
+- 审计**不参与**任何判定；写审计失败不静默：`apply_retention` 与 `gc_runs` 都把失败记入 `audit_errors[]`，CLI 以 exit 1 反映（`deleted` 非空但 `audit_written=false` 也 1）；orchestrator 的 `budget.*` 审计失败被吞掉、不影响调度。
 - 审计只追加、不自动轮转；需要清理/轮转由人另行处理（不要在运行中的写入方不知情时截断）。
 - 与 `events.jsonl` 的关系：`events.jsonl` 仍是 run 级时间线（20 事件表，封存只读）；治理审计是全局旁路，**不写 run 目录**、不新增事件名。
 
@@ -218,6 +220,7 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 | `global_tokens` / `global_cost_usd` | `0` / `0.0` | 全局阈值（**整本账本**，跨 run） |
 
 - `0` / `0.0` = 该阈值关闭；token 为非负 int；USD 为非负有限 int/float（`0.0` 关闭；输入 int 归一化成 float）；`on_exceed` 非法 / `warn_percent` 越界 / 负值 / NaN / Inf → `ValueError`/`TypeError`，消息含 `budget.<key>`。
+- 直接构造 `BudgetPolicy` 的 Python API 假定字段合法（`config` / CLI 路径做完整校验）；`evaluate_budget` 的 `ratio` 对天文数字 tokens 安全封顶为有限浮点（不抛 `OverflowError`）。
 - **口径**：`tokens` = 账本 `tokens` 字段之和（`outcome["usage"]["tokens"]["total"]`，即该 provider 报告的总 token 数）；`cost_usd` = 账本已知 `cost_usd` 之和（`None` 跳过，不估算、不当 0 计入已知成本）。未上报 usage 的执行不产生 spend 记录 → 不被当成 0 成本「验证通过」，只是没有可计量的消耗。
 
 ### 9.1 评估 `evaluate_budget(runs_dir, *, policy=None, run_id=None, now=None) -> dict`
@@ -304,4 +307,5 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 - 无真实 provider 账单 API 连接器（仅 JSONL/CSV + adapter）；无跨 run 预算周期（global=全账本）；无成本估算；无采样。
 - 闸门不做运行中截断；`reject` 后同一配置的 retry 会再次被拒（需新 run 调整预算）；预算暂停时「宽限」需人工 resume 一次。
 - 并发：治理侧车按单写者设计（与 `se.run` 单写 `state.json` 一致）；多进程同时 apply/pin 无锁。
+- Windows：>MAX_PATH 的 runs 子树用 extended-length 路径支持（枚举/大小/删除/移动）；不解析 8.3 短名；`LongPathsEnabled=1` 的环境同样工作。`--older-than` 上限 36500d。`--runs-dir` 必须放在叶命令之后。
 - 与 #157 的 D/G 编号可能冲突（#157 D-105~D-110 / G-83~G-90；本票 D-105~D-112 / G-83~G-91 —— 合并时按先合者重排）。

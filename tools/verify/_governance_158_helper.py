@@ -78,9 +78,9 @@ def expect_raises(
     """Run *fn* expecting one of *exc_types*; return the exception."""
     try:
         fn()
-    except exc_types as exc:  # type: ignore[misc]
-        return exc
     except BaseException as exc:  # noqa: BLE001 - report the wrong exception type
+        if isinstance(exc, exc_types):
+            return exc
         raise AssertionError(
             f"{message}：期望抛 {exc_types}，实际抛 {type(exc).__name__}: {exc}"
         ) from exc

@@ -21,6 +21,15 @@ from .policy import (
 )
 
 _SCOPE_ORDER = {"run": 0, "ticket": 1, "role": 2, "global": 3}
+_FLOAT_MAX = 1.7976931348623157e308
+
+
+def _safe_ratio(spent: float, limit: float) -> float:
+    """``spent / limit`` without leaking ``OverflowError`` on absurd ints."""
+    try:
+        return spent / limit
+    except OverflowError:
+        return _FLOAT_MAX
 
 
 def budget_dir(runs_dir: str | os.PathLike[str]) -> Path:
@@ -113,7 +122,7 @@ def _breach(
         "metric": metric,
         "limit": limit,
         "spent": spent,
-        "ratio": spent / limit,
+        "ratio": _safe_ratio(spent, limit),
         "state": state,
     }
 

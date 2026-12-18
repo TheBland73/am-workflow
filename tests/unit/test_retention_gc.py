@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -99,8 +100,9 @@ def test_gc_argument_validation(tmp_path: Path) -> None:
         gc_runs(runs, older_than="1d", all_sealed=True, now=NOW)
     with pytest.raises(ValueError):
         gc_runs(runs, older_than="bad", now=NOW)
+    bad_all_sealed: Any = "yes"
     with pytest.raises(TypeError):
-        gc_runs(runs, all_sealed="yes", now=NOW)  # type: ignore[arg-type]
+        gc_runs(runs, all_sealed=bad_all_sealed, now=NOW)
     with pytest.raises(ValueError):
         gc_runs(runs, all_sealed=True, actor="", now=NOW)
     with pytest.raises(FileNotFoundError):

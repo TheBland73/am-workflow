@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -195,5 +196,6 @@ def test_plan_rejects_bad_now(tmp_path: Path, make_run) -> None:
     make_run(runs, "r1")
     with pytest.raises(ValueError):
         plan_retention(runs, policy=RetentionPolicy(), now="not-a-time")
+    bad_now: Any = 123
     with pytest.raises(TypeError):
-        plan_retention(runs, policy=RetentionPolicy(), now=123)  # type: ignore[arg-type]
+        plan_retention(runs, policy=RetentionPolicy(), now=bad_now)

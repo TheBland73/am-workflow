@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ...ops import ops_dir
-from .pins import _load_pins
+from .pins import _load_pins, _pinned_run_ids, _protected_run_ids
 from .policy import RETENTION_PLAN_SCHEMA_VERSION, RetentionPolicy, iso_utc, parse_now
 
 _TERMINAL = frozenset({"completed", "failed"})
@@ -40,15 +40,42 @@ def is_link(path: Path) -> bool:
     return bool(isjunction is not None and isjunction(path))
 
 
+def extended_path(path: str | os.PathLike[str]) -> str:
+    """Return a Windows extended-length path (``\\\\?\\``) for deep run trees.
+
+    #158 audit: plain ``os.walk`` / ``shutil.rmtree`` silently under-count and
+    at best fail (WinError 145) on payloads beyond MAX_PATH when
+    ``LongPathsEnabled=0``.  Enumeration / size / delete therefore use the
+    extended-length form on Windows; regular operations keep normal paths.
+    """
+    text = os.fspath(path)
+    if os.name != "nt":
+        return text
+    absolute = os.path.abspath(text)
+    if absolute.startswith("\\\\?\\"):
+        return absolute
+    if absolute.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + absolute[2:]
+    return "\\\\?\\" + absolute
+
+
+def _is_link_str(path: str) -> bool:
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction is not None and isjunction(path))
+
+
 def dir_size(path: Path) -> int:
-    """Best-effort recursive size of *path* without following symlinks."""
+    """Best-effort recursive size; uses Windows extended paths for deep trees."""
     total = 0
+    root_prefix = extended_path(path)
     try:
-        for root, dirs, files in os.walk(path, followlinks=False):
-            dirs[:] = [name for name in dirs if not is_link(Path(root) / name)]
+        for root, dirs, files in os.walk(root_prefix, followlinks=False):
+            dirs[:] = [name for name in dirs if not _is_link_str(os.path.join(root, name))]
             for name in files:
                 try:
-                    total += os.lstat(Path(root) / name).st_size
+                    total += os.lstat(os.path.join(root, name)).st_size
                 except OSError:
                     continue
     except OSError:
@@ -156,7 +183,9 @@ def plan_retention(
     root = Path(runs_dir).resolve()
     scans = scan_runs(root)
     pins = _load_pins(root)
-    protect_ids = {str(item) for item in protect}
+    run_ids = {item.run_id for item in scans}
+    pinned_ids = _pinned_run_ids(pins, run_ids)
+    protect_ids = _protected_run_ids(protect, run_ids)
     scanned = len(scans)
     total_bytes = sum(item.bytes for item in scans)
 
@@ -166,7 +195,7 @@ def plan_retention(
     for item in scans:
         if item.reason is not None:
             skipped.append({"run_id": item.run_id, "reason": item.reason})
-        elif item.run_id in pins:
+        elif item.run_id in pinned_ids:
             skipped.append({"run_id": item.run_id, "reason": "pinned"})
         elif item.run_id in protect_ids:
             skipped.append({"run_id": item.run_id, "reason": "protected"})

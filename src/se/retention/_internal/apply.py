@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from ...ops import append_audit, ops_dir
-from .pins import _validate_run_id
-from .plan import is_link, plan_retention
+from .pins import _canonical_child_name, _validate_run_id
+from .plan import extended_path, is_link, plan_retention
 from .policy import RetentionPolicy, iso_utc, parse_now
 
 
@@ -28,9 +28,9 @@ def _actor(value: str) -> str:
 def _move_directory(source: Path, destination: Path) -> None:
     """Move a directory atomically when possible (same volume), else copy+delete."""
     try:
-        os.replace(source, destination)
+        os.replace(extended_path(source), extended_path(destination))
     except OSError:
-        shutil.move(str(source), str(destination))
+        shutil.move(extended_path(source), extended_path(destination))
 
 
 def apply_retention(
@@ -109,7 +109,7 @@ def apply_retention(
                     "retention.archive", run_id, {**base_details, "archive_path": str(destination)}
                 )
             else:
-                shutil.rmtree(source)
+                shutil.rmtree(extended_path(source))
                 result["deleted"].append(run_id)
                 _audit("retention.delete", run_id, base_details)
         except Exception as exc:  # noqa: BLE001 - one failing run must not stop the rest
@@ -123,24 +123,29 @@ def restore_archive(runs_dir: str | os.PathLike[str], run_id: str) -> dict[str, 
     """Move an archived run directory back under ``runs_dir`` (never overwrites)."""
     validated = _validate_run_id(run_id)
     root = Path(runs_dir).resolve()
-    source = archive_root(root) / validated
+    archive = archive_root(root)
+    try:
+        canonical = _canonical_child_name(archive, validated, missing="归档不存在")
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"归档不存在：{validated}") from exc
+    source = archive / canonical
     if is_link(source) or not source.is_dir():
         raise FileNotFoundError(f"归档不存在：{validated}")
-    destination = root / validated
+    destination = root / canonical
     if destination.exists() or destination.is_symlink():
-        raise FileExistsError(f"目标 run 已存在，拒绝覆盖：{validated}")
+        raise FileExistsError(f"目标 run 已存在，拒绝覆盖：{canonical}")
     _move_directory(source, destination)
     stamp = iso_utc(parse_now(None))
     append_audit(
         root,
         event="retention.restore",
         actor="cli",
-        run_id=validated,
+        run_id=canonical,
         details={
-            "run_id": validated,
+            "run_id": canonical,
             "source": str(source),
             "destination": str(destination),
         },
         now=stamp,
     )
-    return {"run_id": validated, "restored": True, "destination": str(destination)}
+    return {"run_id": canonical, "restored": True, "destination": str(destination)}

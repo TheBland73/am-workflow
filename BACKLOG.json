@@ -750,7 +750,7 @@
   {
     "no": "158a",
     "slug": "ops-audit",
-    "title": "治理操作审计底座：`.se/ops/audit.jsonl` 只追加审计日志 + ops 根路径",
+    "title": "治理操作审计底座：`.se/audit.jsonl` 只追加审计日志 + ops 根路径",
     "deps": [],
     "estimate": 200,
     "status": "done",
@@ -955,7 +955,7 @@
       "新增 `tools/verify/ticket_158k.py`（独立 verify-author 编写；不 import `_internal`、只打公开入口）：构造多 run 场景（旧/新、completed/failed、未封存、NEEDS_HUMAN、pinned、损坏/坏 manifest、含 artifact 的普通文件）+ 临时 `se.toml`，跑真 `se.run` / CLI 子进程（`uv run python -m se ...` 或 `se.cli.main`）覆盖 issue #158 四条验收。",
       "保留：`se retention plan` dry-run 报告不改盘；`apply --yes` 准确删除/归档命中 run、保护 run 与普通文件不动；`se gc --older-than/--all-sealed` 契约与退出码；`restore` 恢复归档；`se.run` 末尾自动清理（enabled）不删当前 run；失败清理可重跑/可恢复。",
       "预算：假 executor 上报 usage（run/ticket/role/global 四 scope）；`warn` 只告警；`pause`→paused 状态、attempts 未增、resume 后一次宽限、再超再 pause；`reject`→NEEDS_HUMAN + config_error、attempts 未增、无静默丢状态；`enabled=false` 全关；`se budget status/ledger/reconcile` 输出正确；`reconcile` 自定义 adapter；超限时既有判定/封存/state 12 键/20 事件表不变。",
-      "审计：清理/预算操作在 `.se/ops/audit.jsonl` 有对应事件（actor 区分 cli/auto/orchestrator），run 目录封存后无新增/修改；停 run 不被扫为 run；`doc_check` 0 ERROR；全量门禁全绿；D-098 变异验证（改坏实现→verify 红→恢复 sha256 一致→绿）记录。",
+      "审计：清理/预算操作在 `.se/audit.jsonl` 有对应事件（actor 区分 cli/auto/orchestrator），run 目录封存后无新增/修改；停 run 不被扫为 run；`doc_check` 0 ERROR；全量门禁全绿；D-098 变异验证（改坏实现→verify 红→恢复 sha256 一致→绿）记录。",
       "最终报告：门禁数字、verify 各场景结果、acceptance 对照、遗留边界（未做 UI/通知/实时监控/真实账单 API 等）。"
     ],
     "note": "verify-only：只新增 `tools/verify/ticket_158*.py` + helper；不改 src/测试/文档。"

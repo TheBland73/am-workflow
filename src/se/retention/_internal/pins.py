@@ -45,6 +45,54 @@ def _run_directory(runs_dir: str | os.PathLike[str], run_id: str) -> Path:
     return candidate
 
 
+def _canonical_child_name(directory: Path, run_id: str, *, missing: str = "run 不存在") -> str:
+    """Resolve *run_id* to the canonical on-disk child directory name.
+
+    Windows is case-insensitive and ignores trailing dots/spaces, so a
+    ``pin_run("RUN1")`` would otherwise write a pins key that never matches the
+    real directory name (``run1``) in ``plan_retention`` / ``gc_runs`` — the
+    pin would be reported as success but the run would still be deleted.
+    Canonicalise from ``os.scandir`` (exact name first; on Windows a unique
+    case-folded / trailing-dot-stripped match) and always store/compare the
+    real directory name.  Symlink/junction children are not eligible.
+    """
+    validated = _validate_run_id(run_id)
+    try:
+        with os.scandir(directory) as iterator:
+            names = sorted(entry.name for entry in iterator if entry.is_dir(follow_symlinks=False))
+    except FileNotFoundError:
+        raise FileNotFoundError(f"{missing}：{validated}") from None
+    if validated in names:
+        return validated
+    if os.name == "nt":
+        probe = validated.rstrip(" .").casefold()
+        matches = [name for name in names if name.rstrip(" .").casefold() == probe]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError(f"run_id 别名匹配到多个 run：{run_id!r} → {matches!r}")
+    raise FileNotFoundError(f"{missing}：{validated}")
+
+
+def _pinned_run_ids(pins: Mapping[str, Any], run_ids: set[str]) -> set[str]:
+    """Return run ids protected by *pins* (tolerating legacy mis-cased keys)."""
+    protected = {run_id for run_id in run_ids if run_id in pins}
+    if os.name == "nt":
+        folded = {key.rstrip(" .").casefold() for key in pins}
+        protected |= {run_id for run_id in run_ids if run_id.rstrip(" .").casefold() in folded}
+    return protected
+
+
+def _protected_run_ids(protect: Any, run_ids: set[str]) -> set[str]:
+    """Return run ids covered by a caller ``protect`` sequence (Windows aliases ok)."""
+    wanted = {str(item) for item in protect}
+    protected = {run_id for run_id in run_ids if run_id in wanted}
+    if os.name == "nt":
+        folded = {value.rstrip(" .").casefold() for value in wanted}
+        protected |= {run_id for run_id in run_ids if run_id.rstrip(" .").casefold() in folded}
+    return protected
+
+
 def _load_pins(runs_dir: str | os.PathLike[str]) -> dict[str, dict[str, Any]]:
     """Read and validate ``pins.json``; a corrupt file is a hard error (fail-safe)."""
     path = pins_path(runs_dir)
@@ -109,40 +157,52 @@ def pin_run(
         reason = reason.strip()
         if len(reason) > _MAX_REASON:
             raise ValueError(f"pin reason 不能超过 {_MAX_REASON} 字符")
-    target = _run_directory(runs_dir, validated)
+    canonical = _canonical_child_name(Path(runs_dir).resolve(), validated, missing="run 不存在")
+    target = _run_directory(runs_dir, canonical)
     if not target.is_dir():
         raise FileNotFoundError(f"run 不存在：{validated}")
     pins = _load_pins(runs_dir)
-    existing = pins.get(validated)
+    existing = pins.get(canonical)
     pinned_at = existing["pinned_at"] if existing is not None else _now_iso(now)
     if existing is not None and reason is None:
         reason = existing.get("reason")
-    pins[validated] = {"reason": reason, "pinned_at": pinned_at}
+    pins[canonical] = {"reason": reason, "pinned_at": pinned_at}
     _save_pins(runs_dir, pins)
     append_audit(
         runs_dir,
         event="retention.pin",
         actor="cli",
-        run_id=validated,
-        details={"run_id": validated, "reason": reason},
+        run_id=canonical,
+        details={"run_id": canonical, "reason": reason},
         now=now,
     )
-    return {"run_id": validated, "reason": reason, "pinned_at": pinned_at}
+    return {"run_id": canonical, "reason": reason, "pinned_at": pinned_at}
 
 
 def unpin_run(runs_dir: str | os.PathLike[str], run_id: str) -> bool:
     """Remove a keep-mark; returns whether a mark existed (audits only removals)."""
     validated = _validate_run_id(run_id)
     pins = _load_pins(runs_dir)
-    if validated not in pins:
+    key = validated
+    if key not in pins:
+        try:
+            key = _canonical_child_name(Path(runs_dir).resolve(), validated, missing="run 不存在")
+        except FileNotFoundError:
+            key = validated
+        if key not in pins and os.name == "nt":
+            folded = validated.rstrip(" .").casefold()
+            matches = [name for name in pins if name.rstrip(" .").casefold() == folded]
+            if len(matches) == 1:
+                key = matches[0]
+    if key not in pins:
         return False
-    del pins[validated]
+    del pins[key]
     _save_pins(runs_dir, pins)
     append_audit(
         runs_dir,
         event="retention.unpin",
         actor="cli",
-        run_id=validated,
-        details={"run_id": validated},
+        run_id=key,
+        details={"run_id": key},
     )
     return True

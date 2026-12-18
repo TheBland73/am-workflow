@@ -274,6 +274,6 @@ def test_render_budget_status(tmp_path: Path) -> None:
     text = render_budget_status(status)
     assert "budget" in text and "r1" in text and "tokens=80" in text
     assert "[warn]" in text and "run tokens" in text
-    assert "无" not in text.split("breaches:")[1].splitlines()[0] or True
+    assert "breaches: 1" in text
     clean = evaluate_budget(runs, policy=BudgetPolicy(enabled=True), run_id="r1")
     assert "未触发" in render_budget_status(clean)

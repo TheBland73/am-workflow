@@ -131,14 +131,16 @@ def _scenario_exports_and_arg_validation() -> None:
                 lambda bad_td=bad_td: retention.gc_runs(runs_dir, older_than=bad_td, now=T0),
                 f"A1 非正 timedelta {bad_td!r} 应 ValueError",
             )
+        bad_older: Any = 5
         H.expect_raises(
             (ValueError, TypeError),
-            lambda: retention.gc_runs(runs_dir, older_than=5, now=T0),  # type: ignore[arg-type]
+            lambda: retention.gc_runs(runs_dir, older_than=bad_older, now=T0),
             "A1 非字符串/非 timedelta 的 older_than 应 ValueError/TypeError",
         )
+        bad_sealed: Any = "yes"
         H.expect_raises(
             (ValueError, TypeError),
-            lambda: retention.gc_runs(runs_dir, all_sealed="yes", now=T0),  # type: ignore[arg-type]
+            lambda: retention.gc_runs(runs_dir, all_sealed=bad_sealed, now=T0),
             "A1 非 bool 的 all_sealed 应 ValueError/TypeError",
         )
         H.assert_snapshot_unchanged(

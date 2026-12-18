@@ -158,6 +158,15 @@ def _render_gc(report: dict[str, Any]) -> str:
         lines.append("corrupt: " + ", ".join(report["corrupt"]))
     for item in report.get("failed", []):
         lines.append(f"  FAILED {item.get('run_id')}: {item.get('error')}")
+    if not report.get("dry_run"):
+        lines.append(
+            f"audit_written={report.get('audit_written', False)} "
+            f"audit_errors={len(report.get('audit_errors', []))}"
+        )
+    for item in report.get("audit_errors", []):
+        lines.append(
+            f"  AUDIT_FAILED {item.get('run_id')}: {item.get('event')} {item.get('error')}"
+        )
     return "\n".join(lines)
 
 
@@ -198,7 +207,10 @@ def _cmd_gc(args: argparse.Namespace) -> int:
         _print_json(report)
     else:
         print(_render_gc(report))
-    return 1 if report.get("failed") or report.get("corrupt") else 0
+    audit_bad = bool(report.get("audit_errors")) or (
+        bool(report.get("deleted")) and not report.get("audit_written")
+    )
+    return 1 if report.get("failed") or report.get("corrupt") or audit_bad else 0
 
 
 def _cmd_retention(args: argparse.Namespace) -> int:

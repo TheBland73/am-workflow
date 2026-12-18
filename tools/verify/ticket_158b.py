@@ -86,7 +86,7 @@ def _scenario_defaults() -> None:
         )
         # frozen
         try:
-            setattr(loaded.retention, "max_runs", 9)  # type: ignore[misc]
+            setattr(loaded.retention, "max_runs", 9)
         except (dataclasses.FrozenInstanceError, AttributeError):
             pass
         else:
@@ -432,11 +432,21 @@ def _scenario_pin_validation() -> None:
         H.make_run(runs_dir, "run-ok")
         H.write_text(runs_dir / "plain-file.txt", "not a run dir\n")
         before = H.snapshot_tree(runs_dir)
-        bad_ids = ["", "   ", "..", "../evil", "a/b", "a\\b", ".", ".hidden", "nested/run"]
+        bad_ids: list[Any] = [
+            "",
+            "   ",
+            "..",
+            "../evil",
+            "a/b",
+            "a\\b",
+            ".",
+            ".hidden",
+            "nested/run",
+        ]
         for bad in bad_ids:
             H.expect_raises(
                 (ValueError, FileNotFoundError),
-                lambda bad=bad: retention.pin_run(runs_dir, bad),  # type: ignore[arg-type]
+                lambda bad=bad: retention.pin_run(runs_dir, bad),
                 f"A3 非法 run_id {bad!r} 应抛 ValueError/FileNotFoundError",
             )
         H.expect_raises(
@@ -465,9 +475,10 @@ def _scenario_pin_validation() -> None:
                 ),
                 f"A3 非法 reason（len={len(bad_reason)}）应抛 ValueError",
             )
+        bad_reason_value: Any = 123
         H.expect_raises(
             (ValueError, TypeError),
-            lambda: retention.pin_run(runs_dir, "run-ok", reason=123),  # type: ignore[arg-type]
+            lambda: retention.pin_run(runs_dir, "run-ok", reason=bad_reason_value),
             "A3 非字符串 reason 应抛 ValueError/TypeError",
         )
         H.check(not _pins_path(runs_dir).exists(), "A3 reason 校验失败不应写 pins.json")

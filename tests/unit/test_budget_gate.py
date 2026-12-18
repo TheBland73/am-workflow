@@ -197,6 +197,8 @@ def test_reject_marks_task_needs_human_without_spending_attempt(tmp_path: Path) 
     assert set(state) == STATE_KEYS
     assert state["status"] == "needs_human"
     assert [task["status"] for task in state["tasks"]] == ["DONE", "DONE", "NEEDS_HUMAN"]
+    assert state["tickets"][2]["status"] == "NEEDS_HUMAN"
+    assert state["queue"] == []
     assert state["tasks"][2]["attempts"] == [] and state["tasks"][2]["attempt"] == 0
     assert executor.calls == 2
     assert len(budget_api.load_ledger(run_dir.parent)) == 2
