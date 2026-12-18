@@ -197,8 +197,6 @@ def test_reject_marks_task_needs_human_without_spending_attempt(tmp_path: Path) 
     assert set(state) == STATE_KEYS
     assert state["status"] == "needs_human"
     assert [task["status"] for task in state["tasks"]] == ["DONE", "DONE", "NEEDS_HUMAN"]
-    assert state["tickets"][2]["status"] == "NEEDS_HUMAN"
-    assert state["queue"] == []
     assert state["tasks"][2]["attempts"] == [] and state["tasks"][2]["attempt"] == 0
     assert executor.calls == 2
     assert len(budget_api.load_ledger(run_dir.parent)) == 2
@@ -214,6 +212,35 @@ def test_reject_marks_task_needs_human_without_spending_attempt(tmp_path: Path) 
     assert json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["sealed_at"] is None
     assert orch.run_once() is None  # task is no longer dispatchable
     assert executor.calls == 2
+
+
+def test_seed_reject_retry_reenters_gate_instead_of_stuck_running(tmp_path: Path) -> None:
+    """QA B5: rerun-ticket after a seed-path reject must re-enter the budget gate."""
+    cfg = _config(tmp_path, "enabled = true\non_exceed = 'reject'\nrun_tokens = 100\n")
+    executor = _UsageExecutor(tokens=60)
+    orch = _orch(tmp_path, cfg, executor)
+    run_dir = orch.start("seed retry", tickets=[_ticket(1)])
+    # Pre-existing spend over the run budget (e.g. from planning usage) makes
+    # the very first seeded dispatch hit the gate.
+    budget_api.record_spend(run_dir.parent, run_id=run_dir.name, ticket_id="seed", tokens=100)
+    assert orch.run_once() is None  # must not dispatch before the first attempt at all
+    assert executor.calls == 0
+    state = _state(run_dir)
+    assert state["status"] == "needs_human"
+    assert state["tasks"][0]["status"] == "NEEDS_HUMAN"
+    control = run_dir / "control"
+    control.mkdir(parents=True, exist_ok=True)
+    (control / "000001-rerun.json").write_text(
+        json.dumps({"type": "rerun-ticket", "task_id": "T1.1"}), encoding="utf-8"
+    )
+    assert orch.run_once() is None  # gate rejects again; not stuck as running with no ticket
+    state = _state(run_dir)
+    assert state["status"] == "needs_human"
+    assert state["tasks"][0]["status"] == "NEEDS_HUMAN"
+    assert state["tasks"][0]["attempts"] == []
+    assert executor.calls == 0
+    assert (control / "done" / "000001-rerun.json").is_file()
+    assert len(budget_api.load_ledger(run_dir.parent)) == 1
 
 
 def test_ticket_scope_and_role_scope_trigger(tmp_path: Path) -> None:

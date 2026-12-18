@@ -2656,15 +2656,6 @@ class Orchestrator:
             return None
         task = next(item for item in state["tasks"] if item["id"] == ticket["task_id"])
         if not self._budget_gate(run_dir, state, task):
-            if task.get("status") == "NEEDS_HUMAN" and ticket.get("status") == "QUEUED":
-                # Reject on the seeded path: keep the QUEUED ticket / queue in
-                # sync with the NEEDS_HUMAN task so the persisted run status and
-                # the derived status agree (no phantom dispatchable queue).
-                ticket["status"] = "NEEDS_HUMAN"
-                state["queue"] = [
-                    item["id"] for item in state["tickets"] if item["status"] == "QUEUED"
-                ]
-                self._persist(run_dir, state, [])
             return None
         return self._dispatch(run_dir, state, ticket, task, self._executor, self._probe)
 

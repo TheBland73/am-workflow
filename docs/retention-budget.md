@@ -279,6 +279,7 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 - **失败降级（fail-open）**：`evaluate_budget` 抛异常 → 闸门放行（不阻塞调度）；`record_spend` / 审计异常 → 吞掉；账本坏行跳过（可能少计）。
 - **状态不变量**：不改 `state.json` 顶层 12 键、不新增事件名（只用既有 `run_status_changed` / `config_error` / `outcome_derived` / `ticket_*`）、不改 manifest；已完成 `attempts[]` 保留；`reject` 的 task 仍保留其历史 attempts。
 - 暂停后 run 未封存（`manifest.sealed_at` 为空），`resume` 后继续；`reject` 的 run 停在 `needs_human`/`paused`（`se.run` 非常驻立即返回；常驻 `wait_for_control` 走既有 needs-human / 控制等待）。
+- **种子路径的 retry 语义**：`run_once` 中拒绝时 `state.status="needs_human"`，未派发的 seed ticket 保持 `QUEUED` 并留在 `state.queue`；既有 `rerun-ticket` / `adjudicate retry` 把 task 置回 READY 后，下一次 `run_once` **重新进入闸门**（同一配置下仍被拒：task 再次 `NEEDS_HUMAN`、attempt 不耗、`budget.reject` 审计再写），不会卡在 `running` 而无票可派；多票种子同理由后续 `run_once` 逐票进闸门。编码 attempt 路径由 `_run_coding_phase` 重入闸门。
 
 ## 11. 对账 `budget-reconcile/1`（D-112）
 

@@ -126,7 +126,7 @@ se gc [--runs-dir <path>] (--older-than <duration> | --all-sealed) [--dry-run] [
 - 删除单位是整 run 目录；不做按文件清理；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。#158 起另有 `se retention apply`：按 `[retention]` 策略**整 run 删除或归档**（归档到 `.se/archive/<run-id>`，可 `restore`），受 pins / protect / NEEDS_HUMAN / 未封存保护，仍不按文件；`se gc` 的上述安全边界不变。
 - 退出码：`0` 成功 / dry-run；`1` 删除失败或发现损坏 run；`2` 缺少 `--yes`。
 
-**#158 实现与扩展**：`se.retention.gc_runs` 落地本契约；在既有条件上**额外**保护 `pins` / `protect` / `NEEDS_HUMAN` / hidden / symlink（更严，不放松任何既有删除条件）；`gc.delete` / `gc.failed` 写 `.se/audit.jsonl`（`ops-audit/1`）；`--json` 报告字段为 `dry_run / runs_dir / deleted / would_delete / skipped / failed / corrupt / audit_written`。完整字段、退出码与示例见 [retention-budget.md](retention-budget.md) 的「se gc 契约」一节；保留策略的 delete/archive 走 `se retention apply`（整 run 目录，同样不按文件）。
+**#158 实现与扩展**：`se.retention.gc_runs` 落地本契约；在既有条件上**额外**保护 `pins` / `protect` / `NEEDS_HUMAN` / hidden / symlink（更严，不放松任何既有删除条件）；`gc.delete` / `gc.failed` 写 `.se/audit.jsonl`（`ops-audit/1`），审计失败记 `audit_errors[]` 且 CLI exit 1（`deleted` 非空但 `audit_written=false` 也 1）；`--json` 报告字段为 `dry_run / runs_dir / deleted / would_delete / skipped / failed / corrupt / audit_written / audit_errors`；`--older-than` 上限 36500d（溢出 → 单行 `ValueError`）；Windows 下对 runs 子树使用 `\\?\` 扩展路径（>MAX_PATH 可正确计量 / 删除），`pin` / `protect` / `restore` 对大小写 / 尾点别名取规范名。完整字段、退出码与示例见 [retention-budget.md](retention-budget.md) 的「se gc 契约」一节；保留策略的 delete/archive 走 `se retention apply`（整 run 目录，同样不按文件）。
 
 ### 1.5 真跑一个 run（真实 provider）
 

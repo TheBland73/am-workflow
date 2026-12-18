@@ -25,11 +25,12 @@ _FLOAT_MAX = 1.7976931348623157e308
 
 
 def _safe_ratio(spent: float, limit: float) -> float:
-    """``spent / limit`` without leaking ``OverflowError`` on absurd ints."""
+    """``spent / limit`` clamped to a finite float (huge ints / tiny limits)."""
     try:
-        return spent / limit
+        ratio = spent / limit
     except OverflowError:
         return _FLOAT_MAX
+    return ratio if math.isfinite(ratio) else _FLOAT_MAX
 
 
 def budget_dir(runs_dir: str | os.PathLike[str]) -> Path:

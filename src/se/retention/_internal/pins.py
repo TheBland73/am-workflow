@@ -157,6 +157,9 @@ def pin_run(
         reason = reason.strip()
         if len(reason) > _MAX_REASON:
             raise ValueError(f"pin reason 不能超过 {_MAX_REASON} 字符")
+    # Preserve the historical ValueError for a symlink/junction named exactly
+    # as *run_id* before canonicalisation (aliases are not resolved for links).
+    _run_directory(runs_dir, validated)
     canonical = _canonical_child_name(Path(runs_dir).resolve(), validated, missing="run 不存在")
     target = _run_directory(runs_dir, canonical)
     if not target.is_dir():
