@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -155,3 +158,26 @@ def test_cli_check_rejects_unsafe_and_missing_ids(
     for bad in ("../escape", "..", ".", "a/b", "missing-id"):
         assert main(["check", bad]) == 1
         assert capsys.readouterr().err.strip()
+
+
+def test_cli_check_stdout_is_ascii_json_under_non_utf8_locale(tmp_path: Path):
+    run = _write_run(tmp_path)
+    proposal = run / "artifacts" / "proposal.md"
+    proposal.write_text(
+        proposal.read_text(encoding="utf-8").replace("## 决策依据\n", ""), encoding="utf-8"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
+    env["PYTHONIOENCODING"] = "cp1252"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    proc = subprocess.run(
+        [sys.executable, "-m", "se", "check", "run-60"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 1, proc.stderr
+    text = proc.stdout.decode("ascii")
+    findings = [json.loads(line) for line in text.splitlines() if line.strip()]
+    assert any("决策依据" in finding["message"] for finding in findings)

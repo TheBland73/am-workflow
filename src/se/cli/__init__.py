@@ -27,18 +27,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _check(run_id: str) -> int:
-    if _RUN_ID.fullmatch(run_id) is None or run_id in {".", ".."}:
+    if _RUN_ID.fullmatch(run_id) is None or run_id in {".", ".."} or run_id.endswith("."):
         raise ValueError(f"非法 run-id：{run_id!r}")
     runs_dir = Path(load_config().paths.runs_dir)
     run_dir = runs_dir / run_id
     if not run_dir.is_dir():
         raise FileNotFoundError(f"run 不存在：{run_dir}")
+    resolved_root = runs_dir.resolve(strict=True)
+    if run_dir.resolve(strict=True).parent != resolved_root:
+        raise ValueError(f"run 路径越界：{run_dir}")
     findings = []
     for checker in (check_schema, check_vocab, check_refs):
         findings.extend(checker(run_dir))
     findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
     for finding in findings:
-        print(json.dumps(finding, ensure_ascii=False, sort_keys=True))
+        print(json.dumps(finding, ensure_ascii=True, sort_keys=True))
     return 1 if findings else 0
 
 
