@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from . import common as c
+from .eval_schema import check_evaluation
 
 _ARTIFACT_FILES = frozenset(
     "proposal.md requirement.md spec.md design.md task.md test.md discussion.md "
@@ -372,5 +373,6 @@ def check_schema(run_dir: str | Path) -> list[dict[str, Any]]:
                 _check_changelog(rel, text, result)
         elif entry.name != "CHANGELOG.md":
             _check_md(rel, entry.name[:-3], entry, result)
+    check_evaluation(root, result)
     result.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
     return result
