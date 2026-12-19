@@ -3,4 +3,5 @@ export * from "./types";
 export * from "./events";
 export * from "./graph";
 export * from "./layout";
+export * from "./panels";
 export * from "./tree";
