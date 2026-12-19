@@ -115,6 +115,14 @@ def test_sealer_errors_do_not_modify_run(tmp_path: Path):
     assert _snapshot(root) == before
 
 
+def test_sealer_preserves_non_contract_trailing_whitespace(tmp_path: Path):
+    root = _run(tmp_path)
+    proposal = root / "artifacts" / "proposal.md"
+    proposal.write_text(proposal.read_text(encoding="utf-8") + "line  \n", encoding="utf-8")
+    Sealer(root).seal()
+    assert "line  " in proposal.read_text(encoding="utf-8").splitlines()
+
+
 def test_cli_seal_success_and_invalid_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):

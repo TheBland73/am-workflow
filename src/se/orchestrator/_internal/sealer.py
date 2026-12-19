@@ -72,10 +72,10 @@ def _freeze_lines(path: Path, lines: list[str], versions: dict[str, str]) -> tup
     output: list[str] = []
     version_at: int | None = None
     for raw in lines:
-        line = raw.rstrip()
-        if line.startswith("version:"):
+        if raw.startswith("version:"):
             version_at = len(output)
             continue
+        line = raw
         if line.startswith("doc_status:"):
             line = "doc_status: frozen"
         elif line.startswith("depends_on:"):
@@ -87,7 +87,8 @@ def _freeze_lines(path: Path, lines: list[str], versions: dict[str, str]) -> tup
         output.append(line)
     if version_at is None:
         raise ValueError(f"{path.name} 缺少 version 行")
-    digest = hashlib.sha256("\n".join(output).encode("utf-8")).hexdigest()[:8]
+    normalized = "\n".join(line.rstrip() for line in output)
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
     output.insert(version_at, f"version: {digest}")
     return "\n".join(output), digest
 
