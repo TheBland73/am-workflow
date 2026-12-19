@@ -1240,14 +1240,14 @@
     "deps": [],
     "estimate": 340,
     "src_files": 4,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_61.py",
     "acceptance": [
       "se.orchestrator.Sealer 公开；se seal <run-id> 只对 completed/failed 生效，已 sealed 为幂等 no-op",
       "封存前先校验 manifest/state；先把已批准文档转 frozen、生成缺失 CHANGELOG.md，再原子写 manifest.sealed_at 作为最后一次写入",
       "运行中/未完成状态、缺失/损坏 run/JSON、非法 run-id 清晰报错退出 1 且不改文件"
     ],
-    "note": "Phase 5 Wave 2 #1"
+    "note": "生产 3 src 文件/196 行（sealer.py 163、cli +32、orchestrator/__init__ +2）：公开 se.orchestrator.Sealer(run_dir).seal()->sealed_at；只对 completed/failed 生效，先校验 manifest/state/docs 再写；approved 顶层 7 文档+review 转 frozen（D-069 version、depends_on 指向上游 frozen 版本，保留非契约行尾空白/草稿不变），缺失 CHANGELOG.md 由 ChangelogWriter 生成、已存在不覆盖，manifest.sealed_at 原子最后写；已封存幂等 no-op 返回原值；CLI se seal <run-id> 共用 check 的 runs_dir/路径 containment 校验，错误 exit 1 无 traceback；tests/unit/test_sealer.py 4 用例。Verify 初始红 0/22 exit 1 → 绿 22/22 exit 0；D-098 变异 existing 短路关闭 → 红 18/22 exit 1 → 恢复 sha256 34f55a5f...ed3d → 绿。Reviewer 首轮 1 blocking（冻结时误 rstrip 所有行）→ 3d51890 修复+回归 → 复审 APPROVE；QA verify 55-61 全绿、build 461ms、ruff/format 193、mypy 50、pytest 349 passed 2 deselected、UI 146 passed（首跑既有 50a flake，重跑绿）全 exit 0。"
   },
   {
     "no": "62",

@@ -12,6 +12,7 @@ from pathlib import Path
 import se
 from se.config import load_config
 from se.contracts import check_refs, check_schema, check_vocab
+from se.orchestrator import Sealer
 
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -23,10 +24,12 @@ def _build_parser() -> argparse.ArgumentParser:
     run_command.add_argument("--idea", required=True, help="一句话想法")
     check_command = commands.add_parser("check", help="运行 C 域三个检查器（§1.4）")
     check_command.add_argument("run_id", help="run-id")
+    seal_command = commands.add_parser("seal", help="幂等补写封存（§1.4）")
+    seal_command.add_argument("run_id", help="run-id")
     return parser
 
 
-def _check(run_id: str) -> int:
+def _resolve_run(run_id: str) -> Path:
     if _RUN_ID.fullmatch(run_id) is None or run_id in {".", ".."} or run_id.endswith("."):
         raise ValueError(f"非法 run-id：{run_id!r}")
     runs_dir = Path(load_config().paths.runs_dir)
@@ -36,6 +39,11 @@ def _check(run_id: str) -> int:
     resolved_root = runs_dir.resolve(strict=True)
     if run_dir.resolve(strict=True).parent != resolved_root:
         raise ValueError(f"run 路径越界：{run_dir}")
+    return run_dir
+
+
+def _check(run_id: str) -> int:
+    run_dir = _resolve_run(run_id)
     findings = []
     for checker in (check_schema, check_vocab, check_refs):
         findings.extend(checker(run_dir))
@@ -45,8 +53,24 @@ def _check(run_id: str) -> int:
     return 1 if findings else 0
 
 
+def _seal(run_id: str) -> int:
+    run_dir = _resolve_run(run_id)
+    sealed_at = Sealer(run_dir).seal()
+    print(f"sealed {run_id} at {sealed_at}")
+    return 0
+
+
+def _fail(command: str, exc: BaseException) -> int:
+    message = f"se {command} 失败：{exc}"
+    try:
+        print(message, file=sys.stderr)
+    except UnicodeEncodeError:
+        print(f"se {command} failed: {ascii(str(exc))}", file=sys.stderr)
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run ``se run --idea <text>`` or ``se check <run-id>``."""
+    """Run ``se run --idea <text>``, ``se check <run-id>`` or ``se seal <run-id>``."""
     args = _build_parser().parse_args(argv)
     if args.command == "run":
         run_dir = se.run(args.idea, wait_for_control=True)
@@ -56,8 +80,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             return _check(args.run_id)
         except (OSError, ValueError) as exc:
-            print(f"se check 失败：{exc}", file=sys.stderr)
-            return 1
+            return _fail("check", exc)
+    if args.command == "seal":
+        try:
+            return _seal(args.run_id)
+        except (OSError, ValueError) as exc:
+            return _fail("seal", exc)
     return 2
 
 
