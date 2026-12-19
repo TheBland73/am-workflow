@@ -1,68 +1,62 @@
-import { useEffect, useState } from "react";
-import { getJson } from "../api";
-import { displayStatus, isPlainObject, isRunStatus, type RunState } from "../domain";
+import { alignTimeline, buildTree, displayStatus, isRunStatus } from "../domain";
+import { ApiProvider, useRunData, useSelection } from "../state";
+import { RunBanner } from "../features/run-overview";
+import { RunTree } from "../features/tree";
+import { Timeline } from "../features/timeline";
 
 export interface AppProps {
   apiBase?: string;
   pollIntervalMs?: number;
 }
 
-type Loaded<T> = { status: "loading" } | { status: "ok"; value: T } | { status: "unavailable" };
-
-export function App({ apiBase }: AppProps) {
-  const [state, setState] = useState<Loaded<RunState>>({ status: "loading" });
-  const [graphAvailable, setGraphAvailable] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const options = { baseUrl: apiBase };
-    (async () => {
-      const [stateResult, graphResult] = await Promise.allSettled([
-        getJson<unknown>("state.json", options),
-        getJson<unknown>("graph.json", options),
-      ]);
-      if (!active) return;
-      const stateValue = stateResult.status === "fulfilled" ? stateResult.value : null;
-      setState(isPlainObject(stateValue) ? { status: "ok", value: stateValue as RunState } : { status: "unavailable" });
-      const graphValue = graphResult.status === "fulfilled" ? graphResult.value : null;
-      setGraphAvailable(isPlainObject(graphValue) && isPlainObject(graphValue.workflow));
-    })();
-    return () => {
-      active = false;
-    };
-  }, [apiBase]);
-
-  const unavailable = state.status === "unavailable";
-  const loaded = state.status === "ok";
-  const statusDisplay = loaded
-    ? displayStatus(state.value.status, isRunStatus)
-    : { text: unavailable ? "—" : "…", known: false, warning: null };
-  const bannerStatus = unavailable
-    ? "unavailable"
-    : loaded
-      ? statusDisplay.known && typeof state.value.status === "string"
-        ? state.value.status
-        : "unknown"
-      : "loading";
-  const runId = loaded && typeof state.value.run_id === "string" ? state.value.run_id : "—";
-
+function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
+  const snapshot = useRunData(pollIntervalMs);
+  const [selectedId, setSelectedId] = useSelection();
+  const state = snapshot?.state ?? null;
+  const loaded = snapshot?.stateStatus === "ok";
+  const unavailable = snapshot?.stateStatus === "unavailable";
+  const view = alignTimeline(snapshot?.stream ?? null, state, loaded);
+  const statusRaw = state?.status;
+  const knownStatus = isRunStatus(statusRaw);
+  const bannerStatus = unavailable ? "unavailable" : loaded ? (knownStatus ? statusRaw : "unknown") : "loading";
+  const statusDisplay = loaded ? displayStatus(statusRaw, isRunStatus) : null;
+  const statusText = loaded ? (statusDisplay?.text ?? "—") : unavailable ? "—" : "…";
+  const runId = state && typeof state.run_id === "string" ? state.run_id : "—";
+  const sealed = Boolean(snapshot?.manifestSealed || view.sealedEvent);
+  const error = (loaded && statusRaw === "failed") || view.errorEvent;
+  const phases = buildTree(snapshot?.graph ?? null, state);
+  const graphState = snapshot === null ? "loading" : snapshot.graphLoaded ? "ok" : "unavailable";
   return (
     <div data-testid="app" className="se-app">
-      <header data-testid="run-banner" data-status={bannerStatus} className="se-banner">
-        <span className="se-banner-title">SE run view</span>
-        <span data-testid="run-id">run: {runId}</span>
-        {unavailable ? (
-          <span data-testid="state-unavailable">state unavailable</span>
-        ) : (
-          <span data-testid="run-status">status: {statusDisplay.text}</span>
-        )}
-        {loaded && statusDisplay.warning ? <span data-testid="status-warning">{statusDisplay.warning}</span> : null}
-      </header>
+      <RunBanner
+        status={bannerStatus}
+        runId={runId}
+        statusText={statusText}
+        warning={loaded ? (statusDisplay?.warning ?? null) : null}
+        unavailable={unavailable}
+        loaded={loaded}
+        sealed={sealed}
+        reconciled={view.reconciled}
+        error={error}
+        errorText={view.errorText}
+      />
       <main className="se-main">
-        <section data-testid="graph-panel" className="se-graph-panel" data-state={graphAvailable === null ? "loading" : graphAvailable ? "ok" : "unavailable"}>
-          {graphAvailable === false ? <div data-testid="graph-unavailable">graph unavailable</div> : null}
+        <RunTree phases={phases} selectedId={selectedId} onSelect={setSelectedId} />
+        <section data-testid="graph-panel" className="se-graph-panel" data-state={graphState}>
+          {snapshot !== null && !snapshot.graphLoaded ? (
+            <div data-testid="graph-unavailable">graph unavailable</div>
+          ) : null}
         </section>
       </main>
+      <Timeline view={view} />
     </div>
+  );
+}
+
+export function App({ apiBase, pollIntervalMs }: AppProps) {
+  return (
+    <ApiProvider value={apiBase ?? ""}>
+      <RunView pollIntervalMs={pollIntervalMs} />
+    </ApiProvider>
   );
 }
