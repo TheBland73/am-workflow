@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from . import common as c
+from .changelog_refs import check_changelog_refs
 
 _OPEN_FIELDS = ("question", "positions", "default_choice", "recheck_trigger", "rechecker")
 _OPEN_FIELD = re.compile(
@@ -290,5 +291,6 @@ def check_refs(run_dir: str | Path) -> list[dict[str, Any]]:
         text = _read(discussion, "artifacts/discussion.md", result)
         if text is not None:
             _check_open_questions(text, result)
+    check_changelog_refs(root, result)
     result.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
     return result
