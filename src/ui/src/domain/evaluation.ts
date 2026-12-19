@@ -1,9 +1,9 @@
 /** Pure evaluation selectors (spec-ui §3.3, PLAN §4); reads records as-is, never recomputes rules. */
+import { SEAT_ORDER, type Seat } from "./status";
 import { isPlainObject } from "./types";
 
 export type JsonObject = Record<string, unknown>;
-export const SEATS = ["requirement", "feasibility", "delivery"] as const;
-export type Seat = (typeof SEATS)[number];
+export const SEATS = SEAT_ORDER;
 export const SHORT_SEAT: Record<Seat, string> = { requirement: "需求", feasibility: "技术", delivery: "交付" };
 const OUTCOME_LABELS: Record<string, string> = { pass: "通过", revise: "退回修改", needs_human: "等待人工决定" };
 const RESOLUTION_LABELS: Record<string, string> = { resolved: "已解决", unresolved: "仍未解决", withdrawn: "撤回" };
@@ -93,7 +93,13 @@ export function openBlockingCounts(decision: JsonObject | null): string {
 export interface BudgetView { max: string; used: string; remaining: string; adjustments: string; }
 export function budgetView(decision: JsonObject | null, evaluation: JsonObject | null): BudgetView {
   const raw = asObject(decision?.budget);
-  const maxRaw = raw?.max_revisions ?? evaluation?.max_revisions;
+  const extraTotal = asArray(evaluation?.budget_adjustments).reduce<number>((sum, item) => {
+    if (!isPlainObject(item)) return sum;
+    const extra = item.extra_revisions;
+    return typeof extra === "number" && Number.isFinite(extra) && extra > 0 ? sum + extra : sum;
+  }, 0);
+  const effectiveMax = typeof evaluation?.max_revisions === "number" ? evaluation.max_revisions + extraTotal : undefined;
+  const maxRaw = raw?.max_revisions ?? effectiveMax;
   const usedRaw = raw?.revisions_used ?? evaluation?.revisions_used;
   let remainingRaw = raw?.revisions_remaining;
   if (typeof remainingRaw !== "number" && typeof maxRaw === "number" && typeof usedRaw === "number") {

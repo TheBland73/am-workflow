@@ -1,5 +1,4 @@
 /** Evaluation overview, facts, decision, retrospective (spec-ui §3.3, PLAN §4). */
-import { isEvaluationStatus, type RunState } from "../../domain";
 import {
   asArray,
   asObject,
@@ -8,14 +7,16 @@ import {
   collectNewFindings,
   collectPriorIds,
   collectRetroResults,
+  isEvaluationStatus,
   openBlockingCounts,
   outcomeLabel,
   text,
   type EvaluationData,
   type FileState,
   type JsonObject,
-} from "../../domain/evaluation";
-import { useEvaluationData } from "../../state/useEvaluationData";
+  type RunState,
+} from "../../domain";
+import { useEvaluationData } from "../../state";
 import { ReviewCards } from "./ReviewCards";
 
 function fileOk<T>(file: FileState<T>): T | null {
@@ -30,6 +31,7 @@ function Facts({ data, evaluation, evaluationId }: {
   const request = fileOk(data.request);
   const requestGoal = asObject(request?.goal_ref);
   const requestProposal = asObject(request?.proposal);
+  const planRef = asObject(request?.plan_ref);
   const decision = fileOk(data.decision);
   const budget = budgetView(decision, evaluation);
   const goalText = request ? `${text(requestGoal?.version)} · ${text(requestGoal?.content_hash)}` : "—";
@@ -37,7 +39,7 @@ function Facts({ data, evaluation, evaluationId }: {
     ? `${text(requestProposal.revision_id)} · ${text(requestProposal.content_hash)}`
     : `${text(evaluation.current_proposal_revision_id)} · ${text(evaluation.current_proposal_hash)}`;
   const versionsText = request
-    ? `${text(request.policy_version)} · ${text(request.checklist_version)} · ${text(request.template_version)}`
+    ? `${text(planRef?.plan_id)} · ${text(request.policy_version)} · ${text(request.checklist_version)} · ${text(request.template_version)}`
     : "—";
   const round = request?.round_no ?? evaluation.current_round;
   return (
@@ -60,8 +62,8 @@ function DecisionCard({ decision }: { decision: FileState<JsonObject> }) {
     return (
       <section data-testid="decision-card" data-outcome={decision.state} data-rule-id="—" className="se-panel">
         <h3 className="se-panel-title">规则决定</h3>
-        <div>自动结论：—（not produced）</div>
-        <div>状态：{decision.state === "missing" ? "not produced" : "unreadable"}</div>
+        <div>自动结论：—（{decision.state === "missing" ? "not produced" : "unreadable"}）</div>
+        <div>状态：{decision.state}</div>
       </section>
     );
   }
@@ -136,6 +138,7 @@ export function EvaluationPanel({ state }: { state: RunState | null }) {
   const expectedId = /^eval-\d{4}$/.test(expectedIdRaw) ? expectedIdRaw : null;
   const loadedForCurrent = data.loaded && data.evaluationId === expectedId && expectedId !== null;
   const decisionData = loadedForCurrent ? fileOk(data.decision) : null;
+  const decisionLoaded = loadedForCurrent && data.decision.state === "ok";
   const requestData = loadedForCurrent ? fileOk(data.request) : null;
   const reviewFiles = loadedForCurrent
     ? (["requirement", "feasibility", "delivery"] as const).map((seat) => data.reviews[seat])
@@ -145,17 +148,25 @@ export function EvaluationPanel({ state }: { state: RunState | null }) {
     statusRaw === "execution_failed" || asObject(evaluation.waiting_human)?.reason === "execution_failed"
   );
   const label = decisionData ? outcomeLabel(decisionData.outcome) : null;
+  const outcomeUnknown = decisionLoaded && label === null;
   const blockingCount = asArray(decisionData?.open_blocking_finding_ids).length;
   let reason = "正在读取评价记录";
-  if (label === "通过") reason = "没有未解决的必须修改问题";
-  else if (label === "退回修改") reason = `有 ${blockingCount} 条必须修改问题`;
-  else if (label === "等待人工决定") reason = "需要人工决定处理方式";
-  else if (executionFailed) reason = "评审执行失败，方案尚未被评价";
-  else if (loadedForCurrent && data.decision.state === "missing") reason = "尚未形成正式决定（decision not produced）";
+  if (decisionLoaded) {
+    if (label === "通过") reason = "没有未解决的必须修改问题";
+    else if (label === "退回修改") reason = `有 ${blockingCount} 条必须修改问题`;
+    else if (label === "等待人工决定") reason = "需要人工决定处理方式";
+    else reason = "决定结果未知（未知状态值）";
+  } else if (executionFailed) reason = "评审执行失败，方案尚未被评价";
+  else if (expectedId === null) {
+    reason = statusKnown && statusRaw === "pending"
+      ? "尚未开始评价（not evaluated）"
+      : "评价尚未开始或缺少有效评价编号";
+  } else if (loadedForCurrent && data.decision.state === "missing") reason = "尚未形成正式决定（decision not produced）";
   else if (loadedForCurrent && data.decision.state === "unreadable") reason = "决定记录无法解析";
   const advisory = collectAdvisory(reviewData);
   const warnings: string[] = [];
-  if (!statusKnown) warnings.push("未知状态值");
+  if (!statusKnown || outcomeUnknown) warnings.push("未知状态值");
+  if (expectedId === null && !(statusKnown && statusRaw === "pending")) warnings.push("缺少有效评价编号");
   if (loadedForCurrent) {
     for (const seat of ["requirement", "feasibility", "delivery"] as const) {
       const fileState = data.reviews[seat].state;
@@ -167,7 +178,8 @@ export function EvaluationPanel({ state }: { state: RunState | null }) {
   }
   const revision = text(evaluation.current_proposal_revision_id, text(asObject(requestData?.proposal)?.revision_id));
   const round = text(requestData?.round_no ?? evaluation.current_round);
-  const progress = `${text(evaluation.revisions_used)} / ${text(evaluation.max_revisions)}`;
+  const overviewBudget = budgetView(decisionData, evaluation);
+  const progress = `${overviewBudget.used} / ${overviewBudget.max}`;
   const outcomeChinese = label ?? "—";
   return (
     <section data-testid="evaluation-panel" className="se-panel">
@@ -194,3 +206,4 @@ export function EvaluationPanel({ state }: { state: RunState | null }) {
     </section>
   );
 }
+

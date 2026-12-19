@@ -1,28 +1,29 @@
 /** Three fixed-order review cards with full Finding fields (spec-ui §3.3). */
-import { SEAT_LABELS } from "../../domain/status";
 import {
   asArray,
   asObject,
   findingsOf,
+  isPlainObject,
+  SEAT_LABELS,
   SEATS,
   text,
   type FileState,
   type FindingView,
   type JsonObject,
   type Seat,
-} from "../../domain/evaluation";
+} from "../../domain";
 
 function FindingRow({ finding }: { finding: FindingView }) {
   const raw = finding.raw;
   const target = asObject(raw.target) ?? {};
-  const evidence = asArray(raw.evidence).filter(asObject);
+  const evidence = asArray(raw.evidence).filter(isPlainObject);
   const missing = text(raw.missing_material, "");
   const evidenceText = evidence
     .map((item) => `${text(item.source)} ${text(item.ref)} 「${text(item.quote, "")}」`)
     .join("；");
   return (
     <div
-      data-testid={finding.id}
+      data-testid={`finding-${finding.id}`}
       data-severity={finding.severity}
       data-kind={finding.kind}
       data-status={finding.status}
@@ -55,7 +56,7 @@ export function ReviewCards({ reviews }: { reviews: Record<Seat, FileState<JsonO
             {ok ? (
               <div>评审：{text(file.data.review_id)} · 状态：{text(file.data.status)}</div>
             ) : (
-              <div className="se-muted">{file.state}</div>
+              <div className="se-muted">—</div>
             )}
             {ok ? findings.map((finding) => <FindingRow key={finding.id} finding={finding} />) : null}
           </section>
