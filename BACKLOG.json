@@ -746,5 +746,174 @@
       "verify 由独立 Verify Author 编写；记录基线初始红、修复后绿、D-098 变异验证打红/回绿原始输出，恢复后改动文件 sha256 一致；完整门禁通过"
     ],
     "note": "单因果小修复，1 个 src/ 生产 .py 文件（orchestrator/_internal/orchestrator.py），净改动约 20 行以内；不改公开 API、讨论 schema、角色提示词、DiscussionRunner 或终止规则。"
+  },
+  {
+    "no": 42,
+    "slug": "evaluation-spec",
+    "title": "多智能体评价 v1 规格落盘（docs-only）",
+    "deps": [],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_42.py",
+    "acceptance": [
+      "新增 docs/spec-evaluation.md：E01–E20 全部写成可验收规则，明确 schema/字段/状态/目录/哈希不可变/规则/人工决定/报告章节/集成与验收；与提示词第 1 节 7 条决定一致",
+      "同步 spec-execution（8 角色/evaluator）、spec-doc-contracts（targets/evaluations/acceptances 白名单/哈希/seal/清理/UI 读取）、spec-orchestrator（P-GOAL/P-EVALUATION 链/图/状态/事件/门控）、spec-runtime（目录/控制命令）、spec-ui（未来读取/命令/事件）、spec-infra（目录/配置/API/gc）、DECISIONS（D-105~D-109）、glossary（G-83~G-100）",
+      "独立 Verify Author 写 tools/verify/ticket_42.py；实现前初始红记录于 logs/42-verify-red-initial.log，实现后绿 logs/42-verify-green-final.log",
+      "D-098 文档变异：临时改坏固定报告章节标题→verify 红；恢复 sha256 一致→复绿（logs/42-mutation-final.txt）",
+      "独立 Reviewer 5 项 blocking 全部修复后 APPROVE；QA Auditor 独立复跑 verify 与完整门禁全绿（logs/42-qa-gate.log）"
+    ],
+    "note": "docs-only，无 src/ 改动；12 个 docs 文件变更；规格与实现契约摘要见 .se/ctx/stage3.2/CONTRACT.md。"
+  },
+  {
+    "no": "43a",
+    "slug": "evaluation-models",
+    "title": "评价记录模型与 schema 校验",
+    "deps": [
+      42
+    ],
+    "estimate": 350,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_43a.py",
+    "acceptance": [
+      "实现 se.evaluation 公开 constants/hash/default_evaluation_plan/validate_record（11 类记录）",
+      "覆盖 GoalSnapshot/ProposalRevision/EvaluationPlan/EvaluationRequest/InputSnapshot/Review/Finding/Decision/RevisionRequest/AuthorResponse/HumanDecision/AcceptanceRecord 字段/enum/跨字段/版本/哈希校验",
+      "verify 仅用 se.evaluation 包根入口，覆盖合法与非法变异；初始红/变异/门禁/独立审查记录"
+    ],
+    "note": "预估 2 个 src/ 生产 .py 文件，净约 350 行。"
+  },
+  {
+    "no": "43b",
+    "slug": "evaluation-rules",
+    "title": "确定性评价规则引擎",
+    "deps": [
+      "43a"
+    ],
+    "estimate": 250,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_43b.py",
+    "acceptance": [
+      "实现 decide_round 与 build_revision_request，覆盖 E01–E12/E15–E18 规则",
+      "blocking 优先级/owner_decision/争议/无进展/预算耗尽/不完整输入不生成决定/pure 不可变/无终止自动结果",
+      "verify 仅用包根入口并覆盖全部规则路径；初始红/变异/门禁/独立审查记录"
+    ],
+    "note": "预估 2 个 src/ 生产 .py 文件，净约 250 行。"
+  },
+  {
+    "no": "43c",
+    "slug": "evaluation-report",
+    "title": "评价报告固定模板渲染",
+    "deps": [
+      "43a",
+      "43b"
+    ],
+    "estimate": 320,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_43c.py",
+    "acceptance": [
+      "实现 render_evaluation_report：se.evaluation.report.v1 固定头+八章节/排序/空值/固定用词/确定性",
+      "E19 三种结论与首次/返工报告；E20 缺字段/哈希不符/模板版本不一致抛 EvaluationReportError 且不放行",
+      "verify 仅用包根入口并覆盖 E19/E20；初始红/变异/门禁/独立审查记录"
+    ],
+    "note": "预估 2 个 src/ 生产 .py 文件，净约 320 行。"
+  },
+  {
+    "no": "44a",
+    "slug": "evaluator-role-contract",
+    "title": "第 8 角色 evaluator、三席提示词与评价配置",
+    "deps": [
+      42
+    ],
+    "estimate": 220,
+    "src_files": 4,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_44a.py",
+    "acceptance": [
+      "roles/evaluator/{role.yaml,prompt.md,output.schema.json}：direct/空能力/三席独立视角提示块/严格 review schema；pm prompt 增 P-GOAL 与 author-revision 块，pm outputs 增 goal",
+      "roles loader 支持 8 角色（含 evaluator）与新输出类型 goal/evaluation_review；其余 7 角色行为不变",
+      "config 新增 [evaluation] max_revisions 默认 2 / checklist_version；公开 evaluation prompt/schema 入口",
+      "verify 包根入口覆盖角色/配置/提示词；旧 test_roles 与 ticket_23 七角色断言由 Verify Author 按新契约更新并记录理由；初始红/变异/门禁/独立审查"
+    ],
+    "note": "预估 4 个 src/ 生产 .py 文件，净约 220 行；roles/ 数据不计。"
+  },
+  {
+    "no": "44b",
+    "slug": "evaluation-runner",
+    "title": "EvaluationRunner 冻结/三席/裁决/修订/落盘",
+    "deps": [
+      "43a",
+      "43b",
+      "43c",
+      "44a"
+    ],
+    "estimate": 450,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_44b.py",
+    "acceptance": [
+      "EvaluationRunner 冻结 goal/proposal 快照、写 plan/request/input-snapshot、三席独立顺序调用且同轮互不可见、Review 校验/锚点/哈希绑定/E12 重试",
+      "规则裁决→decision/evaluation.md/revision-request/author-response/新快照/下一轮；pass 写 AcceptanceRecord；技术失败保留已有效评审不耗业务预算；不可变记录与 resolve_accepted_proposal 最新修订/哈希校验（E16）",
+      "verify 用公共入口+离线 dispatch，覆盖 pass/revise/耗尽/技术重试/无效评审/幂等/不可变/E15/E16/E17；初始红/变异/门禁/独立审查"
+    ],
+    "note": "预估 2-3 个 src/ 生产 .py 文件，净约 450 行。"
+  },
+  {
+    "no": 45,
+    "slug": "evaluation-gate",
+    "title": "P-GOAL 与 P-EVALUATION 接入规划主流程",
+    "deps": [
+      "44b"
+    ],
+    "estimate": 460,
+    "src_files": 5,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_45.py",
+    "acceptance": [
+      "graph/state 规划链增加 P-GOAL/P-EVALUATION 9 任务与 evaluation 节点/playbook；state.evaluation 与任务标记/事件/manifest/seal",
+      "默认离线 PlanningExecutor 与 loopback 假 provider 均可跑通：P-GOAL goal.json 锚点、三席独立调用、pass→AcceptanceRecord→P-REQUIREMENT（输入含被接受版本+AcceptanceRecord）、revise 迭代、耗尽/无进展→NEEDS_HUMAN、无效/过期接受记录不得进入需求",
+      "技术失败/无效评审走 attempt 预算不耗业务修订预算；记录/哈希/不可变/封存完整",
+      "Verify Author 更新被新契约取代的旧 tests/verify（test_planning_prompts/test_run_smoke/test_se_run_wiring/test_graph/test_run_full_flow/ticket_15e/32/37/40 等）并记录保留原验收意图；初始红/变异/门禁/独立审查"
+    ],
+    "note": "预估 5 个 src/ 生产 .py 文件，净约 460 行；若实现时超限拆 #45a/#45b。"
+  },
+  {
+    "no": 46,
+    "slug": "evaluation-decision",
+    "title": "evaluation-decision 控制命令与四类人工决定",
+    "deps": [
+      45
+    ],
+    "estimate": 400,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_46.py",
+    "acceptance": [
+      "control 解析/校验 evaluation-decision 字段、done/rejected/<uuid>.reason.json、幂等与拒绝码",
+      "accept（含 open blocking 逐项豁免/风险/条件+人工接受记录+原自动结果保留）、request_revision（required_changes+追加1次预算+新修订照常评价保留旧轮次）、terminate（停止下游保留历史+run failed/sealed）、retry_evaluation（仅技术失败、不耗修改预算）",
+      "与 paused/resume/adjudicate 兼容；旧控制命令回归（#33–#37）通过；verify 经公开入口/子进程覆盖四决定、重复、非法状态、拒绝码；初始红/变异/门禁/独立审查"
+    ],
+    "note": "预估 3 个 src/ 生产 .py 文件，净约 400 行。"
+  },
+  {
+    "no": 47,
+    "slug": "evaluation-e2e",
+    "title": "评价门端到端独立验收（verify-only）",
+    "deps": [
+      46
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_47.py",
+    "acceptance": [
+      "只新增 tools/verify/ticket_47.py 与必要文档，不改 src/",
+      "真实临时 git + 离线假 provider/假 CLI + se.run 子进程：首轮 pass；revise 预算内 pass；耗尽 needs_human→四类人工决定；无效 review/技术重试不耗业务预算",
+      "不可变记录/goal.json/快照/evaluation.md/AcceptanceRecord/frozen/sealed；未接受 proposal 不得启动下游",
+      "Verify Author 在 #42 后先行编写并记录初始红，待 #46 后复跑绿并跑回归；D-098 变异验证打红/复绿"
+    ],
+    "note": "verify-only，预估 0 src 文件/0 行。"
   }
 ]
