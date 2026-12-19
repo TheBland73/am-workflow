@@ -5,6 +5,7 @@ import { GraphView } from "../features/graph";
 import { RunTree } from "../features/tree";
 import { Timeline } from "../features/timeline";
 import { TicketLogs } from "../features/logs";
+import { ReadonlyPanels } from "../features/panels";
 
 export interface AppProps {
   apiBase?: string;
@@ -60,6 +61,7 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
       </main>
       <Timeline view={view} />
       <TicketLogs ticketId={selectedId} />
+      {snapshot ? <ReadonlyPanels snapshot={snapshot} /> : null}
     </div>
   );
 }

@@ -1033,14 +1033,14 @@
     ],
     "estimate": 420,
     "src_files": 7,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_51b.py",
     "acceptance": [
       "changelog.ndjson 面板；产物九类+review/<task-id>.md+frontmatter doc 三态与非法警告",
       "manifest roles 八角色校验/versions/evaluation 展示与 unavailable 降级",
       "quarantine 列表/不可读/隐藏；rejected 按 uuid 分组原命令+reason/missing/unparsed"
     ],
-    "note": ""
+    "note": "生产净新增 480 行/7 文件（domain/panels.ts 117、features/panels/ArtifactsPanel.tsx 95、ReadonlyPanels.tsx 249、index.ts 1、domain/index.ts +1、state/index.tsx 净 +15、App.tsx +2）：changelog 面板（缺失/空 not produced、按 seq 行序字段）、产物九类+review/<taskId>.md（produced/not produced/unreadable、frontmatter 三态 doc:<status>、非法/缺失 unknown+—+警告、未知文件/子目录不读取）、manifest（缺失/非法 unavailable、八角色白名单与未知跳过、缺字段 —、versions、evaluation 五字段）、quarantine（文件名列表不读内容、NEEDS_HUMAN、缺失/空隐藏、不可读 quarantine unavailable 且保留 NEEDS_HUMAN、轮询刷新）、rejected（按 uuid 分组、ok/missing/unparsed 原文、无编辑控件、增删轮询刷新）；useRunData 增加 manifest 与目录状态分类。Verify Author 独立测试 ticket_51b.test.tsx 19 用例 + tools/verify/ticket_51b.py；初始红 18/18 failed → 绿 exit 0；D-098 变异 parseDocStatus→null 红 2 failed/16 passed → 恢复 sha256 e0d3ebc2...ca1b4a → 绿；Reviewer 首轮 B1（quarantine unreadable 丢 NEEDS_HUMAN）→ fix cd65a2b + 共存测试 fbbf660（旧行为红 1 failed/18 passed）→ 复审 APPROVE；QA verify exit 0 且全门禁 build / vitest 92 passed / ruff / format 165 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
   },
   {
     "no": "52a",

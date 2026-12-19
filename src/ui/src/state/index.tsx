@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { getDir, getText, type DirEntry } from "../api";
+import { ApiError, getDir, getText, type DirEntry } from "../api";
 import { consumeEventsText, createEventStream, type EventStream } from "../domain/events";
 import { isPlainObject, type GraphDocument, type RunState } from "../domain/types";
 export const ApiContext = createContext<string>("");
@@ -8,19 +8,24 @@ export function useSelection(): [string | null, (id: string) => void] {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   return [selectedId, setSelectedId];
 }
+export type DirStatus = "ok" | "missing" | "unreadable";
 export interface RunSnapshot {
   stateStatus: "ok" | "unavailable";
   state: RunState | null;
   graphLoaded: boolean;
   graph: GraphDocument | null;
+  manifest: Record<string, unknown> | null;
   manifestSealed: boolean;
   stream: EventStream;
   rejected: DirEntry[];
+  rejectedStatus: DirStatus;
   quarantine: DirEntry[];
+  quarantineStatus: DirStatus;
 }
 function parseJson(text: string): unknown {
   try { return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return undefined; }
 }
+interface DirRead { status: DirStatus; entries: DirEntry[]; }
 /**
  * Poll every `pollIntervalMs` (default 1000): state.json first, then new
  * events.jsonl bytes, then rejected/quarantine directories and manifest/graph.
@@ -37,8 +42,13 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
     let lastSignature = "";
     const interval = pollIntervalMs ?? 1000;
     const options = apiBase ? { baseUrl: apiBase } : {};
-    const readDir = async (path: string): Promise<DirEntry[]> => {
-      try { return await getDir(path, options); } catch { return []; }
+    const readDir = async (path: string): Promise<DirRead> => {
+      try {
+        return { status: "ok", entries: await getDir(path, options) };
+      } catch (error) {
+        const missing = error instanceof ApiError && error.kind === "http" && error.status === 404;
+        return { status: missing ? "missing" : "unreadable", entries: [] };
+      }
     };
     const tick = async (): Promise<void> => {
       let state: RunState | null = null;
@@ -61,11 +71,14 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
       }
       const rejected = await readDir("control/rejected");
       const quarantine = await readDir("quarantine");
-      let manifestSealed = false;
+      let manifest: Record<string, unknown> | null = null;
+      let manifestText = "";
       try {
-        const manifest = parseJson(await getText("manifest.json", options));
-        manifestSealed = isPlainObject(manifest) && typeof manifest.sealed_at === "string" && manifest.sealed_at.trim() !== "";
-      } catch { manifestSealed = false; }
+        manifestText = await getText("manifest.json", options);
+        const parsed = parseJson(manifestText);
+        if (isPlainObject(parsed)) manifest = parsed;
+      } catch { manifest = null; manifestText = ""; }
+      const manifestSealed = manifest !== null && typeof manifest.sealed_at === "string" && manifest.sealed_at.trim() !== "";
       let graph: GraphDocument | null = null;
       let graphLoaded = false;
       let graphText = "";
@@ -77,15 +90,17 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
       } catch { graphLoaded = false; graph = null; }
       if (cancelled) return;
       const signature = JSON.stringify([
-        stateOk, stateText, lastEventsText, graphLoaded, graphText, manifestSealed,
-        rejected, quarantine, stream.offsetBytes, stream.events.length,
+        stateOk, stateText, lastEventsText, graphLoaded, graphText, manifestText,
+        rejected.status, rejected.entries, quarantine.status, quarantine.entries,
+        stream.offsetBytes, stream.events.length,
         stream.bad, stream.unknown, stream.runMismatch, stream.duplicate,
       ]);
       if (signature === lastSignature) return;
       lastSignature = signature;
       setSnapshot({
-        stateStatus: stateOk ? "ok" : "unavailable", state, graphLoaded, graph, manifestSealed,
-        stream, rejected, quarantine,
+        stateStatus: stateOk ? "ok" : "unavailable", state, graphLoaded, graph, manifest, manifestSealed,
+        stream, rejected: rejected.entries, rejectedStatus: rejected.status,
+        quarantine: quarantine.entries, quarantineStatus: quarantine.status,
       });
     };
     const run = async (): Promise<void> => {
