@@ -1224,14 +1224,14 @@
     ],
     "estimate": 140,
     "src_files": 2,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_60.py",
     "acceptance": [
-      "se --help 含 run/seal/check/gc；se check <run-id> 运行三个检查器",
+      "se --help 显示 check（既有 run 不回归；seal/gc 由 #61/#62 接入），se check <run-id> 运行三个检查器",
       "只读：不修改 run 目录任何文件（含已封存 run）；非法 run-id/缺失 run 清晰报错退出 1",
       "每条 finding 一行合法 JSON {file,rule,path,message}；干净退出 0 有问题退出 1"
     ],
-    "note": "Phase 5 Wave 1 #6"
+    "note": "生产新增 1 个 src 文件（cli/__init__.py +33/-1 净 +32）：`se check <run-id>` argparse 子命令，按 cwd 配置 paths.runs_dir 解析并做 run-id 字符集/trailing-dot/解析后父目录 containment 校验；调用公开 check_schema/check_vocab/check_refs 聚合排序后以 ASCII-safe JSONL（ensure_ascii=True）逐条输出；干净 exit 0 空 stdout，finding 或非法/缺失/越界 run exit 1 错误到 stderr 无 traceback；只读（封存 run 不变）。tests/unit/test_cli_check.py 5 用例（含 PYTHONIOENCODING=cp1252 中文 finding ASCII 回归）。Verify 初始红 0/8 exit 1 → 绿 8/8 exit 0；D-098 变异移除 check_vocab 调用 → 红 6/8 exit 1 → 恢复 sha256 38e0d71c...e5e9 → 绿。Reviewer 首轮 1 blocking（Windows 非 UTF-8 stdout 丢 finding/非法 JSON）→ a2f11c3 修复 ensure_ascii+containment → 复审 APPROVE；QA verify 55-60 全绿、build 444ms、ruff/format 190、mypy 49、pytest 345 passed 2 deselected、UI 146 passed 全 exit 0。"
   },
   {
     "no": "61",
