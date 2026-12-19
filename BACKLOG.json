@@ -858,7 +858,7 @@
       "规则裁决→decision/evaluation.md/revision-request/author-response/新快照/下一轮；pass 写 AcceptanceRecord；技术失败保留已有效评审不耗业务预算；不可变记录与 resolve_accepted_proposal 最新修订/哈希校验（E16）",
       "verify 用公共入口+离线 dispatch，覆盖 pass/revise/耗尽/技术重试/无效评审/幂等/不可变/E15/E16/E17；初始红/变异/门禁/独立审查"
     ],
-    "note": "实际 2 个 src/ 生产 .py 文件：新增 _internal/runner.py 492 + __init__.py +8 = 净 500 行（恰好上限，经压缩满足）；评审后补已有 author-response 校验、部分作者修订状态规则、resolver 指针/acceptance_id 严格校验，并同步 spec-evaluation §10.3/§10.5 澄清；verify 由 Verify Author 修正两处 _ok 调用形态并补回归场景（最终 4782 行 sha 02c43b29...cae）。"
+    "note": "实际 2 个 src/ 生产 .py 文件：新增 _internal/runner.py 492 + __init__.py +8 = 净 500 行（恰好上限，经压缩满足）；评审后补已有 author-response 校验、部分作者修订状态规则、resolver 指针/acceptance_id 严格校验，并同步 spec-evaluation §10.3/§10.5 澄清；verify 由 Verify Author 修正两处 _ok 调用形态并补回归场景（最终 4782 行 sha 02c43b29...cae）。REOPENED（2026-12-19，#47 独立验收发现）：真实 provider 的评审输入缺少 proposal.content_hash，导致 Review schema 无法满足；修复见 fix/44b-review-prompt-hash。重新验收（2026-12-19）：runner.py:278 prompt 增加精确 `content_hash={prop['content_hash']}`；ticket_44b.py 增补模型实际接收 prompt 哈希断言（+47/-1，4828 行 sha256 0aa77ff5...c708）初始红→复绿，D-098 变异红/恢复复绿，Reviewer APPROVE，QA 全门禁 311 passed/2 deselected；spec §10.3 同步提示词哈希要求。"
   },
   {
     "no": 45,

@@ -83,6 +83,7 @@ HUMAN_SECTION4_MARKERS = (
 ALLOWED_RUN_RETURNS = {"PASS", "NEEDS_HUMAN", "FAIL_CONTRACT", "PAUSED"}
 OBSERVED_RUN_RETURNS: set[str] = set()
 OBSERVED_DECISION_OUTCOMES: set[str] = set()
+OBSERVED_REVIEW_TICKETS: list[tuple[str, dict[str, Any]]] = []
 
 # 唯一标记：这些字符串只出现在对应席位的 finding claim 中，用于同轮独立性断言。
 FEAS_CLAIM = "【独有发现-可行性-乙】技术路线缺少离线冲突验证步骤"
@@ -477,7 +478,13 @@ class Dispatcher:
     def __call__(self, ticket: Mapping[str, Any]) -> Any:
         snapshot = copy.deepcopy(dict(ticket))
         self.tickets.append(snapshot)
-        self.labels.append(_ticket_label(snapshot))
+        label = _ticket_label(snapshot)
+        self.labels.append(label)
+        if (
+            snapshot.get("response_kind") == "evaluation_review"
+            or snapshot.get("role") == "evaluator"
+        ):
+            OBSERVED_REVIEW_TICKETS.append((label, snapshot))
         if self.before_call is not None:
             self.before_call(snapshot, self)
         result = self.handler(snapshot, len(self.tickets) - 1)
@@ -525,6 +532,41 @@ def _assert_common_ticket_fields(ticket: Mapping[str, Any], context: str) -> Non
     _ok(ticket.get("executor") == "direct", f"{context}: executor 应为 direct")
     _ok(ticket.get("status") == "QUEUED", f"{context}: ticket 初始 status 应为 QUEUED")
     _assert_input_hash(ticket, context)
+
+
+def _assert_review_prompt_binds_target_hash(ticket: Mapping[str, Any], context: str) -> None:
+    """模型实际收到的评审 prompt 必须绑定目标方案修订的 exact content_hash。"""
+    target = ticket.get("target")
+    _ok(isinstance(target, Mapping), f"{context}: target 必须是对象")
+    target_hash = target.get("content_hash")
+    _ok(
+        isinstance(target_hash, str)
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", target_hash) is not None,
+        f"{context}: target.content_hash 必须为 sha256:<64hex>，实际 {target_hash!r}",
+    )
+    request = ticket.get("request")
+    _ok(isinstance(request, Mapping), f"{context}: request 必须是对象")
+    proposal = request.get("proposal")
+    _ok(isinstance(proposal, Mapping), f"{context}: request.proposal 必须是对象")
+    _ok(
+        proposal.get("revision_id") == target.get("proposal_revision_id"),
+        f"{context}: request.proposal.revision_id 与 target.proposal_revision_id 不一致",
+    )
+    _ok(
+        proposal.get("content_hash") == target_hash,
+        f"{context}: request.proposal.content_hash 与 target.content_hash 不一致",
+    )
+    full_text = proposal.get("full_text")
+    _ok(isinstance(full_text, str), f"{context}: request.proposal.full_text 必须是字符串")
+    _ok(
+        _text_hash(full_text) == target_hash,
+        f"{context}: target.content_hash 必须等于当前方案修订全文的 sha256",
+    )
+    prompt = ticket.get("prompt")
+    _ok(
+        isinstance(prompt, str) and target_hash in prompt,
+        f"{context}: 模型评审 prompt 未包含目标方案 content_hash {target_hash}",
+    )
 
 
 def _assert_review_ticket(
@@ -602,6 +644,7 @@ def _assert_review_ticket(
         ticket.get("schema") == api.REVIEW_OUTPUT_SCHEMA,
         f"{context}: schema 必须为 REVIEW_OUTPUT_SCHEMA",
     )
+    _assert_review_prompt_binds_target_hash(ticket, context)
 
 
 def _assert_author_ticket(
@@ -4765,6 +4808,9 @@ def main() -> int:
     _scenario_review_fix_partial_arp_only(api)
     _scenario_review_fix_partial_snapshot_only(api)
     _scenario_review_fix_partial_snapshot_mismatch(api)
+    _ok(bool(OBSERVED_REVIEW_TICKETS), "未观察到任何评审 dispatch 票")
+    for label, ticket in OBSERVED_REVIEW_TICKETS:
+        _assert_review_prompt_binds_target_hash(ticket, f"dispatch {label}")
     _scenario_i_global_invariants(api)
     print(
         "OK #44b evaluation-runner：冻结/三席独立/裁决/返工/人工追加预算/"

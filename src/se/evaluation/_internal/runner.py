@@ -275,7 +275,7 @@ class EvaluationRunner:
         prop = req["proposal"]
         prompt = (
             f"想法：{self.idea.strip() or '（未提供）'}；{eid}/{CYCLE_ID} 第{n}轮；席位：{seat}\n"
-            f"方案：{prop['revision_id']}；计划：{plan_ref['plan_id']} {plan_ref['content_hash']}\n"
+            f"方案：{prop['revision_id']} content_hash={prop['content_hash']}；计划：{plan_ref['plan_id']} {plan_ref['content_hash']}\n"
             f"目标{_jd(req['goal_snapshot'])}｜旧阻断{_jd(seat_prior)}｜作者{_jd(req['author_response'])}\n"
             f"方案全文：\n{prop['full_text']}\n"
             "仅返回符合 REVIEW_OUTPUT_SCHEMA 的 JSON 对象；只读评审，不得修改文件。"
