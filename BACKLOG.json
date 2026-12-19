@@ -1015,14 +1015,14 @@
     ],
     "estimate": 360,
     "src_files": 4,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_51a.py",
     "acceptance": [
       "时间线按 seq/文件行序只显示确认事件，未确认/折叠/等待/坏行/未知/重复/offset 计数",
       "选中票日志列目录、result.json 解析/缺失/解析失败 unparsed、日志原文、无日志隐藏",
       "真实 server + App 公共入口测试"
     ],
-    "note": ""
+    "note": "生产净新增 127 行/3 文件（features/logs/TicketLogs.tsx 124、index.ts 1、App.tsx +2）：选中票 logs/<ticket>/ 目录列举，result.json 合法解析展示/缺失/非法 JSON 原文+logs-unparsed，仅 .log/.txt 原文 log-file-<name>，忽略其他文件与 logs 根，无选择/任务选择/无目录/空目录/仅忽略文件隐藏，切换隐藏旧日志；时间线复用 #49 并经独立测试复核。Verify Author 独立测试 ticket_51a.test.tsx 12 用例（时间线 8 + 日志 4）+ tools/verify/ticket_51a.py；初始红 4 failed/8 passed → 绿 exit 0；D-098 变异 parseResult unparsed→missing → 红 1 failed/11 passed → 恢复 sha256 327e3a39...569e2 → 绿；Reviewer APPROVE 无 blocking；QA 全门禁 build / vitest 73 passed / ruff / format 164 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
   },
   {
     "no": "51b",
