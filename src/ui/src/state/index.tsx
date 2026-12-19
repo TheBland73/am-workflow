@@ -31,7 +31,7 @@ interface DirRead { status: DirStatus; entries: DirEntry[]; }
  * Poll every `pollIntervalMs` (default 1000): state.json first, then new
  * events.jsonl bytes, then rejected/quarantine directories and manifest/graph.
  */
-export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
+export function useRunData(pollIntervalMs?: number, refreshToken = 0): RunSnapshot | null {
   const apiBase = useApiBase();
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   useEffect(() => {
@@ -118,7 +118,7 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [apiBase, pollIntervalMs]);
+  }, [apiBase, pollIntervalMs, refreshToken]);
   return snapshot;
 }
 export function ApiProvider({ value, children }: { value: string; children: ReactNode }) {

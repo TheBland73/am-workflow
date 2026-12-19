@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { alignTimeline, buildTree, displayStatus, isRunStatus } from "../domain";
 import { ApiProvider, useRunData, useSelection } from "../state";
 import { RunBanner } from "../features/run-overview";
@@ -7,6 +8,7 @@ import { Timeline } from "../features/timeline";
 import { TicketLogs } from "../features/logs";
 import { ReadonlyPanels } from "../features/panels";
 import { EvaluationPanel } from "../features/evaluation";
+import { InterventionsPanel } from "../features/interventions";
 
 export interface AppProps {
   apiBase?: string;
@@ -14,7 +16,9 @@ export interface AppProps {
 }
 
 function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
-  const snapshot = useRunData(pollIntervalMs);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const refresh = useCallback(() => setRefreshToken((value) => value + 1), []);
+  const snapshot = useRunData(pollIntervalMs, refreshToken);
   const [selectedId, setSelectedId] = useSelection();
   const state = snapshot?.state ?? null;
   const loaded = snapshot?.stateStatus === "ok";
@@ -64,6 +68,7 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
       <TicketLogs ticketId={selectedId} />
       {snapshot ? <ReadonlyPanels snapshot={snapshot} /> : null}
       <EvaluationPanel state={state} manifest={snapshot?.manifest ?? null} />
+      <InterventionsPanel onSubmitted={refresh} />
     </div>
   );
 }
