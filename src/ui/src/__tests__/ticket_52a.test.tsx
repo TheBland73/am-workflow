@@ -150,7 +150,23 @@ interface FindingSpec {
   status?: string;
 }
 
-function finding(spec: FindingSpec): Record<string, unknown> {
+interface FindingRecord {
+  id: string;
+  seat: Seat;
+  severity: "blocking" | "advisory";
+  kind: "fixable" | "owner_decision";
+  category: string;
+  target: { artifact: "proposal"; revision: string; anchor: string; quote: string };
+  claim: string;
+  evidence: Array<{ source: string; ref: string; quote: string }>;
+  rationale: string;
+  missing_material: string;
+  required_change: string;
+  affected_goal_or_rule: string;
+  status: string;
+}
+
+function finding(spec: FindingSpec): FindingRecord {
   return {
     id: spec.id,
     seat: spec.seat,
@@ -563,30 +579,35 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     expect(budgetText).toMatch(/无|0/);
   });
 
-  it("shows execution_failed reason and never defaults a missing decision to pass", async () => {
+  it("shows execution_failed reason, never defaults a missing decision to pass, and uses effective budget", async () => {
     const run = setupRun("se-ui-52a-execfailed-");
     const evaluation = defaultEvaluation({
       status: "execution_failed",
-      current_round: 1,
-      current_evaluation_id: "eval-0001",
-      current_proposal_revision_id: "proposal-0001-r1",
-      revisions_used: 0,
+      current_round: 2,
+      current_evaluation_id: "eval-0002",
+      current_proposal_revision_id: PROPOSAL_REV,
+      revisions_used: 1,
+      max_revisions: 2,
       last_decision_id: null,
+      budget_adjustments: [
+        { human_decision_id: "hd-0001", extra_revisions: 1, evaluation_id: "eval-0001", at: "2026-12-19T10:00:00Z" },
+      ],
+      human_decision_ids: ["hd-0001"],
       waiting_human: {
-        evaluation_id: "eval-0001",
-        round_no: 1,
+        evaluation_id: "eval-0002",
+        round_no: 2,
         reason: "execution_failed",
         reason_codes: [],
         decision_id: null,
-        proposal_revision_id: "proposal-0001-r1",
+        proposal_revision_id: PROPOSAL_REV,
         proposal_hash: PROPOSAL_HASH,
       },
     });
     writeEvalFixture(run, evaluation, {
-      evalId: "eval-0001",
-      round: 1,
-      revisionId: "proposal-0001-r1",
-      revisionsUsed: 0,
+      evalId: "eval-0002",
+      round: 2,
+      revisionId: PROPOSAL_REV,
+      revisionsUsed: 1,
     });
     const server = await startTrackedServer(run);
     renderApp(server.base, { pollIntervalMs: POLL });
@@ -597,11 +618,22 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
       expect(text).toMatch(/评审执行失败/);
       expect(text).toMatch(/尚未.*评价/);
     }, { timeout: WAIT });
-    expect((await findTestId("evaluation-overview")).textContent ?? "").not.toContain("通过");
+    const overviewText = (await findTestId("evaluation-overview")).textContent ?? "";
+    expect(overviewText).not.toContain("通过");
+    expect(overviewText).toMatch(/1\s*\/\s*3/);
 
     const decision = await waitAttr("decision-card", "data-outcome", "missing");
     expect(decision.textContent ?? "").toMatch(/not produced|—/);
     expect(decision.textContent ?? "").not.toContain("通过");
+
+    const budget = await findTestId("retro-budget");
+    const budgetText = budget.textContent ?? "";
+    expect(budgetText).toMatch(/上限[^0-9]{0,8}3|max[^0-9]{0,8}3/i);
+    expect(budgetText).toMatch(/已用[^0-9]{0,8}1|used[^0-9]{0,8}1/i);
+    expect(budgetText).toMatch(/剩余[^0-9]{0,8}2|remaining[^0-9]{0,8}2/i);
+    expect(budgetText).not.toMatch(/上限\s*[:：]?\s*2(?!\d)/);
+    expect(budgetText).toContain("hd-0001");
+    expect(budgetText).toMatch(/追加|调整|extra/i);
   });
 
   it("shows frozen evaluation facts in evaluation-detail", async () => {
@@ -707,7 +739,8 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     await waitText("review-count-feasibility", "1");
     await waitText("review-count-delivery", "0");
 
-    const findingEl = await findTestId(reqF01.id);
+    const findingEl = await findTestId(`finding-${reqF01.id}`);
+    expect(screen.queryByTestId(reqF01.id)).toBeNull();
     expect(findingEl.getAttribute("data-severity")).toBe("blocking");
     expect(findingEl.getAttribute("data-kind")).toBe("fixable");
     expect(findingEl.getAttribute("data-status")).toBe("open");
@@ -741,7 +774,7 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     expect(missing.textContent ?? "").toContain("需要补充");
     expect(missing.textContent ?? "").toContain(reqF01.missing_material);
 
-    const advisoryEl = await findTestId(reqF02.id);
+    const advisoryEl = await findTestId(`finding-${reqF02.id}`);
     expect(advisoryEl.getAttribute("data-severity")).toBe("advisory");
     expect(advisoryEl.getAttribute("data-kind")).toBe("owner_decision");
 
@@ -765,6 +798,7 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     await waitAttr("review-card-feasibility", "data-state", "unreadable");
     await waitAttr("review-card-delivery", "data-state", "unreadable");
     expect(screen.queryAllByTestId(/^finding-/)).toHaveLength(0);
+    expect(screen.queryAllByTestId(/^eval-\d{4}\//)).toHaveLength(0);
   });
 
   it("decision card shows Chinese outcome, rule id, reason codes, open blocking ids and per-seat counts", async () => {
@@ -879,6 +913,38 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     expect(unknown.textContent ?? "").toContain("—");
     expect(unknown.textContent ?? "").toContain("未知状态值");
     expect(unknown.textContent ?? "").not.toContain("通过");
+
+    await waitFor(() => {
+      const overviewText = screen.getByTestId("evaluation-overview").textContent ?? "";
+      expect(overviewText).toContain("未知状态值");
+      expect(overviewText).not.toContain("正在读取");
+    }, { timeout: WAIT });
+    const warnings = await waitText("evaluation-warnings", "未知状态值");
+    expect(warnings.textContent ?? "").toContain("未知状态值");
+  });
+
+  it("shows not evaluated for pending evaluation without evaluation files and no decision card", async () => {
+    const run = setupRun("se-ui-52a-pending-");
+    const evaluation = defaultEvaluation({
+      status: "pending",
+      current_round: 0,
+      current_evaluation_id: null,
+      current_proposal_revision_id: null,
+      current_proposal_hash: null,
+      revisions_used: 0,
+      last_decision_id: null,
+    });
+    writeState(run, { evaluation });
+    const server = await startTrackedServer(run);
+    renderApp(server.base, { pollIntervalMs: POLL });
+
+    const overview = await waitAttr("evaluation-overview", "data-status", "pending");
+    await waitFor(() => {
+      expect(screen.getByTestId("evaluation-overview").textContent ?? "").toContain("not evaluated");
+    }, { timeout: WAIT });
+    expect(overview.textContent ?? "").not.toContain("%");
+    expect(screen.getByTestId("evaluation-panel").textContent ?? "").not.toContain("%");
+    expect(screen.queryByTestId("decision-card")).toBeNull();
   });
 
   it("does not recompute rules: pass/R4 stays 通过 despite a blocking review finding", async () => {
@@ -917,7 +983,7 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     const overview = await waitText("evaluation-overview", "通过");
     expect(overview.textContent ?? "").not.toContain("退回修改");
 
-    const findingEl = await findTestId(blocking.id as string);
+    const findingEl = await findTestId(`finding-${blocking.id}`);
     expect(findingEl.getAttribute("data-severity")).toBe("blocking");
   });
 
@@ -936,7 +1002,7 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
       claim: "本轮新增建议 claim-new-delivery",
     });
     const evaluation = defaultEvaluation({
-      max_revisions: 3,
+      max_revisions: 2,
       revisions_used: 1,
       budget_adjustments: [
         { human_decision_id: "hd-0001", extra_revisions: 1, evaluation_id: "eval-0001", at: "2026-12-19T10:00:00Z" },
@@ -993,15 +1059,16 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     expect(newEl.textContent ?? "").toMatch(/新|eval-0002\/delivery\/F01|claim-new-delivery/);
     expect(screen.queryByTestId(`retro-new-${oldReqId}`)).toBeNull();
 
+    const overview = await waitText("evaluation-overview", "通过");
+    expect(overview.textContent ?? "").toMatch(/1\s*\/\s*3/);
+
     const budget = await findTestId("retro-budget");
     const budgetText = budget.textContent ?? "";
-    expect(budgetText).toContain("3");
-    expect(budgetText).toContain("1");
-    expect(budgetText).toContain("2");
-    expect(budgetText).toMatch(/上限|max/i);
-    expect(budgetText).toMatch(/已用|used/i);
-    expect(budgetText).toMatch(/剩余|remaining/i);
-    expect(budgetText).toMatch(/追加|调整|extra|hd-0001/i);
+    expect(budgetText).toMatch(/上限[^0-9]{0,8}3|max[^0-9]{0,8}3/i);
+    expect(budgetText).toMatch(/已用[^0-9]{0,8}1|used[^0-9]{0,8}1/i);
+    expect(budgetText).toMatch(/剩余[^0-9]{0,8}2|remaining[^0-9]{0,8}2/i);
+    expect(budgetText).toContain("hd-0001");
+    expect(budgetText).toMatch(/追加|调整|extra/i);
     expect(budgetText).not.toContain("%");
   });
 
