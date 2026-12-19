@@ -117,6 +117,7 @@ function QuarantinePanel({
     void (async () => {
       const next: Record<string, string[]> = {};
       for (const name of dirNames) {
+        if (cancelled) return;
         try {
           const entries = await getDir(`quarantine/${name}`, optionsFor(apiBase));
           next[name] = entries.filter((entry) => entry.type === "file").map((entry) => entry.name);
@@ -179,6 +180,7 @@ function RejectedPanel({ rejected }: { rejected: DirEntry[] }) {
       const options = optionsFor(apiBase);
       const next: RejectedRow[] = [];
       for (const group of groups) {
+        if (cancelled) return;
         let commandText = "";
         if (group.commandFile) {
           try {
@@ -187,6 +189,7 @@ function RejectedPanel({ rejected }: { rejected: DirEntry[] }) {
             commandText = "";
           }
         }
+        if (cancelled) return;
         let reasonKind: RejectedRow["reasonKind"] = "missing";
         let reasonRaw = "";
         if (group.reasonFile) {

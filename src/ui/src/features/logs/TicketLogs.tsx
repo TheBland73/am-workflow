@@ -82,6 +82,7 @@ export function TicketLogs({ ticketId }: { ticketId: string | null }) {
       }
       const files: Array<{ name: string; text: string }> = [];
       for (const name of logNames) {
+        if (cancelled) return;
         try {
           files.push({ name, text: await getText(`logs/${id}/${name}`, options) });
         } catch {

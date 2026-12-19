@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { ApiError, getDir, getText, type DirEntry } from "../api";
 import { consumeEventsText, createEventStream, type EventStream } from "../domain/events";
+import { SEATS, type EvaluationData, type FileState, type JsonObject, type Seat } from "../domain";
 import { isPlainObject, type GraphDocument, type RunState } from "../domain/types";
 export const ApiContext = createContext<string>("");
 export function useApiBase(): string { return useContext(ApiContext); }
@@ -59,9 +60,11 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         const parsed = parseJson(stateText);
         if (isPlainObject(parsed)) { state = parsed as RunState; stateOk = true; }
       } catch { stateOk = false; }
+      if (cancelled) return;
       if (stateOk && state) {
         let eventsText = "";
         try { eventsText = await getText("events.jsonl", options); } catch { eventsText = ""; }
+        if (cancelled) return;
         const runId = typeof state.run_id === "string" ? state.run_id : null;
         if (runId !== lastRunId) { lastRunId = runId; stream = createEventStream(); lastEventsText = null; }
         if (eventsText !== lastEventsText) {
@@ -70,7 +73,9 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         }
       }
       const rejected = await readDir("control/rejected");
+      if (cancelled) return;
       const quarantine = await readDir("quarantine");
+      if (cancelled) return;
       let manifest: Record<string, unknown> | null = null;
       let manifestText = "";
       try {
@@ -78,6 +83,7 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         const parsed = parseJson(manifestText);
         if (isPlainObject(parsed)) manifest = parsed;
       } catch { manifest = null; manifestText = ""; }
+      if (cancelled) return;
       const manifestSealed = manifest !== null && typeof manifest.sealed_at === "string" && manifest.sealed_at.trim() !== "";
       let graph: GraphDocument | null = null;
       let graphLoaded = false;
@@ -117,4 +123,63 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
 }
 export function ApiProvider({ value, children }: { value: string; children: ReactNode }) {
   return <ApiContext.Provider value={value}>{children}</ApiContext.Provider>;
+}
+const EVAL_ID = /^eval-\d{4}$/;
+const MISSING_EVAL: FileState<JsonObject> = { state: "missing" };
+async function readEvaluationJson(path: string, options: { baseUrl?: string }): Promise<FileState<JsonObject>> {
+  let raw: string;
+  try {
+    raw = await getText(path, options);
+  } catch (error) {
+    const missing = error instanceof ApiError && error.kind === "http" && error.status === 404;
+    return missing ? { state: "missing" } : { state: "unreadable" };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+    return isPlainObject(parsed) ? { state: "ok", data: parsed } : { state: "unreadable" };
+  } catch {
+    return { state: "unreadable" };
+  }
+}
+function emptyEvaluationData(evaluationId: string | null): EvaluationData {
+  return {
+    loaded: false, evaluationId, goal: MISSING_EVAL, request: MISSING_EVAL, decision: MISSING_EVAL,
+    reviews: { requirement: MISSING_EVAL, feasibility: MISSING_EVAL, delivery: MISSING_EVAL },
+  };
+}
+/** Read the fixed evaluation files for the current evaluation id (spec-ui §2.1, PLAN §6.7). */
+export function useEvaluationData(
+  evaluation: Record<string, unknown> | null,
+  evaluationSignature: string,
+): EvaluationData {
+  const apiBase = useApiBase();
+  const rawId = evaluation && typeof evaluation.current_evaluation_id === "string" ? evaluation.current_evaluation_id : null;
+  const evaluationId = rawId && EVAL_ID.test(rawId) ? rawId : null;
+  const [data, setData] = useState<EvaluationData>(() => emptyEvaluationData(evaluationId));
+  useEffect(() => {
+    if (!evaluationId) {
+      setData(emptyEvaluationData(null));
+      return;
+    }
+    let cancelled = false;
+    setData(emptyEvaluationData(evaluationId));
+    const options = apiBase ? { baseUrl: apiBase } : {};
+    void (async () => {
+      const base = `evaluations/${evaluationId}`;
+      const [goal, request, decision, ...reviewStates] = await Promise.all([
+        readEvaluationJson("targets/goal.json", options),
+        readEvaluationJson(`${base}/request.json`, options),
+        readEvaluationJson(`${base}/decision.json`, options),
+        ...SEATS.map((seat) => readEvaluationJson(`${base}/reviews/${seat}.json`, options)),
+      ]);
+      if (cancelled) return;
+      const reviews = {} as Record<Seat, FileState<JsonObject>>;
+      SEATS.forEach((seat, index) => { reviews[seat] = reviewStates[index]; });
+      setData({ loaded: true, evaluationId, goal, request, decision, reviews });
+    })();
+    return () => { cancelled = true; };
+    // evaluationSignature captures pointer/round fields; status-only changes keep loaded data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiBase, evaluationId, evaluationSignature]);
+  return data;
 }
