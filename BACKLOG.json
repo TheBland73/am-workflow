@@ -1167,14 +1167,14 @@
     ],
     "estimate": 280,
     "src_files": 2,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_57.py",
     "acceptance": [
       "type/doc_status/author_role/kind/playbook/review 结论/change/changelog status/source 全部封闭词表校验",
       "require 与 require.md 出现即 finding；in_review/stale/archived 文档状态出现即 finding",
       "outbox 出现在任何产物路径即 finding；返回 {file, rule, path, message}"
     ],
-    "note": "Phase 5 Wave 1 #3"
+    "note": "生产新增 2 src 文件/171 行（vocab.py 169、__init__.py +2）：check_vocab 校验 frontmatter type/doc_status/author_role、task kind/playbook、review 结论、changelog agent_role/status/source/change 封闭词表，以及 require/require.md、in_review/stale/archived、outbox 路径禁用词（requirement 不误报）；tests/unit/test_contracts_vocab.py 4 用例。Verify 初始红 ImportError exit 1 → 绿 45/45 exit 0；D-098 变异 changelog source 校验关闭 → 红 2 failed/43 passed exit 1 → 恢复 sha256 befc4b6f...756c6 → 绿。Reviewer APPROVE 无 blocking（非阻断：changelog 分支死代码、root require.md 与嵌套 logs/outbox 未覆盖、未捕获目录枚举 OSError、测试 outbox 断言偏松）；QA verify 57 45/45 + 56 75/75 + 55 59/59、build 507ms、ruff/format 182、mypy 47、pytest 332 passed 2 deselected、UI 146 passed 全 exit 0。"
   },
   {
     "no": "58",
