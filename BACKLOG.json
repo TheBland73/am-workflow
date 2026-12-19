@@ -1227,7 +1227,7 @@
     "status": "todo",
     "verify": "uv run python tools/verify/ticket_60.py",
     "acceptance": [
-      "se --help 含 run/seal/check/gc；se check <run-id> 运行三个检查器",
+      "se --help 显示 check（既有 run 不回归；seal/gc 由 #61/#62 接入），se check <run-id> 运行三个检查器",
       "只读：不修改 run 目录任何文件（含已封存 run）；非法 run-id/缺失 run 清晰报错退出 1",
       "每条 finding 一行合法 JSON {file,rule,path,message}；干净退出 0 有问题退出 1"
     ],
