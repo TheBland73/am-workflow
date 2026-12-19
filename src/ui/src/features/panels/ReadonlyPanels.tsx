@@ -138,22 +138,16 @@ function QuarantinePanel({
     .filter((task) => isPlainObject(task) && task.status === "NEEDS_HUMAN" && typeof task.id === "string")
     .map((task) => String(task.id));
 
-  if (status === "unreadable") {
-    return (
-      <section data-testid="quarantine-panel" className="se-panel">
-        <h3 className="se-panel-title">quarantine</h3>
-        <div className="se-warning">quarantine unavailable</div>
-      </section>
-    );
-  }
-  if (dirNames.length === 0 && needsHuman.length === 0) return null;
+  if (status !== "unreadable" && dirNames.length === 0 && needsHuman.length === 0) return null;
   return (
     <section data-testid="quarantine-panel" className="se-panel">
       <h3 className="se-panel-title">quarantine</h3>
       {needsHuman.map((id) => (
         <div key={`nh-${id}`} data-testid={`needs-human-${id}`}>NEEDS_HUMAN · {id}</div>
       ))}
-      {dirNames.map((name) => (
+      {status === "unreadable" ? (
+        <div className="se-warning">quarantine unavailable</div>
+      ) : dirNames.map((name) => (
         <div key={`q-${name}`} data-testid={`quarantine-${name}`}>
           {name}: {(filesByTask[name] ?? []).join(", ")}
         </div>
