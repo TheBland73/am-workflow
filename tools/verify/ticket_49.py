@@ -103,7 +103,11 @@ def main() -> int:
     else:
         print("node_modules OK: present")
 
-    code = _run([npm, "--prefix", "src/ui", "run", "build"], label="npm --prefix src/ui run build", timeout=300)
+    code = _run(
+        [npm, "--prefix", "src/ui", "run", "build"],
+        label="npm --prefix src/ui run build",
+        timeout=300,
+    )
     dist_index = ui_dir / "dist" / "index.html"
     if code != 0:
         _fail("npm run build failed")
