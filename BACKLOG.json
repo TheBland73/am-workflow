@@ -1069,14 +1069,14 @@
     ],
     "estimate": 460,
     "src_files": 5,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_52b.py",
     "acceptance": [
       "周期时间线 r1→E1→修改要求/作者回应→r2→E2→人工决定→接受记录，点击回看冻结版本",
       "waiting_human 决策包与自动决定+HumanDecision 并列、豁免/下游约束",
       "AcceptanceRecord 有效性（结构+哈希+最新修订）仅有效可进入 requirement；evaluation.md 模板版本校验原文渲染；hd-NNNN.md 固定五节"
     ],
-    "note": ""
+    "note": "生产净新增 495 行/5 文件（domain/evaluation-cycle.ts 158、features/evaluation/CyclePanels.tsx 328、domain/index.ts +1、EvaluationPanel.tsx +8/-1、App.tsx 传 manifest）：周期时间线 r1→E1→修改要求/作者回应→r2→E2→跨轮人工决定→接受记录与冻结预览；waiting_human 决策包含自动决定+HumanDecision 全字段+waiver-<findingId>+downstream；AcceptanceRecord 结构/派生/哈希(CRLF归一)/最新修订(state+request)校验仅有效可进入 requirement；evaluation.md 模板版本校验+原文+missing/unreadable；hd-NNNN.md 固定标题五节原文/错误；路径段校验防注入；指针/status 轮询刷新；52a 白名单测试扩展固定历史评价/方案路径。Verify Author 独立测试 ticket_52b.test.tsx 19 用例 + tools/verify/ticket_52b.py；初始红 15/15 failed → 绿 exit 0；D-098 变异 contentHash 判断→false 红 1 failed/18 passed → 恢复 sha256 22c6fc4c...4de7 → 绿；Reviewer 首轮 4 blocking（B1 跨轮 HD、B2 刷新、B3 接受结构、B4 路径注入）→ fix f36899e + test b1ce133 → 复审 APPROVE；QA verify 首发 exit 0 且全门禁 build / vitest 最终 126 passed（首轮/attempt1 瞬时负载 flake 如实记录，attempt2 绿）/ ruff / format 167 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
   },
   {
     "no": "53",
