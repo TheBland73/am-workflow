@@ -961,14 +961,14 @@
     ],
     "estimate": 500,
     "src_files": 8,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_49.py",
     "acceptance": [
       "1000ms 先 state 后 events 增量/offset，并刷新 rejected/quarantine 目录",
       "28 事件解析、坏行/未知/run_id 不匹配/重复计数与 §4.2 撕裂规则",
       "顶部 run 状态与封存/恢复/错误横幅；左树 phase→任务→票与最新尝试展开/历史折叠；状态只来自 state"
     ],
-    "note": ""
+    "note": "生产净新增 479 行（≤500；新文件 483 + App.tsx +48/-54 + domain/index.ts +2），测试 886 行 + verify 143 行：domain/events.ts（28 事件白名单、UTF-8 字节 offset 增量与变短重置、坏行/未知/run_id/重复计数、alignTimeline 未确认/折叠/等待/无事件/横幅事件）、domain/tree.ts（graph phase→任务→票/最新 attempt/历史/进度）、state/index.tsx（默认 1000ms 轮询 state→events→rejected/quarantine→manifest→graph，签名去重）、features/{run-overview,tree,timeline}、app/App.tsx；重复 seq 仅完整记录相同才计 duplicate，同 seq 不同事件按 seq+行序保留。Verify Author：ticket_49.test.tsx 24 用例 + tools/verify/ticket_49.py（build + 定向 vitest + 48a 回归）；初始红 23 failed/1 passed exit 1 → 绿 exit 0；D-098 变异 events.ts:90 边界 +1 → 红 1 failed/23 passed → 恢复 sha256 一致 → 绿；Verify Author 格式化 verify（577d40c）；Reviewer APPROVE 无 blocking；QA 全门禁 build 420ms / vitest 38 passed / ruff / format 161 files / mypy 41 / pytest 315 passed, 2 deselected in 101.88s 全 exit 0。"
   },
   {
     "no": "50a",
