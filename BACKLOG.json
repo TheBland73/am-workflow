@@ -1185,14 +1185,14 @@
     ],
     "estimate": 420,
     "src_files": 3,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_58.py",
     "acceptance": [
       "depends_on 目标存在且 @version 与当前一致、无环；design-section 唯一命中；test-cases 全部存在且每个 TC 至少被一个任务项引用",
       "task deps 存在、allowed-files 非空、kind 与 test-cases/allowed-files 组合合法；review 文件与任务项一一对应且 task_id 属于本 run",
       "discussion open_questions 存在，未收敛时每条五字段完整；返回 {file, rule, path, message}"
     ],
-    "note": "Phase 5 Wave 1 #4"
+    "note": "生产新增 2 src 文件/296 行（refs.py 294、__init__.py +2）：check_refs 校验 frontmatter depends_on 目标存在/版本一致/无环（含自环与多节点环）、task design-section 数字 token 精确唯一（1 vs 1.2）、test-cases 存在且每 TC 被引用、task deps/allowed-files/kind 组合、review 与任务一一对应（孤儿/失配/重复/缺失/大写 T1.1 合法）、discussion open_questions 恰一节且最后、非无内容五字段非空；tests/unit/test_contracts_refs.py 4 用例。Verify 初始红 ImportError exit 1 → 绿 50/50 exit 0；D-098 变异 depends_on 版本比较关闭 → 红 3 failed/47 passed exit 1 → 恢复 sha256 ac45e974...728f → 绿。Reviewer APPROVE 无 blocking（非阻断：review 节点 cycle 路径丢前缀、重复 review 标在首个文件、空 open_questions 放行、_touch_artifacts 返回值多余、task deps 环不在本票范围）；QA verify 55-58 全绿、build 477ms、ruff/format 185、mypy 48、pytest 336 passed 2 deselected、UI 146 passed 全 exit 0。"
   },
   {
     "no": "59",
