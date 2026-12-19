@@ -1203,14 +1203,14 @@
     ],
     "estimate": 180,
     "src_files": 2,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_59.py",
     "acceptance": [
       "changelog task_id 与 ticket_id 可在 state.json 找到；commit 在 run 的 project git 仓库存在",
       "files_modified 与对应合并提交 diff 一致；缺失/损坏 project 或 git 失败产生 finding 不崩溃",
       "公开 check_refs 输出仍为 {file, rule, path, message}"
     ],
-    "note": "Phase 5 Wave 1 #5"
+    "note": "生产修改 2 src 文件/145 行（changelog_refs.py 143、refs.py +2）：check_refs 扩展 changelog 一致性——task_id/ticket_id 在 state.json 可解析；commit 在 run/project git 仓库存在且其 commit^1..commit diff 与 files_modified 多重集一致（A→created/D→deleted/其余 modified）；state 缺失/畸形/数组与 project 缺失/非 git/损坏/空仓均输出 finding 不崩溃；保留 legacy artifacts-only（无 state/project）回归兼容 #58；tests/unit/test_contracts_refs_changelog.py 4 用例。Verify 初始红 19 failed/12 passed exit 1 → 绿 31/31 exit 0，verify 58 50/50 回归绿；D-098 变异 files_modified 比较关闭 → 红 6 failed/25 passed exit 1 → 恢复 sha256 ed0a58c9...03bd → 绿。Reviewer APPROVE（非阻断：根 commit^1、畸形 files_modified 项静默跳过、git 仓库归属边界）；QA verify 55-59 全绿、build 450ms、ruff/format 188、mypy 49、pytest 340 passed 2 deselected、UI 146 passed 全 exit 0。"
   },
   {
     "no": "60",
