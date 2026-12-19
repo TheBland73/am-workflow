@@ -1124,7 +1124,8 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
     await sleep(120);
 
     expect(calls.length).toBeGreaterThan(0);
-    const fixedEvalFile = /^evaluations\/eval-0002\/(plan\.json|request\.json|input-snapshot\.json|decision\.json|evaluation\.md|revision-request\.json|author-response\.json|human-decisions\/hd-\d{4}\.(json|md)|reviews\/(requirement|feasibility|delivery)\.json)$/;
+    // #52b 周期只读固定历史评价/方案快照（spec-ui §2.2/§3.3）
+    const fixedEvalFile = /^evaluations\/eval-\d{4}\/(plan\.json|request\.json|input-snapshot\.json|decision\.json|evaluation\.md|revision-request\.json|author-response\.json|human-decisions\/hd-\d{4}\.(json|md)|reviews\/(requirement|feasibility|delivery)\.json)$/;
     for (const call of calls) {
       expect(call.method, call.url).toBe("GET");
       expect(call.url.startsWith(`${server.base}/data/`), call.url).toBe(true);
@@ -1136,7 +1137,8 @@ describe("evaluation panel core (spec-ui §3.3, PLAN §4)", () => {
 
       const baseFileAllowed = ["state.json", "graph.json", "events.jsonl", "layout.json", "manifest.json"].includes(rel);
       const dirAllowed = ["artifacts", "logs", "quarantine"].some((dir) => rel === dir || rel.startsWith(`${dir}/`));
-      const targetsAllowed = rel === "targets/goal.json" || rel === `targets/${PROPOSAL_REV}.md`;
+      // #52b 周期只读固定历史方案快照（spec-ui §2.2/§3.3）
+      const targetsAllowed = rel === "targets/goal.json" || rel.match(/^targets\/proposal-\d{4}-r\d+\.md$/) !== null;
       const evaluationsAllowed = rel.match(fixedEvalFile) !== null;
       const acceptancesAllowed = rel === "acceptances" || rel.match(/^acceptances\/acceptance-\d{4}\.json$/) !== null;
       const rejectedAllowed = rel === "control/rejected" || rel.startsWith("control/rejected/");
