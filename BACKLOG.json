@@ -1149,14 +1149,14 @@
     ],
     "estimate": 280,
     "src_files": 3,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_56.py",
     "acceptance": [
       "targets/、evaluations/<eval-id>/、acceptances/ 路径与命名白名单（全小写、目标/人工决定/接受记录命名）",
       "11 类评价记录 JSON 通过 se.evaluation.validate_record（含嵌入 Finding 规则），非法/损坏输出 finding",
       "evaluation.md 固定 se.evaluation.report.v1 YAML 头与八节标题；hd-NNNN.md 固定标题与五节；不套用 artifacts W1-W4"
     ],
-    "note": "Phase 5 Wave 1 #2"
+    "note": "生产新增 3 个 src .py 修改（eval_schema.py 232 行、schema.py +2、common.py +1；共 235 行）：targets/evaluations/acceptances 路径命名白名单与 is-file 处理，10 类持久化 JSON 记录经 se.evaluation.validate_record（含嵌入 Finding），evaluation.md 固定头/八节与 hd-NNNN.md 标题/五节模板（不套 artifacts W1-W4）；tests/unit/test_contracts_schema_eval.py 4 用例。Verify 初始红 65 failed/10 passed exit 1 → 绿 75/75 exit 0；D-098 变异 validate_record→pass → 红 15 failed/60 passed exit 1 → 恢复 sha256 aee13533...726d5 → 绿。Reviewer APPROVE 无 blocking（非阻断：_EVAL_FILES 死代码、模板标题位置/重复标题宽松、REPORT_VERSION 常量镜像、verify 未覆盖乱序/缺空行）；QA verify 56 75/75 + 55 59/59、build 483ms、ruff/format 179、mypy 46、pytest 328 passed 2 deselected、UI 146 passed，全 exit 0。"
   },
   {
     "no": "57",

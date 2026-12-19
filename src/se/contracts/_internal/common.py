@@ -23,6 +23,7 @@ CHANGELOG_REQUIRED = tuple(
     "seq ts task_id ticket_id attempt agent_role status files_modified reason commit source".split()
 )
 CHANGELOG_ALLOWED = frozenset((*CHANGELOG_REQUIRED, "review_evidence", "human_accept"))
+REPORT_VERSION = "se.evaluation.report.v1"
 ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 VERSION_RE = re.compile(r"^[0-9a-f]{8}$")
 DEP_RE = re.compile(r"^[a-z][a-z0-9-]*@[0-9a-f]{8}$")
