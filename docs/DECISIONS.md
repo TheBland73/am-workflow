@@ -1011,6 +1011,78 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 保留治理：只治理整 run 目录；侧车隔离；默认全关
+- 日期：2026-12-18
+- 域：G 工程基建 / B 运行时骨架
+- 决策：`[retention]` 策略与 `se.retention` 只以 `runs/<run-id>/` **整目录**为清理/归档单位（含其 artifacts / logs / project 等）；不按文件、不改 run 内容。治理状态放 `runs_dir` 同级 `.se/`：`audit.jsonl`、`pins.json`、`archive/<run-id>/`、`budget/ledger.jsonl`，**绝不写 run 目录**。所有策略默认关闭（`enabled=false`、数值全 0）；显式 CLI 按给定策略/参数评估，`enabled` 只控制 `se.run` 末尾自动清理。永不清理未封存、`state.status` 非 `completed|failed`、含 `NEEDS_HUMAN`、pinned 或 protect 的 run；也不动 `runs_dir` 之外的项目/用户文件、`.se/worktrees`、`.se/tmp`。
+- 背景：issue #158 验收「清理只作用于明确范围」「保护普通项目文件与用户自定义内容，禁止清理仍在运行或需要人工裁决的数据」「封存只读与 v1 现有目录契约保持兼容」；D-085 定「只整 run 删除、不按文件」。
+- 放弃方案：① 按文件 / 按 artifact 清理（破坏整块封存语义、误删风险高）；② 把 pins / 审计 / 账本写进 run 目录（封存只读、新字段漂移）；③ 默认自动删（沉默数据丢失）；④ 清理 `.se/worktrees` / 缓存（跨目录安全边界与 #158 范围外）。
+- 影响：`src/se/retention`、`src/se/ops`、`config.retention`；D-085 的「不按文件清理」继续成立（本票仍只整 run）；本票新增的归档/策略删除只处理已封存终态且不受保护的 run（D-106 / D-107）。
+- 状态：accepted
+
+## D-106 保留判定与 `retention-plan/1`：TTL 按状态、keep_recent、max_runs/max_bytes、保护原因闭集
+- 日期：2026-12-18
+- 域：G 工程基建
+- 决策：`plan_retention(runs_dir, *, policy=None, now=None, protect=())` 只读扫描 `runs_dir` 的直接子目录，按固定顺序保护（`manifest-unreadable` → `unsealed` → `sealed-at-invalid` → `state-unreadable` → `status-not-terminal` → `needs-human` → `pinned` → `protected` → `kept-recent`）；其余按 TTL（completed=`max_age_days`；failed=`failed_max_age_days`，为 0 回退 `max_age_days`；`age >= ttl×86400`）、`keep_recent`（最新 N 个可清理候选）、`max_runs` / `max_bytes` 上限（从 TTL 已选后的 totals 起算、从旧到新选；再以「不计 TTL 的纯上限模拟」给 TTL 项叠加 `max-runs`/`max-bytes` reason）判定。eligible `reasons` 去重且固定顺序 `ttl` → `max-runs` → `max-bytes`；`skipped` 用闭集 reason；报告 `retention-plan/1`（eligible / skipped / totals / over_capacity）。`dry_run` 报告不写盘不写审计；`pins.json` 损坏 → fail-safe 抛 `ValueError`。
+- 背景：#158 要求「按时间、状态、类型、大小、成功/失败、人工标记配置 TTL 与上限」与「策略可配置并有 dry-run 报告」；#158 的「类型」在 v1 以整 run 为唯一产物单位（不单列 artifact 类型）。
+- 放弃方案：① 多个无序规则列表（TOML 嵌套规则 + 优先级歧义）；② 先按 TTL 删再按上限选（reasons 无法解释旧 TTL 项为何也会被上限选中）；③ 忽略 TTL 直接按上限删（TTL 已删后仍多删）；④ 自动清理默认开启。
+- 影响：`src/se/retention/_internal/plan.py`、`policy.py`、`config.retention`；D-107 的执行与审计基于本报告；verify 158c。
+- 状态：accepted
+
+## D-107 保留执行：delete / archive（rename 优先）/ restore；单项失败继续、幂等、可恢复
+- 日期：2026-12-18
+- 域：G 工程基建
+- 决策：`apply_retention(..., dry_run=False)` 对 plan 的 eligible 逐项执行：删除整 run 目录，或 `archive=true` 时移动到 `<ops_dir>/archive/<run-id>`（同卷优先 `os.replace`，跨卷回退 move）；目标已存在 → `failed`，不覆盖；单项失败记 `failed` 并继续，不抛；重复执行幂等；返回 `deleted` / `archived` / `failed` / `audit_written` / `audit_errors`。`restore_archive(runs_dir, run_id)` 把归档移回 runs 目录（不覆盖、不存在报错），恢复后目录逐字节不变。`dry_run=true` 与 plan 等价且只读。每个成功/失败项写审计（D-108）。
+- 背景：#158「失败清理可恢复」「命中清理条件的 run/artifact 被准确删除或归档」。
+- 放弃方案：① 软删除到 `.se/trash` 再慢慢清（两套保留语义、磁盘不释放）；② 复制归档（慢、双份占用；跨卷才回退）；③ 失败即整体中止（部分已删无法回滚）；④ 覆盖同名归档（丢数据）。
+- 影响：`src/se/retention/_internal/apply.py`；`docs/retention-budget.md` 恢复手册；verify 158d。
+- 状态：accepted
+
+## D-108 治理审计旁路 `ops-audit/1` 与人工保留标记 `ops-pins/1`（不新增事件 / state 键）
+- 日期：2026-12-18
+- 域：G 工程基建 / F 可观测
+- 决策：治理操作写全局 `<runs_dir parent>/.se/audit.jsonl`（append-only JSONL，`{schema_version:"ops-audit/1",seq,ts,event,actor,run_id,details}`；seq=合法最大 +1；合法=对象+int seq≥1+非空 event；坏行跳过、不重写）。人工 pin 存 `.se/pins.json`（`ops-pins/1`：`{run_id:{reason,pinned_at}}`，原子写）；pin/unpin 审计；pins 损坏 fail-safe（拒绝清理）。**不新增 `events.jsonl` 事件名（20 事件表不变）**、不改 `state.json` 12 键与 manifest 字段集。审计不参与判定；写审计失败吞掉（apply 记 `audit_errors` 且 CLI exit 1；orchestrator 的预算审计失败不影响调度）。
+- 背景：#158「清理与预算操作有审计事件」；D-085 / D-086 封存只读与整 run 审计；D-072 的 20 事件表是 UI 契约（#157 同样不新增事件）。
+- 放弃方案：① 往 `events.jsonl` 加 `retention.*` / `budget.*` 事件（改 UI 契约、封存后不能写、跨 run 全局操作不属于单 run 时间线）；② 写进 `state.json`（改 12 键）；③ 只留 stdout（不可审计）。
+- 影响：`src/se/ops/__init__.py`、`se.retention`、`se.budget`、`docs`；对 D-085「不自动清理」的例外：策略化清理只处理上述已封存终态且不受保护者；「不按文件清理」仍成立。
+- 状态：accepted
+
+## D-109 `se gc` 契约落地：sealed-only 整 run 清理 + 损坏检测 + 额外保护
+- 日期：2026-12-18
+- 域：G 工程基建
+- 决策：`se.retention.gc_runs` 实现 spec-infra §1.4 的 `se gc`：只清 sealed 且 `state.status ∈ {completed, failed}` 的整 run；`--older-than <N>d|h|m` 或 `--all-sealed` 二选一；`--dry-run` 只读；非 dry-run 缺 `--yes` → 打印计划 exit 2；`corrupt`（sealed 但 state 非终态）→ 不删、报告并 exit 1；删除失败 → `failed` + exit 1；成功/无损坏 dry-run → exit 0。额外保护（比 spec 更严）：pins、protect、NEEDS_HUMAN、hidden / symlink。`gc.delete` / `gc.failed` 审计 details 含 `run_id` / `sealed_at` / `status` / `bytes`。`--json` 输出完整报告（exit 1 时仍先输出 JSON）。
+- 背景：spec-infra §1.4 早已定义 `se gc` 但 main 仅有文档；#158「自动清理先预演再执行、清理有审计」；「封存只读与 v1 现有目录契约保持兼容」。
+- 放弃方案：① `se gc --all-sealed` 不看 pins（违背人工标记保护）；② 损坏 run 当普通 skip（静默放过损坏）；③ 把 gc 做成 retention 的别名（参数语义不同：gc 无配置、无归档、无上限）。
+- 影响：`src/se/retention/_internal/gc.py`、`cli`、`spec-infra.md` §1.4；verify 158e / 158f。
+- 状态：accepted
+
+## D-110 预算策略与账本：四 scope 阈值、`budget-spend/1`、只消费可选 usage 报告
+- 日期：2026-12-18
+- 域：G 工程基建 / E 执行层
+- 决策：`[budget]` / `BudgetPolicy`：`enabled`（默认 false）、`on_exceed ∈ {warn,pause,reject}`（默认 pause）、`warn_percent`（1..100，默认 80）、`run_*` / `ticket_*` / `role_*` / `global_*` 的 token（int）与 USD（float）阈值（0=关）。账本 `<ops_dir>/budget/ledger.jsonl`（`budget-spend/1`，append-only + seq / fsync；`record_spend` 校验、跨阈值审计）。评估 `evaluate_budget(runs_dir, *, policy, run_id=None)`：run / ticket / role 在给定 run_id 内统计，global 统计全账本跨 run；`spent >= limit` → exceeded，否则 `spent*100 >= limit*warn_percent` → warn；仅 `enabled=true` 产生 breaches。**只消费可选 `outcome["usage"]`**（`tokens.total`、`cost.usd`、`reporter`、`model`），不解析 harness stdout、不估算、不依赖 #157 `usage.jsonl`；无 / 畸形 usage 不记、不误判；cost 只加已知值。
+- 背景：#158「单 run、单票、单角色与全局 token/金额预算阈值」「预算记录与真实 provider 账单对账接口（可插拔）」。main 无 usage 提取（#157 在途）；#158 以同一 `outcome["usage"]` 报告形状作为可选输入，与 #157 可组合而不复制解析器。
+- 放弃方案：① 在 #158 重写 harness 日志解析（与 #157 重复、冲突面大）；② 按 prompt 字数估算 token（假精度、误导预算）；③ 改 state / events 存预算（改 12 键 / 20 事件）；④ 预算账本写 run 目录（封存只读，且 global 跨 run 不可得）。
+- 影响：`src/se/budget/_internal/{policy,ledger}.py`、`config.budget`、orchestrator 写入（D-111）、verify 158g / 158h。
+- 状态：accepted
+
+## D-111 预算闸门：warn / pause（resume 一次宽限）/ reject；不耗 attempt、不改 12 键 / 20 事件
+- 日期：2026-12-18
+- 域：B 运行时骨架 / G 工程基建
+- 决策：`config.budget.enabled=true` 时：每次 `_dispatch` 与 `_run_review` 后从 outcome 的可选 usage 记 spend；闸门只在编码 attempt 派发前（`_run_coding_task.before_dispatch`，control gate 之后）与 `run_once` 种子路径评估 `evaluate_budget(run_id)`；`exceeded` 时按 `on_exceed`：`warn` 继续；`pause` → `state.status="paused"` + `run_status_changed`(to=paused, reason 含 budget) + 审计 `budget.pause`，不耗 attempt；`resume`（既有 control）成功后授予一次宽限（审计 `budget.grace`）→ 下次仍超再 pause；`reject` → 当前 task `NEEDS_HUMAN` + 既有 `config_error`（phase=dispatch, code=budget_exceeded）+ 审计 `budget.reject`，不耗 attempt，run 按既有 needs_human / paused 派生。评估异常 fail-open；record / 审计异常吞掉；不中断运行中的子进程（usage 在一次 dispatch 结束后才可得，单票可能越过阈值；闸门只在派发边界生效）。不改 state 顶层 12 键、不新增事件名、不改 manifest；配置在 run 启动时快照，运行中不改；持续提高预算需新 run。规划 / 讨论 / review 的 usage 仍记账，闸门只在编码 attempt 与 run_once 边界。
+- 背景：#158「预算阈值可触发告警与可控暂停/拒绝，不会静默丢失任务状态」；既有 control pause/resume、attempt 预算（D-052/D-053）、config_error 事件与 20 事件表。
+- 放弃方案：① 新增 `budget_paused` / `budget_rejected` 事件或 state 键（破坏 12 键 / 20 事件契约）；② 在 `_dispatch` 内部中断已运行子进程（usage 不可得，且与 D-036 kill_running 语义冲突）；③ 自动无限 resume（失去可控性）；④ reject 也耗 attempt（配置问题不该烧重试预算，与 D-058 一致）。
+- 影响：`orchestrator.py`（`_record_budget_spend` / `_budget_gate` / `_apply_resume`、`_dispatch` / `_run_review` / `run_once` 接线）、`budget` 包；verify 158h；`docs/retention-budget.md` §10。 边界/同步：`spec-runtime.md` §4.14（保留治理与预算闸门）、`spec-infra.md` §1.3/§1.4/§2（配置 / CLI / 目录 / src 树）、`F-observability.md` §8（治理侧车不在 F 读取清单）、`spec-ui.md` §2.1（`.se/` 不读）。
+- 状态：accepted
+
+## D-112 预算账单对账：`budget-reconcile/1`，JSONL/CSV + 可插拔 adapter，只读不改账
+- 日期：2026-12-18
+- 域：G 工程基建
+- 决策：`reconcile_statement(runs_dir, statement_path, *, adapter=None, format=None, ...)`：statement 行 `{provider, tokens, cost_usd}`；jsonl / csv 默认 adapter，`adapter=Callable[[Path], Sequence[Mapping]]` 可插拔（给出时不要求文件存在）；按 provider 聚合 ledger 与 statement；`matched` = token_delta==0 且 |cost_delta|<1e-9 且该 provider 无未知成本记录；`reconciled` = 无 only 集合且全部 matched；报告 `budget-reconcile/1`（providers / ledger_only_providers / statement_only_providers / ledger_cost_unknown_records / reconciled）；有效 statement 写审计 `budget.reconcile`；非法 statement → ValueError 不写审计；不修改账本。CLI `se budget reconcile --statement ... [--format] [--json]`：reconciled=false → 打印报告并 exit 1，true → 0，非法 → 1。
+- 背景：#158「预算记录与真实 provider 账单对账接口（可插拔）」。
+- 放弃方案：① 直接对接某家账单 API（凭据 / 网络 / 分页 / 口径不稳定，无法离线测）；② 对账结果自动改账本（丢原始记录、审计失真）；③ 只支持单格式（provider 账单形态不一）。
+- 影响：`src/se/budget/_internal/reconcile.py`、CLI、verify 158i；`docs/retention-budget.md` §11。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1087,3 +1159,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-18 | #158：新增 D-105 ~ D-112（保留治理边界 / 判定与报告 / 归档恢复 / 审计旁路与 pins / `se gc` / 预算策略与账本 / 预算闸门 / 账单对账）；glossary 登记 G-83 ~ G-91；新增 `docs/retention-budget.md` 与 158a–158k |

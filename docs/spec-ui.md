@@ -75,6 +75,8 @@ runs/<run-id>/control/rejected/
 
 **读清单之外的路径一律不碰**：`project/`、`.se/`、`control/done/`、`control/` 根下的待处理命令、`artifacts/` 之外的其他目录等，均不得请求、列举或推断。
 
+> #158 的治理侧车 `.se/audit.jsonl` / `.se/pins.json` / `.se/budget/ledger.jsonl`（CLI 保留与预算治理用）同样在 `.se/` 下、**不在**页面服务读取白名单内；本票不新增 UI 面板 / 事件，只读 UI 契约不变。
+
 ### 2.2 逐文件降级规则
 
 | 文件 | 读什么 | 文件缺失 | 字段缺失 / 非法 |

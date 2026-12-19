@@ -175,8 +175,34 @@ def run(
         doc_verify=PlanningExecutor.verify,
     )
     if wait_for_control:
-        return orchestrator.run_to_completion(idea, wait_for_control=True)
-    return orchestrator.run_to_completion(idea)
+        run_dir = orchestrator.run_to_completion(idea, wait_for_control=True)
+    else:
+        run_dir = orchestrator.run_to_completion(idea)
+    _auto_retention(config, run_dir)
+    return run_dir
+
+
+def _auto_retention(config: Config, run_dir: Path) -> None:
+    """Apply ``[retention]`` after ``se.run`` returns, when ``enabled`` (#158).
+
+    The just-finished run is always protected; cleanup is best-effort and never
+    changes the run's result.  Explicit ``se retention plan/apply`` / ``se gc``
+    use the policy regardless of ``enabled``.
+    """
+    if not config.retention.enabled:
+        return
+    try:
+        from . import retention as retention_api
+
+        retention_api.apply_retention(
+            run_dir.parent,
+            policy=config.retention,
+            dry_run=False,
+            protect=[run_dir.name],
+            actor="auto",
+        )
+    except Exception:  # noqa: BLE001 - auto cleanup must never fail the run
+        return
 
 
 __all__ = ["__version__", "run"]

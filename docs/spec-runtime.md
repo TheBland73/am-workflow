@@ -341,6 +341,14 @@ roles/<role>/
 - HITL 只发生在票与票之间：门禁、合并前、`needs_human`；闸门位置归 D 域 D8。
 - 干预仍走 `control/` 文件通道（D-019）；配置错误（能力非法、切片缺失、执行器与票型不匹配）在派发前拒绝，不进入运行。
 
+### 4.14 保留治理与预算闸门（#158 / D-105 ~ D-112）
+
+- **治理对象**：`runs/<run-id>/` 整 run 目录（含 artifacts / logs / project）；只做整目录删除或移动到 `.se/archive/<run-id>/`（可 `restore`）、`se gc` 的 sealed-only 整 run 清理；不按文件、不改 run 内容。治理侧车在 `runs_dir` 同级 `.se/`：`audit.jsonl`、`pins.json`、`archive/`、`budget/ledger.jsonl`（不写 run 目录）。
+- **保护**：未封存、`state.status ∉ {completed, failed}`、含 `NEEDS_HUMAN` task、人工 pin / protect、hidden / symlink 的 run 永不清理。`[retention]` 默认全关；`se.run` 末尾自动清理仅在 `retention.enabled=true` 时执行，且当前 run 受保护。
+- **事件 / 状态不变量**：治理审计写 `.se/audit.jsonl`（`ops-audit/1`），**不新增 `events.jsonl` 事件名（20 事件表不变）**、不改 `state.json` 顶层 12 键与 manifest 字段集；run 封存只读与 UI 读取清单不变。
+- **预算**：`[budget]` 提供 run / ticket / role / global 四 scope 的 tokens 与 USD 阈值（`0` 关）；账本 `.se/budget/ledger.jsonl`（`budget-spend/1`）只消费**可选** `outcome["usage"]` 报告（`tokens.total`、`cost.usd`、`reporter`、`model`）；无 / 畸形 usage 不记、不估算；`evaluate_budget` 按 `warn_percent` 判 `warn` / `exceeded`。`config.budget.enabled=false` 时零行为变化。
+- **闸门**：在编码 attempt 派发前（`_run_coding_task.before_dispatch`）与 `run_once` 种子路径评估 `evaluate_budget(run_id)`；`exceeded` 时按 `on_exceed`：`warn` 继续（告警由 `record_spend` 的 `budget.warn` / `budget.exceeded` 审计给出）；`pause` → `state.status="paused"` + `run_status_changed`（reason 含 budget）+ 审计 `budget.pause`，**不耗 attempt**，`resume` 后一次宽限（`budget.grace`）再超再 pause；`reject` → 当前 task `NEEDS_HUMAN` + 既有 `config_error`（`phase="dispatch"`、`code="budget_exceeded"`）+ 审计 `budget.reject`，**不耗 attempt**，run 按既有 needs_human / paused 派生。评估异常 fail-open；记账 / 审计异常吞掉；**不中断运行中的子进程**（usage 在一次 dispatch 结束后可得，闸门只在派发边界生效）。配置在 run 启动时快照，持续提高预算需新 run。详见 [retention-budget.md](retention-budget.md) 的「预算闸门」一节。
+
 ## 5. Testing Decisions
 
 ### 5.1 什么算好测试
@@ -464,6 +472,14 @@ roles/<role>/
 | D-034 | 一角色一执行器；`Tester` 只出 `test.md` |
 | D-035 | 讨论阶段：固定视角 + 结构化发言 + 规则终止 |
 | D-036 | 输入包 = 声明式切片 + 代码拼装 |
+| D-105 | 保留治理只治理整 run 目录；治理侧车在 `.se/`；默认全关 |
+| D-106 | 保留判定：TTL 按状态 + keep_recent + max_runs/max_bytes；`retention-plan/1` |
+| D-107 | delete / archive（rename 优先）/ restore；单项失败继续、幂等、可恢复 |
+| D-108 | 治理审计旁路 `ops-audit/1` 与 pins `ops-pins/1`；不新增事件 / state 键 |
+| D-109 | `se gc` 契约落地：sealed-only 整 run 清理 + 损坏检测 + 额外保护 |
+| D-110 | 预算策略与账本：四 scope 阈值、`budget-spend/1`、只消费可选 usage 报告 |
+| D-111 | 预算闸门：warn / pause（resume 一次宽限）/ reject；不耗 attempt、不改 12 键 / 20 事件 |
+| D-112 | 预算账单对账：`budget-reconcile/1`，JSONL/CSV + 可插拔 adapter，只读不改账 |
 
 ## 9. 仍待定（不在本 spec 内）
 
