@@ -1114,13 +1114,13 @@
     ],
     "estimate": 0,
     "src_files": 0,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_54.py",
     "acceptance": [
       "仅新增验证脚本/测试辅助/文档，不改 src/ui 生产代码",
       "一次性临时 run 夹具覆盖全部状态/评价记录/报告/控制；真实 createPageServer + 公共前端入口验收核心视图与交互",
       "全部前端测试与完整门禁绿；阶段 4 票全部 DONE，无遗留 worktree/未合并分支，main CI 绿"
     ],
-    "note": ""
+    "note": "verify-only，无 src/se 或 src/ui 生产代码改动。新增 src/ui/src/test-utils/stage4Fixture.ts（876 行一次性临时 run 夹具：八角色 manifest、7 任务/票状态、多入边+自环图、layout、九类产物+review、changelog、events 各计数、targets r1/r2 真实哈希、eval-0001/0002 评价记录与报告、hd-0001 五节、有效+过期接受记录、logs/quarantine/rejected/control 等）、src/ui/src/__tests__/ticket_54.test.tsx（6 个集成用例，真实 createPageServer + 公共 App：核心只读视图/评价周期与报告/选中票日志/layout 拖拽缩放防抖/控制表单提交/state 轮询各状态）、tools/verify/ticket_54.py（完整门禁：build + 全量 npm test + ruff check/format + mypy + pytest -q + git status 稳定 + 全部阶段 4 票 DONE）。初始红 exit 1 因 #54 todo（全量前端 146 passed、pytest 318 passed）；D-098 变异移除 evaluation-decision accept 枚举 → ticket_53/ticket_54 2 failed/144 passed + pytest exit 1 → 恢复 sha256 83344924...55ef。"
   }
 ]
