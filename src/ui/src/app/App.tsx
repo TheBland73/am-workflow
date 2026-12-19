@@ -1,6 +1,7 @@
 import { alignTimeline, buildTree, displayStatus, isRunStatus } from "../domain";
 import { ApiProvider, useRunData, useSelection } from "../state";
 import { RunBanner } from "../features/run-overview";
+import { GraphView } from "../features/graph";
 import { RunTree } from "../features/tree";
 import { Timeline } from "../features/timeline";
 
@@ -45,6 +46,14 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
         <section data-testid="graph-panel" className="se-graph-panel" data-state={graphState}>
           {snapshot !== null && !snapshot.graphLoaded ? (
             <div data-testid="graph-unavailable">graph unavailable</div>
+          ) : null}
+          {snapshot?.graphLoaded && snapshot.graph ? (
+            <GraphView
+              graph={snapshot.graph}
+              state={state}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+            />
           ) : null}
         </section>
       </main>
