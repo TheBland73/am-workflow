@@ -87,7 +87,7 @@ def _check_test(rel: str, body: str, result: list[dict[str, Any]]) -> None:
         if not c.TC_ID_RE.fullmatch(tc_id):
             result.append(c.issue(rel, "W2", base, f"invalid TC id: {tc_id!r}"))
         if tc_id in seen:
-            result.append(c.issue(rel, "W2", base, f"duplicate TC id: {tc_id}"))
+            result.append(c.issue(rel, "W4", base, f"duplicate TC id: {tc_id}"))
         seen.add(tc_id)
         fields: dict[str, str] = {}
         for raw in lines:
@@ -145,13 +145,13 @@ def _check_task(rel: str, body: str, result: list[dict[str, Any]]) -> None:
             else:
                 metadata[key] = value
         for key in c.TASK_REQUIRED:
-            if not metadata.get(key):
+            if key not in metadata or (key != "deps" and not metadata[key]):
                 result.append(c.issue(rel, "W1", f"{base}.{key}", f"missing metadata: {key}"))
         task_id = metadata.get("id") or line_id
         if not c.TASK_ID_RE.fullmatch(task_id):
             result.append(c.issue(rel, "W2", f"{base}.id", f"invalid task id: {task_id!r}"))
         if task_id in seen:
-            result.append(c.issue(rel, "W2", f"{base}.id", f"duplicate task id: {task_id}"))
+            result.append(c.issue(rel, "W4", f"{base}.id", f"duplicate task id: {task_id}"))
         seen.add(task_id)
         if metadata.get("kind") not in c.TASK_KINDS and metadata.get("kind"):
             result.append(c.issue(rel, "W2", f"{base}.kind", "invalid kind"))
@@ -209,7 +209,7 @@ def _check_discussion(rel: str, body: str, result: list[dict[str, Any]]) -> None
             result.append(c.issue(rel, "W1", base, f"malformed speech id: {sid!r}"))
             continue
         if sid in seen:
-            result.append(c.issue(rel, "W2", base, f"duplicate speech id: {sid}"))
+            result.append(c.issue(rel, "W4", base, f"duplicate speech id: {sid}"))
         seen.add(sid)
         if int(match.group(2)) not in rounds:
             result.append(c.issue(rel, "W1", base, "speech round missing ## R<n>"))
@@ -226,9 +226,9 @@ def _check_discussion(rel: str, body: str, result: list[dict[str, Any]]) -> None
                 values[key] = val.strip()
                 in_evidence = key == "evidence"
             elif in_evidence and stripped.startswith("- ref:"):
-                evidence.append({"ref": stripped[8:].strip(), "quote": ""})
+                evidence.append({"ref": stripped.partition(":")[2].strip(), "quote": ""})
             elif in_evidence and stripped.startswith("quote:") and evidence:
-                evidence[-1]["quote"] = stripped[6:].strip()
+                evidence[-1]["quote"] = stripped.partition(":")[2].strip()
         for field in ("claim", "evidence", "risk", "response_to", "stop"):
             if field not in values:
                 result.append(c.issue(rel, "W1", f"{base}.{field}", f"missing {field}"))
@@ -255,8 +255,8 @@ def _check_changelog(rel: str, text: str, result: list[dict[str, Any]]) -> None:
         expected += 1
         try:
             entry = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            result.append(c.issue(rel, "W1", f"line{expected}", f"invalid JSON: {exc.msg}"))
+        except (json.JSONDecodeError, ValueError) as exc:
+            result.append(c.issue(rel, "W1", f"line{expected}", f"invalid JSON: {exc}"))
             continue
         if not isinstance(entry, dict):
             result.append(c.issue(rel, "W1", f"line{expected}", "line must be an object"))
@@ -280,10 +280,13 @@ def _check_changelog(rel: str, text: str, result: list[dict[str, Any]]) -> None:
             ("source", {"code"}),
         )
         for key, allowed in enums:
-            if key in entry and entry[key] not in allowed:
+            value = entry.get(key)
+            if key in entry and (not isinstance(value, str) or value not in allowed):
                 result.append(c.issue(rel, "W2", f"line{expected}.{key}", f"invalid {key}"))
         if "review_evidence" in entry and not isinstance(entry["review_evidence"], str):
             result.append(c.issue(rel, "W1", f"line{expected}.review_evidence", "must be text"))
+        if "human_accept" in entry and type(entry["human_accept"]) is not bool:
+            result.append(c.issue(rel, "W1", f"line{expected}.human_accept", "must be bool"))
         if "files_modified" in entry:
             files = entry["files_modified"]
             if not isinstance(files, list):
@@ -351,7 +354,6 @@ def check_schema(run_dir: str | Path) -> list[dict[str, Any]]:
                 crel = f"{rel}/{child.name}"
                 bad = (
                     child.is_dir()
-                    or child.name != child.name.lower()
                     or child.suffix != ".md"
                     or not c.TASK_ID_RE.fullmatch(child.stem)
                 )

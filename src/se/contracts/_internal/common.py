@@ -22,7 +22,7 @@ TC_FIELDS = frozenset(TC_REQUIRED)
 CHANGELOG_REQUIRED = tuple(
     "seq ts task_id ticket_id attempt agent_role status files_modified reason commit source".split()
 )
-CHANGELOG_ALLOWED = frozenset((*CHANGELOG_REQUIRED, "review_evidence"))
+CHANGELOG_ALLOWED = frozenset((*CHANGELOG_REQUIRED, "review_evidence", "human_accept"))
 ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 VERSION_RE = re.compile(r"^[0-9a-f]{8}$")
 DEP_RE = re.compile(r"^[a-z][a-z0-9-]*@[0-9a-f]{8}$")
@@ -49,12 +49,8 @@ def issue(file: str, rule: str, path: str, message: str) -> dict[str, Any]:
     return {"file": file, "rule": rule, "path": path, "message": message}
 
 
-def norm(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")
-
-
 def split_frontmatter(text: str) -> tuple[list[str] | None, str]:
-    lines = norm(text).split("\n")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if not lines or lines[0].strip() != "---":
         return None, text
     for end in range(1, len(lines)):
