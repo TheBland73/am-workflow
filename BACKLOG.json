@@ -979,14 +979,14 @@
     ],
     "estimate": 430,
     "src_files": 5,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_50a.py",
     "acceptance": [
       "只读渲染 graph.json workflow，节点类型/标签/角色校验/状态徽章来自 state.tasks/点击高亮",
       "§7 左右单端口、24px 汇入点与中位数 y、虚线+共享实线、单入边全虚线、自环外侧回路、label 错开",
       "自动布局确定性且节点/边顺序由 graph 决定；不修改 graph.json"
     ],
-    "note": ""
+    "note": "生产净新增 334 行（≤500：domain/graph.ts 197 + features/graph/GraphView.tsx 125 + index.ts 2 + App.tsx +9 + domain/index.ts +1），测试 908 行 + verify 149 行。实现：只读 SVG graph-panel/graph-svg/viewport(0/0/1)；节点 12 类型配色+unknown、label 回退、RoleCode 校验（非法 role 不显示）、state.tasks 四映射+优先级状态徽章、点击选择；§7 端口/24px 汇入点/奇偶中位数/共享实线/单边虚线/自环独立/条件标签错开（边界起算，修复 B1 7dc08be）；4 列自动布局与 graph 顺序；graph.json 只读。Verify Author：ticket_50a.test.tsx 12 用例 + tools/verify/ticket_50a.py（build + 50a + 49/48a 回归）；初始红 11 failed/1 passed exit 1 → 绿 exit 0；D-098 变异 graph.ts CONVERGE_GAP 24→20（修复后备份 sha256 1c3fe65e...a61010）→ 红 2 failed/10 passed → 恢复→绿；Reviewer 首轮 B1（标签落源节点内）→ 7dc08be 修复 → 复审 APPROVE 无 blocking；QA 最终 HEAD 7dc08be 全门禁 build 428ms / vitest 50 passed / ruff / format 162 files / mypy 41 / pytest 315 passed, 2 deselected in 103.55s 全 exit 0。"
   },
   {
     "no": "50b",
