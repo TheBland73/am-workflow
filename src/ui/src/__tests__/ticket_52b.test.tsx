@@ -399,6 +399,7 @@ interface EvaluationFixture {
   authorResponse?: Json | null;
   humanDecisions?: HumanDecisionFixture[];
   requestOverrides?: Json;
+  proposalId?: string;
   hiddenReasoning?: string;
 }
 
@@ -436,7 +437,7 @@ function writeEvaluation(run: RunDir, spec: EvaluationFixture): void {
     plan_ref: { plan_id: "evalplan-0001", policy_version: POLICY_VERSION, content_hash: PLAN_HASH },
     plan,
     proposal: {
-      proposal_id: "proposal-0001",
+      proposal_id: spec.proposalId ?? "proposal-0001",
       revision_id: revisionId,
       revision_no: revisionNo,
       path: `targets/${revisionId}.md`,
@@ -1708,5 +1709,413 @@ describe("evaluation cycle, decision package, reports and acceptance records (sp
 
     const after = snapshotTree(run.runDir);
     expect(after).toEqual(before);
+  });
+
+  it("includes cross-round HumanDecisions and their reports in the cycle, decision package and downstream constraints", async () => {
+    const run = setupRun("se-ui-52b-cross-round-hd-");
+    const e1FindingId = "eval-0001/feasibility/F01";
+    const hd1Md = [
+      "# 人工决定报告",
+      "",
+      "## 决定",
+      "要求修改（request_revision）",
+      "",
+      "## 理由",
+      "CROSS-HD1-REPORT 跨轮补充修改",
+      "",
+      "## 豁免的问题与接受的风险",
+      "无。",
+      "",
+      "## 下游约束",
+      "CROSS-HD1-COND",
+      "",
+      "## 对应自动评价",
+      "evaldec-0001",
+      "",
+    ].join("\n");
+    const hd2Md = [
+      "# 人工决定报告",
+      "",
+      "## 决定",
+      "接受（accept）",
+      "",
+      "## 理由",
+      "CROSS-HD2-REPORT 接受方案",
+      "",
+      "## 豁免的问题与接受的风险",
+      "无。",
+      "",
+      "## 下游约束",
+      "CROSS-HD2-COND",
+      "",
+      "## 对应自动评价",
+      "evaldec-0002",
+      "",
+    ].join("\n");
+    const hd1 = humanDecisionRecord({
+      human_decision_id: "hd-0001",
+      evaluation_id: "eval-0001",
+      round_no: 1,
+      proposal_revision_id: R1,
+      proposal_hash: R1_HASH,
+      decision: "request_revision",
+      reason: "CROSS-HD1-REASON 需要再改一轮",
+      required_changes: ["CROSS-HD1-COND"],
+      extra_revisions: 1,
+      waivers: [],
+      conditions: [],
+      automation_decision_id: "evaldec-0001",
+      command_file: "44444444-4444-4444-8444-444444444444.json",
+    });
+    const hd2 = humanDecisionRecord({
+      human_decision_id: "hd-0002",
+      evaluation_id: "eval-0002",
+      round_no: 2,
+      proposal_revision_id: R2,
+      proposal_hash: R2_HASH,
+      decision: "accept",
+      reason: "CROSS-HD2-REASON 接受最终方案",
+      required_changes: ["CROSS-HD2-COND"],
+      extra_revisions: 0,
+      waivers: [],
+      conditions: ["CROSS-HD2-COND"],
+      automation_decision_id: "evaldec-0002",
+      command_file: "55555555-5555-4555-8555-555555555555.json",
+    });
+    const evaluation = defaultEvaluation({
+      status: "accepted",
+      current_round: 2,
+      current_evaluation_id: "eval-0002",
+      current_proposal_revision_id: R2,
+      current_proposal_hash: R2_HASH,
+      last_decision_id: "evaldec-0002",
+      current_acceptance_id: "acceptance-0001",
+      human_decision_ids: ["hd-0001", "hd-0002"],
+    });
+    writeBase(run, evaluation);
+    writeEvaluation(run, {
+      evalId: "eval-0001",
+      round: 1,
+      revisionId: R1,
+      proposalHash: R1_HASH,
+      revisionsUsed: 0,
+      findings: {
+        feasibility: [
+          findingRecord(e1FindingId, "feasibility", {
+            kind: "fixable",
+            category: "missing_verification",
+            revision: R1,
+            claim: "CROSS-E1-CLAIM",
+          }),
+        ],
+      },
+      decision: decisionRecord({
+        evalId: "eval-0001",
+        round: 1,
+        revisionId: R1,
+        proposalHash: R1_HASH,
+        outcome: "revise",
+        ruleId: "R7",
+        reasonCodes: ["REVISE_BLOCKING_FINDINGS"],
+        openBlocking: [e1FindingId],
+        budget: { max_revisions: 2, revisions_used: 0, revisions_remaining: 2 },
+      }),
+      evaluationMd: reportText("eval-0001", "CROSS-E1-REPORT"),
+      revisionRequest: revisionRequestRecord(e1FindingId, R1, R1_HASH),
+      humanDecisions: [{ json: hd1, md: hd1Md }],
+    });
+    writeEvaluation(run, {
+      evalId: "eval-0002",
+      round: 2,
+      revisionId: R2,
+      proposalHash: R2_HASH,
+      revisionsUsed: 1,
+      decision: decisionRecord({
+        evalId: "eval-0002",
+        round: 2,
+        revisionId: R2,
+        proposalHash: R2_HASH,
+        outcome: "pass",
+        ruleId: "R4",
+        reasonCodes: ["PASS_NO_OPEN_BLOCKING"],
+        budget: { max_revisions: 2, revisions_used: 1, revisions_remaining: 1 },
+      }),
+      evaluationMd: reportText("eval-0002", "CROSS-E2-REPORT"),
+      humanDecisions: [{ json: hd2, md: hd2Md }],
+    });
+    writeAcceptance(
+      run,
+      acceptanceRecord({
+        acceptance_kind: "human",
+        human_decision_id: "hd-0002",
+        proposal_revision_id: R2,
+        proposal_hash: R2_HASH,
+        proposal_path: `targets/${R2}.md`,
+        conditions: ["CROSS-HD2-COND"],
+      }),
+    );
+    const server = await startTrackedServer(run);
+    renderApp(server.base, { pollIntervalMs: POLL });
+
+    await findTestId("evaluation-cycle");
+    await waitFor(() => {
+      expect(screen.queryAllByTestId(/^cycle-item-\d+$/).length).toBeGreaterThanOrEqual(6);
+    }, { timeout: WAIT });
+
+    const hd1El = await findTestId("human-decision-hd-0001");
+    expect(hd1El.getAttribute("data-decision")).toBe("request_revision");
+    const hd2El = await findTestId("human-decision-hd-0002");
+    expect(hd2El.getAttribute("data-decision")).toBe("accept");
+    expect(hd1El.textContent ?? "").toContain("CROSS-HD1-REASON");
+    expect(hd2El.textContent ?? "").toContain("CROSS-HD2-REASON");
+
+    const hd1Report = await findTestId("hd-report-hd-0001");
+    expect(contentText(hd1Report)).toBe(hd1Md);
+    expect(contentText(hd1Report)).toContain("CROSS-HD1-REPORT");
+    const hd2Report = await findTestId("hd-report-hd-0002");
+    expect(contentText(hd2Report)).toBe(hd2Md);
+    expect(contentText(hd2Report)).toContain("CROSS-HD2-REPORT");
+
+    const downstream = await findTestId("downstream-constraints");
+    const downstreamText = downstream.textContent ?? "";
+    expect(downstreamText).toContain("CROSS-HD1-COND");
+    expect(downstreamText).toContain("CROSS-HD2-COND");
+
+    const items = Array.from(screen.queryAllByTestId(/^cycle-item-\d+$/)).sort((a, b) => {
+      const ai = Number((a.getAttribute("data-testid") ?? "").split("-")[2]);
+      const bi = Number((b.getAttribute("data-testid") ?? "").split("-")[2]);
+      return ai - bi;
+    });
+    const indexOf = (kind: string, refPart: string): number =>
+      items.findIndex((el) => el.getAttribute("data-kind") === kind && (el.getAttribute("data-ref") ?? "").includes(refPart));
+    const eval1Idx = indexOf("evaluation", "eval-0001");
+    const revReqIdx = indexOf("revision-request", "eval-0001");
+    const hd1Idx = indexOf("human-decision", "hd-0001");
+    const r2Idx = indexOf("proposal", R2);
+    const eval2Idx = indexOf("evaluation", "eval-0002");
+    const hd2Idx = indexOf("human-decision", "hd-0002");
+    const accIdx = indexOf("acceptance", "acceptance-0001");
+    for (const [label, index] of [
+      ["eval-0001", eval1Idx],
+      ["revision-request", revReqIdx],
+      ["hd-0001", hd1Idx],
+      ["r2", r2Idx],
+      ["eval-0002", eval2Idx],
+      ["hd-0002", hd2Idx],
+      ["acceptance-0001", accIdx],
+    ] as Array<[string, number]>) {
+      expect(index, `missing cycle item for ${label}`).toBeGreaterThanOrEqual(0);
+    }
+    expect(hd1Idx).toBeGreaterThan(eval1Idx);
+    expect(hd1Idx).toBeGreaterThan(revReqIdx);
+    expect(hd1Idx).toBeLessThan(r2Idx);
+    expect(hd2Idx).toBeGreaterThan(eval2Idx);
+    expect(hd2Idx).toBeLessThan(accIdx);
+    expect(
+      items.filter((el) => el.getAttribute("data-kind") === "human-decision").map((el) => el.getAttribute("data-ref")),
+    ).toEqual(["hd-0001", "hd-0002"]);
+  });
+
+  it("refreshes evaluation report, acceptance and cycle preview when evaluation pointers advance on poll", async () => {
+    const run = setupRun("se-ui-52b-refresh-");
+    const initialEvaluation = defaultEvaluation({
+      status: "running",
+      current_round: 2,
+      current_evaluation_id: "eval-0002",
+      current_proposal_revision_id: R2,
+      current_proposal_hash: R2_HASH,
+      last_decision_id: null,
+      current_acceptance_id: null,
+      human_decision_ids: [],
+    });
+    writeBase(run, initialEvaluation);
+    writeEvaluation(run, {
+      evalId: "eval-0002",
+      round: 2,
+      revisionId: R2,
+      proposalHash: R2_HASH,
+      decision: null,
+      evaluationMd: null,
+    });
+    const server = await startTrackedServer(run);
+    renderApp(server.base, { pollIntervalMs: POLL });
+
+    await waitAttr("evaluation-report", "data-state", "missing");
+    const panel = await findTestId("acceptances-panel");
+    await waitText("acceptances-panel", "尚无接受记录");
+    expect(panel.textContent ?? "").toContain("尚无接受记录");
+
+    const report = reportText("eval-0002", "REPORT-REFRESH-TOKEN-52B");
+    const updatedEvaluation = {
+      ...initialEvaluation,
+      status: "accepted",
+      last_decision_id: "evaldec-0002",
+      current_acceptance_id: "acceptance-0001",
+    };
+    writeJson(
+      path.join(run.runDir, "evaluations", "eval-0002", "decision.json"),
+      decisionRecord({
+        evalId: "eval-0002",
+        round: 2,
+        revisionId: R2,
+        proposalHash: R2_HASH,
+        outcome: "pass",
+        ruleId: "R4",
+        reasonCodes: ["PASS_NO_OPEN_BLOCKING"],
+        budget: { max_revisions: 2, revisions_used: 1, revisions_remaining: 1 },
+      }),
+    );
+    writeText(path.join(run.runDir, "evaluations", "eval-0002", "evaluation.md"), report);
+    writeAcceptance(run, acceptanceRecord());
+    writeJson(
+      path.join(run.runDir, "state.json"),
+      baseState(run.runId, { evaluation: updatedEvaluation }),
+    );
+
+    await waitAttr("evaluation-report", "data-state", "ok");
+    const reportTextEl = await findTestId("evaluation-report-text");
+    expect(contentText(reportTextEl)).toBe(report);
+    const accEl = await waitAttr("acceptance-acceptance-0001", "data-valid", "true");
+    expect(accEl.textContent ?? "").toContain("可进入 requirement");
+
+    await waitFor(() => {
+      const items = screen.queryAllByTestId(/^cycle-item-\d+$/);
+      expect(
+        items.some(
+          (el) => el.getAttribute("data-kind") === "evaluation" && (el.getAttribute("data-ref") ?? "").includes("eval-0002"),
+        ),
+      ).toBe(true);
+    }, { timeout: WAIT });
+    const evalItem = screen
+      .queryAllByTestId(/^cycle-item-\d+$/)
+      .find(
+        (el) => el.getAttribute("data-kind") === "evaluation" && (el.getAttribute("data-ref") ?? "").includes("eval-0002"),
+      );
+    expect(evalItem).toBeTruthy();
+    fireEvent.click(evalItem as HTMLElement);
+    await waitFor(() => {
+      expect(screen.getByTestId("cycle-preview").textContent ?? "").toContain("REPORT-REFRESH-TOKEN-52B");
+    }, { timeout: WAIT });
+  });
+
+  it("marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref", async () => {
+    const checkInvalid = async (prefix: string, record: Json) => {
+      const run = setupRun(prefix);
+      writeBase(run, defaultEvaluation({ status: "accepted", current_acceptance_id: "acceptance-0001" }));
+      writeEvaluation(run, {
+        evalId: "eval-0002",
+        round: 2,
+        revisionId: R2,
+        proposalHash: R2_HASH,
+        decision: decisionRecord({
+          evalId: "eval-0002",
+          round: 2,
+          revisionId: R2,
+          proposalHash: R2_HASH,
+          outcome: "pass",
+          ruleId: "R4",
+          reasonCodes: ["PASS_NO_OPEN_BLOCKING"],
+        }),
+      });
+      writeAcceptance(run, record);
+      const server = await startTrackedServer(run);
+      renderApp(server.base, { pollIntervalMs: POLL });
+      const el = await waitAttr("acceptance-acceptance-0001", "data-valid", "false");
+      const text = el.textContent ?? "";
+      expect(text).toMatch(/失效|不可消费/);
+      expect(text).not.toContain("可进入 requirement");
+      cleanup();
+    };
+
+    // (a) proposal_path 与 proposal_revision_id 不对应。
+    await checkInvalid("se-ui-52b-struct-path-", acceptanceRecord({ proposal_path: "targets/elsewhere.md" }));
+    // (b) decision_id 与 evaluation_id 不一致。
+    await checkInvalid("se-ui-52b-struct-decision-", acceptanceRecord({ decision_id: "evaldec-9999" }));
+    // (c) human_waiver 的 waived_blocking_findings 含非对象项。
+    await checkInvalid(
+      "se-ui-52b-struct-waiver-",
+      acceptanceRecord({
+        acceptance_kind: "human_waiver",
+        human_decision_id: "hd-0001",
+        waived_blocking_findings: ["not-a-waiver"],
+        conditions: ["STRUCT-COND-01"],
+      }),
+    );
+    // (d1) goal_ref 缺字段。
+    await checkInvalid(
+      "se-ui-52b-struct-goal-missing-",
+      acceptanceRecord({ goal_ref: { goal_id: "goal-0001" } }),
+    );
+    // (d2) goal_ref 非对象。
+    await checkInvalid(
+      "se-ui-52b-struct-goal-type-",
+      acceptanceRecord({ goal_ref: "not-an-object" }),
+    );
+  });
+
+  it("never requests traversal paths from request proposal_id or human_decision_ids", async () => {
+    const run = setupRun("se-ui-52b-path-injection-");
+    const traversal = "../../../../project/secret";
+    writeText(path.join(run.runDir, "project", "secret.json"), JSON.stringify({ secret: "LEAK-52B" }));
+    writeText(path.join(run.runDir, "project", "secret-r1.md"), "LEAK-52B-R1");
+    writeText(path.join(run.runDir, "project", "secret-r2.md"), "LEAK-52B-R2");
+    const evaluation = defaultEvaluation({
+      status: "accepted",
+      current_round: 2,
+      current_evaluation_id: "eval-0002",
+      current_proposal_revision_id: R2,
+      current_proposal_hash: R2_HASH,
+      human_decision_ids: [traversal],
+      current_acceptance_id: null,
+    });
+    writeBase(run, evaluation);
+    writeEvaluation(run, {
+      evalId: "eval-0002",
+      round: 2,
+      revisionId: R2,
+      proposalHash: R2_HASH,
+      proposalId: traversal,
+      decision: decisionRecord({
+        evalId: "eval-0002",
+        round: 2,
+        revisionId: R2,
+        proposalHash: R2_HASH,
+        outcome: "pass",
+        ruleId: "R4",
+        reasonCodes: ["PASS_NO_OPEN_BLOCKING"],
+      }),
+    });
+    const calls = installFetchSpy();
+    const server = await startTrackedServer(run);
+    renderApp(server.base, { pollIntervalMs: POLL });
+
+    await findTestId("evaluation-panel");
+    await sleep(180);
+    expect(screen.getByTestId("app")).toBeTruthy();
+    expect(screen.getByTestId("app").textContent ?? "").not.toContain("LEAK-52B");
+
+    expect(calls.length).toBeGreaterThan(0);
+    const fixedEvalFile =
+      /^evaluations\/eval-\d{4}\/(plan\.json|request\.json|input-snapshot\.json|decision\.json|evaluation\.md|revision-request\.json|author-response\.json|human-decisions\/hd-\d{4}\.(json|md)|reviews\/(requirement|feasibility|delivery)\.json)$/;
+    for (const call of calls) {
+      expect(call.method, call.url).toBe("GET");
+      expect(call.url.startsWith(`${server.base}/data/`), call.url).toBe(true);
+      const parsed = new URL(call.url);
+      expect(parsed.pathname.startsWith("/data/"), call.url).toBe(true);
+      expect(call.url).not.toContain("project/secret");
+      expect(parsed.pathname).not.toContain("project/secret");
+      const rel = decodeURIComponent(parsed.pathname.slice("/data/".length)).replace(/\/+$/, "");
+      expect(rel).not.toContain("..");
+      const baseFileAllowed = ["state.json", "graph.json", "events.jsonl", "layout.json", "manifest.json"].includes(rel);
+      const dirAllowed = ["artifacts", "logs", "quarantine"].some((dir) => rel === dir || rel.startsWith(`${dir}/`));
+      const targetsAllowed = rel === "targets/goal.json" || rel.match(/^targets\/proposal-\d{4}-r\d+\.md$/) !== null;
+      const evaluationsAllowed = rel.match(fixedEvalFile) !== null;
+      const acceptancesAllowed = rel === "acceptances" || rel.match(/^acceptances\/acceptance-\d{4}\.json$/) !== null;
+      const rejectedAllowed = rel === "control/rejected" || rel.startsWith("control/rejected/");
+      expect(
+        baseFileAllowed || dirAllowed || targetsAllowed || evaluationsAllowed || acceptancesAllowed || rejectedAllowed,
+        `request outside whitelist: ${rel}`,
+      ).toBe(true);
+    }
   });
 });
