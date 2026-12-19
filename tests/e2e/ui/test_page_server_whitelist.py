@@ -133,13 +133,11 @@ def run_root(tmp_path: Path) -> Path:
     (run / "artifacts" / "spec.md").write_text("# spec\n", encoding="utf-8")
 
     _write_json(run / "targets" / "goal.json", GOAL)
-    (run / "targets" / "proposal-0001-r1.md").write_text("# proposal\n", encoding="utf-8")
+    (run / "targets" / "proposal-0001-r1.md").write_bytes(b"# proposal\n")
     (run / "targets" / ".hidden").write_text("HIDDEN_TARGET_SECRET\n", encoding="utf-8")
 
     _write_json(run / "evaluations" / "eval-0001" / "plan.json", PLAN)
-    (run / "evaluations" / "eval-0001" / "evaluation.md").write_text(
-        "# evaluation\n", encoding="utf-8"
-    )
+    (run / "evaluations" / "eval-0001" / "evaluation.md").write_bytes(b"# evaluation\n")
     _write_json(
         run / "evaluations" / "eval-0001" / "reviews" / "requirement.json",
         {"seat": "requirement", "review_id": "review-0001"},
