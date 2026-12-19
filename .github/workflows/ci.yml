@@ -50,5 +50,8 @@ jobs:
           npm ci --prefix src/ui
           npm --prefix src/ui run build
 
+      - name: Test UI
+        run: npm --prefix src/ui test
+
       - name: Test (pytest)
         run: uv run --no-sync pytest -q

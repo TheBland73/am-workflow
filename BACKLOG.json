@@ -915,5 +915,212 @@
       "Verify Author 在 #42 后先行编写并记录初始红，待 #46 后复跑绿并跑回归；D-098 变异验证打红/复绿"
     ],
     "note": "verify-only，预估 0 src 文件/0 行。最终：tools/verify/ticket_47.py 4693 行（sha256 9fef342e...9b6，草稿未修改）；#44b 修复（main 864eee9）后 verify 绿；D-098 变异红/恢复绿；Reviewer APPROVE；QA 全门禁 311 passed/2 deselected（97.05s），src 零改动。"
+  },
+  {
+    "no": "48a",
+    "slug": "ui-foundation",
+    "title": "UI 基础、测试栈与只读数据契约",
+    "deps": [],
+    "estimate": 448,
+    "src_files": 15,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_48a.py",
+    "acceptance": [
+      "锁定 Vitest/jsdom/Testing Library 版本、npm test 非 watch、CI Test UI 步骤",
+      "domain 状态/枚举与 api data/control/layout 客户端统一错误",
+      "App 最小壳与 state/graph unavailable、未知状态值降级；真实 page server 驱动测试",
+      "verify 初始红/变异/回归门禁/独立审查"
+    ],
+    "note": "生产 src/ui/src 约 448 行（domain 55+48、api 96+87+41、app 56+22、styles 20、main 10 等）+ 测试栈/配置文件；tools/verify/ticket_48a.py + ticket_48a.test.tsx 14 tests；初始红 package.json 缺 test 脚本→绿；D-098 变异 control 202 映射红/恢复绿；Reviewer APPROVE；QA 门禁 311 passed/2 deselected。"
+  },
+  {
+    "no": "48b",
+    "slug": "page-server-whitelist",
+    "title": "页面服务读取白名单 targets/evaluations/acceptances 与控制校验模块",
+    "deps": [
+      "48a"
+    ],
+    "estimate": 90,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_48b.py",
+    "acceptance": [
+      "DATA_DIRS 增加 targets/evaluations/acceptances，保持 project/.se/control/done/pending/点文件/越界保护",
+      "validateControl 抽至独立 server 模块且四命令行为兼容",
+      "新增 Python E2E 测试，旧 tests/e2e/ui/test_page_server.py 全绿"
+    ],
+    "note": ""
+  },
+  {
+    "no": "49",
+    "slug": "run-tree",
+    "title": "运行总览、1000ms 轮询、撕裂处理与左树",
+    "deps": [
+      "48a",
+      "48b"
+    ],
+    "estimate": 500,
+    "src_files": 8,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_49.py",
+    "acceptance": [
+      "1000ms 先 state 后 events 增量/offset，并刷新 rejected/quarantine 目录",
+      "28 事件解析、坏行/未知/run_id 不匹配/重复计数与 §4.2 撕裂规则",
+      "顶部 run 状态与封存/恢复/错误横幅；左树 phase→任务→票与最新尝试展开/历史折叠；状态只来自 state"
+    ],
+    "note": ""
+  },
+  {
+    "no": "50a",
+    "slug": "graph-render",
+    "title": "只读 SVG 流程图与多入边折叠几何",
+    "deps": [
+      "49"
+    ],
+    "estimate": 430,
+    "src_files": 5,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_50a.py",
+    "acceptance": [
+      "只读渲染 graph.json workflow，节点类型/标签/角色校验/状态徽章来自 state.tasks/点击高亮",
+      "§7 左右单端口、24px 汇入点与中位数 y、虚线+共享实线、单入边全虚线、自环外侧回路、label 错开",
+      "自动布局确定性且节点/边顺序由 graph 决定；不修改 graph.json"
+    ],
+    "note": ""
+  },
+  {
+    "no": "50b",
+    "slug": "graph-layout",
+    "title": "layout.json 读取、拖拽缩放与 300ms 防抖写盘",
+    "deps": [
+      "50a"
+    ],
+    "estimate": 330,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_50b.py",
+    "acceptance": [
+      "读 layout.json 缺失/非法自动布局且不立即写盘；缺节点自动布局、未知节点忽略",
+      "拖拽/缩放坐标换算、防抖 300ms 全量 PUT；204/400/409/500 与“布局未保存”",
+      "不写 localStorage、不改 graph.json；真实 server 验证 layout.json 内容"
+    ],
+    "note": ""
+  },
+  {
+    "no": "51a",
+    "slug": "timeline-logs",
+    "title": "事件时间线与选中票日志",
+    "deps": [
+      "49"
+    ],
+    "estimate": 360,
+    "src_files": 4,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_51a.py",
+    "acceptance": [
+      "时间线按 seq/文件行序只显示确认事件，未确认/折叠/等待/坏行/未知/重复/offset 计数",
+      "选中票日志列目录、result.json 解析/缺失/解析失败 unparsed、日志原文、无日志隐藏",
+      "真实 server + App 公共入口测试"
+    ],
+    "note": ""
+  },
+  {
+    "no": "51b",
+    "slug": "readonly-panels",
+    "title": "changelog、产物、manifest、隔离区与被拒命令只读面板",
+    "deps": [
+      "51a"
+    ],
+    "estimate": 420,
+    "src_files": 7,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_51b.py",
+    "acceptance": [
+      "changelog.ndjson 面板；产物九类+review/<task-id>.md+frontmatter doc 三态与非法警告",
+      "manifest roles 八角色校验/versions/evaluation 展示与 unavailable 降级",
+      "quarantine 列表/不可读/隐藏；rejected 按 uuid 分组原命令+reason/missing/unparsed"
+    ],
+    "note": ""
+  },
+  {
+    "no": "52a",
+    "slug": "evaluation-core",
+    "title": "评价总览、一次评价详情、三席评审卡、规则决定与复盘",
+    "deps": [
+      "51b"
+    ],
+    "estimate": 500,
+    "src_files": 7,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_52a.py",
+    "acceptance": [
+      "仅读 state.evaluation 与白名单内评价文件；未知状态/缺失降级",
+      "总览修订/轮次/进度/结果中文+原因，建议与警告分开，无百分比/评分",
+      "顶部事实、三席固定顺序评审卡与 Finding 全字段/材料缺失无伪跳转、规则决定卡中文 outcome/rule_id/reason_codes/打开阻断项/计数说明、本轮复盘与预算"
+    ],
+    "note": ""
+  },
+  {
+    "no": "52b",
+    "slug": "evaluation-cycle",
+    "title": "评价周期时间线、决策包/人工决定、接受记录与报告",
+    "deps": [
+      "52a"
+    ],
+    "estimate": 460,
+    "src_files": 5,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_52b.py",
+    "acceptance": [
+      "周期时间线 r1→E1→修改要求/作者回应→r2→E2→人工决定→接受记录，点击回看冻结版本",
+      "waiting_human 决策包与自动决定+HumanDecision 并列、豁免/下游约束",
+      "AcceptanceRecord 有效性（结构+哈希+最新修订）仅有效可进入 requirement；evaluation.md 模板版本校验原文渲染；hd-NNNN.md 固定五节"
+    ],
+    "note": ""
+  },
+  {
+    "no": "53",
+    "slug": "interventions",
+    "title": "五类人工干预表单与服务端 evaluation-decision 校验",
+    "deps": [
+      "52b"
+    ],
+    "estimate": 420,
+    "src_files": 7,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_53.py",
+    "acceptance": [
+      "服务端 validateControl 增加 evaluation-decision 严格形状校验并规范化写盘 + Python E2E",
+      "pause(kill_running)/resume/rerun-ticket/adjudicate/evaluation-decision 表单；新 UUIDv4、请求禁用、Content-Type",
+      "202/200/409/400/500 与提交≠生效；封存 409；被拒刷新；旧四命令不回归"
+    ],
+    "note": ""
+  },
+  {
+    "no": "54",
+    "slug": "stage4-e2e",
+    "title": "阶段 4 端到端验收与收口（verify-only）",
+    "deps": [
+      "48a",
+      "48b",
+      "49",
+      "50a",
+      "50b",
+      "51a",
+      "51b",
+      "52a",
+      "52b",
+      "53"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_54.py",
+    "acceptance": [
+      "仅新增验证脚本/测试辅助/文档，不改 src/ui 生产代码",
+      "一次性临时 run 夹具覆盖全部状态/评价记录/报告/控制；真实 createPageServer + 公共前端入口验收核心视图与交互",
+      "全部前端测试与完整门禁绿；阶段 4 票全部 DONE，无遗留 worktree/未合并分支，main CI 绿"
+    ],
+    "note": ""
   }
 ]
