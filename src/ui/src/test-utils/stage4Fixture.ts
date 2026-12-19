@@ -734,7 +734,7 @@ function writeEvaluation2(runDir: string, runId: string): void {
     proposal_hash: STAGE4_HASHES.r2,
     decision: "accept",
     reason: `${STAGE4_TOKENS.hdReason} 已知风险可接受，按条件进入需求阶段`,
-    required_changes: [STAGE4_TOKENS.hdRequired],
+    required_changes: [STAGE4_TOKENS.hdRequired, STAGE4_TOKENS.hdWaiverCondition],
     extra_revisions: 0,
     waivers: [{
       finding_id: STAGE4_FINDINGS.req,

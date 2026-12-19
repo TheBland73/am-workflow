@@ -10,7 +10,11 @@
 5. Python 完整门禁：``ruff check .``、``ruff format --check .``、``mypy src/se``、
    完整 ``pytest -q``；
 6. 测试运行前后 ``git status --porcelain`` 一致（测试不留下受控文件改动或新 untracked 文件）；
-7. ``BACKLOG.json`` 中 #50b/#51a/#51b/#52a/#52b/#53/#54 全部为 DONE。
+7. ``git diff --name-only main...HEAD`` 全部属于 verify-only 允许集合
+   （``ticket_54.test.tsx`` / ``stage4Fixture.ts`` / ``ticket_54.py`` /
+   ``BACKLOG.json`` / ``PROGRESS.md`` / ``DEVLOG.md``），``main`` ref 不可用即失败；
+8. ``BACKLOG.json`` 中阶段 4 全部 11 票
+   #48a/#48b/#49/#50a/#50b/#51a/#51b/#52a/#52b/#53/#54 均为 DONE。
 
 初始时 #54 仍为 todo，因此本脚本在完整门禁通过后仍会失败并返回 1；任何一步失败都打印
 原始输出并返回非 0。不访问外网、不修改任何受版本控制的文件。
@@ -41,7 +45,15 @@ E2E_FILES = [
     REPO / "tests" / "e2e" / "ui" / "test_page_server_whitelist.py",
     REPO / "tests" / "e2e" / "ui" / "test_page_server_evaluation_decision.py",
 ]
-STAGE4_TICKETS = ["50b", "51a", "51b", "52a", "52b", "53", "54"]
+STAGE4_TICKETS = ["48a", "48b", "49", "50a", "50b", "51a", "51b", "52a", "52b", "53", "54"]
+VERIFY_ONLY_ALLOWED = {
+    "src/ui/src/__tests__/ticket_54.test.tsx",
+    "src/ui/src/test-utils/stage4Fixture.ts",
+    "tools/verify/ticket_54.py",
+    "BACKLOG.json",
+    "PROGRESS.md",
+    "DEVLOG.md",
+}
 MIN_TEST_CASES = 4
 
 
@@ -146,6 +158,59 @@ def _git_status() -> list[str]:
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
+def _git_text(args: list[str], *, label: str) -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        _fail(f"{label} 失败：{error}")
+        return None
+    if proc.returncode != 0 or proc.stdout.strip() == "":
+        detail = proc.stderr.strip() or proc.stdout.strip()
+        suffix = f": {detail}" if detail else ""
+        _fail(f"{label} 失败（exit {proc.returncode}）{suffix}")
+        return None
+    return proc.stdout
+
+
+def _check_verify_only_boundary() -> bool:
+    main_ref = _git_text(
+        ["rev-parse", "--verify", "--quiet", "main^{commit}"],
+        label="main ref 可用性检查（main ref 不可用）",
+    )
+    if main_ref is None:
+        _fail("main ref 不可用，无法检查 verify-only 变更边界")
+        return False
+    base = _git_text(["merge-base", "main", "HEAD"], label="git merge-base main HEAD")
+    if base is None:
+        return False
+    diff = _git_text(
+        ["diff", "--name-only", "main...HEAD"], label="git diff --name-only main...HEAD"
+    )
+    if diff is None:
+        return False
+    changed = sorted(
+        {line.strip().replace("\\", "/") for line in diff.splitlines() if line.strip()}
+    )
+    disallowed = [path for path in changed if path not in VERIFY_ONLY_ALLOWED]
+    print(f"verify-only boundary: {len(changed)} changed file(s) between main and HEAD")
+    for path in changed:
+        marker = "OK" if path in VERIFY_ONLY_ALLOWED else "FORBIDDEN"
+        print(f"  {marker} {path}")
+    if disallowed:
+        for path in disallowed:
+            _fail(f"verify-only 边界违规：{path} 不在允许集合 {sorted(VERIFY_ONLY_ALLOWED)}")
+        return False
+    return True
+
+
 def _check_backlog() -> bool:
     try:
         entries = json.loads(BACKLOG_FILE.read_text(encoding="utf-8"))
@@ -225,6 +290,10 @@ def main() -> int:
         failures.append("git status changed during gate")
     else:
         print("git status stable: no tracked modifications or new untracked files left by the gate")
+
+    boundary_ok = _check_verify_only_boundary()
+    if not boundary_ok:
+        failures.append("verify-only boundary violated or git baseline unavailable")
 
     backlog_ok = _check_backlog()
     if not backlog_ok:
