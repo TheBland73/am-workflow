@@ -30,7 +30,7 @@ PERSPECTIVE = {
 }
 DOC_ARTIFACT = {"pm": "proposal.md", "architect": "design.md", "planner": "task.md"}
 OUTPUTS = {
-    "pm": ("proposal", "requirement", "spec"),
+    "pm": ("goal", "proposal", "requirement", "spec"),
     "architect": ("design",),
     "planner": ("task",),
 }

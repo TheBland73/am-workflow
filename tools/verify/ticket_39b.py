@@ -152,6 +152,10 @@ class FakeProvider:
         self.discussion_requests: list[dict[str, Any]] = []
         self.doc_requests: list[dict[str, Any]] = []
         self.review_requests: list[dict[str, Any]] = []
+        self.goal_requests: list[dict[str, Any]] = []
+        self.evaluator_requests: list[dict[str, Any]] = []
+        self.author_requests: list[dict[str, Any]] = []
+        ticket_15e.PROPOSAL_HASHES.clear()
 
     def discussion_request(self, role: str, system: str, user: str, schema: Any) -> dict[str, Any]:
         with self.lock:
@@ -226,7 +230,30 @@ def _handler_for(provider: FakeProvider) -> type[BaseHTTPRequestHandler]:
             system = messages[0].get("content", "") if messages else ""
             user = messages[1].get("content", "") if len(messages) > 1 else ""
             schema = ticket_15e._extract_schema(system)
-            if _is_discussion_request(schema, system):
+            if ticket_15e._is_goal_schema(schema):
+                with provider.lock:
+                    provider.goal_requests.append(
+                        {"system": system, "user": user, "schema": schema}
+                    )
+                idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+                payload = ticket_15e._goal_payload(
+                    idea_match.group(1).strip() if idea_match else "39b discussion"
+                )
+            elif ticket_15e._is_evaluation_schema(schema):
+                with provider.lock:
+                    payload_eval = ticket_15e.review_payload(system, user)
+                    provider.evaluator_requests.append(
+                        {"system": system, "user": user, "schema": schema, "response": payload_eval}
+                    )
+                payload = payload_eval
+            elif ticket_15e._is_author_schema(schema):
+                with provider.lock:
+                    payload_author = ticket_15e.author_payload(system, user)
+                    provider.author_requests.append(
+                        {"system": system, "user": user, "schema": schema}
+                    )
+                payload = payload_author
+            elif _is_discussion_request(schema, system):
                 payload = provider.discussion_request(
                     _discussion_role(system), system, user, schema
                 )
@@ -247,7 +274,9 @@ def _handler_for(provider: FakeProvider) -> type[BaseHTTPRequestHandler]:
                 }
             else:
                 artifact = provider.doc_request(system, user, schema)
-                payload = {"artifact": artifact, "content": _document_for(artifact)}
+                content = _document_for(artifact)
+                ticket_15e.remember_proposal(artifact, content)
+                payload = {"artifact": artifact, "content": content}
             reply = {
                 "id": "chatcmpl-39b",
                 "object": "chat.completion",
@@ -388,6 +417,9 @@ def _read_run(run_dir: Path, provider: FakeProvider, label: str) -> dict[str, An
         "discussion_requests": [dict(item) for item in provider.discussion_requests],
         "doc_requests": [dict(item) for item in provider.doc_requests],
         "review_requests": [dict(item) for item in provider.review_requests],
+        "goal_requests": [dict(item) for item in provider.goal_requests],
+        "evaluator_requests": [dict(item) for item in provider.evaluator_requests],
+        "author_requests": [dict(item) for item in provider.author_requests],
     }
 
 

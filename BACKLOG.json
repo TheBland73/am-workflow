@@ -867,9 +867,9 @@
     "deps": [
       "44b"
     ],
-    "estimate": 460,
+    "estimate": 491,
     "src_files": 5,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_45.py",
     "acceptance": [
       "graph/state 规划链增加 P-GOAL/P-EVALUATION 9 任务与 evaluation 节点/playbook；state.evaluation 与任务标记/事件/manifest/seal",
@@ -877,7 +877,7 @@
       "技术失败/无效评审走 attempt 预算不耗业务修订预算；记录/哈希/不可变/封存完整",
       "Verify Author 更新被新契约取代的旧 tests/verify（test_planning_prompts/test_run_smoke/test_se_run_wiring/test_graph/test_run_full_flow/ticket_15e/32/37/40 等）并记录保留原验收意图；初始红/变异/门禁/独立审查"
     ],
-    "note": "预估 5 个 src/ 生产 .py 文件，净约 460 行；若实现时超限拆 #45a/#45b。"
+    "note": "实际 5 个 src/ 生产 .py 文件净 491 行（graph +16、orchestrator +401（并入 evaluation_gate 逻辑）、planning +68、direct_model +3、openai_model +3）；按 D-096 压缩至 <=500，未拆票。评审后补：多轮技术失败 state.evaluation 同步、author 文档精确标题/已有快照哈希预校验、外层 P-EVALUATION outcome_derived（含 NEEDS_HUMAN）、P-GOAL 非空 evidence（由 Provider 适配器为 goal 写入持久证据，去除类名特判）、P-REQUIREMENT 重试逐次门控；Verify Author 更新 3 个旧测试 + 14 个旧 verify 并保持原验收意图。"
   },
   {
     "no": 46,

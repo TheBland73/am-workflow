@@ -20,7 +20,17 @@ pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
-PLANNING_IDS = "P-DISCUSSION P-PROPOSAL P-REQUIREMENT P-SPEC P-DESIGN P-TEST P-TASK".split()
+PLANNING_IDS = [
+    "P-DISCUSSION",
+    "P-GOAL",
+    "P-PROPOSAL",
+    "P-EVALUATION",
+    "P-REQUIREMENT",
+    "P-SPEC",
+    "P-DESIGN",
+    "P-TEST",
+    "P-TASK",
+]
 
 
 def _run_cli(cwd: Path, idea: str) -> subprocess.CompletedProcess[str]:
@@ -67,19 +77,34 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     for task in state["tasks"]:
         assert task["attempt"] == 1
         assert [attempt["outcome"] for attempt in task["attempts"]] == ["PASS"]
-    # #39a: P-DISCUSSION dispatches one real ticket per speech; #30 adds reviewer.
-    expected_tickets = ["P-DISCUSSION"] * 3 + [
-        "P-PROPOSAL",
-        "P-REQUIREMENT",
-        "P-SPEC",
-        "P-DESIGN",
-        "P-TEST",
-        "P-TASK",
-        "T1.1",
-        "T1.1",
-    ]
+    # #39a: P-DISCUSSION dispatches one real ticket per speech; #45 adds P-GOAL
+    # and three evaluator seats for P-EVALUATION; #30 adds reviewer.
+    expected_tickets = (
+        ["P-DISCUSSION"] * 3
+        + ["P-GOAL", "P-PROPOSAL"]
+        + ["P-EVALUATION"] * 3
+        + [
+            "P-REQUIREMENT",
+            "P-SPEC",
+            "P-DESIGN",
+            "P-TEST",
+            "P-TASK",
+            "T1.1",
+            "T1.1",
+        ]
+    )
     assert [ticket["task_id"] for ticket in state["tickets"]] == expected_tickets
     assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
+    evaluation = state["evaluation"]
+    assert evaluation["status"] == "accepted"
+    assert evaluation["current_evaluation_id"] == "eval-0001"
+    assert evaluation["current_acceptance_id"] == "acceptance-0001"
+    assert evaluation["last_decision_id"] == "evaldec-0001"
+    assert evaluation["revisions_used"] == 0
+    assert evaluation["max_revisions"] == 2
+    eval_task = next(task for task in state["tasks"] if task["id"] == "P-EVALUATION")
+    assert eval_task["status"] == "DONE"
+    assert eval_task["evaluation_acceptance_id"] == "acceptance-0001"
 
     graph = _read_json(run_dir / "graph.json")
     assert set(graph["workflow"]) == {"nodes", "edges", "playbooks"}
@@ -98,6 +123,18 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     names = [event["event"] for event in events]
     assert names[0] == "run_started"
     assert names[1] == "template_frozen"
+    for name in (
+        "goal_snapshot_frozen",
+        "evaluation_round_started",
+        "evaluation_decision_recorded",
+        "evaluation_acceptance_recorded",
+    ):
+        assert names.count(name) == 1, name
+    assert names.count("evaluation_review_completed") == 3
+    assert names.count("evaluation_author_revised") == 0
+    derived = [event for event in events if event["event"] == "outcome_derived"]
+    assert [event["outcome"] for event in derived] == ["PASS"] * 15
+    assert len([event for event in derived if event["task_id"] == "P-EVALUATION"]) == 4
     frozen = events[1]
     assert frozen["template_frozen_at"] == graph["template_frozen_at"]
     assert frozen["node_count"] == len(graph["workflow"]["nodes"])
@@ -127,6 +164,18 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
 
     manifest = _read_json(run_dir / "manifest.json")
     assert manifest["sealed_at"] == completed["completed_at"]
+    assert manifest["evaluation"] == {
+        "cycle_id": "ecycle-0001",
+        "policy_version": "se-evaluation-policy-v1",
+        "template_version": "se.evaluation.report.v1",
+        "checklist_version": "se-evaluation-checks-v1",
+        "max_revisions": 2,
+    }
+    assert (run_dir / "targets" / "goal.json").is_file()
+    assert (run_dir / "targets" / "proposal-0001-r1.md").is_file()
+    assert (run_dir / "evaluations" / "eval-0001" / "decision.json").is_file()
+    assert (run_dir / "evaluations" / "eval-0001" / "evaluation.md").is_file()
+    assert (run_dir / "acceptances" / "acceptance-0001.json").is_file()
     assert (run_dir / "artifacts" / "CHANGELOG.md").is_file()
     for name in (
         "discussion.md",
