@@ -184,12 +184,13 @@ export function buildGraphGeometry(graph: GraphDocument | null, state: RunState 
     group.forEach((edge, position) => {
       const view = edges.find((item) => item.index === edge.index);
       if (!view) return;
-      const dx = end.x - edge.source.x, dy = end.y - edge.source.y;
+      const start = boundary(edge.source.x, edge.source.y, end.x, end.y);
+      const dx = end.x - start.x, dy = end.y - start.y;
       const length = Math.hypot(dx, dy) || 1;
       const offset = (position - (group.length - 1) / 2) * 16;
       view.label = edge.condition;
-      view.labelX = edge.source.x + dx * 0.45 + (-dy / length) * offset;
-      view.labelY = edge.source.y + dy * 0.45 + (dx / length) * offset;
+      view.labelX = start.x + dx * 0.45 + (-dy / length) * offset;
+      view.labelY = start.y + dy * 0.45 + (dx / length) * offset;
     });
   }
   return { nodes, edges, ports, converges, solids };
