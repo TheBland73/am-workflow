@@ -17,6 +17,26 @@ const NODE_FILLS: Record<string, string> = {
 const STATUS_PRIORITY: readonly TaskStatus[] = ["RUNNING", "NEEDS_HUMAN", "FAILED", "BLOCKED", "READY", "TODO", "DONE"];
 
 export type Side = "left" | "right";
+export interface NodePosition { x: number; y: number; }
+
+/** Deterministic 4-column grid in graph.json node order (spec-ui §6 / PLAN §6.4). */
+export function autoLayoutPositions(graph: GraphDocument | null): Record<string, NodePosition> {
+  const rawNodes = Array.isArray(graph?.workflow?.nodes) ? graph!.workflow!.nodes! : [];
+  const out: Record<string, NodePosition> = {};
+  let index = 0;
+  for (const raw of rawNodes) {
+    if (!isPlainObject(raw)) continue;
+    const node = raw as GraphNode;
+    if (typeof node.id !== "string" || node.id === "") continue;
+    out[node.id] = {
+      x: GRID_X + (index % GRID_COLS) * GRID_DX,
+      y: GRID_Y + Math.floor(index / GRID_COLS) * GRID_DY,
+    };
+    index += 1;
+  }
+  return out;
+}
+
 export interface GraphNodeView {
   id: string; type: string; label: string; role: RoleCode | null;
   status: string; statusKnown: boolean; statusText: string;
@@ -79,20 +99,27 @@ interface PendingEdge {
   source: { x: number; y: number }; end: { x: number; y: number }; condition?: string;
 }
 
-export function buildGraphGeometry(graph: GraphDocument | null, state: RunState | null): GraphGeometry {
+export function buildGraphGeometry(
+  graph: GraphDocument | null,
+  state: RunState | null,
+  overridePositions?: Record<string, NodePosition> | null,
+): GraphGeometry {
   const rawNodes = Array.isArray(graph?.workflow?.nodes) ? graph!.workflow!.nodes! : [];
   const rawEdges = Array.isArray(graph?.workflow?.edges) ? graph!.workflow!.edges! : [];
   const stateTasks: RunTask[] = Array.isArray(state?.tasks) ? state.tasks : [];
   const tickets: RunTicket[] = Array.isArray(state?.tickets) ? state.tickets : [];
+  const auto = autoLayoutPositions(graph);
   const positions = new Map<string, { x: number; y: number }>();
   const nodes: GraphNodeView[] = [];
   for (const raw of rawNodes) {
     if (!isPlainObject(raw)) continue;
     const node = raw as GraphNode;
     if (typeof node.id !== "string" || node.id === "") continue;
-    const index = nodes.length;
-    const x = GRID_X + (index % GRID_COLS) * GRID_DX;
-    const y = GRID_Y + Math.floor(index / GRID_COLS) * GRID_DY;
+    const autoPosition = auto[node.id] ?? { x: GRID_X, y: GRID_Y };
+    const override = overridePositions?.[node.id];
+    const placed = override && Number.isFinite(override.x) && Number.isFinite(override.y) ? override : autoPosition;
+    const x = placed.x;
+    const y = placed.y;
     const type = isNodeType(node.type) ? node.type : "unknown";
     const label = typeof node.label === "string" && node.label !== "" ? node.label
       : typeof node.type === "string" && node.type !== "" ? node.type : node.id;
