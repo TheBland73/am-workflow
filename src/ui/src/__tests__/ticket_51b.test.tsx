@@ -635,6 +635,24 @@ describe("quarantine panel (spec-ui §2.2, §3.1)", () => {
     }, { timeout: WAIT });
   });
 
+  it("keeps NEEDS_HUMAN entries rendered alongside quarantine unavailable when quarantine is unreadable", async () => {
+    const run = setupRun("se-ui-51b-quarantine-unreadable-needs-human-");
+    writeCommon(run, {
+      tasks: [{ id: "T9.1", status: "NEEDS_HUMAN", attempt: 2, attempts: [] }],
+    }, [{ id: "T9.1", phase: "coding" }]);
+    writeText(path.join(run.runDir, "quarantine"), "not-a-directory-content");
+
+    const server = await startTrackedServer(run);
+    renderApp(server.base, { pollIntervalMs: POLL });
+
+    await findTestId("quarantine-panel");
+    await waitText("quarantine-panel", "quarantine unavailable");
+    await findTestId("needs-human-T9.1");
+    const panel = screen.getByTestId("quarantine-panel");
+    expect(panel.textContent ?? "").toContain("quarantine unavailable");
+    expect(within(panel).getByTestId("needs-human-T9.1")).toBeTruthy();
+  });
+
   it("refreshes quarantine entries and NEEDS_HUMAN tasks through polling", async () => {
     const run = setupRun("se-ui-51b-quarantine-refresh-");
     writeCommon(run);
