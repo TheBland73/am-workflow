@@ -1087,14 +1087,14 @@
     ],
     "estimate": 420,
     "src_files": 7,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_53.py",
     "acceptance": [
       "服务端 validateControl 增加 evaluation-decision 严格形状校验并规范化写盘 + Python E2E",
       "pause(kill_running)/resume/rerun-ticket/adjudicate/evaluation-decision 表单；新 UUIDv4、请求禁用、Content-Type",
       "202/200/409/400/500 与提交≠生效；封存 409；被拒刷新；旧四命令不回归"
     ],
-    "note": ""
+    "note": "生产净新增 263 行/5 文件（server/control.ts +23/-1、features/interventions/InterventionsPanel.tsx 234、index.ts 1、state/index.tsx refreshToken、App.tsx +6/-1）：evaluation-decision 严格形状校验与规范化写盘（键顺序固定、未知字段丢弃、required_changes 数组非空字符串允许 []）+ Python E2E 3 用例；五类干预表单 DOM 契约/每次新 UUIDv4/Content-Type/请求中 disabled/202 已提交等待消费尚未生效、200 已处理已生效、409 DUPLICATE_PENDING 尚未被消费、409 RUN_SEALED→rejected+已封存、400 rejected、500 failed、网络 error；提交≠生效；提交后 refreshToken 立即刷新 rejected；旧四命令不回归。Verify Author 独立测试 ticket_53.test.tsx 14 用例 + tests/e2e/ui/test_page_server_evaluation_decision.py 3 E2E + tools/verify/ticket_53.py；初始红 exit 1（Python 3 failed；前端首次 14 failed 并发记录见 DEVLOG）→ 绿 exit 0；D-098 变异移除 terminate 枚举 → Python E2E 1 failed/13 passed → 恢复 sha256 83344924...55ef → 绿；Reviewer APPROVE 无 blocking；QA 最终门禁（HEAD 204e1c9）verify attempt2 exit 0（attempt1 既有 51a 瞬时 flake）/ build / vitest 140 passed（9 文件）/ ruff / format 169 / mypy 41 / pytest 318 passed, 2 deselected 全 exit 0。"
   },
   {
     "no": "54",
