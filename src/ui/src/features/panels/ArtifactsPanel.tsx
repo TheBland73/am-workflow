@@ -34,6 +34,7 @@ export function ArtifactsPanel({ taskIds }: { taskIds: string[] }) {
           .filter((entry) => entry.type === "file" && (NINE_ARTIFACTS as readonly string[]).includes(entry.name))
           .map((entry) => entry.name),
       );
+      if (cancelled) return;
       let reviewFiles = new Set<string>();
       if (listing.some((entry) => entry.type === "dir" && entry.name === "review")) {
         try {
@@ -43,6 +44,7 @@ export function ArtifactsPanel({ taskIds }: { taskIds: string[] }) {
           reviewFiles = new Set();
         }
       }
+      if (cancelled) return;
       const readOne = async (testId: string, label: string, path: string, exists: boolean): Promise<ArtifactRow> => {
         if (!exists) return { testId, label, status: "not produced", docStatus: null };
         try {
@@ -54,9 +56,11 @@ export function ArtifactsPanel({ taskIds }: { taskIds: string[] }) {
       };
       const next: ArtifactRow[] = [];
       for (const name of NINE_ARTIFACTS) {
+        if (cancelled) return;
         next.push(await readOne(`artifact-${name}`, name, `artifacts/${name}`, flat.has(name)));
       }
       for (const id of taskIds) {
+        if (cancelled) return;
         next.push(await readOne(`artifact-review-${id}`, `review/${id}.md`, `artifacts/review/${id}.md`, reviewFiles.has(`${id}.md`)));
       }
       if (!cancelled) setRows(next);

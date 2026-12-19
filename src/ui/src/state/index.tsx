@@ -59,9 +59,11 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         const parsed = parseJson(stateText);
         if (isPlainObject(parsed)) { state = parsed as RunState; stateOk = true; }
       } catch { stateOk = false; }
+      if (cancelled) return;
       if (stateOk && state) {
         let eventsText = "";
         try { eventsText = await getText("events.jsonl", options); } catch { eventsText = ""; }
+        if (cancelled) return;
         const runId = typeof state.run_id === "string" ? state.run_id : null;
         if (runId !== lastRunId) { lastRunId = runId; stream = createEventStream(); lastEventsText = null; }
         if (eventsText !== lastEventsText) {
@@ -70,7 +72,9 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         }
       }
       const rejected = await readDir("control/rejected");
+      if (cancelled) return;
       const quarantine = await readDir("quarantine");
+      if (cancelled) return;
       let manifest: Record<string, unknown> | null = null;
       let manifestText = "";
       try {
@@ -78,6 +82,7 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         const parsed = parseJson(manifestText);
         if (isPlainObject(parsed)) manifest = parsed;
       } catch { manifest = null; manifestText = ""; }
+      if (cancelled) return;
       const manifestSealed = manifest !== null && typeof manifest.sealed_at === "string" && manifest.sealed_at.trim() !== "";
       let graph: GraphDocument | null = null;
       let graphLoaded = false;
@@ -88,6 +93,7 @@ export function useRunData(pollIntervalMs?: number): RunSnapshot | null {
         graphLoaded = isPlainObject(parsed) && isPlainObject(parsed.workflow);
         if (graphLoaded) graph = parsed as GraphDocument;
       } catch { graphLoaded = false; graph = null; }
+      if (cancelled) return;
       if (cancelled) return;
       const signature = JSON.stringify([
         stateOk, stateText, lastEventsText, graphLoaded, graphText, manifestText,
