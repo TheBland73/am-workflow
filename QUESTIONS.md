@@ -316,3 +316,8 @@ SE_LIVE=1 SE_PROVIDER=1 DEEPSEEK_API_KEY='<真实 key>' uv run python tools/veri
 ## #23 / #24 blocking 关闭
 - **#23**：唯一 blocking 是 acceptance (e) 与 D-101「规划 prompt 不放 `roles/`」的位置约束冲突；已由 D-103 取代 D-101 的该条位置约束，verify `OK #23 roles=7 prompts=7` / exit 0 关闭。
 - **#24**：无遗留 blocking；verify `OK #24 capabilities=fs:read,fs:write,shell network=rejected mcp=rejected` / exit 0，v1 对 `network` / `mcp:<name>` / 未知能力的启动期拒绝已覆盖。
+
+
+## #55 阶段 5 规格差异（check-schema）
+- `changelog.ndjson` 生产者在 `HUMAN_ACCEPT` 时写可选 `human_accept: true`（`src/se/orchestrator/_internal/orchestrator.py` `_append_changelog`），但 `docs/spec-doc-contracts.md` §3.9 字段表未列出；`check_schema` 暂按可选 bool 兼容并校验类型，需规格同步。
+- `review/<task-id>.md` 的 task-id 来自 §3.5（允许大写如 `T1.1`），与 §1「运行层产物除 `CHANGELOG.md` 外全小写」存在张力；`check_schema` 接受大写 task-id 文件名并继续校验正文，固定产物文件名仍要求小写。
