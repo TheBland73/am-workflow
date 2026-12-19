@@ -5,4 +5,5 @@ export * from "./graph";
 export * from "./layout";
 export * from "./panels";
 export * from "./evaluation";
+export * from "./evaluation-cycle";
 export * from "./tree";

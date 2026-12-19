@@ -17,6 +17,7 @@ import {
   type RunState,
 } from "../../domain";
 import { useEvaluationData } from "../../state";
+import { CyclePanels } from "./CyclePanels";
 import { ReviewCards } from "./ReviewCards";
 
 function fileOk<T>(file: FileState<T>): T | null {
@@ -113,7 +114,7 @@ function Retrospective({ data, evaluation }: { data: EvaluationData; evaluation:
   );
 }
 
-export function EvaluationPanel({ state }: { state: RunState | null }) {
+export function EvaluationPanel({ state, manifest }: { state: RunState | null; manifest?: Record<string, unknown> | null }) {
   const raw = state?.evaluation;
   const evaluation = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as JsonObject : null;
   const signature = evaluation
@@ -201,6 +202,13 @@ export function EvaluationPanel({ state }: { state: RunState | null }) {
           <ReviewCards reviews={data.reviews} />
           <DecisionCard decision={data.decision} />
           <Retrospective data={data} evaluation={evaluation} />
+          <CyclePanels
+            evaluation={evaluation}
+            evaluationId={data.evaluationId ?? ""}
+            request={requestData}
+            decision={data.decision}
+            manifest={manifest ?? null}
+          />
         </>
       ) : null}
     </section>

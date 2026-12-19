@@ -63,7 +63,7 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
       <Timeline view={view} />
       <TicketLogs ticketId={selectedId} />
       {snapshot ? <ReadonlyPanels snapshot={snapshot} /> : null}
-      <EvaluationPanel state={state} />
+      <EvaluationPanel state={state} manifest={snapshot?.manifest ?? null} />
     </div>
   );
 }
