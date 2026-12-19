@@ -381,6 +381,9 @@ class DirectModelExecutor:
                 outcome["timed_out"] = True
                 outcome["timeout_s"] = self._timeout_s
             return outcome
+        if ticket.get("response_kind") == "goal":
+            evidence = [{"type": "artifact", "ref": "targets/goal.json", "summary": "goal"}]
+            envelope = {**envelope, "evidence": evidence}
         return {"returncode": 0, "pid": None, "result": envelope}
 
     def complete(

@@ -33,6 +33,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -559,6 +560,19 @@ class FakeProvider:
             with self._lock:
                 self.review_requests.append(record)
             return _review_content()
+        schema = ticket_15e._extract_schema(system)
+        if ticket_15e._is_goal_schema(schema):
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            return json.dumps(
+                ticket_15e._goal_payload(
+                    idea_match.group(1).strip() if idea_match else "36 kill running"
+                ),
+                ensure_ascii=False,
+            )
+        if ticket_15e._is_evaluation_schema(schema):
+            return json.dumps(ticket_15e.review_payload(system, user), ensure_ascii=False)
+        if ticket_15e._is_author_schema(schema):
+            return json.dumps(ticket_15e.author_payload(system, user), ensure_ascii=False)
         single = SINGLE_TASK_MARKER in combined or LIMIT1_MARKER in combined
         limit_one = LIMIT1_MARKER in combined
         reject = REJECT_MARKER in combined
@@ -577,18 +591,20 @@ class FakeProvider:
             record["single"] = single
             self.planning_requests.append(record)
         entry = next(item for item in PLANNING if item[1] == artifact)
+        content = _document(
+            artifact,
+            entry[2],
+            entry[3],
+            list(entry[4]),
+            single,
+            limit_one,
+            reject,
+            downstream,
+        )
+        ticket_15e.remember_proposal(artifact, content)
         payload = {
             "artifact": artifact,
-            "content": _document(
-                artifact,
-                entry[2],
-                entry[3],
-                list(entry[4]),
-                single,
-                limit_one,
-                reject,
-                downstream,
-            ),
+            "content": content,
         }
         return json.dumps(payload, ensure_ascii=False)
 

@@ -29,7 +29,9 @@ import ticket_15e  # noqa: E402
 ROLES = ("pm", "architect", "planner")
 PLANNING_IDS = [
     "P-DISCUSSION",
+    "P-GOAL",
     "P-PROPOSAL",
+    "P-EVALUATION",
     "P-REQUIREMENT",
     "P-SPEC",
     "P-DESIGN",
@@ -133,6 +135,12 @@ def _request_kind(schema: Any, system: str, user: str) -> str:
         return "discussion"
     if {"verdict", "rubric"} <= keys:
         return "review"
+    if {"confirmed_goals", "decision_criteria"} <= keys or {"goal_id", "confirmed_goals"} <= keys:
+        return "goal"
+    if {"review_id", "seat", "findings", "prior_finding_reviews"} <= keys:
+        return "evaluation"
+    if {"proposal_content", "author_response"} <= keys:
+        return "author"
     if {"artifact", "content"} <= keys:
         return "doc"
     if "【角色视角】" in system and "讨论" in system:
@@ -179,6 +187,10 @@ class FakeProvider:
         self.discussion_requests: list[dict[str, Any]] = []
         self.doc_requests: list[dict[str, Any]] = []
         self.review_requests: list[dict[str, Any]] = []
+        self.goal_requests: list[dict[str, Any]] = []
+        self.evaluator_requests: list[dict[str, Any]] = []
+        self.author_requests: list[dict[str, Any]] = []
+        ticket_15e.PROPOSAL_HASHES.clear()
 
     def _speech(self, role: str, round_no: int, user: str, seq: int) -> tuple[dict[str, Any], str]:
         if self.mode == "invalid_once" and seq == 1:
@@ -246,13 +258,50 @@ class FakeProvider:
                 "verdict": "PASSED",
                 "rubric": [{"item": "40-stage3-e2e", "status": "PASSED", "evidence": "offline"}],
             }
+        elif kind == "goal":
+            with self.lock:
+                self.goal_requests.append({"system": system, "user": user, "schema": schema})
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            payload = ticket_15e._goal_payload(
+                idea_match.group(1).strip() if idea_match else "40 stage3 e2e"
+            )
+        elif kind == "evaluation":
+            with self.lock:
+                response = ticket_15e.review_payload(system, user)
+                self.evaluator_requests.append(
+                    {
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                        "seat": response["seat"],
+                        "evaluation_id": response["evaluation_id"],
+                        "round_no": response["round_no"],
+                        "response": response,
+                    }
+                )
+                payload = response
+        elif kind == "author":
+            with self.lock:
+                response = ticket_15e.author_payload(system, user)
+                self.author_requests.append(
+                    {"system": system, "user": user, "schema": schema, "response": response}
+                )
+                payload = response
         else:
             with self.lock:
                 artifact = _doc_artifact(system, user, len(self.doc_requests))
+                content = _document_for(artifact)
+                ticket_15e.remember_proposal(artifact, content)
                 self.doc_requests.append(
-                    {"system": system, "user": user, "schema": schema, "artifact": artifact}
+                    {
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                        "artifact": artifact,
+                        "content": content,
+                    }
                 )
-            payload = {"artifact": artifact, "content": _document_for(artifact)}
+            payload = {"artifact": artifact, "content": content}
         reply = {
             "id": "chatcmpl-40",
             "object": "chat.completion",
@@ -413,8 +462,40 @@ def _read_run(run_dir: Path, provider: FakeProvider, work: Path) -> dict[str, An
     root = work / ".se" / "worktrees" / run_dir.name
     leftovers = sorted(str(p.relative_to(root)) for p in root.rglob("*")) if root.exists() else []
     qdir = run_dir / "quarantine"
+    targets_dir = run_dir / "targets"
+    targets = (
+        {
+            path.name: path.read_text(encoding="utf-8")
+            for path in sorted(targets_dir.iterdir())
+            if path.is_file()
+        }
+        if targets_dir.is_dir()
+        else {}
+    )
+    evaluation_files: dict[str, str] = {}
+    evaluations_dir = run_dir / "evaluations"
+    if evaluations_dir.is_dir():
+        for path in sorted(evaluations_dir.rglob("*")):
+            if path.is_file():
+                evaluation_files[path.relative_to(evaluations_dir).as_posix()] = path.read_text(
+                    encoding="utf-8"
+                )
+    acceptances_dir = run_dir / "acceptances"
+    acceptances = (
+        {
+            path.name: path.read_text(encoding="utf-8")
+            for path in sorted(acceptances_dir.iterdir())
+            if path.is_file()
+        }
+        if acceptances_dir.is_dir()
+        else {}
+    )
     return {
         "run_id": run_dir.name,
+        "run_dir": run_dir,
+        "targets": targets,
+        "evaluation_files": evaluation_files,
+        "acceptance_files": acceptances,
         "state": _read_json(run_dir / "state.json"),
         "manifest": _read_json(run_dir / "manifest.json"),
         "graph": _read_json(run_dir / "graph.json"),
@@ -423,6 +504,9 @@ def _read_run(run_dir: Path, provider: FakeProvider, work: Path) -> dict[str, An
         "discussion_requests": [dict(i) for i in provider.discussion_requests],
         "doc_requests": [dict(i) for i in provider.doc_requests],
         "review_requests": [dict(i) for i in provider.review_requests],
+        "goal_requests": [dict(i) for i in provider.goal_requests],
+        "evaluator_requests": [dict(i) for i in provider.evaluator_requests],
+        "author_requests": [dict(i) for i in provider.author_requests],
         "project_show_rc": show.returncode,
         "project_app": show.stdout if show.returncode == 0 else None,
         "worktree_entries": [
@@ -507,8 +591,8 @@ def _check_graph(result: dict[str, Any], *, completed: bool) -> None:
     nodes, edges, playbooks = workflow["nodes"], workflow["edges"], workflow["playbooks"]
     ids = [node["id"] for node in nodes]
     _assert(
-        len(nodes) == 33 and len(edges) == 40 and len(ids) == len(set(ids)),
-        f"#40 {label} DAG 33/40 变化",
+        len(nodes) == 38 and len(edges) == 47 and len(ids) == len(set(ids)),
+        f"#40 {label} DAG 38/47 变化：{len(nodes)}/{len(edges)}",
     )
     adjacency: dict[str, list[str]] = {node_id: [] for node_id in ids}
     indegree = {node_id: 0 for node_id in ids}
@@ -555,6 +639,27 @@ def _check_graph(result: dict[str, Any], *, completed: bool) -> None:
     ]
     _assert(related == expected_edges, f"#40 {label} 讨论边变化（不得新增回边）：{related}")
     tasks = graph["tasks"]
+    _assert(
+        playbooks.get("evaluation.v1")
+        == {
+            "entry": "N_evaluation",
+            "retry_entry": "N_evaluation",
+            "nodes": ["N_evaluation", "N_evaluation_verify"],
+        },
+        f"#40 {label} evaluation.v1 playbook 变化",
+    )
+    eval_node = next((n for n in nodes if n.get("id") == "N_evaluation"), None)
+    _assert(
+        eval_node is not None
+        and eval_node.get("type") == "evaluation"
+        and eval_node.get("label") == "Evaluation",
+        f"#40 {label} evaluation 节点变化：{eval_node!r}",
+    )
+    _assert(
+        set((playbooks.get("doc-goal.v1") or {}).get("nodes") or [])
+        == {"N_goal_verify", "N_goal_execute", "N_goal_audit"},
+        f"#40 {label} doc-goal.v1 playbook 变化",
+    )
     planning = [t for t in tasks if t.get("phase") == "planning"]
     _assert([t["id"] for t in planning] == PLANNING_IDS, f"#40 {label} 规划任务 ID 变化")
     disc_tasks = [t for t in planning if t["id"] == "P-DISCUSSION"]
@@ -573,7 +678,7 @@ def _check_graph(result: dict[str, Any], *, completed: bool) -> None:
             and len(t11) == 1
             and t11[0].get("kind") == "coding"
             and "src/app.py" in (t11[0].get("allowed_files") or [])
-            and len(tasks) == 8,
+            and len(tasks) == 10,
             f"#40 {label} 封存图 T1.1/任务数异常：{t11!r} total={len(tasks)}",
         )
     else:
@@ -602,6 +707,13 @@ def _check_requests(result: dict[str, Any], roles: list[str], *, doc_check: bool
     docs = result["doc_requests"]
     artifacts = [i["artifact"] for i in docs]
     _assert(sorted(artifacts) == sorted(DOWNSTREAM), f"#40 {label} 文档请求 {artifacts} 异常")
+    _assert(len(result["goal_requests"]) == 1, f"#40 {label} P-GOAL 请求数异常")
+    _assert(
+        [item["seat"] for item in result["evaluator_requests"]]
+        == ["requirement", "feasibility", "delivery"],
+        f"#40 {label} 三席评审请求顺序异常",
+    )
+    _assert(not result["author_requests"], f"#40 {label} 首轮通过不应请求作者修订")
     for item in docs:
         schema = item.get("schema")
         props = schema.get("properties") if isinstance(schema, dict) else None
@@ -784,7 +896,7 @@ def _check_completed_state(result: dict[str, Any]) -> None:
     bad_tasks = [(t.get("id"), t.get("status")) for t in tasks if t.get("status") != "DONE"]
     _assert(not bad_tasks, f"#40 {label} 非 DONE 任务：{bad_tasks}")
     tickets = state.get("tickets") or []
-    expected_total = len(result["discussion_requests"]) + 6 + 2
+    expected_total = len(result["discussion_requests"]) + 12
     _assert(len(tickets) == expected_total, f"#40 {label} 票数 {len(tickets)} != {expected_total}")
     allow_failed = result["tag"] == "4"
     bad = [
@@ -837,7 +949,77 @@ def _check_completed_state(result: dict[str, Any]) -> None:
     )
 
 
+def _check_evaluation_artifacts(result: dict[str, Any]) -> None:
+    label, state, manifest = result["label"], result["state"], result["manifest"]
+    targets = result.get("targets") or {}
+    evaluation_files = result.get("evaluation_files") or {}
+    acceptance_files = result.get("acceptance_files") or {}
+    _assert("goal.json" in targets, f"#40 {label} 缺少 targets/goal.json")
+    goal = json.loads(targets["goal.json"])
+    _assert(
+        goal.get("schema_version") == "se.evaluation.goal.v1"
+        and any(item.get("id") == "DC-01" for item in goal.get("decision_criteria") or [])
+        and any(item.get("id") == "CON-01" for item in goal.get("constraints") or []),
+        f"#40 {label} goal.json 锚点异常",
+    )
+    _assert(
+        "proposal-0001-r1.md" in targets,
+        f"#40 {label} 缺少 targets/proposal-0001-r1.md",
+    )
+    for name in (
+        "eval-0001/plan.json",
+        "eval-0001/request.json",
+        "eval-0001/input-snapshot.json",
+        "eval-0001/decision.json",
+        "eval-0001/evaluation.md",
+    ):
+        _assert(name in evaluation_files, f"#40 {label} 缺少 {name}")
+    for seat in ("requirement", "feasibility", "delivery"):
+        _assert(
+            f"eval-0001/reviews/{seat}.json" in evaluation_files,
+            f"#40 {label} 缺少 {seat} 评审",
+        )
+    decision = json.loads(evaluation_files["eval-0001/decision.json"])
+    _assert(
+        decision.get("outcome") == "pass" and decision.get("rule_id") == "R4",
+        f"#40 {label} decision 异常：{decision.get('outcome')!r}",
+    )
+    acceptance = json.loads(acceptance_files.get("acceptance-0001.json") or "{}")
+    _assert(
+        acceptance.get("acceptance_kind") == "auto"
+        and acceptance.get("proposal_revision_id") == "proposal-0001-r1",
+        f"#40 {label} acceptance 异常",
+    )
+    report = evaluation_files["eval-0001/evaluation.md"]
+    _assert(
+        report.startswith(
+            "report_type: evaluation\nreport_version: se.evaluation.report.v1\n"
+            "evaluation_id: eval-0001\n\n# 多智能体评价报告\n"
+        ),
+        f"#40 {label} evaluation.md 模板头异常",
+    )
+    evaluation_state = state.get("evaluation") or {}
+    _assert(
+        evaluation_state.get("status") == "accepted"
+        and evaluation_state.get("current_acceptance_id") == "acceptance-0001"
+        and evaluation_state.get("current_evaluation_id") == "eval-0001",
+        f"#40 {label} state.evaluation 异常：{evaluation_state!r}",
+    )
+    _assert(
+        (manifest.get("evaluation") or {}).get("max_revisions") == 2,
+        f"#40 {label} manifest.evaluation 异常",
+    )
+    _assert(
+        any(
+            item.get("task_id") == "P-REQUIREMENT" and item.get("kind") == "doc"
+            for item in state.get("tickets") or []
+        ),
+        f"#40 {label} 缺少 P-REQUIREMENT 文档票",
+    )
+
+
 def _base_checks(result: dict[str, Any]) -> None:
     _check_completed_state(result)
     _check_graph(result, completed=True)
     _check_docs(result)
+    _check_evaluation_artifacts(result)

@@ -320,6 +320,19 @@ class FakeProvider:
                     {"model": body.get("model"), "system": system, "user": user}
                 )
             return _review_content()
+        schema = ticket_15e._extract_schema(system)
+        if ticket_15e._is_goal_schema(schema):
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            return json.dumps(
+                ticket_15e._goal_payload(
+                    idea_match.group(1).strip() if idea_match else "35b verification"
+                ),
+                ensure_ascii=False,
+            )
+        if ticket_15e._is_evaluation_schema(schema):
+            return json.dumps(ticket_15e.review_payload(system, user), ensure_ascii=False)
+        if ticket_15e._is_author_schema(schema):
+            return json.dumps(ticket_15e.author_payload(system, user), ensure_ascii=False)
         scenario = next((value for marker, value in _MARKERS.items() if marker in combined), "A")
         is_discussion = ticket_15e._is_discussion_request(system, user)
         artifact = "discussion.md" if is_discussion else _requested_artifact(combined)
@@ -351,6 +364,7 @@ class FakeProvider:
             payload = dict(_INVALID_SPEECH) if invalid else dict(ticket_15e.DISCUSSION_PAYLOAD)
             return json.dumps(payload, ensure_ascii=False)
         content = _invalid_frontmatter(artifact) if invalid else _valid_doc(artifact)
+        ticket_15e.remember_proposal(artifact, content)
         payload = {"artifact": artifact, "content": content}
         return json.dumps(payload, ensure_ascii=False)
 

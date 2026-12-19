@@ -14,9 +14,30 @@ from se.orchestrator import GraphBuilder, RunStore
 pytestmark = pytest.mark.unit
 
 NODE_TYPES = frozenset(
-    "start end verify execute discussion gate review decision rework merge human".split()
+    "start end verify execute discussion evaluation gate review decision rework merge human".split()
 )
-PLANNING_IDS = "P-DISCUSSION P-PROPOSAL P-REQUIREMENT P-SPEC P-DESIGN P-TEST P-TASK".split()
+PLANNING_IDS = [
+    "P-DISCUSSION",
+    "P-GOAL",
+    "P-PROPOSAL",
+    "P-EVALUATION",
+    "P-REQUIREMENT",
+    "P-SPEC",
+    "P-DESIGN",
+    "P-TEST",
+    "P-TASK",
+]
+PLANNING_DEPS = {
+    "P-DISCUSSION": [],
+    "P-GOAL": ["P-DISCUSSION"],
+    "P-PROPOSAL": ["P-GOAL"],
+    "P-EVALUATION": ["P-PROPOSAL"],
+    "P-REQUIREMENT": ["P-EVALUATION"],
+    "P-SPEC": ["P-REQUIREMENT"],
+    "P-DESIGN": ["P-SPEC"],
+    "P-TEST": ["P-SPEC"],
+    "P-TASK": ["P-DESIGN", "P-TEST"],
+}
 FIXED_NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
 
 
@@ -55,10 +76,41 @@ def test_template_freeze_writes_three_workflow_parts_and_planning_tasks(
     assert {node["type"] for node in workflow["nodes"]} <= NODE_TYPES
     assert all(edge["from"] in node_ids and edge["to"] in node_ids for edge in workflow["edges"])
     assert all(edge.get("condition") in (None, "pass", "fail") for edge in workflow["edges"])
-    assert {"discussion.v1", "doc-proposal.v1", "task-plan.v1", "coding.v1", "test-code.v1"} <= set(
-        workflow["playbooks"]
-    )
+    assert {
+        "discussion.v1",
+        "doc-goal.v1",
+        "doc-proposal.v1",
+        "evaluation.v1",
+        "task-plan.v1",
+        "coding.v1",
+        "test-code.v1",
+    } <= set(workflow["playbooks"])
     assert [task["id"] for task in graph["tasks"]] == PLANNING_IDS
+    assert {task["id"]: task["deps"] for task in graph["tasks"]} == PLANNING_DEPS
+    nodes_by_id = {node["id"]: node for node in workflow["nodes"]}
+    assert nodes_by_id["N_evaluation"]["type"] == "evaluation"
+    assert nodes_by_id["N_evaluation"]["label"] == "Evaluation"
+    assert workflow["playbooks"]["evaluation.v1"] == {
+        "entry": "N_evaluation",
+        "retry_entry": "N_evaluation",
+        "nodes": ["N_evaluation", "N_evaluation_verify"],
+    }
+    assert set(workflow["playbooks"]["doc-goal.v1"]["nodes"]) == {
+        "N_goal_verify",
+        "N_goal_execute",
+        "N_goal_audit",
+    }
+    edge_pairs = {(edge["from"], edge["to"]) for edge in workflow["edges"]}
+    for chain in (
+        ("N_start", "N_goal_verify"),
+        ("N_goal_verify", "N_goal_execute"),
+        ("N_goal_execute", "N_goal_audit"),
+        ("N_goal_audit", "N_end"),
+        ("N_start", "N_evaluation"),
+        ("N_evaluation", "N_evaluation_verify"),
+        ("N_evaluation_verify", "N_end"),
+    ):
+        assert chain in edge_pairs
     assert all(task["phase"] == "planning" for task in graph["tasks"])
     assert graph["template_frozen_at"] == "2026-12-12T00:00:00Z"
     assert graph["task_graph_sealed_at"] is None

@@ -12,6 +12,9 @@ from ._internal.prompts import author_revision_request, evaluator_system_prompt,
 from ._internal.report import EvaluationReportError, render_evaluation_report
 from ._internal.rules import build_revision_request, decide_round
 from ._internal.rules import validate_review_against_request
+from ._internal.runner import EvaluationRunner, freeze_goal_snapshot
+from ._internal.runner import freeze_proposal_snapshot, load_goal_snapshot
+from ._internal.runner import resolve_accepted_proposal
 
 __all__ = [
     "CHECKLIST_VERSION",
@@ -28,6 +31,7 @@ __all__ = [
     "SEAT_LABELS",
     "EvaluationContractError",
     "EvaluationReportError",
+    "EvaluationRunner",
     "ImmutabilityError",
     "author_revision_request",
     "build_revision_request",
@@ -35,7 +39,11 @@ __all__ = [
     "content_hash",
     "decide_round",
     "default_evaluation_plan",
+    "freeze_goal_snapshot",
+    "freeze_proposal_snapshot",
+    "load_goal_snapshot",
     "render_evaluation_report",
+    "resolve_accepted_proposal",
     "evaluator_system_prompt",
     "goal_request",
     "validate_record",
