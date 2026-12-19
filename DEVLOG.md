@@ -1679,4 +1679,18 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 - 独立 Reviewer（只读）：APPROVE，无 blocking；非阻断观察：App 初始 loading data-status、pollIntervalMs 待 #49、Promise.race 仅覆盖响应头前、tsc 未入门禁、harness 导出名 `fireDrag`（后续票统一用 `fireDrag`）。
 - QA Auditor（独立只读，haiku 子代理）复跑：verify exit 0；完整门禁 `logs/48a-qa-gate.log`：build `✓ built in 376ms`、vitest `14 passed`、ruff `All checks passed!`、format `158 files already formatted`、mypy `Success: no issues found in 41 source files`、pytest `311 passed, 2 deselected in 100.28s`（2 deselected 为仓库既有 `-m 'not live'`），均 exit 0；范围核对 `src/se` 零改动、无 type: ignore、测试文件未改。
 - 提交：test `1dd489c` → feat `b356fc8` → docs（本提交）；PR 待推送。非阻断遗留：无。
+- 合并：网络恢复后推送 `feat/48a-ui-foundation`，创建 PR #184（https://github.com/TheBland73/am-workflow/pull/184），CI 全绿（3m5s），`gh pr merge 184 --merge --delete-branch` → merge commit `8390fd3`；48a worktree 与本地分支已清理。
+
+## 2026-12-19 · #48b page-server-whitelist（DONE）
+
+- 目标：页面服务读取白名单补齐 `targets`/`evaluations`/`acceptances`（保持既有保护），将 `validateControl` 抽至独立服务端模块并保持四命令行为兼容，新增 Python E2E 与 verify。
+- 范围与文件：`src/ui/server/control.ts`（新增 26 行，导出 `plainObject`/`validateControl`，四命令 pause/resume/rerun-ticket/adjudicate 与错误码不变）；`src/ui/server/index.ts`（+10/-22：`DATA_DIRS` 增加 `targets`、`evaluations`、`acceptances`，改为 `import { plainObject, validateControl } from "./control.ts"` 并移除内联实现）；`src/` 下 `.py` 文件 0 个，生产净变更 14 行（≤500，总文件 4 ≤5）。
+- Verify Author（独立子代理）新增 `tests/e2e/ui/test_page_server_whitelist.py`（4 真实 page server 子进程 HTTP E2E：新目录可读/列表隐藏点文件、project/.se/control done/pending 根/点文件/编码穿越仍 403、四控制命令 202 与规范化命令文件、非法控制 400 不落盘）与 `tools/verify/ticket_48b.py`（模块拆分检查 + `uv run pytest -q tests/e2e/ui` 新+旧全跑）。
+- 初始红（`logs/48b-verify-initial-red.log`，实现前）：缺 `src/ui/server/control.ts`、`index.ts` 仍内联且未导入 `./control`；pytest `1 failed, 10 passed`（`/data/targets/` 403）；exit 1。
+- 夹具修正：Verify Author 在测试提交 `1b1a7f8` 将两处 `.md` 夹具改为 `write_bytes(... LF)`（Windows `write_text` 产生 CRLF 导致逐字节断言失败），未改任何断言，未改生产代码。
+- Verify 绿（`logs/48b-verify-green.log`）：`OK #48b page server whitelist: control.ts split, tests/e2e/ui passed (whitelist + control compatibility + existing server tests)` / exit 0（11 passed in 8.69s）。
+- D-098 变异验证：备份 `index.ts`（sha256 `286ade2aa0883710693aa47a73788e05e91ebf7bff2a38182145be202dc82651`）；临时移除 `src/ui/server/index.ts:27` 的 `"targets",` → `logs/48b-mutation-red.log`：`test_whitelist_allows_targets_evaluations_acceptances` FAILED `assert 403 == 200`（1 failed, 10 passed，exit 1）；逐字节恢复后 `sha256sum -c` OK → `logs/48b-mutation-green.log` 11 passed / exit 0。
+- 独立 Reviewer（只读）：APPROVE，无 blocking。核对白名单未放宽原有保护、realpath 防逃逸仍生效、`validateControl` 与原内联实现等价、测试走真实 HTTP、verify 覆盖 acceptance。非阻断留档：verify 导入检查偏弱（后续可改解析 import 绑定）；`_write_json` 等 Windows 写 CRLF 但不影响 JSON 解析；服务端目录列表仍枚举白名单目录内未知文件，需由后续 UI 消费层过滤。
+- QA Auditor（独立只读）复跑：verify exit 0（`logs/48b-qa-verify.log`）；完整门禁 `logs/48b-qa-gate.log`：build `✓ built in 411ms`、vitest `14 passed`、ruff `All checks passed!`、format `160 files already formatted`、mypy `Success: no issues found in 41 source files`、pytest `315 passed, 2 deselected in 108.86s`，均 exit 0；范围核对工作区干净、无 `# type: ignore`。
+- 提交：test `9fd16a2` → test 夹具 `1b1a7f8` → feat `4c5eb70` → docs（本提交）。非阻断遗留：无。
 

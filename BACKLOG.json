@@ -942,14 +942,14 @@
     ],
     "estimate": 90,
     "src_files": 2,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_48b.py",
     "acceptance": [
       "DATA_DIRS 增加 targets/evaluations/acceptances，保持 project/.se/control/done/pending/点文件/越界保护",
       "validateControl 抽至独立 server 模块且四命令行为兼容",
       "新增 Python E2E 测试，旧 tests/e2e/ui/test_page_server.py 全绿"
     ],
-    "note": ""
+    "note": "新增 src/ui/server/control.ts（26 行，导出 plainObject/validateControl）；index.ts DATA_DIRS 增加 targets/evaluations/acceptances 并从 ./control.ts 导入校验、移除内联实现（+10/-22）。新增 tests/e2e/ui/test_page_server_whitelist.py（4 E2E：新目录可读、非法/点文件/穿越仍拒、四命令兼容、非法控制拒绝）；tools/verify/ticket_48b.py 校验模块拆分并跑 pytest tests/e2e/ui。初始红（缺 control.ts、/data/targets/ 403）→绿 11 passed；D-098 变异移除 targets→红→恢复绿；Reviewer APPROVE；QA 全门禁 315 passed/2 deselected。"
   },
   {
     "no": "49",
