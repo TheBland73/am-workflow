@@ -1122,5 +1122,236 @@
       "全部前端测试与完整门禁绿；阶段 4 票全部 DONE，无遗留 worktree/未合并分支，main CI 绿"
     ],
     "note": "verify-only，无 src/se 或 src/ui 生产代码改动。新增 src/ui/src/test-utils/stage4Fixture.ts（876 行一次性临时 run 夹具：八角色 manifest、7 任务/票状态、多入边+自环图、layout、九类产物+review、changelog、events 各计数、targets r1/r2 真实哈希、eval-0001/0002 评价记录与报告、hd-0001 五节、有效+过期接受记录、logs/quarantine/rejected/control 等）、src/ui/src/__tests__/ticket_54.test.tsx（6 个集成用例，真实 createPageServer + 公共 App：核心只读视图/评价周期与报告/选中票日志/layout 拖拽缩放防抖/控制表单提交/state 轮询各状态）、tools/verify/ticket_54.py（完整门禁：build + 全量 npm test + ruff check/format + mypy + pytest -q + git status 稳定 + 全部阶段 4 票 DONE）。初始红 exit 1 因 #54 todo（全量前端 146 passed、pytest 318 passed）；D-098 变异移除 evaluation-decision accept 枚举 → ticket_53/ticket_54 2 failed/144 passed + pytest exit 1 → 恢复 sha256 83344924...55ef。"
+  },
+  {
+    "no": "55",
+    "slug": "contracts-schema-artifacts",
+    "title": "C 域 check-schema：产物路径/frontmatter/task/test/discussion/changelog",
+    "deps": [],
+    "estimate": 360,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_55.py",
+    "acceptance": [
+      "src/se/contracts 包根公开 check_schema，返回确定的 {file, rule, path, message} 列表",
+      "artifacts 路径与文件名白名单、除 CHANGELOG.md 外全小写；Markdown W1/W2/W3 与 version 格式",
+      "task.md 行元数据 W1/W2/W3、test.md TC 块字段、discussion.md R/发言结构、changelog.ndjson JSON/W1/W2/W3/连续 seq",
+      "非法/缺失输入产生 finding 而不是崩溃；不写 run 目录"
+    ],
+    "note": "生产 4 src .py 文件 / 497 行（common.py 114、schema.py 376、__init__.py 7）：新建 se.contracts 公开包，check_schema 黑盒返回 {file,rule,path,message}；覆盖 artifacts 白名单/大小写、frontmatter W1/W2/W3/version、各文档固定章节、task 元数据、TC 块、discussion 结构、changelog JSON/W1/W2/W3/seq；新增 tests/unit/test_contracts_schema.py 6 用例。Verify 初始红 ModuleNotFoundError exit 1 → 绿 59/59 exit 0；D-098 变异 TC_REQUIRED→() → 红 2 failed/57 passed exit 1 → 恢复 sha256 8a351e84...46e1 → 绿。Reviewer 首轮 5 blocking（大整数/不可哈希 enum 崩溃、大写 task-id 误报、human_accept 误报、空 deps 误报、缺 pytest）→ 0cb92c3 修复 + 6 测试 → 复审 APPROVE；QA verify 59/59、build 475ms、ruff/format 176、mypy 45、pytest 324 passed 2 deselected、UI test 146 passed（首跑 50b 既有瞬时 flake，重跑绿）。"
+  },
+  {
+    "no": "56",
+    "slug": "contracts-schema-evaluation",
+    "title": "C 域 check-schema：评价目录与记录模板",
+    "deps": [
+      "55"
+    ],
+    "estimate": 280,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_56.py",
+    "acceptance": [
+      "targets/、evaluations/<eval-id>/、acceptances/ 路径与命名白名单（全小写、目标/人工决定/接受记录命名）",
+      "11 类评价记录 JSON 通过 se.evaluation.validate_record（含嵌入 Finding 规则），非法/损坏输出 finding",
+      "evaluation.md 固定 se.evaluation.report.v1 YAML 头与八节标题；hd-NNNN.md 固定标题与五节；不套用 artifacts W1-W4"
+    ],
+    "note": "Phase 5 Wave 1 #2"
+  },
+  {
+    "no": "57",
+    "slug": "contracts-vocab",
+    "title": "C 域 check-vocab：封闭词表与禁用词",
+    "deps": [
+      "56"
+    ],
+    "estimate": 280,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_57.py",
+    "acceptance": [
+      "type/doc_status/author_role/kind/playbook/review 结论/change/changelog status/source 全部封闭词表校验",
+      "require 与 require.md 出现即 finding；in_review/stale/archived 文档状态出现即 finding",
+      "outbox 出现在任何产物路径即 finding；返回 {file, rule, path, message}"
+    ],
+    "note": "Phase 5 Wave 1 #3"
+  },
+  {
+    "no": "58",
+    "slug": "contracts-refs-artifacts",
+    "title": "C 域 check-refs：产物依赖、锚点与引用",
+    "deps": [
+      "56"
+    ],
+    "estimate": 420,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_58.py",
+    "acceptance": [
+      "depends_on 目标存在且 @version 与当前一致、无环；design-section 唯一命中；test-cases 全部存在且每个 TC 至少被一个任务项引用",
+      "task deps 存在、allowed-files 非空、kind 与 test-cases/allowed-files 组合合法；review 文件与任务项一一对应且 task_id 属于本 run",
+      "discussion open_questions 存在，未收敛时每条五字段完整；返回 {file, rule, path, message}"
+    ],
+    "note": "Phase 5 Wave 1 #4"
+  },
+  {
+    "no": "59",
+    "slug": "contracts-refs-changelog",
+    "title": "C 域 check-refs：changelog 与 state/commit/diff 一致性",
+    "deps": [
+      "58"
+    ],
+    "estimate": 180,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_59.py",
+    "acceptance": [
+      "changelog task_id 与 ticket_id 可在 state.json 找到；commit 在 run 的 project git 仓库存在",
+      "files_modified 与对应合并提交 diff 一致；缺失/损坏 project 或 git 失败产生 finding 不崩溃",
+      "公开 check_refs 输出仍为 {file, rule, path, message}"
+    ],
+    "note": "Phase 5 Wave 1 #5"
+  },
+  {
+    "no": "60",
+    "slug": "cli-check",
+    "title": "CLI se check <run-id>",
+    "deps": [
+      "56",
+      "57",
+      "58",
+      "59"
+    ],
+    "estimate": 140,
+    "src_files": 2,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_60.py",
+    "acceptance": [
+      "se --help 含 run/seal/check/gc；se check <run-id> 运行三个检查器",
+      "只读：不修改 run 目录任何文件（含已封存 run）；非法 run-id/缺失 run 清晰报错退出 1",
+      "每条 finding 一行合法 JSON {file,rule,path,message}；干净退出 0 有问题退出 1"
+    ],
+    "note": "Phase 5 Wave 1 #6"
+  },
+  {
+    "no": "61",
+    "slug": "se-seal",
+    "title": "公开 Sealer 与 CLI se seal",
+    "deps": [],
+    "estimate": 340,
+    "src_files": 4,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_61.py",
+    "acceptance": [
+      "se.orchestrator.Sealer 公开；se seal <run-id> 只对 completed/failed 生效，已 sealed 为幂等 no-op",
+      "封存前先校验 manifest/state；先把已批准文档转 frozen、生成缺失 CHANGELOG.md，再原子写 manifest.sealed_at 作为最后一次写入",
+      "运行中/未完成状态、缺失/损坏 run/JSON、非法 run-id 清晰报错退出 1 且不改文件"
+    ],
+    "note": "Phase 5 Wave 2 #1"
+  },
+  {
+    "no": "62",
+    "slug": "se-gc",
+    "title": "CLI se gc 安全清理",
+    "deps": [
+      "61"
+    ],
+    "estimate": 380,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_62.py",
+    "acceptance": [
+      "--runs-dir / (--older-than N{d,h,m} | --all-sealed) 互斥必填；--dry-run / --yes / --json；缺 --yes 打印计划退出 2",
+      "仅直接子目录；跳过 symlink/junction、不接受 ..、不递归；仅删除 sealed_at 非空+状态 completed/failed（且满足年龄）的整 run 目录",
+      "未封存永不删；sealed_at 非空但状态非终态视为损坏跳过并最终退出 1；JSON 形状 {dry_run,deleted,skipped:[{run_id,reason}]}；不动 .se/worktrees"
+    ],
+    "note": "Phase 5 Wave 2 #2"
+  },
+  {
+    "no": "63",
+    "slug": "ci-matrix",
+    "title": "CI 真实矩阵与门禁对齐",
+    "deps": [
+      "60",
+      "61",
+      "62"
+    ],
+    "estimate": 80,
+    "src_files": 1,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_63.py",
+    "acceptance": [
+      "单一 .github/workflows/ci.yml：Python ubuntu+windows 矩阵运行 uv sync --locked、ruff check、ruff format --check、mypy src/se、全量 pytest -q",
+      "UI ubuntu job 运行 npm ci、真实 typecheck（若 tsc 可用）与 build、npm test；离线 e2e ubuntu job 运行 pytest -m e2e",
+      "无占位/伪造命令、无 || true、不削弱已有门禁；缺失规格命令登记为后续票而非假步骤；YAML 可解析"
+    ],
+    "note": "Phase 5 Wave 3"
+  },
+  {
+    "no": "64",
+    "slug": "clean-env-docs",
+    "title": "干净环境 README / QUICKSTART / 版本声明",
+    "deps": [
+      "60",
+      "61",
+      "62"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_64.py",
+    "acceptance": [
+      "根 README.md、docs/QUICKSTART.md、.python-version（3.13）齐备",
+      "写明 Python 3.13/uv/Node 22、uv sync --locked、npm ci/build/test、离线 se run 与 UI serve、四条 CLI 命令、SE_PROVIDER 显式开关与不默认联网/不需要 key",
+      "不包含任何真实 key；命令与仓库实际脚本一致"
+    ],
+    "note": "Phase 5 Wave 4 #1"
+  },
+  {
+    "no": "65",
+    "slug": "clean-clone-gate",
+    "title": "干净克隆验收脚本",
+    "deps": [
+      "63",
+      "64"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_65.py",
+    "acceptance": [
+      "tools/clean_clone_check.py 从当前 HEAD 复制/克隆干净副本到临时目录，不依赖本机 .venv/node_modules/.se/runs",
+      "在干净副本执行 uv sync --locked、npm ci、UI build、ruff check/format、mypy、全量 pytest、UI test",
+      "清空 provider/key 环境并用离线假 harness 冒烟 se --help/run/check/seal/gc --dry-run，最后清理临时目录；失败原始输出并退出非 0"
+    ],
+    "note": "Phase 5 Wave 4 #2"
+  },
+  {
+    "no": "66",
+    "slug": "stage5-verify",
+    "title": "阶段 5 集成验收（verify-only）",
+    "deps": [
+      "55",
+      "56",
+      "57",
+      "58",
+      "59",
+      "60",
+      "61",
+      "62",
+      "63",
+      "64",
+      "65"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_66.py",
+    "acceptance": [
+      "仅新增验证脚本/测试辅助/文档，不改生产代码",
+      "核对阶段 5 全部票 DONE、CI 配置可解析且与本地门禁一致、四条 CLI 帮助/退出码与 C 检查器/seal/gc 边界",
+      "执行干净克隆脚本完成安装+全量门禁+CLI 冒烟；无真实模型/真实 key"
+    ],
+    "note": "Phase 5 Wave 5 verify-only"
   }
 ]
