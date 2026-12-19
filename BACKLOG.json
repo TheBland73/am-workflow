@@ -906,7 +906,7 @@
     ],
     "estimate": 0,
     "src_files": 0,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_47.py",
     "acceptance": [
       "只新增 tools/verify/ticket_47.py 与必要文档，不改 src/",
@@ -914,6 +914,6 @@
       "不可变记录/goal.json/快照/evaluation.md/AcceptanceRecord/frozen/sealed；未接受 proposal 不得启动下游",
       "Verify Author 在 #42 后先行编写并记录初始红，待 #46 后复跑绿并跑回归；D-098 变异验证打红/复绿"
     ],
-    "note": "verify-only，预估 0 src 文件/0 行。"
+    "note": "verify-only，预估 0 src 文件/0 行。最终：tools/verify/ticket_47.py 4693 行（sha256 9fef342e...9b6，草稿未修改）；#44b 修复（main 864eee9）后 verify 绿；D-098 变异红/恢复绿；Reviewer APPROVE；QA 全门禁 311 passed/2 deselected（97.05s），src 零改动。"
   }
 ]
