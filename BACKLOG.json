@@ -772,16 +772,16 @@
     "deps": [
       42
     ],
-    "estimate": 350,
-    "src_files": 2,
-    "status": "todo",
+    "estimate": 495,
+    "src_files": 3,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_43a.py",
     "acceptance": [
       "实现 se.evaluation 公开 constants/hash/default_evaluation_plan/validate_record（11 类记录）",
       "覆盖 GoalSnapshot/ProposalRevision/EvaluationPlan/EvaluationRequest/InputSnapshot/Review/Finding/Decision/RevisionRequest/AuthorResponse/HumanDecision/AcceptanceRecord 字段/enum/跨字段/版本/哈希校验",
       "verify 仅用 se.evaluation 包根入口，覆盖合法与非法变异；初始红/变异/门禁/独立审查记录"
     ],
-    "note": "预估 2 个 src/ 生产 .py 文件，净约 350 行。"
+    "note": "实际 3 个 src/ 生产 .py 文件：src/se/evaluation/__init__.py 27 + _internal/__init__.py 1 + _internal/models.py 467 = 495 行（≤500）。审查后补 revision_request 跨字段校验、明确 spec §4.7 prior_finding_reviews evidence minItems=1、显式 __all__；验证/审查证据见 DEVLOG #43a。"
   },
   {
     "no": "43b",
@@ -790,16 +790,16 @@
     "deps": [
       "43a"
     ],
-    "estimate": 250,
-    "src_files": 2,
-    "status": "todo",
+    "estimate": 484,
+    "src_files": 3,
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_43b.py",
     "acceptance": [
       "实现 decide_round 与 build_revision_request，覆盖 E01–E12/E15–E18 规则",
       "blocking 优先级/owner_decision/争议/无进展/预算耗尽/不完整输入不生成决定/pure 不可变/无终止自动结果",
       "verify 仅用包根入口并覆盖全部规则路径；初始红/变异/门禁/独立审查记录"
     ],
-    "note": "预估 2 个 src/ 生产 .py 文件，净约 250 行。"
+    "note": "实际 3 个 src/ 生产 .py 文件：新增 _internal/rules.py 482 + __init__.py +5 + models.py -3 = 净 +484 行（≤500）；含跨轮澄清（RevisionRequest 保留旧 finding_id/target、author_response 归属上一轮）；旧 verify ticket_43a.py 由 Verify Author 同步并在 DEVLOG 记录理由与变异重跑。"
   },
   {
     "no": "43c",
@@ -809,16 +809,16 @@
       "43a",
       "43b"
     ],
-    "estimate": 320,
+    "estimate": 479,
     "src_files": 2,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_43c.py",
     "acceptance": [
       "实现 render_evaluation_report：se.evaluation.report.v1 固定头+八章节/排序/空值/固定用词/确定性",
       "E19 三种结论与首次/返工报告；E20 缺字段/哈希不符/模板版本不一致抛 EvaluationReportError 且不放行",
       "verify 仅用包根入口并覆盖 E19/E20；初始红/变异/门禁/独立审查记录"
     ],
-    "note": "预估 2 个 src/ 生产 .py 文件，净约 320 行。"
+    "note": "实际 2 个 src/ 生产 .py 文件，净 479 行（report.py 476 + __init__.py +3，≤500）；实现期间 864→476 行压缩满足预算；Reviewer 两轮 blocking（§7 已关闭旧 finding 泄漏、§8 revision_request 路径/哈希错配、author_response fallback 路径）修复后 APPROVE。"
   },
   {
     "no": "44a",
@@ -827,9 +827,9 @@
     "deps": [
       42
     ],
-    "estimate": 220,
+    "estimate": 445,
     "src_files": 4,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_44a.py",
     "acceptance": [
       "roles/evaluator/{role.yaml,prompt.md,output.schema.json}：direct/空能力/三席独立视角提示块/严格 review schema；pm prompt 增 P-GOAL 与 author-revision 块，pm outputs 增 goal",
@@ -837,7 +837,7 @@
       "config 新增 [evaluation] max_revisions 默认 2 / checklist_version；公开 evaluation prompt/schema 入口",
       "verify 包根入口覆盖角色/配置/提示词；旧 test_roles 与 ticket_23 七角色断言由 Verify Author 按新契约更新并记录理由；初始红/变异/门禁/独立审查"
     ],
-    "note": "预估 4 个 src/ 生产 .py 文件，净约 220 行；roles/ 数据不计。"
+    "note": "实际 4 个 src/ 生产 .py 文件，+448/-3=净 445 行（≤500）；roles/evaluator 与 roles/pm 数据文件按 D-102 不计。Verify Author 同步更新 tests/unit/test_roles.py 与 tools/verify/ticket_23.py（7→8 角色，保留全部严格负面用例与 6 份 prompt 基线哈希）；config evaluation.max_revisions 非负整数（0 合法）。"
   },
   {
     "no": "44b",

@@ -19,7 +19,16 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLES = ROOT / "roles"
-ROLE_CODES = {"architect", "coder", "fixer", "planner", "pm", "reviewer", "tester"}
+ROLE_CODES = {
+    "architect",
+    "coder",
+    "evaluator",
+    "fixer",
+    "planner",
+    "pm",
+    "reviewer",
+    "tester",
+}
 PROMPT_ROLE = {
     "P-PROPOSAL": "pm",
     "P-REQUIREMENT": "pm",
@@ -36,7 +45,7 @@ def _copy_roles(tmp_path: Path) -> Path:
     return target
 
 
-def test_loads_exactly_the_seven_roles() -> None:
+def test_loads_exactly_the_eight_roles() -> None:
     roles = load_roles()
     assert set(roles) == ROLE_CODES
     for role in roles.values():
@@ -54,6 +63,11 @@ def test_executor_harness_and_capabilities_follow_d041() -> None:
     assert roles["coder"].harness == "claude"
     assert "fs:write" in roles["coder"].capabilities
     assert "shell" in roles["fixer"].capabilities
+    assert roles["evaluator"].executor == "direct"
+    assert roles["evaluator"].harness is None
+    assert roles["evaluator"].capabilities == ()
+    assert set(roles["evaluator"].outputs) == {"evaluation_review"}
+    assert set(roles["pm"].outputs) == {"goal", "proposal", "requirement", "spec"}
 
 
 def test_planning_system_prompt_is_the_role_file_text() -> None:
