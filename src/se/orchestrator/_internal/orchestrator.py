@@ -21,7 +21,7 @@ from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
-from . import adjudicate, attempts, control
+from . import adjudicate, attempts, control, evaluation_decisions
 from .discussion import DiscussionRunner
 from .doc_contracts import coding_tasks_from_task_md, freeze_documents
 from .graph import GraphBuilder
@@ -98,6 +98,18 @@ def _author_error(ticket: Mapping[str, Any], payload: Mapping[str, Any], run_dir
     ):
         return "author_response binding mismatch"
     return None
+
+
+def _trailing_contract_failures(task: Mapping[str, Any], window: int) -> int:
+    """Count trailing consecutive ``FAIL_CONTRACT`` attempts in the budget window."""
+    if window <= 0:
+        return 0
+    count = 0
+    for item in reversed((task.get("attempts") or [])[-window:]):
+        if not isinstance(item, Mapping) or item.get("outcome") != "FAIL_CONTRACT":
+            break
+        count += 1
+    return count
 
 
 def _pid_of(outcome: Mapping[str, Any]) -> int | None:
@@ -1121,8 +1133,10 @@ class Orchestrator:
             if not self._control_gate(run_dir, state):
                 return False
             round_no = int(task.get("attempt", 0)) + 1
-            if round_no > limit:
+            if round_no > limit and _trailing_contract_failures(task, round_no - 1) >= limit:
                 task["status"] = "NEEDS_HUMAN"
+                task["evaluation_waiting"] = "execution_failed"
+                mark_execution_failed(state)
                 self._persist(run_dir, state, [])
                 return True
             attempt_no = len(task.setdefault("attempts", [])) + 1
@@ -1182,7 +1196,7 @@ class Orchestrator:
             task["attempts"].append(record)
             task["evaluation_terminated"] = False
             failed = outcome == "FAIL_CONTRACT"
-            exhausted = failed and round_no >= limit
+            exhausted = failed and _trailing_contract_failures(task, round_no) >= limit
             attempt_event = {"event": "outcome_derived", "task_id": task_id, "outcome": outcome}
             attempt_event.update(attempt=attempt_no, ticket=ticket_ids[-1] if ticket_ids else None)
             if outcome != "PASS":
@@ -2266,6 +2280,15 @@ class Orchestrator:
                     except OSError:
                         pass
                     continue
+            elif command.kind == "evaluation-decision":
+                rejection = self._apply_evaluation_decision(run_dir, state, command)
+                if rejection is not None:
+                    code, message = rejection
+                    try:
+                        control.reject(run_dir, path, message, code=code)
+                    except OSError:
+                        pass
+                    continue
             try:
                 control.complete(run_dir, path)
             except OSError:
@@ -2723,6 +2746,149 @@ class Orchestrator:
                 }
             )
         self._persist(run_dir, state, events)
+
+    def _resume_eval(
+        self,
+        state: dict[str, Any],
+        previous: str,
+        paused: bool,
+        events: list[dict[str, Any]],
+        reason: str,
+    ) -> None:
+        if paused or previous in {"running", "failed", "completed"}:
+            return
+        state["status"] = "running"
+        count = sum(
+            isinstance(item, Mapping) and item.get("status") == "NEEDS_HUMAN"
+            for item in state.get("tasks") or []
+        )
+        event: dict[str, Any] = {"event": "run_status_changed", "from": previous, "to": "running"}
+        event.update(reason=reason, needs_human_count=count)
+        events.append(event)
+
+    def _apply_evaluation_decision(
+        self, run_dir: Path, state: dict[str, Any], command: control.Command
+    ) -> tuple[str, str] | None:
+        """Validate and apply one ``evaluation-decision`` command (spec-evaluation §7)."""
+        payload = command.payload
+        rejection = evaluation_decisions.semantic_rejection(state, run_dir, payload)
+        if rejection is not None:
+            return rejection
+        hd, acceptance, decision = evaluation_decisions.write_records(
+            run_dir, state, payload, command.name
+        )
+        evaluation_id, kind, reason = hd["evaluation_id"], hd["decision"], hd["reason"]
+        ev = state["evaluation"]
+        previous = state["status"]
+        paused = previous == "paused" or self._paused
+        ev["human_decision_ids"] = [
+            *list(ev.get("human_decision_ids") or []),
+            hd["human_decision_id"],
+        ]
+        ev["waiting_human"] = None
+        task = evaluation_decisions.find_task(state)
+        events: list[dict[str, Any]] = [
+            {
+                "event": "evaluation_human_decision_recorded",
+                "human_decision_id": hd["human_decision_id"],
+                "evaluation_id": evaluation_id,
+                "decision": kind,
+                "reason": reason,
+                "command_file": command.name,
+            }
+        ]
+        if kind == "accept":
+            assert acceptance is not None and decision is not None
+            ev.update(
+                status="accepted",
+                current_acceptance_id=acceptance["acceptance_id"],
+                last_decision_id=decision["decision_id"],
+            )
+            if task is not None:
+                task["status"] = "DONE"
+                task["evaluation_acceptance_id"] = acceptance["acceptance_id"]
+                task["evaluation_waiting"], task["evaluation_terminated"] = None, False
+            adjudicate.recompute_downstream(state)
+            events.append(
+                {
+                    "event": "evaluation_acceptance_recorded",
+                    "acceptance_id": acceptance["acceptance_id"],
+                    "evaluation_id": acceptance["evaluation_id"],
+                    "decision_id": acceptance["decision_id"],
+                    "human_decision_id": acceptance["human_decision_id"],
+                    "proposal_revision_id": acceptance["proposal_revision_id"],
+                    "proposal_hash": acceptance["proposal_hash"],
+                    "acceptance_kind": acceptance["acceptance_kind"],
+                }
+            )
+            self._resume_eval(state, previous, paused, events, "evaluation decision accept")
+            self._persist(run_dir, state, events)
+            return None
+        if kind == "terminate":
+            failed_at = _now()
+            ev.update(status="terminated", current_acceptance_id=None)
+            if task is not None:
+                task["status"] = "FAILED"
+                task["evaluation_terminated"] = True
+                task["evaluation_waiting"], task["evaluation_acceptance_id"] = None, None
+            adjudicate.recompute_downstream(state)
+            state["status"], state["queue"], state["running"] = "failed", [], []
+            state["failed_at"] = failed_at
+            needs_human_count = sum(
+                1
+                for item in state.get("tasks") or []
+                if isinstance(item, Mapping) and item.get("status") == "NEEDS_HUMAN"
+            )
+            events.extend(
+                [
+                    {
+                        "event": "evaluation_terminated",
+                        "evaluation_id": evaluation_id,
+                        "human_decision_id": hd["human_decision_id"],
+                        "reason": reason,
+                    },
+                    {
+                        "event": "run_status_changed",
+                        "from": previous,
+                        "to": "failed",
+                        "reason": f"human terminate: {reason}",
+                        "needs_human_count": needs_human_count,
+                    },
+                    {
+                        "event": "run_failed",
+                        "failed_at": failed_at,
+                        "reason": reason,
+                        "phase": "human_terminate",
+                    },
+                ]
+            )
+            self._persist(run_dir, state, events)
+            self._pending_seal = failed_at
+            return None
+        # request_revision / retry_evaluation: clear waiting and re-queue the task.
+        ev.update(status="running", waiting_human=None, current_acceptance_id=None)
+        if kind == "request_revision":
+            adjustments = ev.get("budget_adjustments")
+            if not isinstance(adjustments, list):
+                adjustments = ev["budget_adjustments"] = []
+            adjustments.append(
+                {
+                    "human_decision_id": hd["human_decision_id"],
+                    "extra_revisions": 1,
+                    "evaluation_id": evaluation_id,
+                    "at": _now(),
+                }
+            )
+        if task is not None:
+            task["status"] = "READY"
+            task["evaluation_waiting"], task["evaluation_acceptance_id"] = None, None
+            task["evaluation_terminated"] = False
+            if kind == "retry_evaluation":
+                task["attempt"] = 0
+        adjudicate.recompute_downstream(state)
+        self._resume_eval(state, previous, paused, events, f"evaluation decision {kind}")
+        self._persist(run_dir, state, events)
+        return None
 
     def _apply_pause(self, run_dir: Path, state: dict[str, Any], command: control.Command) -> None:
         kill_running = bool(command.payload.get("kill_running", False))

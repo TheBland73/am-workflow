@@ -888,14 +888,14 @@
     ],
     "estimate": 400,
     "src_files": 3,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_46.py",
     "acceptance": [
       "control 解析/校验 evaluation-decision 字段、done/rejected/<uuid>.reason.json、幂等与拒绝码",
       "accept（含 open blocking 逐项豁免/风险/条件+人工接受记录+原自动结果保留）、request_revision（required_changes+追加1次预算+新修订照常评价保留旧轮次）、terminate（停止下游保留历史+run failed/sealed）、retry_evaluation（仅技术失败、不耗修改预算）",
       "与 paused/resume/adjudicate 兼容；旧控制命令回归（#33–#37）通过；verify 经公开入口/子进程覆盖四决定、重复、非法状态、拒绝码；初始红/变异/门禁/独立审查"
     ],
-    "note": "预估 3 个 src/ 生产 .py 文件，净约 400 行。"
+    "note": "实际 3 个 src/ 生产 .py 文件，+482/-4 净 478 行（control.py +28/-1、orchestrator.py +169/-3、新增 evaluation_decisions.py 285）；按 D-096 压缩至 <=500。评审修复 2 个 blocking：以 waiting_human.reason 权威分类等待类型、技术失败预算与人工 request_revision 轮次分离并按当前 attempt 窗口计数（含 retry 重置边界）。"
   },
   {
     "no": 47,
