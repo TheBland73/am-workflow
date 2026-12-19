@@ -4,6 +4,7 @@ import { RunBanner } from "../features/run-overview";
 import { GraphView } from "../features/graph";
 import { RunTree } from "../features/tree";
 import { Timeline } from "../features/timeline";
+import { TicketLogs } from "../features/logs";
 
 export interface AppProps {
   apiBase?: string;
@@ -58,6 +59,7 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
         </section>
       </main>
       <Timeline view={view} />
+      <TicketLogs ticketId={selectedId} />
     </div>
   );
 }
