@@ -16,13 +16,15 @@ import {
   type JsonObject,
 } from "../../domain";
 import { useApiBase } from "../../state";
-
 type TextState = { state: "ok"; text: string } | { state: "missing" } | { state: "unreadable" };
 type CycleKind = "proposal" | "evaluation" | "revision-request" | "author-response" | "human-decision" | "acceptance";
 interface CycleItem { kind: CycleKind; ref: string; preview: string; }
-interface HdFile { json: FileState<JsonObject>; md: TextState; }
+interface HdFile { json: FileState<JsonObject>; md: TextState; evalId: string; rawJson: string; }
 interface AcceptanceRow { id: string; kind: string; valid: boolean; record: JsonObject; }
-
+interface RoundData { evalId: string; target: TextState; md: TextState; revReq: TextState; author: TextState; }
+const EVAL_RE = /^eval-\d{4}$/;
+const PROPOSAL_RE = /^proposal-\d{4}$/;
+const HD_RE = /^hd-\d{4}$/;
 function optionsFor(apiBase: string): { baseUrl?: string } {
   return apiBase ? { baseUrl: apiBase } : {};
 }
@@ -45,7 +47,6 @@ function parseObject(raw: string): JsonObject | null {
 function listText(value: unknown): string {
   return asArray(value).map(String).join("、") || "无";
 }
-
 export interface CyclePanelsProps {
   evaluation: JsonObject;
   evaluationId: string;
@@ -53,7 +54,6 @@ export interface CyclePanelsProps {
   decision: FileState<JsonObject>;
   manifest: Record<string, unknown> | null;
 }
-
 export function CyclePanels({ evaluation, evaluationId, request, decision, manifest }: CyclePanelsProps) {
   const apiBase = useApiBase();
   const [selected, setSelected] = useState<number | null>(null);
@@ -62,19 +62,26 @@ export function CyclePanels({ evaluation, evaluationId, request, decision, manif
   const [hds, setHds] = useState<Record<string, HdFile>>({});
   const [acceptances, setAcceptances] = useState<AcceptanceRow[]>([]);
   const [evaluationMd, setEvaluationMd] = useState<TextState>({ state: "missing" });
-
-  const hdIds = asArray(evaluation.human_decision_ids).filter((id): id is string => typeof id === "string" && id !== "");
+  const hdIds = asArray(evaluation.human_decision_ids).filter((id): id is string => typeof id === "string" && HD_RE.test(id));
   const currentRound = typeof evaluation.current_round === "number" && evaluation.current_round >= 1 ? evaluation.current_round : 0;
   const proposal = asObject(request?.proposal);
-  const proposalId = typeof proposal?.proposal_id === "string" && proposal.proposal_id !== "" ? proposal.proposal_id : "proposal-0001";
-  const signature = JSON.stringify([currentRound, evaluationId, proposalId, hdIds.join("\u0000")]);
-
+  const rawProposalId = proposal?.proposal_id;
+  const proposalId = typeof rawProposalId === "string" && PROPOSAL_RE.test(rawProposalId) ? rawProposalId : "proposal-0001";
+  const safeEvalId = typeof evaluationId === "string" && EVAL_RE.test(evaluationId) ? evaluationId : null;
+  const roundEvalIds = Array.from({ length: currentRound }, (_, i) => `eval-${String(i + 1).padStart(4, "0")}`);
+  const candidateEvals = safeEvalId && !roundEvalIds.includes(safeEvalId) ? [...roundEvalIds, safeEvalId] : roundEvalIds;
+  const signature = JSON.stringify([
+    currentRound, evaluationId, proposalId, hdIds.join("\u0000"),
+    evaluation.status, evaluation.last_decision_id, evaluation.current_acceptance_id,
+    evaluation.current_proposal_revision_id, evaluation.current_proposal_hash,
+    typeof proposal?.revision_no === "number" ? proposal.revision_no : null,
+  ]);
   useEffect(() => {
     let cancelled = false;
     const options = optionsFor(apiBase);
     setReady(false);
     void (async () => {
-      const items: CycleItem[] = [];
+      const roundData: RoundData[] = [];
       const targetTexts: Record<string, TextState> = {};
       const mdStates: Record<string, TextState> = {};
       for (let round = 1; round <= currentRound; round += 1) {
@@ -83,41 +90,64 @@ export function CyclePanels({ evaluation, evaluationId, request, decision, manif
         const target = await readText(`targets/${rev}.md`, options);
         if (cancelled) return;
         targetTexts[rev] = target;
-        if (target.state === "ok") items.push({ kind: "proposal", ref: rev, preview: target.text });
         const evalId = `eval-${String(round).padStart(4, "0")}`;
         const md = await readText(`evaluations/${evalId}/evaluation.md`, options);
         if (cancelled) return;
         mdStates[evalId] = md;
-        if (md.state === "ok") items.push({ kind: "evaluation", ref: evalId, preview: md.text });
-        const revReqPath = `evaluations/${evalId}/revision-request.json`;
-        const revReq = await readText(revReqPath, options);
+        const revReq = await readText(`evaluations/${evalId}/revision-request.json`, options);
         if (cancelled) return;
-        if (revReq.state === "ok") items.push({ kind: "revision-request", ref: revReqPath, preview: revReq.text });
-        const authorPath = `evaluations/${evalId}/author-response.json`;
-        const author = await readText(authorPath, options);
+        const author = await readText(`evaluations/${evalId}/author-response.json`, options);
         if (cancelled) return;
-        if (author.state === "ok") items.push({ kind: "author-response", ref: authorPath, preview: author.text });
+        roundData.push({ evalId, target, md, revReq, author });
       }
       const hdFiles: Record<string, HdFile> = {};
       for (const id of hdIds) {
         if (cancelled) return;
-        const base = `evaluations/${evaluationId}/human-decisions/${id}`;
-        const jsonText = await readText(`${base}.json`, options);
-        if (cancelled) return;
-        const md = await readText(`${base}.md`, options);
-        if (cancelled) return;
-        let json: FileState<JsonObject>;
-        if (jsonText.state !== "ok") json = jsonText;
-        else {
-          const data = parseObject(jsonText.text);
-          json = data ? { state: "ok", data } : { state: "unreadable" };
+        for (const candidate of candidateEvals) {
+          if (cancelled) return;
+          const base = `evaluations/${candidate}/human-decisions/${id}`;
+          const jsonText = await readText(`${base}.json`, options);
+          if (cancelled) return;
+          const md = await readText(`${base}.md`, options);
+          if (cancelled) return;
+          if (jsonText.state === "missing" && md.state === "missing") continue;
+          let json: FileState<JsonObject>;
+          if (jsonText.state !== "ok") json = jsonText;
+          else {
+            const data = parseObject(jsonText.text);
+            json = data ? { state: "ok", data } : { state: "unreadable" };
+          }
+          hdFiles[id] = { json, md, evalId: candidate, rawJson: jsonText.state === "ok" ? jsonText.text : "" };
+          break;
         }
-        hdFiles[id] = { json, md };
-        if (md.state === "ok" || json.state === "ok") {
-          items.push({
-            kind: "human-decision", ref: id,
-            preview: md.state === "ok" ? md.text : jsonText.state === "ok" ? jsonText.text : "",
-          });
+      }
+      const items: CycleItem[] = [];
+      const roundEvalSet = new Set(roundData.map((round) => round.evalId));
+      const pushHdItems = (evalId: string | null) => {
+        for (const id of hdIds) {
+          const file = hdFiles[id];
+          if (!file || evalId === null || file.evalId !== evalId) continue;
+          if (file.md.state === "ok" || file.json.state === "ok") {
+            items.push({ kind: "human-decision", ref: id, preview: file.md.state === "ok" ? file.md.text : file.rawJson });
+          }
+        }
+      };
+      for (const round of roundData) {
+        if (round.target.state === "ok") items.push({ kind: "proposal", ref: `${proposalId}-r${roundData.indexOf(round) + 1}`, preview: round.target.text });
+        if (round.md.state === "ok") items.push({ kind: "evaluation", ref: round.evalId, preview: round.md.text });
+        if (round.revReq.state === "ok") {
+          items.push({ kind: "revision-request", ref: `evaluations/${round.evalId}/revision-request.json`, preview: round.revReq.text });
+        }
+        pushHdItems(round.evalId);
+        if (round.author.state === "ok") {
+          items.push({ kind: "author-response", ref: `evaluations/${round.evalId}/author-response.json`, preview: round.author.text });
+        }
+      }
+      for (const id of hdIds) {
+        const file = hdFiles[id];
+        if (!file || roundEvalSet.has(file.evalId)) continue;
+        if (file.md.state === "ok" || file.json.state === "ok") {
+          items.push({ kind: "human-decision", ref: id, preview: file.md.state === "ok" ? file.md.text : file.rawJson });
         }
       }
       let accEntries: Array<{ name: string; type: "dir" | "file" }> = [];
@@ -136,12 +166,12 @@ export function CyclePanels({ evaluation, evaluationId, request, decision, manif
       const accRows: AcceptanceRow[] = [];
       for (const filename of accFiles) {
         if (cancelled) return;
+        const expectedId = filename.slice(0, -".json".length);
         const fileState = await readText(`acceptances/${filename}`, options);
         if (cancelled) return;
         const parsed = fileState.state === "ok" ? parseObject(fileState.text) : null;
         const record = parsed ?? {};
-        const id = typeof record.acceptance_id === "string" && record.acceptance_id !== ""
-          ? record.acceptance_id : filename.slice(0, -".json".length);
+        const id = typeof record.acceptance_id === "string" && record.acceptance_id !== "" ? record.acceptance_id : expectedId;
         const revId = typeof record.proposal_revision_id === "string" && isRevisionId(record.proposal_revision_id)
           ? record.proposal_revision_id : null;
         let snapshotText: string | null = null;
@@ -154,7 +184,7 @@ export function CyclePanels({ evaluation, evaluationId, request, decision, manif
           snapshotText = target.state === "ok" ? target.text : null;
         }
         const errors = fileState.state === "ok"
-          ? acceptanceValidityErrors(record, snapshotText, currentRevisionId, requestRevisionNo) : ["unreadable"];
+          ? acceptanceValidityErrors(record, snapshotText, currentRevisionId, requestRevisionNo, expectedId) : ["unreadable"];
         accRows.push({
           id, valid: errors.length === 0,
           kind: typeof record.acceptance_kind === "string" ? record.acceptance_kind : "unknown", record,
@@ -165,17 +195,15 @@ export function CyclePanels({ evaluation, evaluationId, request, decision, manif
       setCycle(items);
       setHds(hdFiles);
       setAcceptances(accRows);
-      setEvaluationMd(mdStates[evaluationId] ?? { state: "missing" });
+      setEvaluationMd((safeEvalId ? mdStates[safeEvalId] : undefined) ?? { state: "missing" });
       setSelected((prev) => (prev !== null && prev < items.length ? prev : null));
       setReady(true);
     })();
     return () => { cancelled = true; };
-    // signature captures the cycle-relevant state pointers.
+    // signature captures the cycle-relevant state pointers and status.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiBase, signature]);
-
   if (!ready) return null;
-
   const decisionData = decision.state === "ok" ? decision.data : null;
   const decisionLabel = decisionData ? outcomeLabel(decisionData.outcome) : null;
   const autoOutcome = decisionData ? (decisionLabel ? String(decisionData.outcome) : "unknown") : decision.state;
@@ -202,7 +230,6 @@ export function CyclePanels({ evaluation, evaluationId, request, decision, manif
     ? manifestEval.template_version : REPORT_TEMPLATE_VERSION;
   const reportVersion = evaluationMd.state === "ok" ? reportHeaderVersion(evaluationMd.text) : null;
   const versionError = evaluationMd.state === "ok" && reportVersion !== frozenTemplate;
-
   return (
     <div className="se-evaluation-cycle">
       <section data-testid="evaluation-cycle" className="se-panel">
