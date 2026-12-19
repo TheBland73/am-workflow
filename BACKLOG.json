@@ -997,14 +997,14 @@
     ],
     "estimate": 330,
     "src_files": 3,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_50b.py",
     "acceptance": [
       "读 layout.json 缺失/非法自动布局且不立即写盘；缺节点自动布局、未知节点忽略",
       "拖拽/缩放坐标换算、防抖 300ms 全量 PUT；204/400/409/500 与“布局未保存”",
       "不写 localStorage、不改 graph.json；真实 server 验证 layout.json 内容"
     ],
-    "note": ""
+    "note": "生产净新增 423 行/4 文件（domain/layout.ts 168、domain/graph.ts +27、domain/index.ts +1、features/graph/GraphView.tsx 352）：layout.json 缺失/非法整体回退自动布局不写盘、缺节点自动/未知节点忽略并丢弃、拖拽 delta/zoom 换算、缩放 0.1..4、reset-view、拖拽后几何重算、300ms 防抖单次全量 PUT（仅 viewport+nodes）、204/400/409/500 与“布局未保存”保留内存坐标、不写 localStorage/不改 graph.json。Verify Author 独立测试 ticket_50b.test.tsx 11 用例 + tools/verify/ticket_50b.py；初始红 11/11 failed exit 1 → 绿 exit 0；D-098 变异去掉 dragNodePosition /zoom → 红 1 failed/10 passed → 恢复 sha256 abc0d908...7adb → 绿 exit 0；Reviewer APPROVE 无 blocking；QA 全门禁 build / vitest 61 passed / ruff / format 163 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0（既有回归瞬时 1600ms flake 如实记录，最终 verify exit 0）。"
   },
   {
     "no": "51a",
