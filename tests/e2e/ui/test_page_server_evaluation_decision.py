@@ -367,7 +367,15 @@ def test_evaluation_decision_idempotency_and_old_commands_compat(page_server: Pa
 
     # 旧命令非法形状仍 400，未知 type 仍 INVALID_TYPE。
     for bad, code in (
-        ({"type": "evaluation-decision", "evaluation_id": "eval-0001", "decision": "accept", "reason": "x"}, "INVALID_BODY"),
+        (
+            {
+                "type": "evaluation-decision",
+                "evaluation_id": "eval-0001",
+                "decision": "accept",
+                "reason": "x",
+            },
+            "INVALID_BODY",
+        ),
         ({"type": "rerun-ticket"}, "INVALID_BODY"),
         ({"type": "nope"}, "INVALID_TYPE"),
     ):
