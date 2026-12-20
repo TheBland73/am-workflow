@@ -1417,5 +1417,22 @@
       "新增非实现方独立编写 tools/verify/ticket_70.py：验证六 direct 角色与 se.toml/load_roles 配置、离线端到端（假 OpenAI provider + 假 claude harness，经公开 se.run/CLI 入口）确认 reviewer 请求的 model 字段为 deepseek-chat 且 run 完成；记录 D-098 变异红/绿；全量门禁通过"
     ],
     "note": "阶段 6 W0 预检阻塞 #2：orchestrator.py:1983 为 reviewer 票写 model=role.model，而 role.yaml 为 claude-opus-5-5；OpenAICompatibleExecutor 原样发送导致 DeepSeek 端点拒绝。独立验证脚本由非实现方编写"
+  },
+  {
+    "no": "71",
+    "slug": "model-max-tokens",
+    "title": "直调模型输出 token 上限可配置且默认提升（修复作者修订被截断）",
+    "deps": [],
+    "estimate": 120,
+    "src_files": 4,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_71.py",
+    "acceptance": [
+      "配置新增 [model].max_tokens，默认 8192（正整数；0/负数/非整数/布尔加载即拒绝；se.toml 可覆盖）；docs/spec-infra §1.3 默认配置表登记该键",
+      "se.run 的 _direct_executor 将 config.model.max_tokens 传给 OpenAICompatibleExecutor 与 DirectModelExecutor；两个适配器默认 max_tokens 同步为 8192，请求 body 的 max_tokens 等于配置值（可用离线 provider 捕获），并可暴露只读 max_tokens 属性",
+      "修复阶段 6 第一次真实 run 根因：author revision 在 4096 时 finish_reason=length 输出截断；离线端到端（假 OpenAI provider + 假 claude，经公开 se run）验证所有模型请求 max_tokens=8192（覆盖默认/配置覆盖），reviewer 等直接模型票正常完成；更新受影响单测断言 4096→8192 并新增 max_tokens 配置/请求测试",
+      "独立 Verify Author 编写 tools/verify/ticket_71.py 覆盖配置默认/覆盖/非法、两个适配器请求 max_tokens、离线公开入口 run 捕获请求；记录 D-098 变异红/绿；全量门禁通过"
+    ],
+    "note": "阶段 6 真实 run 20261220T092751518958Z-89067e83 根因：roles/reviewer 等 direct 请求 max_tokens 硬编码 4096，评价作者修订长输出（诊断需 5941 tokens）被截断为非法 JSON → evaluation execution_failed。诊断日志 logs/diag-author-call*.log；实现只改 src .py 4 文件（config、__init__、direct_model、openai_model）+ docs/tests/verify"
   }
 ]
