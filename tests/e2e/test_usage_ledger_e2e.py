@@ -18,7 +18,7 @@ pytestmark = pytest.mark.e2e
 
 STATE_KEYS = set(
     "run_id seq status project_path graph_ref config versions "
-    "tasks tickets running queue quarantine".split()
+    "tasks tickets running queue quarantine evaluation".split()
 )
 MANIFEST_KEYS = {
     "run_id",
@@ -29,6 +29,7 @@ MANIFEST_KEYS = {
     "versions",
     "roles",
     "sealed_at",
+    "evaluation",
 }
 
 _USAGE_HARNESS = """
@@ -120,17 +121,17 @@ def test_completed_run_writes_usage_ledger_consistent_with_state(tmp_path: Path)
     summary = usage.load_usage_summary(run_dir)
     assert summary is not None
     tickets = state["tickets"]
-    assert len(tickets) == 11
+    assert len(tickets) == 15
     assert len(records) == len(tickets)
-    assert [record["seq"] for record in records] == list(range(1, 12))
+    assert [record["seq"] for record in records] == list(range(1, 16))
     assert [record["ticket"] for record in records] == [ticket["id"] for ticket in tickets]
     assert all(record["run_id"] == run_dir.name for record in records)
     assert all(record["schema_version"] == "usage-record/1" for record in records)
     assert summary["run_id"] == run_dir.name
     assert summary["schema_version"] == "usage-summary/1"
-    assert summary["records"] == 11
+    assert summary["records"] == 15
     assert summary["reported_records"] == 1
-    assert summary["unavailable_records"] == 10
+    assert summary["unavailable_records"] == 14
 
     by_role = {}
     for record in records:
@@ -182,15 +183,15 @@ def test_completed_run_writes_usage_ledger_consistent_with_state(tmp_path: Path)
     assert totals["requests"] == 7
     assert totals["requests_known_records"] == 1
     assert totals["tool_calls_known_records"] == 0
-    assert totals["records"] == 11
+    assert totals["records"] == 15
     assert totals["reported"] == 1
-    assert totals["unavailable"] == 10
+    assert totals["unavailable"] == 14
     assert summary["by_executor"]["cli"]["records"] == 1
-    assert summary["by_executor"]["direct"]["records"] == 10
+    assert summary["by_executor"]["direct"]["records"] == 14
     assert summary["by_harness"]["claude"]["records"] == 1
-    assert summary["by_harness"]["none"]["records"] == 10
+    assert summary["by_harness"]["none"]["records"] == 14
     assert summary["by_model"]["claude-opus-5-5"]["records"] == 1
-    assert summary["by_model"]["unknown"]["records"] == 10
+    assert summary["by_model"]["unknown"]["records"] == 14
     assert summary["degraded"] == [
         record["ticket"] for record in records if record["status"] == "unavailable"
     ]
@@ -233,8 +234,16 @@ def test_completed_run_writes_usage_ledger_consistent_with_state(tmp_path: Path)
         "run_completed",
         "run_failed",
         "doc_status_changed",
+        "goal_snapshot_frozen",
+        "evaluation_round_started",
+        "evaluation_review_completed",
+        "evaluation_decision_recorded",
+        "evaluation_author_revised",
+        "evaluation_acceptance_recorded",
+        "evaluation_human_decision_recorded",
+        "evaluation_terminated",
     }
-    assert names <= event_table  # closed 20-event table: no usage event was added
+    assert names <= event_table  # closed event table (main now 28): no usage event was added
     # The task verdicts are unchanged: the ledger never feeds state derivation.
     assert state["tasks"][-1]["id"] == "T1.1"
     assert state["tasks"][-1]["status"] == "DONE"
@@ -250,7 +259,7 @@ def test_usage_enabled_false_writes_no_files_and_run_still_completes(tmp_path: P
     assert state["status"] == "completed"
     assert state["tasks"][-1]["id"] == "T1.1"
     assert state["tasks"][-1]["status"] == "DONE"
-    assert len(state["tickets"]) == 11
+    assert len(state["tickets"]) == 15
     assert not (run_dir / "usage.jsonl").exists()
     assert not (run_dir / "usage.json").exists()
     assert usage.load_usage(run_dir) == []
@@ -278,8 +287,8 @@ def test_ledger_write_failure_never_changes_verdicts_or_completion(
     manifest = _json(run_dir / "manifest.json")
     assert state["status"] == "completed"
     assert manifest["sealed_at"]
-    assert len(calls) == 11
-    assert len(state["tickets"]) == 11
+    assert len(calls) == 15
+    assert len(state["tickets"]) == 15
     assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
     assert state["tasks"][-1]["status"] == "DONE"
     assert [attempt["outcome"] for attempt in state["tasks"][-1]["attempts"]] == ["PASS"]
@@ -303,7 +312,7 @@ def test_failed_coding_records_exit_nonzero_without_touching_verdicts(tmp_path: 
     assert coding["status"] == "unavailable"
     assert coding["error_code"] == "exit_nonzero"
     assert coding["reporter"] == "none"
-    assert len(records) == len(state["tickets"]) == 12
+    assert len(records) == len(state["tickets"]) == 16
     failing = [record for record in records if record["error_code"] == "exit_nonzero"]
     assert [record["ticket"] for record in failing] == [
         "T1.1-a1-N_code",

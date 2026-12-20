@@ -339,7 +339,7 @@ def test_git_failure_during_drift_does_not_leave_a_running_ticket(tmp_path: Path
     # #157: the coding execution actually ran before the git error — it must
     # still have exactly one usage record (QA B1 regression).
     records = load_usage(run_dir)
-    assert len(records) == len(state["tickets"]) == 10
+    assert len(records) == len(state["tickets"]) == 14
     coding = [record for record in records if record["kind"] == "coding"]
     assert len(coding) == 1
     assert coding[0]["status"] == "unavailable"

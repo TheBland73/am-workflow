@@ -1,6 +1,6 @@
 # F · 可观测与 UI
 
-> 状态：定稿（2026-12-12；2026-12-18 增补 usage 旁路账本，D-105 ~ D-110 / #157）｜ 依据：D-001 / D-003 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-110
+> 状态：定稿（2026-12-12；2026-12-18 增补 usage 旁路账本，D-110 ~ D-115 / #157）｜ 依据：D-001 / D-003 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-110 ~ D-115
 > 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1（票 / 任务 / run 与 `state.json` 形状的权威定义）、[spec-doc-contracts.md](spec-doc-contracts.md)（文档三态）
 > 本域产出：[spec-ui.md](spec-ui.md)（事件表、视图结构、control 文件形状、`layout.json`、状态字段映射）
 
@@ -12,7 +12,7 @@
 | F2 | 实时通道 | 轮询 `state.json` + 按字节 offset 追 `events.jsonl`；不使用任何推送通道或长连接 |
 | F3 | 数据源 | `state.json` 是状态唯一来源；`events.jsonl` 只用于审计与时间线浏览，不参与恢复 |
 | F4 | 图库 | React Flow（D-022）；只读渲染，不做图编辑器 |
-| F5 | 观测粒度 | 节点进出 + 每票三事件：`ticket_dispatched` / `ticket_finished` / `outcome_derived`；另加**旁路 usage 账本**（`usage.jsonl` / `usage.json`，D-105），不计入事件表与判定 |
+| F5 | 观测粒度 | 节点进出 + 每票三事件：`ticket_dispatched` / `ticket_finished` / `outcome_derived`；另加**旁路 usage 账本**（`usage.jsonl` / `usage.json`，D-110），不计入事件表与判定 |
 | F6 | 干预 | `POST /control` 写 `control/<uuid>.json`，只认 `pause` / `resume` / `rerun-ticket` / `adjudicate` 四种 type；不提供改图、改 prompt、手动勾选、强制 merge |
 | F7 | 布局 | `layout.json` 是布局唯一真源；拖动 / 缩放后防抖 300ms 由本地页面服务 `PUT /layout` 写盘；取消 `localStorage` |
 | F8 | 回放 | 不做时间旅行回放；只支持按 offset 往回翻时间线 |
@@ -57,7 +57,7 @@
 | F2 | 实时通道 | **已定** | 轮询 `state.json` + 按 offset 追 `events.jsonl`；无推送通道（D-072） |
 | F3 | 数据源 | **已定** | `state.json` 唯一状态源；`events.jsonl` 只做审计与时间线（D-013、D-070） |
 | F4 | 图库 | **已定** | React Flow（D-022）；只读渲染，不做图编辑器 |
-| F5 | 观测粒度 | **已定（增补）** | 节点进出 + 每票三事件（D-072）；tool / token / 成本 / 延迟走旁路 usage 账本（D-105 ~ D-110，#157），仍不进 events / state |
+| F5 | 观测粒度 | **已定（增补）** | 节点进出 + 每票三事件（D-072）；tool / token / 成本 / 延迟走旁路 usage 账本（D-110 ~ D-115，#157），仍不进 events / state |
 | F6 | 干预 | **已定** | `POST /control` 写四个命令文件；不做改图、改 prompt、手动勾选、强制 merge（D-019、D-054、D-074） |
 | F7 | 布局 | **已定（修订）** | `layout.json` 唯一真源；拖动 / 缩放防抖 300ms 写盘；取消 `localStorage`（D-073） |
 | F8 | 回放 | **不做** | 不做时间旅行回放；只支持按 offset 往回翻时间线（D-013） |
@@ -77,7 +77,7 @@
 | `/data/events.jsonl` | `runs/<run-id>/events.jsonl` | 只读 |
 | `/data/layout.json` | `runs/<run-id>/layout.json` | 只读 |
 | `/data/manifest.json` | `runs/<run-id>/manifest.json` | 只读 |
-| `/data/usage.json` | `runs/<run-id>/usage.json` | 只读（usage 摘要 / 成本面板，D-110） |
+| `/data/usage.json` | `runs/<run-id>/usage.json` | 只读（usage 摘要 / 成本面板，D-115） |
 | `/data/usage.jsonl` | `runs/<run-id>/usage.jsonl` | 只读（usage 账本 / 外部导出） |
 | `/data/artifacts/*` | `runs/<run-id>/artifacts/` | 只读 |
 | `/data/logs/*` | `runs/<run-id>/logs/` | 只读 |
@@ -113,8 +113,8 @@
 > 本域产物名为 `spec-ui.md`；事件字段表在该文件 §1。
 - 事件名以 `spec-orchestrator.md` §4.9 的 19 个为准；精确字段 schema 由 F 在 `spec-ui.md` 定义。
 - 观测粒度：**节点进出 + 每票三事件** `ticket_dispatched` / `ticket_finished` / `outcome_derived`。
-- **usage 旁路账本（#157 / D-105 ~ D-110）**：tool / token / 成本 / 延迟由 `usage.jsonl`（`usage-record/1`）与 `usage.json`（`usage-summary/1`）记录，**不进入 events / state / manifest，不参与判定**；F 只读 `usage.json` 展示用量与成本面板（§5），`/data/usage.jsonl` 可选只读导出。契约、来源、脱敏与保留见 [usage-observability.md](usage-observability.md)。
-- 事件表仍为 20 个事件，**不新增 usage 事件**（D-105）。
+- **usage 旁路账本（#157 / D-110 ~ D-115）**：tool / token / 成本 / 延迟由 `usage.jsonl`（`usage-record/1`）与 `usage.json`（`usage-summary/1`）记录，**不进入 events / state / manifest，不参与判定**；F 只读 `usage.json` 展示用量与成本面板（§5），`/data/usage.jsonl` 可选只读导出。契约、来源、脱敏与保留见 [usage-observability.md](usage-observability.md)。
+- 既有事件表（main 现 28 条）不变，**不新增 usage 事件**（D-110）。
 - `self_report` 只进日志与副栏，不作为主状态；主状态只认编排器派生结果（D-009、D-027）。
 
 ## 5. 视图结构（定稿）
@@ -126,7 +126,7 @@
 - **底部日志**：`events.jsonl` 时间线 + 当前选中票的 `logs/<ticket-id>/` 日志；支持按 offset 往回翻，不支持回放。
 - **隔离区与裁决面板**：展示 `quarantine/<task-id>/`（只读）与 `NEEDS_HUMAN` 任务项；提供 `adjudicate` 的 `accept` / `reject` / `retry` 命令生成。
 - **请求被拒面板**：读取 `control/rejected/`，展示被拒原因；只读。
-- **用量与成本面板（#157 / D-110）**：只读 `/data/usage.json`，展示总 tokens（input / output / cache_read / cache_write / total）、成本（`cost.usd=null` →「未上报」、`cost_complete=false` →「不完整」）、模型请求数、工具调用、records / reported / unavailable 与降级票、retention、by_executor / by_ticket 简表；`usage.json` 缺失显示「无 usage 记录」且不影响 run 状态。只读、不写 state、不参与判定。
+- **用量与成本面板（#157 / D-115）**：只读 `/data/usage.json`，展示总 tokens（input / output / cache_read / cache_write / total）、成本（`cost.usd=null` →「未上报」、`cost_complete=false` →「不完整」）、模型请求数、工具调用、records / reported / unavailable 与降级票、retention、by_executor / by_ticket 简表；`usage.json` 缺失显示「无 usage 记录」且不影响 run 状态。只读、不写 state、不参与判定。
 
 ## 6. 干预（F6）
 
@@ -189,7 +189,7 @@
 - 不提供图编辑器、节点拖拽入图、边增删、状态手工修改。
 - 不提供 `state.json` 写入入口；磁盘写只允许 `control/<uuid>.json` 与 `layout.json`，不写任何其他文件。
 - 不做事件重放、时间旅行恢复、event sourcing（D-013）。
-- 不做实时推送、跨 run 聚合、价格估算与采样（D-107 / D-110）；tool / token 观测以只读旁路账本（`usage.jsonl` / `usage.json`）提供，**不进入判定与事件表**。
+- 不做实时推送、跨 run 聚合、价格估算与采样（D-112 / D-115）；tool / token 观测以只读旁路账本（`usage.jsonl` / `usage.json`）提供，**不进入判定与事件表**。
 
 ## 11. 收尾产出
 

@@ -233,6 +233,16 @@ class TestFailureClassification:
             provider.complete(system="s", prompt="p", schema=SCHEMA)
         assert caught.value.kind == "contract"
 
+    def test_request_uses_default_and_configured_max_tokens(self) -> None:
+        default_client = _FakeClient([_reply('{"ok": true}')])
+        _provider(default_client).complete(system="s", prompt="p", schema=SCHEMA)
+        assert default_client.calls[0]["max_tokens"] == 8192
+
+        custom_client = _FakeClient([_reply('{"ok": true}')])
+        provider = _provider(custom_client, max_tokens=16384)
+        provider.complete(system="s", prompt="p", schema=SCHEMA)
+        assert custom_client.calls[0]["max_tokens"] == 16384
+
     def test_sdk_retries_are_disabled_and_timeout_is_passed(self) -> None:
         captured: dict[str, Any] = {}
 

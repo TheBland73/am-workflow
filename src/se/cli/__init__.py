@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import se
-from .. import usage as usage_api
-from ..config import load_config
+from se import usage as usage_api
+from se.cli._internal.gc import duration_arg, run_gc
+from se.config import load_config
+from se.contracts import check_refs, check_schema, check_vocab
+from se.orchestrator import Sealer
+
+_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -48,21 +54,73 @@ def _build_parser() -> argparse.ArgumentParser:
     prune.add_argument("--days", type=int, default=None, help="覆盖留存天数（默认取 summary/配置）")
     prune.add_argument("--apply", action="store_true", help="真正删除（缺省只 dry-run）")
     prune.add_argument("--json", action="store_true", dest="as_json")
+    check_command = commands.add_parser("check", help="运行 C 域三个检查器（§1.4）")
+    check_command.add_argument("run_id", help="run-id")
+    seal_command = commands.add_parser("seal", help="幂等补写封存（§1.4）")
+    seal_command.add_argument("run_id", help="run-id")
+    gc_command = commands.add_parser("gc", help="清理已封存 run（§1.4）")
+    gc_command.add_argument("--runs-dir", metavar="PATH", help="run 根目录")
+    older = gc_command.add_mutually_exclusive_group(required=True)
+    older.add_argument("--older-than", metavar="DURATION", type=duration_arg)
+    older.add_argument("--all-sealed", action="store_true")
+    gc_command.add_argument("--dry-run", action="store_true")
+    gc_command.add_argument("--yes", action="store_true")
+    gc_command.add_argument("--json", action="store_true")
     return parser
 
 
-def _default_runs_dir() -> str:
+def _resolve_run(run_id: str) -> Path:
+    if _RUN_ID.fullmatch(run_id) is None or run_id in {".", ".."} or run_id.endswith("."):
+        raise ValueError(f"非法 run-id：{run_id!r}")
+    runs_dir = Path(load_config().paths.runs_dir)
+    run_dir = runs_dir / run_id
+    if not run_dir.is_dir():
+        raise FileNotFoundError(f"run 不存在：{run_dir}")
+    resolved_root = runs_dir.resolve(strict=True)
+    if run_dir.resolve(strict=True).parent != resolved_root:
+        raise ValueError(f"run 路径越界：{run_dir}")
+    return run_dir
+
+
+def _check(run_id: str) -> int:
+    run_dir = _resolve_run(run_id)
+    findings = []
+    for checker in (check_schema, check_vocab, check_refs):
+        findings.extend(checker(run_dir))
+    findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
+    for finding in findings:
+        print(json.dumps(finding, ensure_ascii=True, sort_keys=True))
+    return 1 if findings else 0
+
+
+def _seal(run_id: str) -> int:
+    run_dir = _resolve_run(run_id)
+    sealed_at = Sealer(run_dir).seal()
+    print(f"sealed {run_id} at {sealed_at}")
+    return 0
+
+
+def _fail(command: str, exc: BaseException) -> int:
+    message = f"se {command} 失败：{exc}"
+    try:
+        print(message, file=sys.stderr)
+    except UnicodeEncodeError:
+        print(f"se {command} failed: {ascii(str(exc))}", file=sys.stderr)
+    return 1
+
+
+def _default_usage_runs_dir() -> str:
     try:
         return load_config().paths.runs_dir
     except Exception:
         return "runs"
 
 
-def _resolve_run(run: str, runs_dir: str | None) -> Path | None:
+def _resolve_usage_run(run: str, runs_dir: str | None) -> Path | None:
     direct = Path(run)
     if direct.is_dir():
         return direct
-    base = Path(runs_dir) if runs_dir else Path(_default_runs_dir())
+    base = Path(runs_dir) if runs_dir else Path(_default_usage_runs_dir())
     candidate = base / run
     if candidate.is_dir():
         return candidate
@@ -70,7 +128,7 @@ def _resolve_run(run: str, runs_dir: str | None) -> Path | None:
 
 
 def _usage_show(args: argparse.Namespace) -> int:
-    run_dir = _resolve_run(args.run, args.runs_dir)
+    run_dir = _resolve_usage_run(args.run, args.runs_dir)
     if run_dir is None:
         print(f"错误：找不到 run：{args.run}", file=sys.stderr)
         return 1
@@ -91,7 +149,7 @@ def _usage_show(args: argparse.Namespace) -> int:
 
 
 def _usage_export(args: argparse.Namespace) -> int:
-    run_dir = _resolve_run(args.run, args.runs_dir)
+    run_dir = _resolve_usage_run(args.run, args.runs_dir)
     if run_dir is None:
         print(f"错误：找不到 run：{args.run}", file=sys.stderr)
         return 1
@@ -115,7 +173,7 @@ def _usage_prune(args: argparse.Namespace) -> int:
     if args.days is not None and args.days < 1:
         print("错误：--days 必须是正整数", file=sys.stderr)
         return 2
-    runs_dir = args.runs_dir or _default_runs_dir()
+    runs_dir = args.runs_dir or _default_usage_runs_dir()
     try:
         report = usage_api.prune_usage(runs_dir, retention_days=args.days, apply=args.apply)
     except (FileNotFoundError, ValueError, OSError) as error:
@@ -140,7 +198,7 @@ def _usage_prune(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run ``se run --idea <text>`` in-process and print the new run-id."""
+    """Run ``se run --idea <text>``, ``se check <run-id>`` or ``se seal <run-id>``."""
     args = _build_parser().parse_args(argv)
     if args.command == "run":
         run_dir = se.run(args.idea, wait_for_control=True)
@@ -153,6 +211,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _usage_export(args)
         if args.usage_command == "prune":
             return _usage_prune(args)
+        return 2
+    if args.command == "check":
+        try:
+            return _check(args.run_id)
+        except (OSError, ValueError) as exc:
+            return _fail("check", exc)
+    if args.command == "seal":
+        try:
+            return _seal(args.run_id)
+        except (OSError, ValueError) as exc:
+            return _fail("seal", exc)
+    if args.command == "gc":
+        try:
+            return run_gc(args)
+        except (OSError, ValueError) as exc:
+            return _fail("gc", exc)
     return 2
 
 

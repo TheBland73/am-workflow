@@ -29,6 +29,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -311,6 +312,17 @@ class FakeProvider:
             with self._lock:
                 self.review_requests.append(record)
             return _review_content()
+        schema = ticket_15e._extract_schema(system)
+        if ticket_15e._is_goal_schema(schema):
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            return json.dumps(
+                ticket_15e._goal_payload(idea_match.group(1).strip() if idea_match else "34 rerun"),
+                ensure_ascii=False,
+            )
+        if ticket_15e._is_evaluation_schema(schema):
+            return json.dumps(ticket_15e.review_payload(system, user), ensure_ascii=False)
+        if ticket_15e._is_author_schema(schema):
+            return json.dumps(ticket_15e.author_payload(system, user), ensure_ascii=False)
         if ticket_15e._is_discussion_request(system, user):
             with self._lock:
                 record["artifact"] = "discussion.md"
@@ -325,11 +337,11 @@ class FakeProvider:
             record["single"] = SINGLE_MARKER in combined
             self.planning_requests.append(record)
         entry = next(item for item in PLANNING if item[1] == artifact)
+        content = _document(artifact, entry[2], entry[3], list(entry[4]), SINGLE_MARKER in combined)
+        ticket_15e.remember_proposal(artifact, content)
         payload = {
             "artifact": artifact,
-            "content": _document(
-                artifact, entry[2], entry[3], list(entry[4]), SINGLE_MARKER in combined
-            ),
+            "content": content,
         }
         return json.dumps(payload, ensure_ascii=False)
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { App, ErrorBoundary } from "./app";
 import { isUsageSummary, usageLoadState } from "./usage.js";
+import "./styles/tokens.css";
 
 type RunState = { run_id?: string; status?: string };
 
@@ -177,7 +179,8 @@ class UsageBoundary extends React.Component<
   }
 }
 
-function App() {
+
+function UsageRunner() {
   const [state, setState] = useState<RunState | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [usageLoad, setUsageLoad] = useState<UsageLoad>("loading");
@@ -196,11 +199,11 @@ function App() {
       })
       .then(({ value }) => {
         if (!active) return;
-        const state = usageLoadState(value);
-        if (state === "ready") {
+        const load = usageLoadState(value);
+        if (load === "ready") {
           setUsage(value as UsageSummary);
         }
-        setUsageLoad(state);
+        setUsageLoad(load);
       })
       .catch(() => active && setUsageLoad("error"));
     return () => {
@@ -209,15 +212,20 @@ function App() {
   }, []);
 
   return (
-    <main>
-      <h1>SE run view</h1>
-      <p>run: {state?.run_id ?? "—"}</p>
-      <p>status: {state?.status ?? "—"}</p>
+    <div>
+      <p>
+        run: {state?.run_id ?? "—"} · status: {state?.status ?? "—"}
+      </p>
       <UsageBoundary>
         <UsagePanel usage={usage} load={usageLoad} />
       </UsageBoundary>
-    </main>
+    </div>
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <App />
+    <UsageRunner />
+  </ErrorBoundary>,
+);

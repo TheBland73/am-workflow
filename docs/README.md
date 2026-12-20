@@ -15,11 +15,13 @@
 | [E-execution.md](E-execution.md) | 执行层 | 角色、模型绑定、tool/skill/mcp、上下文打包、结构化输出 | 已定稿 → [spec-execution.md](spec-execution.md)（独立 E spec；B+E 合并视图见 [spec-runtime.md](spec-runtime.md)） |
 | [F-observability.md](F-observability.md) | 可观测与 UI | 观测什么、怎么画、人能干预到哪一步 | 已定稿 → [spec-ui.md](spec-ui.md) |
 | [G-infra.md](G-infra.md) | 工程基建 | 语言、框架、存储、git、CI、测试、模块深度 | 已定稿 → [spec-infra.md](spec-infra.md) |
-| [usage-observability.md](usage-observability.md) | 运行层观测 | tool / token / 成本 / 延迟的用量账本契约（`usage-record/1` / `usage-summary/1`）、来源、查询、脱敏与保留（D-105 ~ D-110） | 现行（#157） |
+| [usage-observability.md](usage-observability.md) | 运行层观测 | tool / token / 成本 / 延迟的用量账本契约（`usage-record/1` / `usage-summary/1`）、来源、查询、脱敏与保留（D-110 ~ D-115） | 现行（#157） |
 | [glossary.md](glossary.md) | 共享底座 | 一个词只能有一个意思 | 持续维护 |
 | [DECISIONS.md](DECISIONS.md) | 共享底座 | 已拍板 + 放弃了什么 | 持续维护 |
 
 **已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
+
+**阶段 3.2 评价 v1 规格**：[spec-evaluation.md](spec-evaluation.md)（多智能体评价 proposal → requirement 质量门：第 8 个角色 `evaluator` 与三席、`targets/`/`evaluations/`/`acceptances/` 记录、确定性规则与报告模板 `se.evaluation.report.v1`、E01–E20）；上游设计稿 `.se/ctx/evaluation/DESIGN.md`。
 
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 

@@ -9,6 +9,7 @@ import * as fsp from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { plainObject, validateControl } from "./control.ts";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 4173;
@@ -27,7 +28,15 @@ const DATA_FILES = new Set([
   "usage.json",
   "usage.jsonl",
 ]);
-const DATA_DIRS = ["artifacts", "logs", "quarantine", "control/rejected"];
+const DATA_DIRS = [
+  "artifacts",
+  "logs",
+  "quarantine",
+  "control/rejected",
+  "targets",
+  "evaluations",
+  "acceptances",
+];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -58,10 +67,6 @@ function fail(res, status, code, message) {
 
 function logReject(req, message) {
   console.error(`page server: ${req.method} ${req.url}: ${message}`);
-}
-
-function plainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function hasHiddenSegment(rel) {
@@ -159,23 +164,6 @@ async function guardWritableRun(req, res, runDir) {
 function originAllowed(req, port) {
   const origin = req.headers.origin;
   return origin === undefined || origin === `http://${HOST}:${port}`;
-}
-
-function validateControl(body) {
-  if (!plainObject(body)) return { code: "INVALID_BODY" };
-  const type = body.type;
-  if (!["pause", "resume", "rerun-ticket", "adjudicate"].includes(type)) return { code: "INVALID_TYPE" };
-  if (type === "pause") {
-    const killRunning = body.kill_running === undefined ? false : body.kill_running;
-    if (typeof killRunning !== "boolean") return { code: "INVALID_BODY" };
-    return { command: { type, kill_running: killRunning } };
-  }
-  if (type === "resume") return { command: { type } };
-  if (typeof body.task_id !== "string" || body.task_id === "") return { code: "INVALID_BODY" };
-  if (type === "rerun-ticket") return { command: { type, task_id: body.task_id } };
-  if (!["accept", "reject", "retry"].includes(body.decision)) return { code: "INVALID_BODY" };
-  if (typeof body.reason !== "string" || body.reason.trim() === "") return { code: "INVALID_BODY" };
-  return { command: { type, task_id: body.task_id, decision: body.decision, reason: body.reason } };
 }
 
 function validPosition(value) {

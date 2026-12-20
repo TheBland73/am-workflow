@@ -12,7 +12,7 @@
      坏行容错；脱敏（allowlist、tool 名归一与上限、model 长度、哨兵不入账）。
   B. 真实（假 harness）``se.run`` 到 completed：记录数 == state.tickets 数；
      每条 ticket 恰一条；coding 报告与 stdout 一致；reviewer 记录存在；
-     summary.totals/by_ticket 与账本一致；events 不新增事件；state 12 键；
+     summary.totals/by_ticket 与账本一致；events 不新增事件；既有 state 顶层键（main 13 键）；
      manifest 字段集不变；封存后 usage 文件不再变化；recorded_at <= sealed_at。
   C. ``[usage]`` 配置：默认 enabled=true/retention_days=30；非法值
      （enabled 非 bool / retention_days<=0 / 非 int）load_config 抛错；
@@ -922,7 +922,7 @@ def scenario_full_run_ledger() -> None:
         events = H.read_events(run_dir)
         names = [event["event"] for event in events]
         unknown = sorted(set(names) - H.KNOWN_EVENTS)
-        H.check(not unknown, f"出现既有 20 事件表之外的新事件：{unknown}")
+        H.check(not unknown, f"出现既有事件表（28 条）之外的新事件：{unknown}")
         H.check(
             not any("usage" in event for event in events),
             "events.jsonl 出现 usage 字段（账本是旁路，不应进入事件）",

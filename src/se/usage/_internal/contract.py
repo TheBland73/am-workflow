@@ -7,7 +7,7 @@ below enforces the JSON-Schema subset those constants use (``type`` /
 ``const`` / ``enum`` / ``required`` / ``properties`` / ``additionalProperties``
 / ``minimum`` / ``items`` / ``anyOf``).
 
-Design constraints (D-105 / D-107):
+Design constraints (D-110 / D-112):
 
 - Only aggregate, allow-listed scalars are part of a record: never prompts,
   stdout/stderr, tool arguments or tool results.  ``additionalProperties`` is

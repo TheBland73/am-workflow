@@ -748,6 +748,694 @@
     "note": "单因果小修复，1 个 src/ 生产 .py 文件（orchestrator/_internal/orchestrator.py），净改动约 20 行以内；不改公开 API、讨论 schema、角色提示词、DiscussionRunner 或终止规则。"
   },
   {
+    "no": 42,
+    "slug": "evaluation-spec",
+    "title": "多智能体评价 v1 规格落盘（docs-only）",
+    "deps": [],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_42.py",
+    "acceptance": [
+      "新增 docs/spec-evaluation.md：E01–E20 全部写成可验收规则，明确 schema/字段/状态/目录/哈希不可变/规则/人工决定/报告章节/集成与验收；与提示词第 1 节 7 条决定一致",
+      "同步 spec-execution（8 角色/evaluator）、spec-doc-contracts（targets/evaluations/acceptances 白名单/哈希/seal/清理/UI 读取）、spec-orchestrator（P-GOAL/P-EVALUATION 链/图/状态/事件/门控）、spec-runtime（目录/控制命令）、spec-ui（未来读取/命令/事件）、spec-infra（目录/配置/API/gc）、DECISIONS（D-105~D-109）、glossary（G-83~G-100）",
+      "独立 Verify Author 写 tools/verify/ticket_42.py；实现前初始红记录于 logs/42-verify-red-initial.log，实现后绿 logs/42-verify-green-final.log",
+      "D-098 文档变异：临时改坏固定报告章节标题→verify 红；恢复 sha256 一致→复绿（logs/42-mutation-final.txt）",
+      "独立 Reviewer 5 项 blocking 全部修复后 APPROVE；QA Auditor 独立复跑 verify 与完整门禁全绿（logs/42-qa-gate.log）"
+    ],
+    "note": "docs-only，无 src/ 改动；12 个 docs 文件变更；规格与实现契约摘要见 .se/ctx/stage3.2/CONTRACT.md。"
+  },
+  {
+    "no": "43a",
+    "slug": "evaluation-models",
+    "title": "评价记录模型与 schema 校验",
+    "deps": [
+      42
+    ],
+    "estimate": 495,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_43a.py",
+    "acceptance": [
+      "实现 se.evaluation 公开 constants/hash/default_evaluation_plan/validate_record（11 类记录）",
+      "覆盖 GoalSnapshot/ProposalRevision/EvaluationPlan/EvaluationRequest/InputSnapshot/Review/Finding/Decision/RevisionRequest/AuthorResponse/HumanDecision/AcceptanceRecord 字段/enum/跨字段/版本/哈希校验",
+      "verify 仅用 se.evaluation 包根入口，覆盖合法与非法变异；初始红/变异/门禁/独立审查记录"
+    ],
+    "note": "实际 3 个 src/ 生产 .py 文件：src/se/evaluation/__init__.py 27 + _internal/__init__.py 1 + _internal/models.py 467 = 495 行（≤500）。审查后补 revision_request 跨字段校验、明确 spec §4.7 prior_finding_reviews evidence minItems=1、显式 __all__；验证/审查证据见 DEVLOG #43a。"
+  },
+  {
+    "no": "43b",
+    "slug": "evaluation-rules",
+    "title": "确定性评价规则引擎",
+    "deps": [
+      "43a"
+    ],
+    "estimate": 484,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_43b.py",
+    "acceptance": [
+      "实现 decide_round 与 build_revision_request，覆盖 E01–E12/E15–E18 规则",
+      "blocking 优先级/owner_decision/争议/无进展/预算耗尽/不完整输入不生成决定/pure 不可变/无终止自动结果",
+      "verify 仅用包根入口并覆盖全部规则路径；初始红/变异/门禁/独立审查记录"
+    ],
+    "note": "实际 3 个 src/ 生产 .py 文件：新增 _internal/rules.py 482 + __init__.py +5 + models.py -3 = 净 +484 行（≤500）；含跨轮澄清（RevisionRequest 保留旧 finding_id/target、author_response 归属上一轮）；旧 verify ticket_43a.py 由 Verify Author 同步并在 DEVLOG 记录理由与变异重跑。"
+  },
+  {
+    "no": "43c",
+    "slug": "evaluation-report",
+    "title": "评价报告固定模板渲染",
+    "deps": [
+      "43a",
+      "43b"
+    ],
+    "estimate": 479,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_43c.py",
+    "acceptance": [
+      "实现 render_evaluation_report：se.evaluation.report.v1 固定头+八章节/排序/空值/固定用词/确定性",
+      "E19 三种结论与首次/返工报告；E20 缺字段/哈希不符/模板版本不一致抛 EvaluationReportError 且不放行",
+      "verify 仅用包根入口并覆盖 E19/E20；初始红/变异/门禁/独立审查记录"
+    ],
+    "note": "实际 2 个 src/ 生产 .py 文件，净 479 行（report.py 476 + __init__.py +3，≤500）；实现期间 864→476 行压缩满足预算；Reviewer 两轮 blocking（§7 已关闭旧 finding 泄漏、§8 revision_request 路径/哈希错配、author_response fallback 路径）修复后 APPROVE。"
+  },
+  {
+    "no": "44a",
+    "slug": "evaluator-role-contract",
+    "title": "第 8 角色 evaluator、三席提示词与评价配置",
+    "deps": [
+      42
+    ],
+    "estimate": 445,
+    "src_files": 4,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_44a.py",
+    "acceptance": [
+      "roles/evaluator/{role.yaml,prompt.md,output.schema.json}：direct/空能力/三席独立视角提示块/严格 review schema；pm prompt 增 P-GOAL 与 author-revision 块，pm outputs 增 goal",
+      "roles loader 支持 8 角色（含 evaluator）与新输出类型 goal/evaluation_review；其余 7 角色行为不变",
+      "config 新增 [evaluation] max_revisions 默认 2 / checklist_version；公开 evaluation prompt/schema 入口",
+      "verify 包根入口覆盖角色/配置/提示词；旧 test_roles 与 ticket_23 七角色断言由 Verify Author 按新契约更新并记录理由；初始红/变异/门禁/独立审查"
+    ],
+    "note": "实际 4 个 src/ 生产 .py 文件，+448/-3=净 445 行（≤500）；roles/evaluator 与 roles/pm 数据文件按 D-102 不计。Verify Author 同步更新 tests/unit/test_roles.py 与 tools/verify/ticket_23.py（7→8 角色，保留全部严格负面用例与 6 份 prompt 基线哈希）；config evaluation.max_revisions 非负整数（0 合法）。"
+  },
+  {
+    "no": "44b",
+    "slug": "evaluation-runner",
+    "title": "EvaluationRunner 冻结/三席/裁决/修订/落盘",
+    "deps": [
+      "43a",
+      "43b",
+      "43c",
+      "44a"
+    ],
+    "estimate": 500,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_44b.py",
+    "acceptance": [
+      "EvaluationRunner 冻结 goal/proposal 快照、写 plan/request/input-snapshot、三席独立顺序调用且同轮互不可见、Review 校验/锚点/哈希绑定/E12 重试",
+      "规则裁决→decision/evaluation.md/revision-request/author-response/新快照/下一轮；pass 写 AcceptanceRecord；技术失败保留已有效评审不耗业务预算；不可变记录与 resolve_accepted_proposal 最新修订/哈希校验（E16）",
+      "verify 用公共入口+离线 dispatch，覆盖 pass/revise/耗尽/技术重试/无效评审/幂等/不可变/E15/E16/E17；初始红/变异/门禁/独立审查"
+    ],
+    "note": "实际 2 个 src/ 生产 .py 文件：新增 _internal/runner.py 492 + __init__.py +8 = 净 500 行（恰好上限，经压缩满足）；评审后补已有 author-response 校验、部分作者修订状态规则、resolver 指针/acceptance_id 严格校验，并同步 spec-evaluation §10.3/§10.5 澄清；verify 由 Verify Author 修正两处 _ok 调用形态并补回归场景（最终 4782 行 sha 02c43b29...cae）。REOPENED（2026-12-19，#47 独立验收发现）：真实 provider 的评审输入缺少 proposal.content_hash，导致 Review schema 无法满足；修复见 fix/44b-review-prompt-hash。重新验收（2026-12-19）：runner.py:278 prompt 增加精确 `content_hash={prop['content_hash']}`；ticket_44b.py 增补模型实际接收 prompt 哈希断言（+47/-1，4828 行 sha256 0aa77ff5...c708）初始红→复绿，D-098 变异红/恢复复绿，Reviewer APPROVE，QA 全门禁 311 passed/2 deselected；spec §10.3 同步提示词哈希要求。"
+  },
+  {
+    "no": 45,
+    "slug": "evaluation-gate",
+    "title": "P-GOAL 与 P-EVALUATION 接入规划主流程",
+    "deps": [
+      "44b"
+    ],
+    "estimate": 491,
+    "src_files": 5,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_45.py",
+    "acceptance": [
+      "graph/state 规划链增加 P-GOAL/P-EVALUATION 9 任务与 evaluation 节点/playbook；state.evaluation 与任务标记/事件/manifest/seal",
+      "默认离线 PlanningExecutor 与 loopback 假 provider 均可跑通：P-GOAL goal.json 锚点、三席独立调用、pass→AcceptanceRecord→P-REQUIREMENT（输入含被接受版本+AcceptanceRecord）、revise 迭代、耗尽/无进展→NEEDS_HUMAN、无效/过期接受记录不得进入需求",
+      "技术失败/无效评审走 attempt 预算不耗业务修订预算；记录/哈希/不可变/封存完整",
+      "Verify Author 更新被新契约取代的旧 tests/verify（test_planning_prompts/test_run_smoke/test_se_run_wiring/test_graph/test_run_full_flow/ticket_15e/32/37/40 等）并记录保留原验收意图；初始红/变异/门禁/独立审查"
+    ],
+    "note": "实际 5 个 src/ 生产 .py 文件净 491 行（graph +16、orchestrator +401（并入 evaluation_gate 逻辑）、planning +68、direct_model +3、openai_model +3）；按 D-096 压缩至 <=500，未拆票。评审后补：多轮技术失败 state.evaluation 同步、author 文档精确标题/已有快照哈希预校验、外层 P-EVALUATION outcome_derived（含 NEEDS_HUMAN）、P-GOAL 非空 evidence（由 Provider 适配器为 goal 写入持久证据，去除类名特判）、P-REQUIREMENT 重试逐次门控；Verify Author 更新 3 个旧测试 + 14 个旧 verify 并保持原验收意图。"
+  },
+  {
+    "no": 46,
+    "slug": "evaluation-decision",
+    "title": "evaluation-decision 控制命令与四类人工决定",
+    "deps": [
+      45
+    ],
+    "estimate": 400,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_46.py",
+    "acceptance": [
+      "control 解析/校验 evaluation-decision 字段、done/rejected/<uuid>.reason.json、幂等与拒绝码",
+      "accept（含 open blocking 逐项豁免/风险/条件+人工接受记录+原自动结果保留）、request_revision（required_changes+追加1次预算+新修订照常评价保留旧轮次）、terminate（停止下游保留历史+run failed/sealed）、retry_evaluation（仅技术失败、不耗修改预算）",
+      "与 paused/resume/adjudicate 兼容；旧控制命令回归（#33–#37）通过；verify 经公开入口/子进程覆盖四决定、重复、非法状态、拒绝码；初始红/变异/门禁/独立审查"
+    ],
+    "note": "实际 3 个 src/ 生产 .py 文件，+482/-4 净 478 行（control.py +28/-1、orchestrator.py +169/-3、新增 evaluation_decisions.py 285）；按 D-096 压缩至 <=500。评审修复 2 个 blocking：以 waiting_human.reason 权威分类等待类型、技术失败预算与人工 request_revision 轮次分离并按当前 attempt 窗口计数（含 retry 重置边界）。"
+  },
+  {
+    "no": 47,
+    "slug": "evaluation-e2e",
+    "title": "评价门端到端独立验收（verify-only）",
+    "deps": [
+      46
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_47.py",
+    "acceptance": [
+      "只新增 tools/verify/ticket_47.py 与必要文档，不改 src/",
+      "真实临时 git + 离线假 provider/假 CLI + se.run 子进程：首轮 pass；revise 预算内 pass；耗尽 needs_human→四类人工决定；无效 review/技术重试不耗业务预算",
+      "不可变记录/goal.json/快照/evaluation.md/AcceptanceRecord/frozen/sealed；未接受 proposal 不得启动下游",
+      "Verify Author 在 #42 后先行编写并记录初始红，待 #46 后复跑绿并跑回归；D-098 变异验证打红/复绿"
+    ],
+    "note": "verify-only，预估 0 src 文件/0 行。最终：tools/verify/ticket_47.py 4693 行（sha256 9fef342e...9b6，草稿未修改）；#44b 修复（main 864eee9）后 verify 绿；D-098 变异红/恢复绿；Reviewer APPROVE；QA 全门禁 311 passed/2 deselected（97.05s），src 零改动。"
+  },
+  {
+    "no": "48a",
+    "slug": "ui-foundation",
+    "title": "UI 基础、测试栈与只读数据契约",
+    "deps": [],
+    "estimate": 448,
+    "src_files": 15,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_48a.py",
+    "acceptance": [
+      "锁定 Vitest/jsdom/Testing Library 版本、npm test 非 watch、CI Test UI 步骤",
+      "domain 状态/枚举与 api data/control/layout 客户端统一错误",
+      "App 最小壳与 state/graph unavailable、未知状态值降级；真实 page server 驱动测试",
+      "verify 初始红/变异/回归门禁/独立审查"
+    ],
+    "note": "生产 src/ui/src 约 448 行（domain 55+48、api 96+87+41、app 56+22、styles 20、main 10 等）+ 测试栈/配置文件；tools/verify/ticket_48a.py + ticket_48a.test.tsx 14 tests；初始红 package.json 缺 test 脚本→绿；D-098 变异 control 202 映射红/恢复绿；Reviewer APPROVE；QA 门禁 311 passed/2 deselected。"
+  },
+  {
+    "no": "48b",
+    "slug": "page-server-whitelist",
+    "title": "页面服务读取白名单 targets/evaluations/acceptances 与控制校验模块",
+    "deps": [
+      "48a"
+    ],
+    "estimate": 90,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_48b.py",
+    "acceptance": [
+      "DATA_DIRS 增加 targets/evaluations/acceptances，保持 project/.se/control/done/pending/点文件/越界保护",
+      "validateControl 抽至独立 server 模块且四命令行为兼容",
+      "新增 Python E2E 测试，旧 tests/e2e/ui/test_page_server.py 全绿"
+    ],
+    "note": "新增 src/ui/server/control.ts（26 行，导出 plainObject/validateControl）；index.ts DATA_DIRS 增加 targets/evaluations/acceptances 并从 ./control.ts 导入校验、移除内联实现（+10/-22）。新增 tests/e2e/ui/test_page_server_whitelist.py（4 E2E：新目录可读、非法/点文件/穿越仍拒、四命令兼容、非法控制拒绝）；tools/verify/ticket_48b.py 校验模块拆分并跑 pytest tests/e2e/ui。初始红（缺 control.ts、/data/targets/ 403）→绿 11 passed；D-098 变异移除 targets→红→恢复绿；Reviewer APPROVE；QA 全门禁 315 passed/2 deselected。"
+  },
+  {
+    "no": "49",
+    "slug": "run-tree",
+    "title": "运行总览、1000ms 轮询、撕裂处理与左树",
+    "deps": [
+      "48a",
+      "48b"
+    ],
+    "estimate": 500,
+    "src_files": 8,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_49.py",
+    "acceptance": [
+      "1000ms 先 state 后 events 增量/offset，并刷新 rejected/quarantine 目录",
+      "28 事件解析、坏行/未知/run_id 不匹配/重复计数与 §4.2 撕裂规则",
+      "顶部 run 状态与封存/恢复/错误横幅；左树 phase→任务→票与最新尝试展开/历史折叠；状态只来自 state"
+    ],
+    "note": "生产净新增 479 行（≤500；新文件 483 + App.tsx +48/-54 + domain/index.ts +2），测试 886 行 + verify 143 行：domain/events.ts（28 事件白名单、UTF-8 字节 offset 增量与变短重置、坏行/未知/run_id/重复计数、alignTimeline 未确认/折叠/等待/无事件/横幅事件）、domain/tree.ts（graph phase→任务→票/最新 attempt/历史/进度）、state/index.tsx（默认 1000ms 轮询 state→events→rejected/quarantine→manifest→graph，签名去重）、features/{run-overview,tree,timeline}、app/App.tsx；重复 seq 仅完整记录相同才计 duplicate，同 seq 不同事件按 seq+行序保留。Verify Author：ticket_49.test.tsx 24 用例 + tools/verify/ticket_49.py（build + 定向 vitest + 48a 回归）；初始红 23 failed/1 passed exit 1 → 绿 exit 0；D-098 变异 events.ts:90 边界 +1 → 红 1 failed/23 passed → 恢复 sha256 一致 → 绿；Verify Author 格式化 verify（577d40c）；Reviewer APPROVE 无 blocking；QA 全门禁 build 420ms / vitest 38 passed / ruff / format 161 files / mypy 41 / pytest 315 passed, 2 deselected in 101.88s 全 exit 0。"
+  },
+  {
+    "no": "50a",
+    "slug": "graph-render",
+    "title": "只读 SVG 流程图与多入边折叠几何",
+    "deps": [
+      "49"
+    ],
+    "estimate": 430,
+    "src_files": 5,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_50a.py",
+    "acceptance": [
+      "只读渲染 graph.json workflow，节点类型/标签/角色校验/状态徽章来自 state.tasks/点击高亮",
+      "§7 左右单端口、24px 汇入点与中位数 y、虚线+共享实线、单入边全虚线、自环外侧回路、label 错开",
+      "自动布局确定性且节点/边顺序由 graph 决定；不修改 graph.json"
+    ],
+    "note": "生产净新增 334 行（≤500：domain/graph.ts 197 + features/graph/GraphView.tsx 125 + index.ts 2 + App.tsx +9 + domain/index.ts +1），测试 908 行 + verify 149 行。实现：只读 SVG graph-panel/graph-svg/viewport(0/0/1)；节点 12 类型配色+unknown、label 回退、RoleCode 校验（非法 role 不显示）、state.tasks 四映射+优先级状态徽章、点击选择；§7 端口/24px 汇入点/奇偶中位数/共享实线/单边虚线/自环独立/条件标签错开（边界起算，修复 B1 7dc08be）；4 列自动布局与 graph 顺序；graph.json 只读。Verify Author：ticket_50a.test.tsx 12 用例 + tools/verify/ticket_50a.py（build + 50a + 49/48a 回归）；初始红 11 failed/1 passed exit 1 → 绿 exit 0；D-098 变异 graph.ts CONVERGE_GAP 24→20（修复后备份 sha256 1c3fe65e...a61010）→ 红 2 failed/10 passed → 恢复→绿；Reviewer 首轮 B1（标签落源节点内）→ 7dc08be 修复 → 复审 APPROVE 无 blocking；QA 最终 HEAD 7dc08be 全门禁 build 428ms / vitest 50 passed / ruff / format 162 files / mypy 41 / pytest 315 passed, 2 deselected in 103.55s 全 exit 0。"
+  },
+  {
+    "no": "50b",
+    "slug": "graph-layout",
+    "title": "layout.json 读取、拖拽缩放与 300ms 防抖写盘",
+    "deps": [
+      "50a"
+    ],
+    "estimate": 330,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_50b.py",
+    "acceptance": [
+      "读 layout.json 缺失/非法自动布局且不立即写盘；缺节点自动布局、未知节点忽略",
+      "拖拽/缩放坐标换算、防抖 300ms 全量 PUT；204/400/409/500 与“布局未保存”",
+      "不写 localStorage、不改 graph.json；真实 server 验证 layout.json 内容"
+    ],
+    "note": "生产净新增 423 行/4 文件（domain/layout.ts 168、domain/graph.ts +27、domain/index.ts +1、features/graph/GraphView.tsx 352）：layout.json 缺失/非法整体回退自动布局不写盘、缺节点自动/未知节点忽略并丢弃、拖拽 delta/zoom 换算、缩放 0.1..4、reset-view、拖拽后几何重算、300ms 防抖单次全量 PUT（仅 viewport+nodes）、204/400/409/500 与“布局未保存”保留内存坐标、不写 localStorage/不改 graph.json。Verify Author 独立测试 ticket_50b.test.tsx 11 用例 + tools/verify/ticket_50b.py；初始红 11/11 failed exit 1 → 绿 exit 0；D-098 变异去掉 dragNodePosition /zoom → 红 1 failed/10 passed → 恢复 sha256 abc0d908...7adb → 绿 exit 0；Reviewer APPROVE 无 blocking；QA 全门禁 build / vitest 61 passed / ruff / format 163 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0（既有回归瞬时 1600ms flake 如实记录，最终 verify exit 0）。"
+  },
+  {
+    "no": "51a",
+    "slug": "timeline-logs",
+    "title": "事件时间线与选中票日志",
+    "deps": [
+      "49"
+    ],
+    "estimate": 360,
+    "src_files": 4,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_51a.py",
+    "acceptance": [
+      "时间线按 seq/文件行序只显示确认事件，未确认/折叠/等待/坏行/未知/重复/offset 计数",
+      "选中票日志列目录、result.json 解析/缺失/解析失败 unparsed、日志原文、无日志隐藏",
+      "真实 server + App 公共入口测试"
+    ],
+    "note": "生产净新增 127 行/3 文件（features/logs/TicketLogs.tsx 124、index.ts 1、App.tsx +2）：选中票 logs/<ticket>/ 目录列举，result.json 合法解析展示/缺失/非法 JSON 原文+logs-unparsed，仅 .log/.txt 原文 log-file-<name>，忽略其他文件与 logs 根，无选择/任务选择/无目录/空目录/仅忽略文件隐藏，切换隐藏旧日志；时间线复用 #49 并经独立测试复核。Verify Author 独立测试 ticket_51a.test.tsx 12 用例（时间线 8 + 日志 4）+ tools/verify/ticket_51a.py；初始红 4 failed/8 passed → 绿 exit 0；D-098 变异 parseResult unparsed→missing → 红 1 failed/11 passed → 恢复 sha256 327e3a39...569e2 → 绿；Reviewer APPROVE 无 blocking；QA 全门禁 build / vitest 73 passed / ruff / format 164 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
+  },
+  {
+    "no": "51b",
+    "slug": "readonly-panels",
+    "title": "changelog、产物、manifest、隔离区与被拒命令只读面板",
+    "deps": [
+      "51a"
+    ],
+    "estimate": 420,
+    "src_files": 7,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_51b.py",
+    "acceptance": [
+      "changelog.ndjson 面板；产物九类+review/<task-id>.md+frontmatter doc 三态与非法警告",
+      "manifest roles 八角色校验/versions/evaluation 展示与 unavailable 降级",
+      "quarantine 列表/不可读/隐藏；rejected 按 uuid 分组原命令+reason/missing/unparsed"
+    ],
+    "note": "生产净新增 480 行/7 文件（domain/panels.ts 117、features/panels/ArtifactsPanel.tsx 95、ReadonlyPanels.tsx 249、index.ts 1、domain/index.ts +1、state/index.tsx 净 +15、App.tsx +2）：changelog 面板（缺失/空 not produced、按 seq 行序字段）、产物九类+review/<taskId>.md（produced/not produced/unreadable、frontmatter 三态 doc:<status>、非法/缺失 unknown+—+警告、未知文件/子目录不读取）、manifest（缺失/非法 unavailable、八角色白名单与未知跳过、缺字段 —、versions、evaluation 五字段）、quarantine（文件名列表不读内容、NEEDS_HUMAN、缺失/空隐藏、不可读 quarantine unavailable 且保留 NEEDS_HUMAN、轮询刷新）、rejected（按 uuid 分组、ok/missing/unparsed 原文、无编辑控件、增删轮询刷新）；useRunData 增加 manifest 与目录状态分类。Verify Author 独立测试 ticket_51b.test.tsx 19 用例 + tools/verify/ticket_51b.py；初始红 18/18 failed → 绿 exit 0；D-098 变异 parseDocStatus→null 红 2 failed/16 passed → 恢复 sha256 e0d3ebc2...ca1b4a → 绿；Reviewer 首轮 B1（quarantine unreadable 丢 NEEDS_HUMAN）→ fix cd65a2b + 共存测试 fbbf660（旧行为红 1 failed/18 passed）→ 复审 APPROVE；QA verify exit 0 且全门禁 build / vitest 92 passed / ruff / format 165 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
+  },
+  {
+    "no": "52a",
+    "slug": "evaluation-core",
+    "title": "评价总览、一次评价详情、三席评审卡、规则决定与复盘",
+    "deps": [
+      "51b"
+    ],
+    "estimate": 500,
+    "src_files": 7,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_52a.py",
+    "acceptance": [
+      "仅读 state.evaluation 与白名单内评价文件；未知状态/缺失降级",
+      "总览修订/轮次/进度/结果中文+原因，建议与警告分开，无百分比/评分",
+      "顶部事实、三席固定顺序评审卡与 Finding 全字段/材料缺失无伪跳转、规则决定卡中文 outcome/rule_id/reason_codes/打开阻断项/计数说明、本轮复盘与预算"
+    ],
+    "note": "生产净新增 475 行（新 399 + 改 76）≤500：domain/evaluation.ts 122（outcome/resolution 中文、findings/prior/new、席位计数、budgetView effectiveMax）、features/evaluation/ReviewCards.tsx 67（三席固定顺序、data-state、Finding finding-<id> 全字段/需要补充/无链接）、EvaluationPanel.tsx 209（overview/facts/decision/retrospective、pending not evaluated、未知 outcome reason+warning、不重算规则、unreadable/missing/unknown 不默认通过）、index.ts 1、state/index.tsx 并入 useEvaluationData（固定路径 + 白名单，净 +65）、App.tsx +2、domain/index.ts +1；独立提交 769dd45 给 state/TicketLogs/panels 增补 unmount 取消检查避免请求污染测试。Verify Author 独立测试 ticket_52a.test.tsx 15 用例 + tools/verify/ticket_52a.py；初始红 14/14 failed → 绿 exit 0；D-098 变异 outcomeLabel→null 红 5 failed/10 passed → 恢复 sha256 7df51897...c7ad → 绿；Reviewer 首轮 4 blocking（finding 前缀、reason 状态机、有效预算、barrel/类型）→ fix 5360811 + test 5e63297 → 复审 APPROVE；QA verify 首发 exit 0 且全门禁 build / vitest 107 passed / ruff / format 166 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
+  },
+  {
+    "no": "52b",
+    "slug": "evaluation-cycle",
+    "title": "评价周期时间线、决策包/人工决定、接受记录与报告",
+    "deps": [
+      "52a"
+    ],
+    "estimate": 460,
+    "src_files": 5,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_52b.py",
+    "acceptance": [
+      "周期时间线 r1→E1→修改要求/作者回应→r2→E2→人工决定→接受记录，点击回看冻结版本",
+      "waiting_human 决策包与自动决定+HumanDecision 并列、豁免/下游约束",
+      "AcceptanceRecord 有效性（结构+哈希+最新修订）仅有效可进入 requirement；evaluation.md 模板版本校验原文渲染；hd-NNNN.md 固定五节"
+    ],
+    "note": "生产净新增 495 行/5 文件（domain/evaluation-cycle.ts 158、features/evaluation/CyclePanels.tsx 328、domain/index.ts +1、EvaluationPanel.tsx +8/-1、App.tsx 传 manifest）：周期时间线 r1→E1→修改要求/作者回应→r2→E2→跨轮人工决定→接受记录与冻结预览；waiting_human 决策包含自动决定+HumanDecision 全字段+waiver-<findingId>+downstream；AcceptanceRecord 结构/派生/哈希(CRLF归一)/最新修订(state+request)校验仅有效可进入 requirement；evaluation.md 模板版本校验+原文+missing/unreadable；hd-NNNN.md 固定标题五节原文/错误；路径段校验防注入；指针/status 轮询刷新；52a 白名单测试扩展固定历史评价/方案路径。Verify Author 独立测试 ticket_52b.test.tsx 19 用例 + tools/verify/ticket_52b.py；初始红 15/15 failed → 绿 exit 0；D-098 变异 contentHash 判断→false 红 1 failed/18 passed → 恢复 sha256 22c6fc4c...4de7 → 绿；Reviewer 首轮 4 blocking（B1 跨轮 HD、B2 刷新、B3 接受结构、B4 路径注入）→ fix f36899e + test b1ce133 → 复审 APPROVE；QA verify 首发 exit 0 且全门禁 build / vitest 最终 126 passed（首轮/attempt1 瞬时负载 flake 如实记录，attempt2 绿）/ ruff / format 167 / mypy 41 / pytest 315 passed, 2 deselected 全 exit 0。"
+  },
+  {
+    "no": "53",
+    "slug": "interventions",
+    "title": "五类人工干预表单与服务端 evaluation-decision 校验",
+    "deps": [
+      "52b"
+    ],
+    "estimate": 420,
+    "src_files": 7,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_53.py",
+    "acceptance": [
+      "服务端 validateControl 增加 evaluation-decision 严格形状校验并规范化写盘 + Python E2E",
+      "pause(kill_running)/resume/rerun-ticket/adjudicate/evaluation-decision 表单；新 UUIDv4、请求禁用、Content-Type",
+      "202/200/409/400/500 与提交≠生效；封存 409；被拒刷新；旧四命令不回归"
+    ],
+    "note": "生产净新增 263 行/5 文件（server/control.ts +23/-1、features/interventions/InterventionsPanel.tsx 234、index.ts 1、state/index.tsx refreshToken、App.tsx +6/-1）：evaluation-decision 严格形状校验与规范化写盘（键顺序固定、未知字段丢弃、required_changes 数组非空字符串允许 []）+ Python E2E 3 用例；五类干预表单 DOM 契约/每次新 UUIDv4/Content-Type/请求中 disabled/202 已提交等待消费尚未生效、200 已处理已生效、409 DUPLICATE_PENDING 尚未被消费、409 RUN_SEALED→rejected+已封存、400 rejected、500 failed、网络 error；提交≠生效；提交后 refreshToken 立即刷新 rejected；旧四命令不回归。Verify Author 独立测试 ticket_53.test.tsx 14 用例 + tests/e2e/ui/test_page_server_evaluation_decision.py 3 E2E + tools/verify/ticket_53.py；初始红 exit 1（Python 3 failed；前端首次 14 failed 并发记录见 DEVLOG）→ 绿 exit 0；D-098 变异移除 terminate 枚举 → Python E2E 1 failed/13 passed → 恢复 sha256 83344924...55ef → 绿；Reviewer APPROVE 无 blocking；QA 最终门禁（HEAD 204e1c9）verify attempt2 exit 0（attempt1 既有 51a 瞬时 flake）/ build / vitest 140 passed（9 文件）/ ruff / format 169 / mypy 41 / pytest 318 passed, 2 deselected 全 exit 0。"
+  },
+  {
+    "no": "54",
+    "slug": "stage4-e2e",
+    "title": "阶段 4 端到端验收与收口（verify-only）",
+    "deps": [
+      "48a",
+      "48b",
+      "49",
+      "50a",
+      "50b",
+      "51a",
+      "51b",
+      "52a",
+      "52b",
+      "53"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_54.py",
+    "acceptance": [
+      "仅新增验证脚本/测试辅助/文档，不改 src/ui 生产代码",
+      "一次性临时 run 夹具覆盖全部状态/评价记录/报告/控制；真实 createPageServer + 公共前端入口验收核心视图与交互",
+      "全部前端测试与完整门禁绿；阶段 4 票全部 DONE，无遗留 worktree/未合并分支，main CI 绿"
+    ],
+    "note": "verify-only，无 src/se 或 src/ui 生产代码改动。新增 src/ui/src/test-utils/stage4Fixture.ts（876 行一次性临时 run 夹具：八角色 manifest、7 任务/票状态、多入边+自环图、layout、九类产物+review、changelog、events 各计数、targets r1/r2 真实哈希、eval-0001/0002 评价记录与报告、hd-0001 五节、有效+过期接受记录、logs/quarantine/rejected/control 等）、src/ui/src/__tests__/ticket_54.test.tsx（6 个集成用例，真实 createPageServer + 公共 App：核心只读视图/评价周期与报告/选中票日志/layout 拖拽缩放防抖/控制表单提交/state 轮询各状态）、tools/verify/ticket_54.py（完整门禁：build + 全量 npm test + ruff check/format + mypy + pytest -q + git status 稳定 + 全部阶段 4 票 DONE）。初始红 exit 1 因 #54 todo（全量前端 146 passed、pytest 318 passed）；D-098 变异移除 evaluation-decision accept 枚举 → ticket_53/ticket_54 2 failed/144 passed + pytest exit 1 → 恢复 sha256 83344924...55ef。"
+  },
+  {
+    "no": "55",
+    "slug": "contracts-schema-artifacts",
+    "title": "C 域 check-schema：产物路径/frontmatter/task/test/discussion/changelog",
+    "deps": [],
+    "estimate": 360,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_55.py",
+    "acceptance": [
+      "src/se/contracts 包根公开 check_schema，返回确定的 {file, rule, path, message} 列表",
+      "artifacts 路径与文件名白名单、除 CHANGELOG.md 外全小写；Markdown W1/W2/W3 与 version 格式",
+      "task.md 行元数据 W1/W2/W3、test.md TC 块字段、discussion.md R/发言结构、changelog.ndjson JSON/W1/W2/W3/连续 seq",
+      "非法/缺失输入产生 finding 而不是崩溃；不写 run 目录"
+    ],
+    "note": "生产 4 src .py 文件 / 497 行（common.py 114、schema.py 376、__init__.py 7）：新建 se.contracts 公开包，check_schema 黑盒返回 {file,rule,path,message}；覆盖 artifacts 白名单/大小写、frontmatter W1/W2/W3/version、各文档固定章节、task 元数据、TC 块、discussion 结构、changelog JSON/W1/W2/W3/seq；新增 tests/unit/test_contracts_schema.py 6 用例。Verify 初始红 ModuleNotFoundError exit 1 → 绿 59/59 exit 0；D-098 变异 TC_REQUIRED→() → 红 2 failed/57 passed exit 1 → 恢复 sha256 8a351e84...46e1 → 绿。Reviewer 首轮 5 blocking（大整数/不可哈希 enum 崩溃、大写 task-id 误报、human_accept 误报、空 deps 误报、缺 pytest）→ 0cb92c3 修复 + 6 测试 → 复审 APPROVE；QA verify 59/59、build 475ms、ruff/format 176、mypy 45、pytest 324 passed 2 deselected、UI test 146 passed（首跑 50b 既有瞬时 flake，重跑绿）。"
+  },
+  {
+    "no": "56",
+    "slug": "contracts-schema-evaluation",
+    "title": "C 域 check-schema：评价目录与记录模板",
+    "deps": [
+      "55"
+    ],
+    "estimate": 280,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_56.py",
+    "acceptance": [
+      "targets/、evaluations/<eval-id>/、acceptances/ 路径与命名白名单（全小写、目标/人工决定/接受记录命名）",
+      "11 类评价记录 JSON 通过 se.evaluation.validate_record（含嵌入 Finding 规则），非法/损坏输出 finding",
+      "evaluation.md 固定 se.evaluation.report.v1 YAML 头与八节标题；hd-NNNN.md 固定标题与五节；不套用 artifacts W1-W4"
+    ],
+    "note": "生产新增 3 个 src .py 修改（eval_schema.py 232 行、schema.py +2、common.py +1；共 235 行）：targets/evaluations/acceptances 路径命名白名单与 is-file 处理，10 类持久化 JSON 记录经 se.evaluation.validate_record（含嵌入 Finding），evaluation.md 固定头/八节与 hd-NNNN.md 标题/五节模板（不套 artifacts W1-W4）；tests/unit/test_contracts_schema_eval.py 4 用例。Verify 初始红 65 failed/10 passed exit 1 → 绿 75/75 exit 0；D-098 变异 validate_record→pass → 红 15 failed/60 passed exit 1 → 恢复 sha256 aee13533...726d5 → 绿。Reviewer APPROVE 无 blocking（非阻断：_EVAL_FILES 死代码、模板标题位置/重复标题宽松、REPORT_VERSION 常量镜像、verify 未覆盖乱序/缺空行）；QA verify 56 75/75 + 55 59/59、build 483ms、ruff/format 179、mypy 46、pytest 328 passed 2 deselected、UI 146 passed，全 exit 0。"
+  },
+  {
+    "no": "57",
+    "slug": "contracts-vocab",
+    "title": "C 域 check-vocab：封闭词表与禁用词",
+    "deps": [
+      "56"
+    ],
+    "estimate": 280,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_57.py",
+    "acceptance": [
+      "type/doc_status/author_role/kind/playbook/review 结论/change/changelog status/source 全部封闭词表校验",
+      "require 与 require.md 出现即 finding；in_review/stale/archived 文档状态出现即 finding",
+      "outbox 出现在任何产物路径即 finding；返回 {file, rule, path, message}"
+    ],
+    "note": "生产新增 2 src 文件/171 行（vocab.py 169、__init__.py +2）：check_vocab 校验 frontmatter type/doc_status/author_role、task kind/playbook、review 结论、changelog agent_role/status/source/change 封闭词表，以及 require/require.md、in_review/stale/archived、outbox 路径禁用词（requirement 不误报）；tests/unit/test_contracts_vocab.py 4 用例。Verify 初始红 ImportError exit 1 → 绿 45/45 exit 0；D-098 变异 changelog source 校验关闭 → 红 2 failed/43 passed exit 1 → 恢复 sha256 befc4b6f...756c6 → 绿。Reviewer APPROVE 无 blocking（非阻断：changelog 分支死代码、root require.md 与嵌套 logs/outbox 未覆盖、未捕获目录枚举 OSError、测试 outbox 断言偏松）；QA verify 57 45/45 + 56 75/75 + 55 59/59、build 507ms、ruff/format 182、mypy 47、pytest 332 passed 2 deselected、UI 146 passed 全 exit 0。"
+  },
+  {
+    "no": "58",
+    "slug": "contracts-refs-artifacts",
+    "title": "C 域 check-refs：产物依赖、锚点与引用",
+    "deps": [
+      "56"
+    ],
+    "estimate": 420,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_58.py",
+    "acceptance": [
+      "depends_on 目标存在且 @version 与当前一致、无环；design-section 唯一命中；test-cases 全部存在且每个 TC 至少被一个任务项引用",
+      "task deps 存在、allowed-files 非空、kind 与 test-cases/allowed-files 组合合法；review 文件与任务项一一对应且 task_id 属于本 run",
+      "discussion open_questions 存在，未收敛时每条五字段完整；返回 {file, rule, path, message}"
+    ],
+    "note": "生产新增 2 src 文件/296 行（refs.py 294、__init__.py +2）：check_refs 校验 frontmatter depends_on 目标存在/版本一致/无环（含自环与多节点环）、task design-section 数字 token 精确唯一（1 vs 1.2）、test-cases 存在且每 TC 被引用、task deps/allowed-files/kind 组合、review 与任务一一对应（孤儿/失配/重复/缺失/大写 T1.1 合法）、discussion open_questions 恰一节且最后、非无内容五字段非空；tests/unit/test_contracts_refs.py 4 用例。Verify 初始红 ImportError exit 1 → 绿 50/50 exit 0；D-098 变异 depends_on 版本比较关闭 → 红 3 failed/47 passed exit 1 → 恢复 sha256 ac45e974...728f → 绿。Reviewer APPROVE 无 blocking（非阻断：review 节点 cycle 路径丢前缀、重复 review 标在首个文件、空 open_questions 放行、_touch_artifacts 返回值多余、task deps 环不在本票范围）；QA verify 55-58 全绿、build 477ms、ruff/format 185、mypy 48、pytest 336 passed 2 deselected、UI 146 passed 全 exit 0。"
+  },
+  {
+    "no": "59",
+    "slug": "contracts-refs-changelog",
+    "title": "C 域 check-refs：changelog 与 state/commit/diff 一致性",
+    "deps": [
+      "58"
+    ],
+    "estimate": 180,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_59.py",
+    "acceptance": [
+      "changelog task_id 与 ticket_id 可在 state.json 找到；commit 在 run 的 project git 仓库存在",
+      "files_modified 与对应合并提交 diff 一致；缺失/损坏 project 或 git 失败产生 finding 不崩溃",
+      "公开 check_refs 输出仍为 {file, rule, path, message}"
+    ],
+    "note": "生产修改 2 src 文件/145 行（changelog_refs.py 143、refs.py +2）：check_refs 扩展 changelog 一致性——task_id/ticket_id 在 state.json 可解析；commit 在 run/project git 仓库存在且其 commit^1..commit diff 与 files_modified 多重集一致（A→created/D→deleted/其余 modified）；state 缺失/畸形/数组与 project 缺失/非 git/损坏/空仓均输出 finding 不崩溃；保留 legacy artifacts-only（无 state/project）回归兼容 #58；tests/unit/test_contracts_refs_changelog.py 4 用例。Verify 初始红 19 failed/12 passed exit 1 → 绿 31/31 exit 0，verify 58 50/50 回归绿；D-098 变异 files_modified 比较关闭 → 红 6 failed/25 passed exit 1 → 恢复 sha256 ed0a58c9...03bd → 绿。Reviewer APPROVE（非阻断：根 commit^1、畸形 files_modified 项静默跳过、git 仓库归属边界）；QA verify 55-59 全绿、build 450ms、ruff/format 188、mypy 49、pytest 340 passed 2 deselected、UI 146 passed 全 exit 0。"
+  },
+  {
+    "no": "60",
+    "slug": "cli-check",
+    "title": "CLI se check <run-id>",
+    "deps": [
+      "56",
+      "57",
+      "58",
+      "59"
+    ],
+    "estimate": 140,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_60.py",
+    "acceptance": [
+      "se --help 显示 check（既有 run 不回归；seal/gc 由 #61/#62 接入），se check <run-id> 运行三个检查器",
+      "只读：不修改 run 目录任何文件（含已封存 run）；非法 run-id/缺失 run 清晰报错退出 1",
+      "每条 finding 一行合法 JSON {file,rule,path,message}；干净退出 0 有问题退出 1"
+    ],
+    "note": "生产新增 1 个 src 文件（cli/__init__.py +33/-1 净 +32）：`se check <run-id>` argparse 子命令，按 cwd 配置 paths.runs_dir 解析并做 run-id 字符集/trailing-dot/解析后父目录 containment 校验；调用公开 check_schema/check_vocab/check_refs 聚合排序后以 ASCII-safe JSONL（ensure_ascii=True）逐条输出；干净 exit 0 空 stdout，finding 或非法/缺失/越界 run exit 1 错误到 stderr 无 traceback；只读（封存 run 不变）。tests/unit/test_cli_check.py 5 用例（含 PYTHONIOENCODING=cp1252 中文 finding ASCII 回归）。Verify 初始红 0/8 exit 1 → 绿 8/8 exit 0；D-098 变异移除 check_vocab 调用 → 红 6/8 exit 1 → 恢复 sha256 38e0d71c...e5e9 → 绿。Reviewer 首轮 1 blocking（Windows 非 UTF-8 stdout 丢 finding/非法 JSON）→ a2f11c3 修复 ensure_ascii+containment → 复审 APPROVE；QA verify 55-60 全绿、build 444ms、ruff/format 190、mypy 49、pytest 345 passed 2 deselected、UI 146 passed 全 exit 0。"
+  },
+  {
+    "no": "61",
+    "slug": "se-seal",
+    "title": "公开 Sealer 与 CLI se seal",
+    "deps": [],
+    "estimate": 340,
+    "src_files": 4,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_61.py",
+    "acceptance": [
+      "se.orchestrator.Sealer 公开；se seal <run-id> 只对 completed/failed 生效，已 sealed 为幂等 no-op",
+      "封存前先校验 manifest/state；先把已批准文档转 frozen、生成缺失 CHANGELOG.md，再原子写 manifest.sealed_at 作为最后一次写入",
+      "运行中/未完成状态、缺失/损坏 run/JSON、非法 run-id 清晰报错退出 1 且不改文件"
+    ],
+    "note": "生产 3 src 文件/196 行（sealer.py 163、cli +32、orchestrator/__init__ +2）：公开 se.orchestrator.Sealer(run_dir).seal()->sealed_at；只对 completed/failed 生效，先校验 manifest/state/docs 再写；approved 顶层 7 文档+review 转 frozen（D-069 version、depends_on 指向上游 frozen 版本，保留非契约行尾空白/草稿不变），缺失 CHANGELOG.md 由 ChangelogWriter 生成、已存在不覆盖，manifest.sealed_at 原子最后写；已封存幂等 no-op 返回原值；CLI se seal <run-id> 共用 check 的 runs_dir/路径 containment 校验，错误 exit 1 无 traceback；tests/unit/test_sealer.py 4 用例。Verify 初始红 0/22 exit 1 → 绿 22/22 exit 0；D-098 变异 existing 短路关闭 → 红 18/22 exit 1 → 恢复 sha256 34f55a5f...ed3d → 绿。Reviewer 首轮 1 blocking（冻结时误 rstrip 所有行）→ 3d51890 修复+回归 → 复审 APPROVE；QA verify 55-61 全绿、build 461ms、ruff/format 193、mypy 50、pytest 349 passed 2 deselected、UI 146 passed（首跑既有 50a flake，重跑绿）全 exit 0。"
+  },
+  {
+    "no": "62",
+    "slug": "se-gc",
+    "title": "CLI se gc 安全清理",
+    "deps": [
+      "61"
+    ],
+    "estimate": 380,
+    "src_files": 3,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_62.py",
+    "acceptance": [
+      "--runs-dir / (--older-than N{d,h,m} | --all-sealed) 互斥必填；--dry-run / --yes / --json；缺 --yes 打印计划退出 2",
+      "仅直接子目录；跳过 symlink/junction、不接受 ..、不递归；仅删除 sealed_at 非空+状态 completed/failed（且满足年龄）的整 run 目录",
+      "未封存永不删；sealed_at 非空但状态非终态视为损坏跳过并最终退出 1；JSON 形状 {dry_run,deleted,skipped:[{run_id,reason}]}；不动 .se/worktrees"
+    ],
+    "note": "生产新增 3 src 文件/194 行（gc.py 180、cli +14、cli/_internal/__init__ 0）：se gc 参数 --runs-dir/--older-than 严格 ^[1-9][0-9]*[dhm]$/--all-sealed 互斥必填/--dry-run/--yes/--json；默认/配置/相对/绝对 runs-dir，拒绝 .. 与非目录，缺失目录空结果不创建；仅直接子目录、普通文件忽略、symlink/junction 不跟随，整 run 目录安全递归删除（内部链接只删链接本身）；条件 manifest 对象+非空合法 ISO sealed_at+state completed/failed+older-than UTC 严格早于 cutoff；未封存永不删；损坏 run（manifest/state 缺失/坏/非对象、sealed_at 非法类型/格式、已封存非终态）跳过并最终 exit 1 且继续处理合法候选；dry-run 优先且遇损坏 exit 1；缺 --yes 打印计划退 2；JSON 精确 {dry_run,deleted,skipped:[{run_id,reason}]}；删除失败 exit 1；不动 .se/worktrees；tests/unit/test_cli_gc.py 5 用例。Verify 初始红 0/32 exit 1 → 绿 32/32 exit 0；D-098 变异 delete 分支改 skip → 红 15/32 exit 1 → 恢复 sha256 83ea6fe2...8213 → 绿。Reviewer APPROVE 无 blocking（非阻断：超长时长 OverflowError、空 runs-dir、naive/date ISO 接受、内部导入风格、main docstring 缺 gc）；QA verify 55-62 全绿、build 455ms、ruff/format 197、mypy 52、pytest 354 passed 2 deselected、UI 146 passed 全 exit 0。"
+  },
+  {
+    "no": "63",
+    "slug": "ci-matrix",
+    "title": "CI 真实矩阵与门禁对齐",
+    "deps": [
+      "60",
+      "61",
+      "62"
+    ],
+    "estimate": 80,
+    "src_files": 1,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_63.py",
+    "acceptance": [
+      "单一 .github/workflows/ci.yml：Python ubuntu+windows 矩阵运行 uv sync --locked、ruff check、ruff format --check、mypy src/se、全量 pytest -q",
+      "UI ubuntu job 运行 npm ci、真实 typecheck（若 tsc 可用）与 build、npm test；离线 e2e ubuntu job 运行 pytest -m e2e",
+      "无占位/伪造命令、无 || true、不削弱已有门禁；缺失规格命令登记为后续票而非假步骤；YAML 可解析"
+    ],
+    "note": "仅改 .github/workflows/ci.yml（无 src .py）：单一 workflow，push main/pull_request/workflow_dispatch + permissions read + concurrency；python 矩阵 ubuntu-latest/windows-latest 使用 setup-uv 3.13、uv sync --locked、ruff check .、ruff format --check .、mypy src/se、Node 22 + npm ci/build 后运行全量 pytest -q；ui job ubuntu setup-node 22 npm cache lockfile + npm ci/build/test；e2e job ubuntu setup-uv/sync + Node 22 + npm ci/build + pytest -m e2e -q；真实命令无占位/吞错/假绿，不引入缺失的 gen_schemas/UI lint/typecheck/gen。新增 tests/unit/test_ci_workflow.py 2 用例；缺失 UI 工具链与 schema 生成流水线登记为 TODO #67/#68。Verify 初始红 19/23 exit 1（缺 ubuntu matrix/ui 就绪/e2e/format）→ 绿 40/40 exit 0；D-098 变异移除 windows 矩阵 → 红 29/30 exit 1 → 恢复 sha256 68df7c7b...9b66 → 绿。Reviewer APPROVE（非阻断：concurrency 组可按 spec 加 workflow 名、未上传 junit、spec §4 e2e 不装 Node 与实际测试不符、closeout 待记）；QA verify 40/40、build 460ms、ruff/format 199、mypy 52、pytest 356 passed 2 deselected、e2e 22 passed 336 deselected、UI 146 passed、uv lock --check 全 exit 0。"
+  },
+  {
+    "no": "64",
+    "slug": "clean-env-docs",
+    "title": "干净环境 README / QUICKSTART / 版本声明",
+    "deps": [
+      "60",
+      "61",
+      "62"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_64.py",
+    "acceptance": [
+      "根 README.md、docs/QUICKSTART.md、.python-version（3.13）齐备",
+      "写明 Python 3.13/uv/Node 22、uv sync --locked、npm ci/build/test、离线 se run 与 UI serve、四条 CLI 命令、SE_PROVIDER 显式开关与不默认联网/不需要 key",
+      "不包含任何真实 key；命令与仓库实际脚本一致"
+    ],
+    "note": "新增根 README.md、docs/QUICKSTART.md、.python-version（3.13）及 tools/verify/ticket_64.py（docs/verify-only，无 src 改动）：写明 Python 3.13/uv/Node 22（22.6+）/Git 前置，uv sync --locked、npm ci --prefix src/ui、build、ruff check/format、mypy、pytest -q、UI test，UI serve（--run/--port 4173），四条 CLI 命令与参数/退出码；如实说明默认不设 SE_PROVIDER 仅规划阶段离线确定性、编码票仍由 [harness] 本地 CLI 执行（默认 claude；完全离线需假 harness），显式 SE_PROVIDER=1 才启用真实模型并通过环境变量提供 key，仓库 se.toml 为 OpenAI 兼容/DeepSeek 配置（SE_MODEL_PROVIDER 单独不够），无真实 key；未实现 lint/typecheck/gen 注明 #67/#68，gc --yes 单独警告区。Verify 初始红 4 passed/10 failed exit1 → 绿 18/18 exit0；D-098 变异 .python-version 3.12 → uv 兼容性 exit2 → 恢复 sha256 02e735b3...e398 → 绿。Reviewer 首轮 5 blocking（verify F841/格式、离线 se run 误导、Anthropic 示例与 se.toml 不符、gc --yes 在 UI 前删除刚生成 run、verify 覆盖弱）→ 5643b37 修 docs+verify → 复审 APPROVE；QA verify 18/18、build 501ms、ruff/format 202、mypy 52、pytest 356 passed 2 deselected、UI 146 passed 全 exit0。"
+  },
+  {
+    "no": "65",
+    "slug": "clean-clone-gate",
+    "title": "干净克隆验收脚本",
+    "deps": [
+      "63",
+      "64"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_65.py",
+    "acceptance": [
+      "tools/clean_clone_check.py 从当前 HEAD 复制/克隆干净副本到临时目录，不依赖本机 .venv/node_modules/.se/runs",
+      "在干净副本执行 uv sync --locked、npm ci、UI build、ruff check/format、mypy、全量 pytest、UI test",
+      "清空 provider/key 环境并用离线假 harness 冒烟 se --help/run/check/seal/gc --dry-run，最后清理临时目录；失败原始输出并退出非 0"
+    ],
+    "note": "新增 tools/clean_clone_check.py（+117 行）与 tools/verify/ticket_65.py（独立结构+真实运行+失败路径验收）；并从 git archive HEAD 干净副本执行 uv sync --locked、npm ci --prefix src/ui、UI build、ruff check/format --check、mypy src/se、全量 pytest -q（356 passed 2 deselected）、UI test（146 passed）、离线假 harness CLI 冒烟（--help/run/check/seal/gc --dry-run --json）并输出 CLEAN CLONE CHECK OK，短 OS temp 根隔离/清理且清 provider/key env。发现并修复生产缺口：doc_contracts.freeze_documents 在 frozen 阶段刷新已批准 review/*.md 的 depends_on 版本与 D-069 version（保持 doc_status approved 兼容既有断言），使完整 run 通过 se check；tests/e2e/test_run_full_flow.py 增加 check_refs 断言。Verify 初始红 missing script exit1 → 绿 PASS exit0；D-098 变异 _main 提前 return1 → 红 2 failed exit1 → 恢复 sha256 32e29fdf...52a4 → 绿。Reviewer 首轮 1 blocking（清理断言只扫 TMP 忽略脚本实际短 temp 根）→ 验证脚本增加 OS temp 根与日志路径断言后复审 APPROVE；QA 首跑 verify clean-clone UI 遇到既有 ticket_50b 瞬时图节点 flake（其余本地门禁全绿），立即重跑 verify PASS，记录 DEVLOG。"
+  },
+  {
+    "no": "66",
+    "slug": "stage5-verify",
+    "title": "阶段 5 集成验收（verify-only）",
+    "deps": [
+      "55",
+      "56",
+      "57",
+      "58",
+      "59",
+      "60",
+      "61",
+      "62",
+      "63",
+      "64",
+      "65"
+    ],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_66.py",
+    "acceptance": [
+      "仅新增验证脚本/测试辅助/文档，不改生产代码",
+      "核对阶段 5 全部票 DONE、CI 配置可解析且与本地门禁一致、四条 CLI 帮助/退出码与 C 检查器/seal/gc 边界",
+      "执行干净克隆脚本完成安装+全量门禁+CLI 冒烟；无真实模型/真实 key"
+    ],
+    "note": "Phase 5 Wave 5 verify-only；独立 Verify Author 编写 tools/verify/ticket_66.py（2541 行，sha256 01661deb...aa18，无生产改动）。覆盖 BACKLOG #55–#65 done/#66 verify-only/#67-#68 todo、verify-only 全路径范围检查、单 ci.yml 解析与 Ubuntu+Windows/UI/离线 e2e 门禁一致（拒绝伪命令/占位/未实现工具链）、黑盒 CLI 14 组边界（check 只读+三类 finding+非法 run-id、seal 冻结/依赖版本刷新/CHANGELOG/幂等/无部分写、gc 参数/UTC/dry-run/缺 --yes exit2/整树删除/未封存保留/损坏 exit1/非递归/目录链接/`..`/`.se/worktrees`）、真实 clean_clone_check（隔离 env/TMP、900s、残留检查、外层 repo 不变）。Verify 初始红缺脚本 rc=2；绿 PASS 14 groups（clean clone 181.7s）；D-098 变异 src/se/cli `_check` return 1→0 红 3 failed（含 finding classes exit 期望 1 得 0）→ 恢复 sha256 480151c6...4cd0 → 绿；Reviewer 首轮 5 blocking（GC link skip、seal 文档快照自证、gc JSON 计划弱断言、scope 范围不全、缺 GC 非递归）修复后复审 APPROVE；QA logs/66-qa-gate.log 全门禁 exit0（pytest 356 passed 2 deselected、e2e 22 passed、UI 146 passed、verify 14/14）。"
+  },
+  {
+    "no": "67",
+    "slug": "ui-toolchain-gaps",
+    "title": "补齐 UI lint / typecheck / 分层测试脚本（规格差异遗留）",
+    "deps": [],
+    "estimate": 420,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_67.py",
+    "acceptance": [
+      "真实 ESLint 配置与 lint 脚本（不伪造命令）；tsc --noEmit 在当前代码通过并加入 typecheck",
+      "拆分 UI test:unit / test:contract / test:e2e（或登记真实等价映射）并纳入本地/CI 门禁",
+      "CI 增加真实 lint/typecheck/test 分层步骤且全绿；无占位或吞错步骤"
+    ],
+    "note": "阶段 5 #63 发现的规格差异（spec-infra §3.4/§4 的 UI lint/typecheck/分层测试脚本当前缺失/不可运行）；未在阶段 5 伪造进 CI，登记为后续票"
+  },
+  {
+    "no": "68",
+    "slug": "schema-generation-pipeline",
+    "title": "补齐 schemas/ 与 gen_schemas / gen-types / gen:check 流水线（规格差异遗留）",
+    "deps": [],
+    "estimate": 500,
+    "src_files": 5,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_68.py",
+    "acceptance": [
+      "按 spec-infra §2.2/§3.4/§4 建立同源 schema 生成器与 --check 漂移门禁（无假脚本）",
+      "schemas/*.schema.json 与 src/ui/src/generated/contracts.ts 生成链可复现并校验",
+      "CI 增加 gen_schemas.py --check 与 UI gen:check 等真实步骤，全绿；无占位或吞错步骤"
+    ],
+    "note": "阶段 5 #63 发现的规格差异（pydantic/JSON Schema/TS 类型流水线缺失）；登记为后续票，未在阶段 5 以占位命令进 CI"
+  },
+  {
+    "no": "69",
+    "slug": "generic-planning-prompts",
+    "title": "规划提示词去样例硬编码（项目无关的 P-SPEC/P-DESIGN/P-TEST/P-TASK）",
+    "deps": [],
+    "estimate": 160,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_69.py",
+    "acceptance": [
+      "roles/pm/prompt.md(P-SPEC)、roles/architect/prompt.md(P-DESIGN)、roles/tester/prompt.md(P-TEST)、roles/planner/prompt.md(P-TASK) 去除 src/app.py 与“只写一个任务项 T1.1/必须原样保留示例块/最稳妥照抄”等样例硬编码，保持原有 frontmatter/标题/JSON 输出契约与严格格式",
+      "P-SPEC/P-DESIGN 要求给出真实可执行启动入口/文件路径并适配当前环境既有运行时（无联网安装第三方依赖）；P-TEST 要求 1+ 条可追溯 spec/REQ 的真实行为断言，deploy_cmd/probe_cmd 为直接 argv 可执行命令，禁止空转/占位/永真/仅查文件存在；P-TASK 允许 1..N 任务，allowed-files 取 design 真实路径、锚点真实、所有 TC 被引用且依赖顺序保证每任务 gate 可过",
+      "tests/unit/test_planning_prompts.py 同步为通用契约断言；历史冻结哈希基线（ticket_23.py / ticket_44a.py）随提示词更新并注释说明；新增非实现方编写 tools/verify/ticket_69.py（D-098 变异红/绿记录），全量门禁通过"
+    ],
+    "note": "阶段 6 W0 预检阻塞 #1：规划提示词硬编码最小待办样例导致教务管理系统真跑会产出脱节单任务与空转验收用例；独立验证脚本由非实现方编写"
+  },
+  {
+    "no": "70",
+    "slug": "direct-role-model-alignment",
+    "title": "direct 角色模型对齐 DeepSeek provider（reviewer 模型不匹配修复）",
+    "deps": [],
+    "estimate": 60,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_70.py",
+    "acceptance": [
+      "六个 direct 角色 roles/{pm,architect,planner,tester,reviewer,evaluator}/role.yaml 的 model.direct 均为 deepseek-chat，与 se.toml [model].name 及 provider=openai 一致；coder/fixer 的 model.cli 保持 deepseek-v4.1-flash 不变；capabilities 等其余配置不变",
+      "tools/verify/ticket_38.py 中历史 direct 模型断言同步为 deepseek-chat 并注释说明由 #70 取代；不弱化其他断言",
+      "新增非实现方独立编写 tools/verify/ticket_70.py：验证六 direct 角色与 se.toml/load_roles 配置、离线端到端（假 OpenAI provider + 假 claude harness，经公开 se.run/CLI 入口）确认 reviewer 请求的 model 字段为 deepseek-chat 且 run 完成；记录 D-098 变异红/绿；全量门禁通过"
+    ],
+    "note": "阶段 6 W0 预检阻塞 #2：orchestrator.py:1983 为 reviewer 票写 model=role.model，而 role.yaml 为 claude-opus-5-5；OpenAICompatibleExecutor 原样发送导致 DeepSeek 端点拒绝。独立验证脚本由非实现方编写"
+  },
+  {
+    "no": "71",
+    "slug": "model-max-tokens",
+    "title": "直调模型输出 token 上限可配置且默认提升（修复作者修订被截断）",
+    "deps": [],
+    "estimate": 120,
+    "src_files": 4,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_71.py",
+    "acceptance": [
+      "配置新增 [model].max_tokens，默认 8192（正整数；0/负数/非整数/布尔加载即拒绝；se.toml 可覆盖）；docs/spec-infra §1.3 默认配置表登记该键",
+      "se.run 的 _direct_executor 将 config.model.max_tokens 传给 OpenAICompatibleExecutor 与 DirectModelExecutor；两个适配器默认 max_tokens 同步为 8192，请求 body 的 max_tokens 等于配置值（可用离线 provider 捕获），并可暴露只读 max_tokens 属性",
+      "修复阶段 6 第一次真实 run 根因：author revision 在 4096 时 finish_reason=length 输出截断；离线端到端（假 OpenAI provider + 假 claude，经公开 se run）验证所有模型请求 max_tokens=8192（覆盖默认/配置覆盖），reviewer 等直接模型票正常完成；更新受影响单测断言 4096→8192 并新增 max_tokens 配置/请求测试",
+      "独立 Verify Author 编写 tools/verify/ticket_71.py 覆盖配置默认/覆盖/非法、两个适配器请求 max_tokens、离线公开入口 run 捕获请求；记录 D-098 变异红/绿；全量门禁通过"
+    ],
+    "note": "阶段 6 真实 run 20261220T092751518958Z-89067e83 根因：roles/reviewer 等 direct 请求 max_tokens 硬编码 4096，评价作者修订长输出（诊断需 5941 tokens）被截断为非法 JSON → evaluation execution_failed。诊断日志 logs/diag-author-call*.log；实现只改 src .py 4 文件（config、__init__、direct_model、openai_model）+ docs/tests/verify"
+  },
+  {
     "no": "157a",
     "slug": "usage-contract",
     "title": "用量观测契约：usage-record/1 与 usage-summary/1 JSON Schema 与校验",
@@ -843,7 +1531,7 @@
   {
     "no": "157f",
     "slug": "usage-docs-adr",
-    "title": "用量观测契约文档、ADR（D-105+）、脱敏/保留策略与 spec 同步",
+    "title": "用量观测契约文档、ADR（D-110+）、脱敏/保留策略与 spec 同步",
     "deps": [
       "157a",
       "157c",

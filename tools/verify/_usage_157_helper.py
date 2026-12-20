@@ -71,11 +71,12 @@ ERROR_CODES = (
     "provider_timeout",
     "provider_contract",
 )
-#: Pre-#157 manifest field set (directly observed on the 102ba48 baseline).
+#: Manifest field set after merging main (#42 added ``evaluation``): #157 adds none.
 MANIFEST_KEYS = frozenset(
     {
         "config",
         "created_at",
+        "evaluation",
         "idea",
         "project_path",
         "roles",
@@ -84,10 +85,11 @@ MANIFEST_KEYS = frozenset(
         "versions",
     }
 )
+#: State top-level keys after merging main (#42 added ``evaluation``): #157 adds none.
 STATE_KEYS = frozenset(
-    "run_id seq status project_path graph_ref config versions tasks tickets running queue quarantine".split()
+    "run_id seq status project_path graph_ref config versions tasks tickets running queue quarantine evaluation".split()
 )
-#: The 20 event names frozen by spec-ui §1.2 (no new events may be added).
+#: The event names frozen by spec-ui §1.2 (main now 28 incl. evaluation events); #157 adds none.
 KNOWN_EVENTS = frozenset(
     {
         "run_started",
@@ -110,6 +112,14 @@ KNOWN_EVENTS = frozenset(
         "run_completed",
         "run_failed",
         "doc_status_changed",
+        "goal_snapshot_frozen",
+        "evaluation_round_started",
+        "evaluation_review_completed",
+        "evaluation_decision_recorded",
+        "evaluation_author_revised",
+        "evaluation_acceptance_recorded",
+        "evaluation_human_decision_recorded",
+        "evaluation_terminated",
     }
 )
 

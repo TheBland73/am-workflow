@@ -29,8 +29,10 @@ _DOCS = (
 )
 _PLANNING = (
     ("P-DISCUSSION", "discussion", "discussion.v1", ()),
-    ("P-PROPOSAL", "doc", "doc-proposal.v1", ("P-DISCUSSION",)),
-    ("P-REQUIREMENT", "doc", "doc-requirement.v1", ("P-PROPOSAL",)),
+    ("P-GOAL", "doc", "doc-goal.v1", ("P-DISCUSSION",)),
+    ("P-PROPOSAL", "doc", "doc-proposal.v1", ("P-GOAL",)),
+    ("P-EVALUATION", "doc", "evaluation.v1", ("P-PROPOSAL",)),
+    ("P-REQUIREMENT", "doc", "doc-requirement.v1", ("P-EVALUATION",)),
     ("P-SPEC", "doc", "doc-spec.v1", ("P-REQUIREMENT",)),
     ("P-DESIGN", "doc", "doc-design.v1", ("P-SPEC",)),
     ("P-TEST", "doc", "doc-test.v1", ("P-SPEC",)),
@@ -84,6 +86,20 @@ def _workflow() -> dict[str, Any]:
             "nodes": [verify, execute, audit],
         }
         chain("N_start", verify, execute, audit, "N_end")
+
+    node("N_goal_verify", "verify", "Verify Goal inputs")
+    node("N_goal_execute", "execute", "Goal", role="pm", tkind="doc")
+    node("N_goal_audit", "verify", "Verify Goal output")
+    goal_pb: Any = {"entry": "N_goal_verify", "retry_entry": "N_goal_execute"}
+    goal_pb["nodes"] = ["N_goal_verify", "N_goal_execute", "N_goal_audit"]
+    playbooks["doc-goal.v1"] = goal_pb
+    chain("N_start", "N_goal_verify", "N_goal_execute", "N_goal_audit", "N_end")
+    node("N_evaluation", "evaluation", "Evaluation")
+    node("N_evaluation_verify", "verify", "Verify Evaluation output")
+    eval_pb: Any = {"entry": "N_evaluation", "retry_entry": "N_evaluation"}
+    eval_pb["nodes"] = ["N_evaluation", "N_evaluation_verify"]
+    playbooks["evaluation.v1"] = eval_pb
+    chain("N_start", "N_evaluation", "N_evaluation_verify", "N_end")
 
     node("N_gate", "gate", "Gate")
     node("N_dec1", "decision", "Decide after gate")

@@ -1,4 +1,4 @@
-"""Usage retention: prune expired usage sidecar files of sealed runs (#157 / D-108).
+"""Usage retention: prune expired usage sidecar files of sealed runs (#157 / D-113).
 
 Scope is deliberately narrow (and documented in ``docs/usage-observability.md``):
 only the two usage sidecars (``usage.jsonl`` / ``usage.json``) of an *already

@@ -89,6 +89,64 @@ def _render(task_id: str, run_dir: Path, created_at: str) -> str:
     return assemble(hashlib.sha256(without_version.encode("utf-8")).hexdigest()[:8])
 
 
+def _goal_response(ticket: Mapping[str, Any]) -> Mapping[str, Any]:
+    match = re.search(r"一句话想法[：:]\s*(.+)", str(ticket.get("prompt") or ""))
+    idea = match.group(1).strip() if match and match.group(1).strip() else "离线默认目标"
+    payload: dict[str, Any] = {"schema_version": "se.evaluation.goal.v1", "goal_id": "goal-0001"}
+    payload.update(idea=idea, scope={"in": ["规划任务链与评价门"], "out": ["真实模型联调"]})
+    payload["confirmed_goals"] = [{"id": "G-01", "statement": "验证离线规划与评价闭环。"}]
+    payload["constraints"] = [{"id": "CON-01", "statement": "全部验证离线、确定性执行。"}]
+    payload["decision_criteria"] = [{"id": "DC-01", "statement": "记录可追溯且封存不可变。"}]
+    payload["acceptance_expectations"] = [{"id": "AE-01", "statement": "有效接受记录解锁需求。"}]
+    payload.update(clarifications=[], open_questions=[])
+    result: Any = {"files_modified": [], "evidence": [{"type": "goal"}]}
+    result.update(payload=payload, self_report="deterministic goal snapshot")
+    return {"returncode": 0, "pid": None, "result": result}
+
+
+def _evaluation_review(ticket: Mapping[str, Any]) -> dict[str, Any]:
+    req = ticket["request"]
+    seat = str(ticket.get("evaluation_seat") or "requirement")
+    prop, plan_ref = req["proposal"], req["plan_ref"]
+    eid, round_no, rid = req["evaluation_id"], int(req["round_no"]), prop["revision_id"]
+    evidence = [{"source": "proposal", "ref": f"{rid}#Solution", "quote": "已按修改要求修订"}]
+    prior_reviews = []
+    for f in req.get("prior_blocking_findings") or []:
+        if f["seat"] == seat and f["severity"] == "blocking" and f["status"] == "open":
+            entry = {"finding_id": f["id"], "resolution": "resolved"}
+            entry.update(reason="离线确定性复核：新修订已解决。", evidence=evidence)
+            prior_reviews.append(entry)
+    review: dict[str, Any] = {"schema_version": "se.evaluation.review.v1", "status": "complete"}
+    review.update(evaluation_id=eid, cycle_id=req["cycle_id"], round_no=round_no)
+    review.update(review_id=f"{eid}/{seat}/R{round_no}", seat=seat)
+    review["target"] = {"proposal_revision_id": rid, "content_hash": prop["content_hash"]}
+    review["plan_ref"] = {"plan_id": plan_ref["plan_id"], "content_hash": plan_ref["content_hash"]}
+    review.update(findings=[], prior_finding_reviews=prior_reviews, notes=[])
+    return review
+
+
+def _evaluation_revision(ticket: Mapping[str, Any]) -> dict[str, Any]:
+    rid = str(ticket.get("proposal_revision_id") or "")
+    prior = str(ticket.get("prior_proposal") or "").rstrip()
+    content = prior + f"\n\n修订说明（{rid}）：已按修改要求更新方案内容。\n"
+    evidence = [{"source": "proposal", "ref": f"{rid}#Solution", "quote": "已修订"}]
+    items = []
+    for item in (ticket.get("revision_request") or {}).get("items") or []:
+        if not isinstance(item, Mapping) or not item.get("finding_id"):
+            continue
+        fid = str(item["finding_id"])
+        entry: Any = {"finding_id": fid, "action": "fixed"}
+        entry["change_location"] = "## Proposed Solution"
+        entry.update(statement=f"已修复 {fid} 并更新方案。", evidence=evidence)
+        items.append(entry)
+    response: Any = {"schema_version": "se.evaluation.author_response.v1", "items": items}
+    response.update(evaluation_id=str(ticket.get("evaluation_id") or ""), proposal_revision_id=rid)
+    response.update(cycle_id=str(ticket.get("cycle_id") or "ecycle-0001"))
+    response["round_no"] = int(ticket.get("round_no") or 1)
+    response["human_decision_id"] = ticket.get("human_decision_id")
+    return {"proposal_content": content, "author_response": response}
+
+
 def _discussion_response(ticket: Mapping[str, Any]) -> Mapping[str, Any]:
     """Deterministic speech envelope for the offline default discussion role."""
     role = str(ticket.get("role") or "pm")
@@ -161,6 +219,16 @@ class PlanningExecutor:
         del on_start
         if ticket.get("kind") == "discussion":
             return _discussion_response(ticket)
+        response_kind = ticket.get("response_kind")
+        if response_kind == "goal" or ticket.get("task_id") == "P-GOAL":
+            return _goal_response(ticket)
+        if response_kind in {"evaluation_review", "evaluation_revision"}:
+            maker = (
+                _evaluation_review if response_kind == "evaluation_review" else _evaluation_revision
+            )
+            result: Any = {"files_modified": [], "evidence": []}
+            result.update(payload=maker(ticket), self_report=f"deterministic {response_kind}")
+            return {"returncode": 0, "pid": None, "result": result}
         if ticket.get("role") == "reviewer":
             return {
                 "returncode": 0,

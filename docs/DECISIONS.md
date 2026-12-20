@@ -236,6 +236,7 @@
 - 放弃方案：① 五角色，由 Planner 换提示词兼写全部文档——正是 L550-552 与 A 域反对的"万能 agent 换帽子"，讨论也会退化成执行层自言自语；② 在 PM / Architect 之外再拆 DocWriter / Summary 等文档角色——proposal/require/spec 同属产品判断、design 属架构判断，再拆只增 prompt 不增能力。
 - 影响：E 域需 7 套 prompt 与 7 份 payload schema；C 域 8 份产物按角色认领（changelog 无角色，由代码生成）；D 域票的 `agent_role` 只能取这七个值；F 域按角色展示分工。
 - 状态：accepted
+- 已被 D-105 取代（角色集部分）：v1 角色集扩展为八个固定角色，新增第 8 个角色 `evaluator`；原七个角色与既有行为保持不变。
 
 ## D-024 角色定义：一角色一目录
 - 日期：2026-12-11
@@ -1011,17 +1012,63 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
-## D-105 用量观测账本是旁路账本：usage.jsonl + usage.json，不进入判定真源
+## D-105 多智能体评价 v1 契约、规格先行与第 8 个角色 `evaluator`
+- 日期：2026-12-19
+- 域：E 执行层 / C 文档契约 / D 编排器 / F 可观测与 UI（阶段 3.2 #42）
+- 决策：按 `docs/spec-evaluation.md`（**规格先行**，实现与 verify 的唯一权威）落地 proposal → requirement 评价门 v1。新增**第 8 个角色 `evaluator`**（8 个固定角色之一），三席固定为 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词；新增 `goal` / `evaluation_review` 输出类型。v1 只评价 proposal → requirement 这一道门，默认 `max_revisions = 2`，离线验证，不改 UI（阶段 4 才接页面），禁止为旧格式保留绕过真实评价链的兼容分支。
+- 背景：阶段 3.2 需要独立的多智能体评价门，防止单一“建设方案”未经独立审查直接进入需求规格；规格先行可把 E01–E20、11 个记录模型、目录/哈希/不可变、规则与报告模板一次性锁定，避免实现各方自行发明协议。
+- 放弃方案：① 拆成三个评审角色——三席只是同一评审角色的不同视角，拆角色会复制模板并让角色集失控；② 复用编码 `reviewer`——其职责面向 diff/测试/合并门，会混入编码审查语义；③ 先写实现再补规格——目录、字段与状态机将无法统一，verify 也会失去独立契约依据。
+- 影响：`docs/spec-evaluation.md`（新）、`spec-execution.md`（7→8 角色、goal/evaluation_review 输出）、`roles/evaluator/*`、`roles/pm/*`、`src/se/roles/_internal/loader.py`、`docs/DECISIONS.md` / `glossary.md`（G-83 ~ G-98）；原七个角色行为不变；D-023 的七角色结论仅保留历史，角色集部分由本条取代。
+- 状态：accepted
+- supersedes: D-023（角色集部分）
+
+## D-106 评价记录存储布局与不可变语义
+- 日期：2026-12-19
+- 域：C 文档契约 / B 运行时 / G 工程基建（阶段 3.2 #42）
+- 决策：在 `runs/<run-id>/` 下新增运行级合法目录 `targets/`（`goal.json` + 不可变方案快照 `proposal-0001-rN.md`）、`evaluations/<eval-id>/`（`plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md`）、`acceptances/`（`acceptance-NNNN.json`）。`artifacts/proposal.md` 只保留为当前可读副本，不得作为评价的唯一/冻结输入。所有冻结与正式记录使用 SHA-256 内容哈希与规范 JSON 哈希（`sha256:<64hex>`），以 temp + fsync + replace 原子写且写入后不可覆盖；同内容幂等、不同内容拒绝。`manifest.json` 冻结评价元信息（`cycle_id` / `policy_version` / `template_version` / `checklist_version` / `max_revisions`），`sealed_at` 最后写入；`se gc` 只删除已 sealed 整 run（含新目录），不按文件裁剪；UI 后续读取白名单加入三个目录。
+- 背景：机器决定不能藏在 Markdown 或调用日志里；多轮评价必须区分方案版本、目标版本与规则版本，并保证历史不可被新修订覆盖；旧 `artifacts/` 布局会被覆盖，不能承担冻结真源。
+- 放弃方案：① 把评价记录放进 `artifacts/`——会破坏现有九类平铺白名单且被文档三态覆盖语义混淆；② 只保存最新方案与最新决定——无法追溯旧轮次与人工豁免历史；③ 用递增文件覆盖写入——违反“旧版本不可变”，崩溃或重跑可能拼错版本。
+- 影响：`docs/spec-doc-contracts.md`（目录/白名单/schema 引用/不可变/哈希/原子写/封存/清理/UI 读取）、`spec-runtime.md`、`spec-infra.md`、`spec-ui.md`；`src/se/evaluation` 冻结存储与 `resolve_accepted_proposal`；manifest / seal / gc。
+- 状态：accepted
+
+## D-107 确定性评价规则门、返工预算与接受记录门控
+- 日期：2026-12-19
+- 域：D 编排器 / E 执行层（阶段 3.2 #42）
+- 决策：评价结论由纯代码确定性规则引擎 `decide_round` 计算（不调用模型）：完整性校验失败返回 `execution_status = incomplete`（不产生决定）；否则按 `R2`（`owner_decision` → `needs_human` / `HUMAN_OWNER_DECISION`）→ `R3`（作者异议且原评审未解决 → `HUMAN_DISPUTE_UNRESOLVED`）→ `R4`（无未解决阻断 → `pass` / `PASS_NO_OPEN_BLOCKING`）→ `R5`（返工无进展 → `HUMAN_NO_PROGRESS`）→ `R6`（预算耗尽 → `HUMAN_REVISION_BUDGET_EXHAUSTED`）→ `R7`（`revise` / `REVISE_BLOCKING_FINDINGS`）判断。默认 `max_revisions = 2`（初始评价 + 最多两轮修改 = 最多三次评价），配置节 `[evaluation]` 提供 `max_revisions` 与 `checklist_version`。技术失败/重试使用现有 attempt 预算，**不消耗业务修改预算**；方案修订产出新快照与新轮次。`P-EVALUATION` 是原子子流程，三席三次独立调用、同轮彼此不可见；返工由 `RevisionRequest` + `AuthorResponse` + 原席位复核推进。**只有有效 `AcceptanceRecord` 才解锁 `P-REQUIREMENT`**，requirement 输入必须携带被接受的 proposal 版本与 `AcceptanceRecord`；无效/过期哈希的接受记录永不解锁。
+- 背景：多智能体评审容易退化为投票或模型主席拍板；需要可复现、可单测的状态规则，并把技术失败与业务返工分开计数；下游必须确认消费的是哪份被接受方案。
+- 放弃方案：① 多数票或加权评分——一票有依据的阻断即可被两票“通过”抵消，且无法解释；② 技术重试计入修改预算——网络/格式问题会误耗作者修改机会；③ 只要 proposal 文件存在就启动需求——旧版本或未评审方案可能被偷偷消费。
+- 影响：`decide_round` / `build_revision_request` / `validate_review_against_request`；`RevisionRequest`、`AuthorResponse`、`Decision`、`AcceptanceRecord` 模型；`EvaluationRunner`；`P-EVALUATION` 与 `P-REQUIREMENT` 门控；E01–E18、E20 规则验收。
+- 状态：accepted
+
+## D-108 评价报告模板 `se.evaluation.report.v1`
+- 日期：2026-12-19
+- 域：F 可观测与 UI / C 文档契约（阶段 3.2 #42）
+- 决策：每轮正式评价生成 `evaluations/<eval-id>/evaluation.md`，固定使用模板 `se.evaluation.report.v1`：固定 YAML 头三字段（`report_type: evaluation`、`report_version: se.evaluation.report.v1`、`evaluation_id`）、固定一级标题 `# 多智能体评价报告` 与八个固定二级章节（`1. 本轮评价是什么`、`2. 自动结论与下一步`、`3. 需要处理的问题`、`4. 待人工决定`、`5. 各评审席位的意见`、`6. 与上一轮相比`、`7. 决定依据与待补事项`、`8. 去哪里核对原件`）。固定字段、表格列、排序与用词；“无。”表示确实没有，“不适用”表示本轮不涉及，空节保留标题；不得自行增加章节/标题/小节。模板由普通程序 `render_evaluation_report` 从同轮结构化记录生成，不增加模型总结；同输入逐字节确定；模板版本随运行冻结。生成所需字段缺失、版本/哈希不符或模板版本不一致时必须 `raise EvaluationReportError`，不得补占位文字放行（E19 / E20）。人工决定另生成 `hd-NNNN.md`（固定标题与五节）。
+- 背景：机器记录需要一份可直接阅读、归档和展示的稳定报告；若由模型自由排版，标题/顺序/空值会漂移，页面、下游与报告结论对不上。
+- 放弃方案：① 让模型额外写总结报告——多一轮不确定输出，且可能改写结构化结论；② 只存 JSON 不生成可读报告——人需要打开即读，阶段 4 页面也需要稳定展示源；③ 允许缺字段时写“无。”——会把生成错误伪装成“没有问题”。
+- 影响：`render_evaluation_report`、`EvaluationReportError`；`evaluation.md` / `hd-NNNN.md` 生成与测试（E19 / E20）；`spec-ui.md` 报告展示数据要求。
+- 状态：accepted
+
+## D-109 `P-GOAL` / `P-EVALUATION` 编排集成与 `evaluation-decision` 控制命令
+- 日期：2026-12-19
+- 域：D 编排器 / B 运行时 / F 可观测与 UI（阶段 3.2 #42）
+- 决策：规划任务扩为 9 项，主链 `P-DISCUSSION → P-GOAL → P-PROPOSAL → P-EVALUATION → P-REQUIREMENT → P-SPEC → {P-DESIGN, P-TEST} → P-TASK`；`P-GOAL` 由 `pm`（direct）输出结构化 `goal.json`（含 `DC-01`/`CON-01` 锚点），`P-PROPOSAL` 以下游输入携带目标快照。节点类型封闭词表新增 `evaluation`；新增剧本 `doc-goal.v1` 与 `evaluation.v1`；`P-EVALUATION` 内部为原子子流程，外层图保持 DAG。`state.json` 顶层新增 `evaluation` 对象（`cycle_id`、`status`、`current_round`、`current_evaluation_id`、`current_proposal_revision_id`、`current_proposal_hash`、`revisions_used`、`max_revisions`、`last_decision_id`、`current_acceptance_id`、`waiting_human`、`human_decision_ids`、`budget_adjustments`）；评价任务新增尝试结果 `NEEDS_HUMAN`（八值→九值）与 `evaluation_*` / `goal_snapshot_frozen` 事件。扩展 `control/` 文件通道新增独立命令类型 `evaluation-decision`（字段 `evaluation_id`、`decision` ∈ {`accept`,`request_revision`,`terminate`,`retry_evaluation`}、`reason`、`required_changes`），复用 `control/done/`、`control/rejected/`、`<uuid>.reason.json` 与幂等规则；拒绝码包括 `EVALUATION_NOT_FOUND`、`EVALUATION_NOT_WAITING_HUMAN`、`EVALUATION_NOT_EXECUTION_FAILED`、`EVALUATION_INCOMPLETE`、`REQUEST_CHANGES_REQUIRED`、`ACCEPT_CONDITIONS_REQUIRED`、`TASK_RUNNING`、`INVALID_COMMAND`；与 `pause` / `resume` / `adjudicate` 及“两个 `NEEDS_HUMAN` → `paused`”兼容，不改旧命令语义。阶段 4 才接页面表单（v1 不改 UI）。
+- 背景：评价门必须接入真实规划主链与状态/事件/封存体系，人的四类决定需要可审计的文件命令入口；复用 `adjudicate` 枚举会混淆编码裁决与业务评价决策。
+- 放弃方案：① 在图上画回边循环——破坏 DAG 冻结与调度；② 用 `adjudicate` 复用 `accept/reject/retry`——语义与对象不同，无法表达 `request_revision` 追加预算或 `retry_evaluation` 区分技术失败；③ 只做 runner 不接编排器/状态/事件——无法经公开入口验证，也无法形成可封存运行记录。
+- 影响：`spec-orchestrator.md`（9 任务、playbooks、`evaluation` 节点、P-EVALUATION、state.evaluation、事件、门控）、`spec-runtime.md`（目录、控制命令、8 角色）、`spec-ui.md`（读取白名单、事件表 20→28、命令表、拒绝码、展示数据要求）、`spec-infra.md`（目录树、`[evaluation]` 配置、角色数 8、`se.evaluation` 公开 API、gc）；`src/se/evaluation`、`roles/evaluator/*`、编排器与控制命令实现。
+- 状态：accepted
+
+## D-110 用量观测账本是旁路账本：usage.jsonl + usage.json，不进入判定真源
 - 日期：2026-12-18
 - 域：B 运行时骨架 / E 执行层 / F 可观测
-- 决策：新增 `runs/<run-id>/usage.jsonl`（append-only，一条 `usage-record/1` / 每次执行，`seq` 单调）与 `usage.json`（`usage-summary/1` 聚合快照，随账本原子重写）。二者是**旁路账本**：不进 `state.json`（仍 12 键）、不新增 `events.jsonl` 事件（20 事件表不变）、不改 `manifest.json` 字段集、不参与 tickets / attempts / outcome / 门 / 审查 / 合并 / 封存判定。每次执行（`_dispatch` 各票型 + `_run_review`）完成后写一条；写入在对应 `_persist` 与 `manifest.sealed_at` 之前完成，封存后不再写。`[usage] enabled=false` 时不写、查询优雅降级。
+- 决策：新增 `runs/<run-id>/usage.jsonl`（append-only，一条 `usage-record/1` / 每次执行，`seq` 单调）与 `usage.json`（`usage-summary/1` 聚合快照，随账本原子重写）。二者是**旁路账本**：不进 `state.json` 顶层键（main 现 13 键）、不新增 `events.jsonl` 事件（既有事件表 28 条不变）、不改 `manifest.json` 字段集、不参与 tickets / attempts / outcome / 门 / 审查 / 合并 / 封存判定。每次执行（`_dispatch` 各票型 + `_run_review`）完成后写一条；写入在对应 `_persist` 与 `manifest.sealed_at` 之前完成，封存后不再写。`[usage] enabled=false` 时不写、查询优雅降级。
 - 背景：#157 验收「与事件日志和封存一致性：…不改变 ticket 判定真源」；F5 原为节点/票粒度事件（F-observability §4），tool/token 数据原先只从 harness 日志旁路看。
-- 放弃方案：① 把 usage 塞进 `events.jsonl`（改 20 事件表 + UI 契约 + 与 state.seq 对齐，并让旁观数据进入判定通道）；② 写进 `state.json.tasks[]`（破坏 12 键与判定真源）；③ 继续只从 harness 日志旁路看（无版本化契约、不可查询、不可聚合）。
+- 放弃方案：① 把 usage 塞进 `events.jsonl`（改既有事件表 + UI 契约 + 与 state.seq 对齐，并让旁观数据进入判定通道）；② 写进 `state.json.tasks[]`（破坏既有 state 顶层键与判定真源）；③ 继续只从 harness 日志旁路看（无版本化契约、不可查询、不可聚合）。
 - 影响：`src/se/usage/_internal/ledger.py`（写入）、`orchestrator.py`（`_dispatch` / `_run_review` 接线）、`RunStore` 骨架不变（usage 文件首次执行时创建）；F-observability / spec-runtime §4.14 / spec-ui §2.1 §8 同步；`state.json` 12 键、events 20 事件与既有测试不变。
 - 与旧决策关系：**部分取代 D-072** 的「tool / token 级不进观测契约」表述（D-072 的只读静态服务 / 轮询 / 无推送 / 无回放仍有效）；观测仍不进 events（D-013 不改）。
 - 状态：accepted
 
-## D-106 用量来源自动识别与统一上报形状（`outcome["usage"]`），token 口径固定
+## D-111 用量来源自动识别与统一上报形状（`outcome["usage"]`），token 口径固定
 - 日期：2026-12-18
 - 域：E 执行层 / B 运行时骨架
 - 决策：CLI 用量按 **stdout 内容/事件形状**自动识别，不依赖 harness 名或版本：claude `--output-format json`（整段 JSON 的 `usage`/`total_cost_usd`/`num_turns`）、pi `--mode json`（assistant `message_end` 的 `message.usage`、`tool_execution_start/end`）、DSH `--json`（`status` phase=`step_end` 的 `usage`、`tool_call`/`tool_result`）；direct 取 provider `response.usage`（Anthropic `input_tokens/output_tokens/cache_read_input_tokens/cache_creation_input_tokens`；OpenAI `prompt_tokens/completion_tokens/prompt_tokens_details.cached_tokens`，`input = prompt - cached`）。统一为 `outcome["usage"]` = `{reporter, harness, model, tokens{input,output,cache_read,cache_write,total}, cost{usd,source}, requests, tool_calls{total,errors,by_name}|null}`；**无报告不附键**，既有 outcome 键/退出码/超时/中断语义不变。token 口径：`input` 为非缓存输入、`total` 恒等于四桶之和；**不得重复计数**（pi 只读 assistant `message_end`，turn_end/agent_end 不叠加；DSH 只读 step_end，每请求一次）。
@@ -1030,17 +1077,17 @@
 - 影响：新 `src/se/runtime/_internal/usage.py`；`cli_agent.py`（outcome 附 `usage` + `harness` 只读属性）、`direct_model.py` / `openai_model.py`（捕获 response.usage，`requests`=实际尝试次数）；`tests/unit/test_usage_extraction.py`。
 - 状态：accepted
 
-## D-107 版本化指标契约 `usage-record/1` / `usage-summary/1`；成本只记报告值、聚合只计 reported
+## D-112 版本化指标契约 `usage-record/1` / `usage-summary/1`；成本只记报告值、聚合只计 reported
 - 日期：2026-12-18
 - 域：B 运行时骨架 / F 可观测
 - 决策：`se.usage` 包根导出 `USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`（JSON Schema，`$id` = `usage-record/1` / `usage-summary/1`）、`validate_usage_record`、`validate_usage_summary`、`summarize_usage(records, *, run_id, generated_at, retention_days=30)`、`load_usage`、`load_usage_summary`、`record_usage`、`summary_for_run`、`render_usage_summary`、`prune_usage`。记录字段/封闭枚举见 `docs/usage-observability.md` §2；`executor∈{cli,direct}`、`status∈{reported,unavailable}`、`reporter∈{claude,pi,dsh,anthropic,openai,none}`、`error_code` 封闭集（timeout/interrupted/exit_nonzero/executor_error/contract/provider_*）。**聚合只计 `status=="reported"`**；`cost.usd` 只取执行器/harness 报告值（不内置价目表、不估算）；`cost_complete` 仅在 records>0 且 unavailable==0 且 cost_known_records==reported 时为 true；`by_harness` 的 null→`none`、`by_model` 的 null→`unknown`；`retention={days, expires_at}`。G-71 的 `schemas/` 生成器尚未落地：本契约的 JSON Schema 作为 `se.usage` 包内常量单源，不在 `schemas/` 手写第二份。
 - 背景：#157 验收「定义 JSON Schema 或指标契约，至少覆盖 CLI 与 direct 两类执行器」「成本与执行器报告一致」。
 - 放弃方案：① 只写文档散文、无机器校验（契约会漂）；② 手写 `schemas/*.json` 双份（违反 G-71 单源，且生成器不存在）；③ 给 direct 内置价目估算成本（价格易变、无权威来源，且与“执行器报告一致”冲突）。
 - 影响：`src/se/usage/__init__.py`、`_internal/contract.py`、`_internal/summary.py`、`_internal/ledger.py`、`_internal/query.py`；`tests/unit/test_usage_contract.py`、`test_usage_ledger.py`、`test_usage_cli.py`；docs `usage-observability.md` §2。
-- 校验：`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量（`tokens.total` = 四桶和、`tool_calls.by_name` 之和 = `total`、`errors ≤ total`、拒绝 NaN/Inf）；`unavailable` 的残留字段与 `cost.source`/`usd` 一致性不拒（`record_usage` 归一化；聚合层只计 reported 的防御见 D-109）；`retention_days` 上限 36500；`model`/tool 名为字符级白名单（信任边界见 docs §7）。
+- 校验：`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量（`tokens.total` = 四桶和、`tool_calls.by_name` 之和 = `total`、`errors ≤ total`、拒绝 NaN/Inf）；`unavailable` 的残留字段与 `cost.source`/`usd` 一致性不拒（`record_usage` 归一化；聚合层只计 reported 的防御见 D-114）；`retention_days` 上限 36500；`model`/tool 名为字符级白名单（信任边界见 docs §7）。
 - 状态：accepted
 
-## D-108 脱敏（allow-list）与保留（retention_days + 只清理 usage 侧车的 prune）
+## D-113 脱敏（allow-list）与保留（retention_days + 只清理 usage 侧车的 prune）
 - 日期：2026-12-18
 - 域：B 运行时骨架 / G 工程基建
 - 决策：账本记录从白名单字段逐个构造并经 `validate_usage_record`（`additionalProperties:false`）校验；**绝不写入** prompt/system、stdout/stderr、result、self_report、tool 参数/结果、环境变量、凭据；tool 名只接受 `[A-Za-z0-9_.:-]{1,64}`（非法→`other`），`by_name` 最多 32 桶（溢出并 `other`，总和=total）；`model` 白名单字元 ≤80 否则 null；身份字段截断 200；`harness` 白名单 ≤32。保留：`[usage] retention_days`（正整数，默认 30）→ `usage.json.retention={days, expires_at=最后 recorded_at+days}`；`se usage prune --runs-dir … [--days N] [--apply] [--json]` 默认 dry-run，`--apply` **只删已封存且过期 run 的 `usage.jsonl` 与 `usage.json`**（绝不动 state/events/artifacts/logs/manifest/graph/project；未封存/未过期跳过；幂等）；通用 run/artifact 保留、自动清理与成本预算归 #158。
@@ -1050,7 +1097,7 @@
 - 例外与信任边界：① `se usage prune` 允许删除已封存 run 的 `usage.jsonl` / `usage.json` 两个侧车——这是 spec-infra 「不做按文件清理」的唯一例外（通用 run 产物仍只经 `se gc` 整 run 删除；#158 另议）；② `retention_days` 上限 36500；③ `model` / tool 名为字符级白名单（非内容语义脱敏），provider 自报标识符被信任，见 `docs/usage-observability.md` §7。
 - 状态：accepted
 
-## D-109 降级策略与开关：`[usage] enabled`、`unavailable` 记录、异常吞掉、只读回退
+## D-114 降级策略与开关：`[usage] enabled`、`unavailable` 记录、异常吞掉、只读回退
 - 日期：2026-12-18
 - 域：B 运行时骨架 / E 执行层
 - 决策：`[usage] enabled`（bool，默认 true）、`retention_days`（int，默认 30）入配置（非法值启动即报错）。`enabled=false` → 不写 usage 文件，run 照常完成/封存，`show/export` 提示「无 usage 记录」且 exit 0。无 usage 报告 → 写 `status="unavailable"` 记录（reporter=none、tokens 0、cost null、requests/tool_calls null）并在 `summary.degraded` 列出；`error_code` 由 outcome/异常映射（timeout/interrupted/exit_nonzero/executor_error/contract/provider_*）。`_record_usage` 吞掉 `record_usage` 的任何异常（best-effort）；采集/账本失败**绝不**改变 ticket 状态、outcome、attempts、run 状态或封存。读侧：`load_usage` 跳过坏行；`load_usage_summary` 缺失/损坏→None；`summary_for_run` 在快照缺失/损坏/落后于账本时只读地从 `usage.jsonl` 重算。
@@ -1060,12 +1107,12 @@
 - 早退落账：`_dispatch` 的 one-shot `flush_usage` 在 `drift_check` 的 git 基础设施异常、pending reject 的 `_consume_control`（其内部 `_seal` 之前先 flush）、`_consume_control` 抛异常（re-raise 前 flush）、on_poll 触发 `_RunTerminated` 等执行后早退路径上也先写记录再抛；git / 控制基础设施异常不属于执行层错误 → `error_code=null`（被中断的 outcome 仍按 `interrupted` 映射）；未进入执行则无记录。`--json` 无 usage 时提示走 stderr、stdout 为空。
 - 状态：accepted
 
-## D-110 只读 UI 用量面板与 #158 边界：`/data/usage.json`、不改判定、不新增事件
+## D-115 只读 UI 用量面板与 #158 边界：`/data/usage.json`、不改判定、不新增事件
 - 日期：2026-12-18
 - 域：F 可观测 / G 工程基建
 - 决策：页面服务 `DATA_FILES` 增加只读 `usage.json` / `usage.jsonl`（`/data/usage.json`、`/data/usage.jsonl`；缺失 404，不改变既有穿越/点文件/写端点规则）；`src/ui/src/main.tsx` 从 `/data/usage.json` 展示 tokens 五桶、成本（`usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」）、requests、tool_calls、records/reported/unavailable、degraded、retention 与 by_executor/by_ticket 简表；缺文件显示「无 usage 记录」且不影响 run 状态。面板只读、不写 state、不参与判定、不新增事件/时间线条目。与 #158 边界：本票只提供 usage 侧车的过期清理与元数据，run/artifact 保留/自动清理/成本预算阈值与告警归 #158。
 - 背景：#157 范围「UI 时间线和成本面板」「保留、采样与聚合」；当前 UI 为最小实现，只读展示 usage 摘要即可，不改流程/图/判定。
-- 放弃方案：① 把 usage 塞进事件时间线（改 20 事件表）；② 让 UI 自己聚合 usage.jsonl（前端重算=第二份聚合逻辑，与 G-85 单源冲突）；③ 本票同时做预算/清理（与 #158 冲突）。
+- 放弃方案：① 把 usage 塞进事件时间线（改既有事件表）；② 让 UI 自己聚合 usage.jsonl（前端重算=第二份聚合逻辑，与 G-103 单源冲突）；③ 本票同时做预算/清理（与 #158 冲突）。
 - 影响：`src/ui/server/index.ts`（DATA_FILES）、`src/ui/src/main.tsx`（面板）、`tests/e2e/ui/test_page_server.py`、`tests/e2e/test_usage_ui.py`；`spec-ui.md` §2.1/§8、`F-observability.md`；docs §6。
 - 状态：accepted
 
@@ -1145,4 +1192,5 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
-| 2026-12-18 | 新增 D-105 ~ D-110（用量观测旁路账本 usage.jsonl/usage.json；来源自动识别与统一报告；usage-record/1 & usage-summary/1 契约与成本口径；脱敏与保留；降级/开关/错误码；只读 UI 面板与 #158 边界）；glossary 登记 G-83 ~ G-90；新增 `docs/usage-observability.md` 与 #157 八张票（157a–157h；157a 契约/校验、157h 聚合/读取） |
+| 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |
+| 2026-12-18 | 新增 D-110 ~ D-115（用量观测旁路账本 usage.jsonl/usage.json；来源自动识别与统一报告；usage-record/1 & usage-summary/1 契约与成本口径；脱敏与保留；降级/开关/错误码；只读 UI 面板与 #158 边界）；glossary 登记 G-101 ~ G-108；新增 `docs/usage-observability.md` 与 #157 八张票（157a–157h；157a 契约/校验、157h 聚合/读取） |

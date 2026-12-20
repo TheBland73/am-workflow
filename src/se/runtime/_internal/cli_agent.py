@@ -161,7 +161,7 @@ def _harness_key(command: str) -> str | None:
     """
     if command in _HARNESS_COMMANDS:
         return command
-    candidate = Path(command)
+    candidate = Path(command.replace("\\", "/"))
     stem = candidate.stem.lower()
     if stem in _HARNESS_COMMANDS and (
         candidate.parent != Path(".")
