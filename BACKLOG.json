@@ -1501,5 +1501,22 @@
       "独立 Verify Author 编写 tools/verify/ticket_75.py：经公开 se.runtime.planning_request(P-TEST/P-TASK) 断言新增关键规则文本与旧契约保留、哈希基线同步、pytest test_planning_prompts + ticket_23/ticket_44a/ticket_69 verify 回归；记录 D-098 变异（破坏新增规则→红；恢复→绿）；全量门禁通过"
     ],
     "note": "阶段 6 run4 T1.1 a1 gate FAIL_GATE：test.md TC-01 probe_cmd 含非法 Python `assert r.returncode==0,j=r.stdout`（SyntaxError），且 planner 把需 schedule/grade 功能的 TC-01/TC-04 分给无 __main__.py 的 T1.1 基础任务；只改 roles tester/planner prompt 数据 + 测试/冻结基线，无 src .py 改动"
+  },
+  {
+    "no": "76",
+    "slug": "design-section-anchors",
+    "title": "任务锚点只接受 design.md 的 ## 标题并让 P-TASK 文档门禁全量校验",
+    "deps": [],
+    "estimate": 100,
+    "src_files": 1,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_76.py",
+    "acceptance": [
+      "roles/planner/prompt.md P-TASK 规则 6 明确：只有行首 `## ` 标题编号可作 design-section 锚点，`### ` 子节标题不是合法锚点（例如 design.md 只有 ## 1./2./3. 时只能写 1/2/3，即使有 ### 3.1 也不得写 3.1）；写前逐行核对 design.md 的 ## 标题并确保恰好匹配一个",
+      "PlanningExecutor.verify(P-TASK) 收集 task.md 中全部 design-section 值并逐个用 `^##\\s+<编号>(?:\\.(?!\\d)|\\s|$)` 在 design.md 的 ## 标题中匹配恰好一次；子节 ### 锚点、缺失或重复标题必须返回 1；保留 frontmatter/字段检查与 P-DISCUSSION 等其它任务校验",
+      "tests/unit/test_planning_prompts.py 增加 prompt 断言与 verify 行为测试（### 3.1 拒绝、合法 ## 3 接受）；ticket_23/44a/72/73 冻结哈希更新为新 P-TASK 哈希；ticket_69/ticket_75 等回归通过",
+      "独立 Verify Author 编写 tools/verify/ticket_76.py：经公开 planning_request 断言 P-TASK 规则 token；经公开 se.runtime.PlanningExecutor.verify 对临时 artifacts/design.md+task.md 矩阵验证（合法 ## 2 通过 / ### 3.1 拒绝 / 不存在或重复 ## 标题拒绝 / 多任务中任一非法即拒绝）；隔离环境运行 pytest test_planning_prompts 与 ticket_23/44a/69/75 回归；D-098 变异（破坏 verify 锚点循环→红；恢复→绿）；全量门禁通过"
+    ],
+    "note": "阶段 6 run5 终结失败根因：task.md 中 T1.2 design-section=3.1，而 design.md 仅 `### 3.1` 子节（`## ` 只有 1/2/3），PlanningExecutor.verify 仅 text.split 第一个 design-section 且用 `## {section}.` 子串匹配（命中 `### 3.1.`）导致文档门禁假通过，随后 graph seal `_check_anchors` 抛 ValueError design-section '3.1' does not uniquely resolve → run failed/sealed。只改 1 src .py(planning.py)+planner prompt 数据+tests；另 review 时补齐全部 task 项校验"
   }
 ]

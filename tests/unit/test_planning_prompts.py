@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from se.runtime import PLANNING_OUTPUT_SCHEMA, planning_request
+from se.runtime import PLANNING_OUTPUT_SCHEMA, PlanningExecutor, planning_request
 
 pytestmark = pytest.mark.unit
 
@@ -98,6 +98,9 @@ def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
     assert "若某个基础层任务没有仅依赖其产出即可通过的 TC" in system
     assert "allowed-files 必须包含该任务分配到 TC" in system
     assert "逐个 TC 说明分配到哪个任务及依据" in system
+    assert "`### ` 子节标题不是合法 design-section 锚点" in system
+    assert "即使其中有 `### 3.1` 子节也不得写 `3.1`" in system
+    assert "恰好匹配一个 `## ` 标题" in system
 
 
 def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> None:
@@ -146,6 +149,32 @@ def test_dependent_ticket_receives_upstream_context(tmp_path: Path) -> None:
     # Upstream labels use the doc id, not the filename, so the only artifact
     # filename in the prompt is the one this ticket must produce.
     assert "requirement.md" in prompt
+
+
+def test_task_verify_rejects_subsection_anchor(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    design = (
+        "## 1. 架构总览\n\n### 1.1 分层\n\n## 2. 模块划分与依赖\n\n"
+        "## 3. 核心数据结构\n\n### 3.1 数据库表结构\n"
+    )
+    task = (
+        "---\ndoc_id: task\ntype: task\ndoc_status: draft\nversion: 00000000\n"
+        "depends_on: [design@00000000, test@00000000]\nauthor_role: planner\n"
+        "created_at: 2026-12-20T00:00:00Z\n---\n\n## Phase 1\n\n"
+        "- [ ] T2.1 实现模块 <!-- id: T2.1; kind: coding; deps: -; "
+        "design-section: 3.1; test-cases: TC-01; allowed-files: app.py; "
+        "retry-limit: 3; scope: core -->\n"
+    )
+    (artifacts / "design.md").write_text(design, encoding="utf-8")
+    (artifacts / "task.md").write_text(task, encoding="utf-8")
+
+    assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 1
+
+    (artifacts / "task.md").write_text(
+        task.replace("design-section: 3.1;", "design-section: 3;"), encoding="utf-8"
+    )
+    assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 0
 
 
 def test_unknown_task_id_fails_loudly(tmp_path: Path) -> None:
