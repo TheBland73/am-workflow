@@ -1278,14 +1278,14 @@
     ],
     "estimate": 80,
     "src_files": 1,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_63.py",
     "acceptance": [
       "单一 .github/workflows/ci.yml：Python ubuntu+windows 矩阵运行 uv sync --locked、ruff check、ruff format --check、mypy src/se、全量 pytest -q",
       "UI ubuntu job 运行 npm ci、真实 typecheck（若 tsc 可用）与 build、npm test；离线 e2e ubuntu job 运行 pytest -m e2e",
       "无占位/伪造命令、无 || true、不削弱已有门禁；缺失规格命令登记为后续票而非假步骤；YAML 可解析"
     ],
-    "note": "Phase 5 Wave 3"
+    "note": "仅改 .github/workflows/ci.yml（无 src .py）：单一 workflow，push main/pull_request/workflow_dispatch + permissions read + concurrency；python 矩阵 ubuntu-latest/windows-latest 使用 setup-uv 3.13、uv sync --locked、ruff check .、ruff format --check .、mypy src/se、Node 22 + npm ci/build 后运行全量 pytest -q；ui job ubuntu setup-node 22 npm cache lockfile + npm ci/build/test；e2e job ubuntu setup-uv/sync + Node 22 + npm ci/build + pytest -m e2e -q；真实命令无占位/吞错/假绿，不引入缺失的 gen_schemas/UI lint/typecheck/gen。新增 tests/unit/test_ci_workflow.py 2 用例；缺失 UI 工具链与 schema 生成流水线登记为 TODO #67/#68。Verify 初始红 19/23 exit 1（缺 ubuntu matrix/ui 就绪/e2e/format）→ 绿 40/40 exit 0；D-098 变异移除 windows 矩阵 → 红 29/30 exit 1 → 恢复 sha256 68df7c7b...9b66 → 绿。Reviewer APPROVE（非阻断：concurrency 组可按 spec 加 workflow 名、未上传 junit、spec §4 e2e 不装 Node 与实际测试不符、closeout 待记）；QA verify 40/40、build 460ms、ruff/format 199、mypy 52、pytest 356 passed 2 deselected、e2e 22 passed 336 deselected、UI 146 passed、uv lock --check 全 exit 0。"
   },
   {
     "no": "64",
