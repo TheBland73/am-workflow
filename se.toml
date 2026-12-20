@@ -20,3 +20,6 @@ provider = "openai"
 base_url = "https://api.deepseek.com/v1"
 name = "deepseek-chat"
 api_key_env = "DEEPSEEK_API_KEY"
+# 多轮方案修订需重写完整 proposal（含修改要求/作者回应），DeepSeek 真实输出可达
+# ~10.5k completion tokens；配置上限 16384（默认 8192 会截断 JSON）。
+max_tokens = 16384
