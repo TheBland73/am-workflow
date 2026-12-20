@@ -172,3 +172,25 @@ def test_single_character_evidence_ref_is_valid(tmp_path: Path):
 def test_missing_run_directory_raises_clean_error(tmp_path: Path):
     with pytest.raises((FileNotFoundError, NotADirectoryError)):
         check_schema(tmp_path / "missing")
+
+
+def test_multiline_deploy_and_probe_code_is_not_an_unknown_tc_field(tmp_path: Path) -> None:
+    root = _write_run(tmp_path / "run")
+    path = root / "artifacts" / "test.md"
+    text = path.read_text(encoding="utf-8")
+    multiline_deploy = (
+        'deploy_cmd: python -c "\ntry:\n    value = 1\nexcept Exception:\n    value = 0\n"\n'
+    )
+    multiline_probe = (
+        'probe_cmd: python -c "\ntry:\n    value = 1\nexcept Exception:\n    value = 0\n"\n'
+    )
+    updated = text.replace("deploy_cmd: python -c 'pass'\n", multiline_deploy).replace(
+        "probe_cmd: python -c 'pass'\n", multiline_probe
+    )
+    assert multiline_deploy in updated and multiline_probe in updated
+    path.write_text(updated, encoding="utf-8")
+
+    findings = check_schema(root)
+
+    assert [finding for finding in findings if finding["path"].endswith(".try")] == []
+    assert findings == []

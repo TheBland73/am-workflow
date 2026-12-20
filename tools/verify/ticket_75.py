@@ -10,8 +10,8 @@
 校验 BACKLOG #75 验收：
 
 1. 经公开入口 ``se.runtime.planning_request`` 取得 P-TEST / P-TASK system prompt：
-   P-TEST 新增 Python 探测代码语法合法/单行/统一 python/assert 逗号禁止赋值/
-   分号独立语句/引号括号配对等规则；P-TASK 新增分配前逐个核对 TC 调用入口与
+   P-TEST 新增 Python 探测代码语法合法/优先单行并允许同一 TC 块内续行/统一
+   python/assert 逗号禁止赋值/分号独立语句/引号括号配对等规则；P-TASK 新增分配前逐个核对 TC 调用入口与
    功能、deps 完成后可用才分配、需后续功能的 TC 不得给前置任务、每任务至少 1
    个可执行 TC、纯基础任务并入首个消费任务、allowed-files 覆盖 TC 调用入口/
    模块（如 __main__.py）、正文逐个 TC 说明归属依据。同时保留 #69 既有契约
@@ -24,7 +24,8 @@
    与当前六个 prompt 的归一化 SHA-256 全部一致，P-PROPOSAL / P-REQUIREMENT 保持
    迁移前基线，冻结基线注释含 ``#69/#75``；tests/unit/test_planning_prompts.py
    含新增断言且保留既有 #69 断言（无 skip/xfail、无旧正向 src/app.py 断言）。
-4. 只读示例一致性：P-TEST 的合法单行示例可编译，点名的 ``assert cond, x=y`` 与
+4. 只读示例一致性：P-TEST 的合法单行示例可编译，并断言同一 TC 块内多行续行
+   规则与续行边界/闭合约束；点名的 ``assert cond, x=y`` 与
    stage 6 run4 失败探针 ``assert r.returncode==0,j=r.stdout`` 确为 SyntaxError；
    python3 仅出现在禁止语境；P-TASK 明确以 __main__.py/入口与 deps 就绪为归属依据。
 5. 隔离环境实际运行 ``env -u SE_PROVIDER uv run pytest -q
@@ -122,9 +123,13 @@ FORBIDDEN_PROJECT_TERMS = (
 #: P-TEST 规则 9 的新增硬规则关键文本。
 P_TEST_NEW_TOKENS = (
     "Python 代码必须语法合法",
-    '能直接由单行 `python -c "<代码>"` 执行',
+    '能直接由 `python -c "<代码>"` 执行',
     "统一写 `python`（不要写 `python3`",
-    "字段值必须是单行，不得含换行",
+    '优先写成单行 `python -c "..."` 分号语句',
+    "在同一 TC 块内用续行写 Python 代码",
+    "续行直到下一个已知字段行或下一个 `### TC-...` 标题",
+    "最终引号必须闭合且整段代码语法合法",
+    "续行不得以 `### ` 开头或包含另一个 TC 字段名行",
     "`assert` 语句逗号后只能是已定义的错误消息表达式",
     "禁止在 assert 逗号后写赋值或另一条语句",
     "assert cond, x=y",
@@ -239,6 +244,7 @@ NEW_TEST_ASSERTION_TOKENS = (
     "统一写 `python`（不要写 `python3`",
     "禁止在 assert 逗号后写赋值或另一条语句",
     "assert cond, x=y",
+    "在同一 TC 块内用续行写 Python 代码",
     "语法错误、未定义变量或未捕获异常都会使探针失败",
 )
 #: #69 既有单测断言 token（#75 不得删弱）。
@@ -420,7 +426,20 @@ def _check_prompt_examples(systems: dict[str, str]) -> None:
     for match in re.finditer(r"python3", test):
         window = test[max(0, match.start() - 16) : min(len(test), match.end() + 16)]
         _ok("不要写" in window, f"P-TEST 将 python3 作为推荐命令而非禁止语境：{window!r}")
-    _ok('`python -c "<代码>"`' in test, 'P-TEST 未限定由单行 `python -c "<代码>"` 执行')
+    _ok(
+        '能直接由 `python -c "<代码>"` 执行' in test,
+        'P-TEST 未限定由 `python -c "<代码>"` 执行',
+    )
+    _ok(
+        "如果单行过长" in test and "在同一 TC 块内用续行写 Python 代码" in test,
+        "P-TEST 未说明单行过长时可在同一 TC 块内续行写 Python 代码",
+    )
+    _ok(
+        "续行直到下一个已知字段行或下一个 `### TC-...` 标题" in test
+        and "最终引号必须闭合且整段代码语法合法" in test
+        and "续行不得以 `### ` 开头或包含另一个 TC 字段名行" in test,
+        "P-TEST 未完整限定多行续行的边界与合法性",
+    )
 
     task = systems["P-TASK"]
     _ok(

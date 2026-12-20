@@ -55,23 +55,48 @@ def _read_test_md(run_dir: Path) -> str | None:
 
 
 def _parse_blocks(text: str) -> dict[str, dict[str, str]]:
-    """Map ``TC-<id>`` to its field lines; a field value is the whole rest of the line."""
+    """Map ``TC-<id>`` to its fields; non-field lines continue the active field.
+
+    A long ``probe_cmd`` may be written as a single-line ``python -c "..."`` or
+    as a first line followed by Python continuation lines until the next known
+    field line or TC heading.  Continuation lines keep their newlines so the
+    quoted code stays valid Python for ``python -c`` while ``shlex`` parses it
+    as one argv item.
+    """
     blocks: dict[str, dict[str, str]] = {}
     current: dict[str, str] | None = None
+    active: str | None = None
+    lines: list[str] = []
+
+    def flush() -> None:
+        nonlocal active, lines
+        if current is not None and active is not None:
+            current[active] = "\n".join(lines).strip()
+        active = None
+        lines = []
+
     for raw in text.splitlines():
         line = raw.rstrip("\r")
         heading = _TC_HEADING.match(line)
         if heading is not None:
+            flush()
             current = blocks.setdefault(heading.group(1), {})
             continue
         if line.startswith("### "):
+            flush()
             current = None
             continue
         if current is None:
             continue
         field = _FIELD.match(line)
         if field is not None:
-            current[field.group(1)] = field.group(2).strip()
+            flush()
+            active = field.group(1)
+            lines = [field.group(2).strip()]
+            continue
+        if active is not None:
+            lines.append(line)
+    flush()
     return blocks
 
 
