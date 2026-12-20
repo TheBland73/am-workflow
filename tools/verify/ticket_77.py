@@ -17,7 +17,7 @@ BACKLOG #77：
 3. 经公开 ``planning_request('P-TEST')`` 断言新续行规则 token（含
    ``在同一 TC 块内用续行写 Python 代码``、最终引号闭合、续行不得以 ``### ``
    开头等）与 #69/#75 既有 token 保留；解析 ticket_23/44a/72/73 的冻结哈希字典，
-   核对当前六个提示词一致、P-TEST=aa04642d...、P-TASK=c36aec86... 且
+   核对当前六个提示词一致、P-TEST=dea34550...、P-TASK=c36aec86... 且
    P-PROPOSAL/P-REQUIREMENT 保持迁移前基线。
 4. 隔离环境（按变量名去掉 provider 开关与密钥类变量，不读取/打印值）运行
    ``uv run pytest -q tests/unit/test_probe.py tests/unit/test_contracts_schema.py
@@ -58,7 +58,7 @@ ALL_PROMPT_IDS = (
     "P-TEST",
     "P-TASK",
 )
-EXPECTED_P_TEST_SHA256 = "aa04642d5b33afd53800151755c660da979c82fa8ad684e4a920a25ffb94ed7a"
+EXPECTED_P_TEST_SHA256 = "dea345505f1fef58550fbb5130d4206b48c6469044c900fb9d213f1d7b6576d8"
 EXPECTED_P_TASK_SHA256 = "c36aec86f4b884fc989fa90dd3f8d9247d3bf514c95a7aff30d5be3e0f9d4fb8"
 PRE_MIGRATION_UNCHANGED = {
     "P-PROPOSAL": "098c14d49f789049e8930e2f13980a239af9b94f0774b9fd1adb7d215bb5ee57",
