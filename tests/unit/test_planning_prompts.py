@@ -93,6 +93,11 @@ def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
     assert "src/app.py" not in system
     assert "只写一个任务项" not in system
     assert "必须原样保留" not in system
+    assert "逐个核对每个 TC 的 deploy_cmd/probe_cmd 实际调用的入口与功能" in system
+    assert "需要后续任务才实现的功能的 TC 不得分配给前置任务" in system
+    assert "若某个基础层任务没有仅依赖其产出即可通过的 TC" in system
+    assert "allowed-files 必须包含该任务分配到 TC" in system
+    assert "逐个 TC 说明分配到哪个任务及依据" in system
 
 
 def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> None:
@@ -107,6 +112,11 @@ def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> Non
     assert "不得编造 spec.md 未出现的 requirement 编号" in system
     assert "无缩进、无列表符号、无加粗、无代码围栏" in system
     assert "不依赖 state.json" in system
+    assert "Python 代码必须语法合法" in system
+    assert "统一写 `python`（不要写 `python3`" in system
+    assert "禁止在 assert 逗号后写赋值或另一条语句" in system
+    assert "assert cond, x=y" in system
+    assert "语法错误、未定义变量或未捕获异常都会使探针失败" in system
     assert "requirement.md" not in system
     assert "src/app.py" not in system
     assert "必须原样保留" not in system
