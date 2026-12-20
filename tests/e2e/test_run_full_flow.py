@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from se.contracts import check_refs
+
 pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -199,3 +201,6 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     spec = (run_dir / "artifacts" / "spec.md").read_text(encoding="utf-8")
     assert "## 1. 接口定义" in spec
     assert "## 3. 边界条件与错误码" in spec
+    review = (run_dir / "artifacts" / "review" / "T1.1.md").read_text(encoding="utf-8")
+    assert "doc_status: approved" in review
+    assert check_refs(run_dir) == []

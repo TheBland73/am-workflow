@@ -1317,14 +1317,14 @@
     ],
     "estimate": 0,
     "src_files": 0,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_65.py",
     "acceptance": [
       "tools/clean_clone_check.py 从当前 HEAD 复制/克隆干净副本到临时目录，不依赖本机 .venv/node_modules/.se/runs",
       "在干净副本执行 uv sync --locked、npm ci、UI build、ruff check/format、mypy、全量 pytest、UI test",
       "清空 provider/key 环境并用离线假 harness 冒烟 se --help/run/check/seal/gc --dry-run，最后清理临时目录；失败原始输出并退出非 0"
     ],
-    "note": "Phase 5 Wave 4 #2"
+    "note": "新增 tools/clean_clone_check.py（+117 行）与 tools/verify/ticket_65.py（独立结构+真实运行+失败路径验收）；并从 git archive HEAD 干净副本执行 uv sync --locked、npm ci --prefix src/ui、UI build、ruff check/format --check、mypy src/se、全量 pytest -q（356 passed 2 deselected）、UI test（146 passed）、离线假 harness CLI 冒烟（--help/run/check/seal/gc --dry-run --json）并输出 CLEAN CLONE CHECK OK，短 OS temp 根隔离/清理且清 provider/key env。发现并修复生产缺口：doc_contracts.freeze_documents 在 frozen 阶段刷新已批准 review/*.md 的 depends_on 版本与 D-069 version（保持 doc_status approved 兼容既有断言），使完整 run 通过 se check；tests/e2e/test_run_full_flow.py 增加 check_refs 断言。Verify 初始红 missing script exit1 → 绿 PASS exit0；D-098 变异 _main 提前 return1 → 红 2 failed exit1 → 恢复 sha256 32e29fdf...52a4 → 绿。Reviewer 首轮 1 blocking（清理断言只扫 TMP 忽略脚本实际短 temp 根）→ 验证脚本增加 OS temp 根与日志路径断言后复审 APPROVE；QA 首跑 verify clean-clone UI 遇到既有 ticket_50b 瞬时图节点 flake（其余本地门禁全绿），立即重跑 verify PASS，记录 DEVLOG。"
   },
   {
     "no": "66",
