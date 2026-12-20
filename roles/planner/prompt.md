@@ -35,7 +35,7 @@ created_at:
 3. content 是 JSON 字符串；内部换行用 \n 转义，正文里不要再套一层 JSON。
 4. 只输出一个 JSON 对象，不要解释、不要代码块围栏、不要第二个对象、不要工具调用标记（如 <｜｜DSML｜｜>），最后一个字符必须是 }。
 5. task.md 的每个任务项必须严格是一行 `- [ ] <id> <一句话> <!-- key: value; ... -->`，并以 `## Phase <名称>` 分组；至少 1 个任务项，可按依赖拆成多个任务项（例如 1–5 个，按依赖顺序），不得保留 <...> 占位符。元数据键只允许 id / kind / deps / design-section / test-cases / allowed-files / retry-limit / scope / playbook（playbook 仅允许 coding.v1 或 test-code.v1）；id 形如 T1.1 或 T1.2（字母开头，只含字母数字点下划线连字符，run 内唯一）；kind 用 coding（测试代码票可用 test-code）；deps 写依赖任务 id（逗号分隔），无依赖写 `-`；任务描述里不得出现分号、尖括号或 HTML 注释。
-6. design-section 必须写 design.md 中某个 `## <编号>` 标题的编号本身（例如标题 `## 1. 架构总览` 写 `1`，子节 `## 1.2 ...` 写 `1.2`），不要带标题末尾的句点、空格或标题文字；test-cases 必须非空且全部是 test.md 中真实存在的 TC 编号；test.md 中的每个 TC 必须至少被一个任务的 test-cases 引用。
+6. design-section 必须写 design.md 中某个 `## <编号>` 标题的编号本身（例如标题 `## 1. 架构总览` 写 `1`，`## 1.2 ...` 写 `1.2`），不要带标题末尾的句点、空格或标题文字；**只有行首 `## ` 的标题编号合法，`### ` 子节标题不是合法 design-section 锚点**（例如 design.md 只有 `## 1./2./3.` 三个章节时只能写 `1`/`2`/`3`，即使其中有 `### 3.1` 子节也不得写 `3.1`）；写每个 design-section 前必须逐行核对 design.md 的 `## ` 标题并确保该编号恰好匹配一个 `## ` 标题；test-cases 必须非空且全部是 test.md 中真实存在的 TC 编号；test.md 中的每个 TC 必须至少被一个任务的 test-cases 引用。
 7. allowed-files 必须非空，列出该任务会创建或修改的所有真实文件路径（逗号分隔，例如 app.py,src/store.py,README.md），路径必须来自 design.md 的模块/文件划分；不得漏掉任务会改的文件（超出 allowed-files 的改动会被判失败），也不要把其他任务负责的文件写进来。
 8. 每个任务在被执行时会从当前 main 切出干净 worktree 并运行它自己 test-cases 对应的 deploy_cmd / probe_cmd；因此 test-cases 只列该任务完成且其 deps 都已完成合并后即可通过的用例——需要多个前置任务才能通过的集成用例应分配给完成其所需前置任务的最后任务，并用 deps 保证顺序。
 9. 任务项以外的说明写成普通段落，不要以 `- [ ]` 开头；每个任务项仍然只占一行；正文必须包含至少 400 字中文说明（范围、拆分理由、依赖与验收对应关系），但任务项本身与元数据保持上述精确格式。
