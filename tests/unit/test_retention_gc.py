@@ -47,7 +47,9 @@ def test_gc_older_than_protects_and_reports_corrupt(tmp_path: Path, make_run) ->
     assert report["dry_run"] is True
     assert report["would_delete"] == ["old-completed", "old-failed"]
     assert report["deleted"] == [] and report["failed"] == []
-    assert report["corrupt"] == ["corrupt"]
+    # #62 contract: illegible manifest/state, bad sealed_at and non-terminal
+    # sealed runs are all "corrupt" (CLI exit 1); skipped reasons stay specific.
+    assert report["corrupt"] == ["badsealed", "corrupt"]
     reasons = {item["run_id"]: item["reason"] for item in report["skipped"]}
     assert reasons == {
         ".hidden": "hidden",

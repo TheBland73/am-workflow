@@ -13,7 +13,8 @@
 - A3 resume 后一次宽限（budget.grace），再超再 pause；
 - A4 端到端：run/ticket/role/global 四 scope 触发；warn 继续；无 usage 不误触发；
   enabled=false 全关；开启未超限与未开启调度一致；
-- A5 state 12 键 / 20 事件表 / manifest 字段集 / 封存只读不变。
+- A5 既有 state 顶层键（main 已加 evaluation，共 13 键）/ 既有事件表（28 条）/
+  manifest 字段集 / 封存只读不变；#158 不新增。
 """
 
 from __future__ import annotations
@@ -54,6 +55,14 @@ EVENT_NAMES = {
     "run_completed",
     "run_failed",
     "doc_status_changed",
+    "goal_snapshot_frozen",
+    "evaluation_round_started",
+    "evaluation_review_completed",
+    "evaluation_decision_recorded",
+    "evaluation_author_revised",
+    "evaluation_acceptance_recorded",
+    "evaluation_human_decision_recorded",
+    "evaluation_terminated",
 }
 STATE_KEYS = {
     "run_id",
@@ -68,6 +77,7 @@ STATE_KEYS = {
     "running",
     "queue",
     "quarantine",
+    "evaluation",
 }
 MANIFEST_KEYS = {
     "run_id",
@@ -78,6 +88,7 @@ MANIFEST_KEYS = {
     "versions",
     "roles",
     "sealed_at",
+    "evaluation",
 }
 _NO_USAGE = object()
 
@@ -308,11 +319,11 @@ def _contracts(run_dir: Path) -> tuple[dict[str, Any], dict[str, Any], list[dict
     state = _state(run_dir)
     manifest = H.read_json(run_dir / "manifest.json")
     events = _events(run_dir)
-    H.check(set(state) == STATE_KEYS, f"A5 state.json 顶层应保持 12 键，实际 {sorted(state)}")
+    H.check(set(state) == STATE_KEYS, f"A5 state.json 顶层键集被改动，实际 {sorted(state)}")
     H.check(set(manifest) == MANIFEST_KEYS, f"A5 manifest.json 字段集被改动：{sorted(manifest)}")
     for event in events:
         name = event.get("event")
-        H.check(name in EVENT_NAMES, f"A5 出现 20 事件表之外的事件名：{name!r}")
+        H.check(name in EVENT_NAMES, f"A5 出现既有事件表之外的事件名：{name!r}")
         H.check({"seq", "ts", "run_id", "event"} <= set(event), f"A5 事件缺共同信封字段：{event!r}")
         H.check(event["run_id"] == state["run_id"], "A5 事件 run_id 与 state 不一致")
     bad = [
@@ -774,10 +785,10 @@ def _scenario_reject_coding() -> None:
             ),
             f"A2 reject 应走既有 needs_human 派生：{events!r}",
         )
-        # 既有 tickets/attempt 记录不丢：规划阶段 7 个任务 DONE 且各有 attempts。
+        # 既有 tickets/attempt 记录不丢：规划阶段 9 个任务（main 加入 P-EVALUATION）DONE 且各有 attempts。
         planning = [t for t in state["tasks"] if t["id"] != "T1.1"]
         H.check(
-            len(planning) == 7 and all(t.get("status") == "DONE" for t in planning),
+            len(planning) == 9 and all(t.get("status") == "DONE" for t in planning),
             f"A2 reject 不得丢失规划任务：{[(t['id'], t.get('status')) for t in planning]!r}",
         )
         H.check(

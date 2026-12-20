@@ -28,9 +28,9 @@
 | 配置 | `src/se/config/` | `se.toml` 加载与默认值 | `load_config()` |
 | 治理（保留/预算） | `src/se/ops/`、`src/se/retention/`、`src/se/budget/` | 审计旁路、保留策略/`se gc`、预算账本/闸门/对账 | `se.ops` / `se.retention` / `se.budget` |
 | 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |
-| 角色配置 | `roles/` | 七角色 `role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
+| 角色配置 | `roles/` | 八个固定角色（含第 8 个角色 `evaluator`）`role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
 | 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
-| 运行产物 | `runs/<run-id>/` | `artifacts/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
+| 运行产物 | `runs/<run-id>/` | `artifacts/`、`targets/`、`evaluations/`、`acceptances/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
 
 ## 防漂移校验
 

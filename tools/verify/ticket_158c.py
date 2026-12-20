@@ -406,7 +406,8 @@ def _scenario_protections() -> None:
         H.make_run(runs_dir, "p-sealed-empty", sealed_at="")
         expected_skip["p-sealed-empty"] = "unsealed"
         H.make_run(runs_dir, "p-sealed-int", sealed_at=123)
-        expected_skip["p-sealed-int"] = "unsealed"
+        # #62 契约：非字符串（int/bool/list/object）sealed_at 视作非法 → sealed-at-invalid。
+        expected_skip["p-sealed-int"] = "sealed-at-invalid"
         H.make_run(runs_dir, "p-sealed-invalid", sealed_at="yesterday-at-noon")
         expected_skip["p-sealed-invalid"] = "sealed-at-invalid"
         # state 类

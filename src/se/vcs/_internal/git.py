@@ -143,11 +143,18 @@ def _force_rmtree(path: Path) -> None:
     """Remove a directory tree even when files were made read-only."""
 
     def _on_error(_func: Callable[..., Any], failed: str, _exc: BaseException) -> None:
-        os.chmod(failed, stat.S_IWRITE)
-        if os.path.isdir(failed):
-            os.rmdir(failed)
+        failed_path = Path(failed)
+        parent = failed_path.parent
+        if parent.exists() and not parent.is_symlink():
+            os.chmod(parent, stat.S_IRWXU)
+        if failed_path.is_symlink():
+            os.unlink(failed_path)
+            return
+        os.chmod(failed_path, stat.S_IRWXU)
+        if failed_path.is_dir():
+            os.rmdir(failed_path)
         else:
-            os.unlink(failed)
+            os.unlink(failed_path)
 
     # ``onexc`` is the Python 3.12+ replacement for the deprecated ``onerror``.
     shutil.rmtree(path, onexc=_on_error)

@@ -1,6 +1,6 @@
 # 运行产物保留与成本预算治理（#158）
 
-> 决策：D-105 ~ D-112；术语：G-83 ~ G-91。范围：`se.retention` / `se.budget` / `se.ops`、`se gc` / `se retention…` / `se budget…` CLI 与 `se.run` 末尾自动清理。与 `spec-infra.md` §1.3/§1.4、`spec-runtime.md` §4.14、`F-observability.md` 配套。
+> 决策：D-110 ~ D-117；术语：G-101 ~ G-109。范围：`se.retention` / `se.budget` / `se.ops`、`se gc` / `se retention…` / `se budget…` CLI 与 `se.run` 末尾自动清理。与 `spec-infra.md` §1.3/§1.4、`spec-runtime.md` §4.14、`F-observability.md` 配套。
 
 ## 1. 范围与不变量
 
@@ -19,8 +19,8 @@
 
 **不变量（#158 全程保持）**
 
-1. **不新增事件名**：`events.jsonl` 仍为 20 事件表；治理审计走 `.se/audit.jsonl` 旁路（D-108）。
-2. **不改 `state.json` 顶层 12 键**、不改 `manifest.json` 字段集；`ticket_selected` / `ticket_dispatched` / `attempts` 语义不变。
+1. **不新增事件名**：`events.jsonl` 不新增事件名（main 合并后既有事件表 28 条不变）；治理审计走 `.se/audit.jsonl` 旁路（D-113）。
+2. **不新增 `state.json` 顶层键**（main 合并后 13 键，含 `evaluation`）、不改 `manifest.json` 字段集（main 后 9 键，含 `evaluation`）；`ticket_selected` / `ticket_dispatched` / `attempts` 语义不变。
 3. **默认零行为变化**：`[retention] enabled=false`、`[budget] enabled=false` 时 `se.run` 与 main 完全一致（不写任何治理侧车、不清理、不闸门）；所有阈值默认 `0`/`false`（关闭）。
 4. **不清理仍需人工裁决的数据**：任何 `task.status == NEEDS_HUMAN` 的 run、`state.status ∈ {running, paused, needs_human}` 的 run、未封存 run、人工 pin/protect 的 run，**永不**进入清理。
 5. **不触碰**：`runs_dir` 本身、非 run 的直接子项（普通文件忽略）、`runs_dir` 之外的项目文件与用户自定义内容（`.se/worktrees/`、`.se/tmp/` 也不在本治理范围）。
@@ -62,8 +62,8 @@
 | skip reason | 条件 |
 |---|---|
 | `manifest-unreadable` | `manifest.json` 缺失 / 非 JSON / 非对象 |
-| `unsealed` | `sealed_at` 缺失 / 空 / 非字符串（含 `null`） |
-| `sealed-at-invalid` | `sealed_at` 非合法 ISO-8601 |
+| `unsealed` | `sealed_at` 缺失 / `null` / 空字符串 |
+| `sealed-at-invalid` | `sealed_at` 非字符串（int / bool / list / object）或非合法 ISO-8601（#62 口径：损坏） |
 | `state-unreadable` | `state.json` 不可读 / 非对象 |
 | `status-not-terminal` | `state.status ∉ {completed, failed}`（已封存却不是终态 = 损坏） |
 | `needs-human` | 任一 `state.tasks[].status == "NEEDS_HUMAN"` |
@@ -83,7 +83,7 @@
   3. eligible 的 `reasons` 去重、固定顺序：`ttl` → `max-runs` → `max-bytes`。
 - `over_capacity`：实际并集删后仍超 `max_runs` / `max_bytes`（例如保护项本身已超过上限）→ `true`；此时已选尽全部可清理候选。
 - `eligible` 按 `(sealed_at, run_id)` 从旧到新；`skipped` 按 `run_id` 排序；`scanned == len(eligible) + len(skipped)`。
-- 非法输入：`runs_dir` 不存在 → `FileNotFoundError`；不是目录 → `NotADirectoryError`；`now` 非法 → `ValueError`/`TypeError`；`pins.json` 损坏 → `ValueError`（fail-safe：**不得当空 pins 继续清理**，D-108）。
+- 非法输入：`runs_dir` 不存在 → `FileNotFoundError`；不是目录 → `NotADirectoryError`；`now` 非法 → `ValueError`/`TypeError`；`pins.json` 损坏 → `ValueError`（fail-safe：**不得当空 pins 继续清理**，D-113）。
 
 ### 3.1 报告 `retention-plan/1`
 
@@ -130,25 +130,25 @@ eligible 项：`run_id`、`status`、`sealed_at`、`age_days`（2 位小数，�
 - 预算拒绝：任务已 `NEEDS_HUMAN`（`config_error` `code=budget_exceeded`，attempt 未耗）；调整预算后新 run，或按既有 `adjudicate` / `retry` / `rerun-ticket` 处置（同一配置下 retry 会再次被拒）。
 - 对账差异：`se budget reconcile --statement ...` 的报告（`token_delta` / `cost_delta` / `ledger_only_providers` / `statement_only_providers` / `ledger_cost_unknown_records`）+ `se budget ledger --run <id>` 逐条核对；对账**不修改**账本。
 
-## 5. `se gc` 契约（D-109 / spec-infra §1.4）
+## 5. `se gc` 契约（#62 基线，已合入 main；#158 增强）
 
-`se gc [--runs-dir DIR] (--older-than <N>d|<N>h|<N>m | --all-sealed) [--dry-run] [--yes] [--json]`
+> 合并 main 后，`se gc` 的**基线 CLI 契约以 main 的 #62 为准**（`spec-infra.md` §1.4）：`--older-than` 严格 `<正整数><d|h|m>`（上限 36500d；非法 / 超限 → argparse exit 2）、`--all-sealed` 与 `--older-than` 互斥必填、`--runs-dir` 不得含 `..`、`--dry-run` 优先于 `--yes`、缺 `--yes` 时打印计划并 exit 2、`--json` 恰为三字段 `{"dry_run":bool,"deleted":[...],"skipped":[{"run_id":...,"reason":...}]}`（preview 的 `deleted` 为将删列表；实际删除时为已删列表）。退出码 `0` 成功 / dry-run；`1` 删除失败或发现损坏 run（或审计失败）；`2` 缺 `--yes` / argparse 用法错误。runs-dir 不存在或不是目录 → stderr 单行 `错误：…`、exit 1。
 
-引擎：`se.retention.gc_runs(runs_dir, *, older_than=None, all_sealed=False, dry_run=True, now=None, protect=(), actor="cli") -> dict`（`older_than` 也可传 `timedelta`）。
+**#158 增强（在 #62 条件上更严，不放松既有删除条件）**：
 
-- **只删 sealed 且 terminal 的整 run**。入选条件全部满足：manifest 可解析；`sealed_at` 非空合法 ISO；`state.status ∈ {completed, failed}`；`--older-than` 时 `sealed_at <= now − duration`（`--all-sealed` 时不看时间）；无 `NEEDS_HUMAN` task；不在 pins / protect；非 symlink/junction；非 hidden。**未 sealed 的 run 永不删（即使 `--all-sealed`）**。
-- 损坏（`sealed_at` 非空但 `state.status` 非终态）→ `skipped` 里 `status-not-terminal` **且** `corrupt[]` 列出；CLI 退出码 `1`（不删除）。
-- 报告 `{dry_run, runs_dir, deleted[], would_delete[], skipped[{run_id, reason}], failed[{run_id, error}], corrupt[], audit_written, audit_errors[{run_id, event, error}]}`（`dry_run=true` 时 `deleted=[]`、`would_delete` 为将删列表；`dry_run=false` 时 `deleted` 为实际删除、`would_delete=[]`）。
-- skip reason 闭集：`manifest-unreadable`、`unsealed`、`sealed-at-invalid`、`state-unreadable`、`status-not-terminal`、`needs-human`、`pinned`、`protected`、`too-recent`、`symlink`、`hidden`（`retained` 仅保留在文档闭集，gc 未命中 older-than 统一记 `too-recent`）。
-- 删除成功 → `deleted[]` + 审计 `gc.delete`（details：`run_id`、`sealed_at`、`status`、`bytes`、`actor`）；删除失败 → `failed[]`，原目录保留（或尽力清理残留）并审计 `gc.failed`；**审计写入失败不静默**：记 `audit_errors[]`、`audit_written` 如实反映（`gc.delete` / `gc.failed` 的审计失败都进 `audit_errors`）。`--older-than` 上限 **36500d**（超出 / 与 now 组合溢出 → `ValueError` 单行错误）。**Windows 长路径**：`dir_size`、删除、移动对 runs 子树使用 `\\?\` extended-length 路径（>260 字符 payload 可正确计量/删除，即使 `LongPathsEnabled=0`）；不解析 8.3 短名。
-- `dry_run=true` 不写任何文件/审计；重复执行幂等。
-- **CLI 退出码**：`0` 成功 / dry-run（无损坏、无失败）；`1` 存在 `failed` / `corrupt` / `audit_errors`，或 `deleted` 非空但 `audit_written=false`，或 runs-dir / 参数语义错误；`2` 非 dry-run 未给 `--yes`（先打印计划/JSON，**不删**）或 argparse 用法错误。`--json` 在 `failed` / `corrupt` / `audit_errors` 的 exit 1 时仍先输出完整 JSON 报告（stdout 仅 JSON）；runs-dir 不存在等早期错误时 stdout 为空、stderr 单行 `错误：…`。
+- **额外保护**：`pins` / `protect` / `NEEDS_HUMAN` / hidden / symlink → `skipped`（reason `pinned` / `protected` / `needs-human` / `hidden` / `symlink`，永不被删）；`--older-than` 未命中 → `too-recent`；未封存 → `unsealed`。
+- **损坏口径（#62）**：`manifest.json` / `state.json` 不可读或非对象、`sealed_at` 非字符串或非法 ISO、已 sealed 但 `state.status` 非终态 → 计入 `skipped`（reason `manifest-unreadable` / `state-unreadable` / `sealed-at-invalid` / `status-not-terminal`）并 exit 1（不删除；dry-run 同样 exit 1）。`corrupt[]` = skipped 中这四类 reason 的 run。
+- **审计**：`gc.delete`（details `run_id` / `sealed_at` / `status` / `bytes` / `actor`）与 `gc.failed` 写 `.se/audit.jsonl`（`ops-audit/1`）；审计失败 → stderr `错误：gc 审计写入失败…` + exit 1（`deleted` 非空但 `audit_written=false` 同）；dry-run 不写审计。
+- **Windows 健壮性**：runs 子树用 `\\?\` 扩展路径（>MAX_PATH 可正确计量 / 删除）；`pin` / `protect` / `restore` 对大小写 / 尾点别名取规范名。
+- **`--older-than` 边界**：引擎按 `sealed_at <= now − duration` 入选；`--older-than` 上限 36500d。
+
+**引擎 API（`se.retention.gc_runs`）**：`gc_runs(runs_dir, *, older_than=None, all_sealed=False, dry_run=True, now=None, protect=(), actor="cli") -> dict`（`older_than` 可传 `timedelta`）。返回更丰富报告：`{dry_run, runs_dir, deleted[], would_delete[], skipped[{run_id, reason}], failed[{run_id, error}], corrupt[], audit_written, audit_errors[{run_id, event, error}]}`。CLI 适配层 `se.cli._internal.gc` 把它映射为 #62 三字段 JSON：`deleted` 在 preview 取 `would_delete`，实际执行取 `deleted`；`failed` 项以 `delete failed: …` 追加到 `skipped`；`corrupt` 的 run 本身已在 `skipped`（具体 reason）。skip reason 闭集：`manifest-unreadable`、`unsealed`、`sealed-at-invalid`、`state-unreadable`、`status-not-terminal`、`needs-human`、`pinned`、`protected`、`too-recent`、`symlink`、`hidden`（`retained` 保留在文档闭集，gc 未用）。`dry_run=True` 只读、不写审计；执行成功 `deleted[]` + `gc.delete`，失败 `failed[]` + `gc.failed`（原目录尽力保留）；`audit_errors[]` 记录审计失败；幂等。
 
 与 `se retention` 的区别：`gc` 用显式 `--older-than/--all-sealed`（不看 `[retention]` 配置、不归档、无 keep_recent/上限）；`se retention` 按 `[retention]` 策略（TTL + 上限 + keep_recent + archive）。两者共享「只整 run、封存+终态、保护 unsealed/needs-human/pinned/symlink」的安全边界与 `.se/audit.jsonl`。
 
 ## 6. CLI 命令面
 
-选项：`--config PATH`（`se.toml`；可放在 `se` 后或叶命令后）；`--runs-dir DIR` 是**叶命令选项**（必须写在子命令之后，如 `se gc --runs-dir runs …`；默认 `config.paths.runs_dir`）。`--json` 时 **stdout 仅输出一个 JSON 值**（runs-dir 不存在等早期错误除外：stdout 为空）；人类可读摘要走 stdout（`--json` 之外的场景）。错误统一 stderr 单行 `错误：<message>`、退出码 1、无 traceback（`--older-than` 溢出等也是单行 ValueError）。argparse 用法错误退出码 2。
+选项：`--config PATH`（`se.toml`；可放在 `se` 后或叶命令后）；`--runs-dir DIR` 是**叶命令选项**（必须写在子命令之后，如 `se gc --runs-dir runs …`；默认 `config.paths.runs_dir`）。`--json` 时 **stdout 仅输出一个 JSON 值**（`se gc` 为 #62 三字段；`se retention` / `se budget` 为各自报告；runs-dir 不存在等早期错误除外：stdout 为空）；人类可读摘要走 stdout（`--json` 之外的场景）。错误统一 stderr 单行 `错误：<message>`、退出码 1、无 traceback（`--older-than` 溢出等也是单行 ValueError）。argparse 用法错误退出码 2。
 
 ```text
 se gc [--runs-dir DIR] (--older-than D | --all-sealed) [--dry-run] [--yes] [--json]
@@ -167,7 +167,7 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 ```
 
 - `se retention plan/apply` 用 `config.retention`（`--config` 指定；默认当前目录 `se.toml`）；`enabled` 不影响显式 CLI。
-- `se gc` 不需要 `[retention]` 配置；只 `--runs-dir`。
+- `se gc` 不需要 `[retention]` 配置；只 `--runs-dir`（契约见 §5）。main 既有 `se check` / `se seal` / `se run` 命令保持；`se --help` 列出 run / check / seal / gc / retention / budget。
 - `se budget status` 用 `config.budget`；`--run` 给定时评估该 run 的 run/ticket/role/global，否则只 global。
 - `se budget reconcile`：`reconciled=true` → exit 0；`reconciled=false` → 仍打印/输出报告，exit 1；非法 statement → stderr 单行、exit 1、不写审计。
 - `se budget ledger --run <未知>` → 合法空数组 `[]` / 空摘要，exit 0。
@@ -194,9 +194,9 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 | `budget.grace` | orchestrator | resume 后一次宽限被消费 | `run_id`、`task_id`、`breaches` |
 | `budget.reconcile` | cli | 对账完成（含不一致） | `statement_path`、`reconciled`、`providers`、`ledger_only_providers`、`statement_only_providers` |
 
-- 审计**不参与**任何判定；写审计失败不静默：`apply_retention` 与 `gc_runs` 都把失败记入 `audit_errors[]`，CLI 以 exit 1 反映（`deleted` 非空但 `audit_written=false` 也 1）；orchestrator 的 `budget.*` 审计失败被吞掉、不影响调度。
+- 审计**不参与**任何判定；写审计失败不静默：`apply_retention` 与 `gc_runs` 都把失败记入 `audit_errors[]`，CLI 以 exit 1 反映（`deleted` 非空但 `audit_written=false` 也 1；`se gc` 另在 stderr 提示）；orchestrator 的 `budget.*` 审计失败被吞掉、不影响调度。
 - 审计只追加、不自动轮转；需要清理/轮转由人另行处理（不要在运行中的写入方不知情时截断）。
-- 与 `events.jsonl` 的关系：`events.jsonl` 仍是 run 级时间线（20 事件表，封存只读）；治理审计是全局旁路，**不写 run 目录**、不新增事件名。
+- 与 `events.jsonl` 的关系：`events.jsonl` 仍是 run 级时间线（既有事件表，封存只读；main 现 28 条）；治理审计是全局旁路，**不写 run 目录**、不新增事件名。
 
 ## 8. 自动清理（`se.run` 末尾，`[retention] enabled=true`）
 
@@ -259,11 +259,11 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 - `policy` 给出且 `enabled=true`：在追加前后各 `evaluate_budget(..., run_id=...)`；某 `(scope,key,metric)` **首次进入** warn 带 → 审计 `budget.warn`；**首次达到/超过** limit（从非 exceeded）→ 审计 `budget.exceeded`（已是同态不重复告警；一个事件跨过 warn 直接 exceeded 只发 `budget.exceeded`）。`policy=None` / disabled → 不审计。
 - 不写 run 目录；审计 `run_id`=该 spend 的 run_id，`actor` 默认 `orchestrator`。
 
-**orchestrator 的写入（D-111）**：`config.budget.enabled=true` 时，每次 `_dispatch`（全部票型）与 `_run_review` 取得 outcome 后，若 `outcome["usage"]` 为 mapping 且 `tokens.total` 为 ≥0 int → `record_spend(...)`：`run_id=run_dir.name`、`ticket_id=ticket.id`、`task_id`、`role`、`tokens=total`、`cost_usd=usage.cost.usd`（finite ≥0 或 None）、`provider=usage.reporter`、`model=usage.model`、`policy=config.budget`。无 `usage`、畸形 usage（缺 tokens/负值/字符串等）、`record_spend` 抛异常 → 忽略/吞掉，不改变判定。`enabled=false` 完全不写 ledger/audit。
+**orchestrator 的写入（D-116）**：`config.budget.enabled=true` 时，每次 `_dispatch`（全部票型）与 `_run_review` 取得 outcome 后，若 `outcome["usage"]` 为 mapping 且 `tokens.total` 为 ≥0 int → `record_spend(...)`：`run_id=run_dir.name`、`ticket_id=ticket.id`、`task_id`、`role`、`tokens=total`、`cost_usd=usage.cost.usd`（finite ≥0 或 None）、`provider=usage.reporter`、`model=usage.model`、`policy=config.budget`。无 `usage`、畸形 usage（缺 tokens/负值/字符串等）、`record_spend` 抛异常 → 忽略/吞掉，不改变判定。`enabled=false` 完全不写 ledger/audit。
 
 > 与 #157 的关系：#157 的 `outcome["usage"]` 是本账本的**可选**数据来源（同一形状：`reporter/harness/model/tokens/cost/requests/tool_calls`）；#158 不解析 harness stdout、不估算 tokens、不依赖 `usage.jsonl`。main 上默认 `PlanningExecutor` 不产生 usage；假 executor / 未来 #157 接入的 executors 上报即可。两套账本（`usage.jsonl` 与预算 ledger）各自独立、不互相改写。
 
-## 10. 预算闸门（D-111）
+## 10. 预算闸门（D-116）
 
 **位置**：① 编码 attempt 派发前（`_run_coding_task.before_dispatch`，在 control gate 之后）；② `run_once()` 种子路径（选出 ticket 后、`_dispatch` 前）。讨论/规划票的上报仍记账，但闸门只在下一个编码派发边界（或下一次 `run_once`）评估。**唯一**的评估入口是 `evaluate_budget(runs_dir, policy=config.budget, run_id=run_dir.name)` 的 `exceeded`。
 
@@ -277,12 +277,12 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 - **配置冻结**：`[budget]` 在 run 启动时随 `config` 快照；运行中修改 `se.toml` 不影响当前 run。要持续提高预算 → 新 run；`resume` 宽限是「人工确认继续一次」。
 - **不中断运行中的子进程**：usage 在一次 dispatch 结束后才可得；单票可能越过阈值（尤其 `reject` 时阈值是上一次累计触发）。闸门只在派发边界生效。
 - **失败降级（fail-open）**：`evaluate_budget` 抛异常 → 闸门放行（不阻塞调度）；`record_spend` / 审计异常 → 吞掉；账本坏行跳过（可能少计）。
-- **状态不变量**：不改 `state.json` 顶层 12 键、不新增事件名（只用既有 `run_status_changed` / `config_error` / `outcome_derived` / `ticket_*`）、不改 manifest；已完成 `attempts[]` 保留；`reject` 的 task 仍保留其历史 attempts。
+- **状态不变量**：不改既有 `state.json` 顶层键（main 合并后 13 键，含 `evaluation`）、不新增事件名（既有事件表 28 条；只用既有 `run_status_changed` / `config_error` / `outcome_derived` / `ticket_*`）、不改 manifest；已完成 `attempts[]` 保留；`reject` 的 task 仍保留其历史 attempts。
 - 暂停后 run 未封存（`manifest.sealed_at` 为空），`resume` 后继续；`reject` 的 run 停在 `needs_human`/`paused`（`se.run` 非常驻立即返回；常驻 `wait_for_control` 走既有 needs-human / 控制等待）。
 - **种子路径的 retry 语义**：`run_once` 中拒绝时 `state.status="needs_human"`，未派发的 seed ticket 保持 `QUEUED` 并留在 `state.queue`；既有 `rerun-ticket` / `adjudicate retry` 把 task 置回 READY 后，下一次 `run_once` **重新进入闸门**（同一配置下仍被拒：task 再次 `NEEDS_HUMAN`、attempt 不耗、`budget.reject` 审计再写），不会卡在 `running` 而无票可派。**多票种子**：首个 reject 后 run 停在 `needs_human`，后续 `run_once` 不会自动继续派发其它票（未派 ticket 仍在 queue）；人工 `rerun-ticket` / `adjudicate retry` 后下一次 `run_once` 仍优先取队首 `QUEUED` 票重入闸门（同配置再次被拒）。编码 attempt 路径由 `_run_coding_phase` 重入闸门。
 - **派生状态备注**：种子路径沿用 `8104565` 旧语义——`state.status="needs_human"` 而 `queue` 非空时 `attempts.run_status_for` 可能派生 `running`；`run_once` 路径不调用 `run_status_for`，以 `state.status` 为准（`se.run` 的派生走完整流程）。
 
-## 11. 对账 `budget-reconcile/1`（D-112）
+## 11. 对账 `budget-reconcile/1`（D-117）
 
 `se.budget.reconcile_statement(runs_dir, statement_path, *, adapter=None, format=None, now=None, actor="cli") -> dict`；`jsonl_statement_adapter(path)`、`csv_statement_adapter(path)`。
 
@@ -299,8 +299,8 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 |---|---|
 | 策略可配置并有 dry-run 报告；命中清理条件的 run/artifact 被准确删除或归档 | `[retention]` + `RetentionPolicy`；`plan_retention` → `retention-plan/1`（只读）；`apply_retention` → delete / `.se/archive/<id>`（+ restore）；`se gc` sealed-only；`se.run` 自动清理。测试：`test_retention_policy/plan/apply/gc`、`test_governance_cli`、`test_retention_auto`；verify `ticket_158b–f` |
 | 预算阈值可触发告警与可控暂停/拒绝，不会静默丢失任务状态 | `BudgetPolicy` 四 scope token/USD；`evaluate_budget` warn/exceeded；`record_spend` 审计 crossing；`warn`/`pause`(+resume 一次宽限)/`reject`(NEEDS_HUMAN + config_error，不耗 attempt)；状态 12 键/20 事件/attachments 保留。测试：`test_budget_ledger`、`test_budget_gate`；verify `ticket_158g/h` |
-| 清理与预算操作有审计事件、测试与恢复说明 | `.se/audit.jsonl` `ops-audit/1`（§7 事件目录）；`read_audit` / `se retention audit`；`test_ops_audit` 及各治理测试；恢复手册 §4；`docs` 本节 + D-105~D-112 |
-| 封存只读与 v1 现有目录契约保持兼容；涉及边界决策产出 ADR | 只整 run 目录删/移；不写 run 目录；不改 state 12 键 / 20 事件 / manifest；默认全关；`se run` 默认行为不变；ADR D-105~D-112；`doc_check` 0 ERROR |
+| 清理与预算操作有审计事件、测试与恢复说明 | `.se/audit.jsonl` `ops-audit/1`（§7 事件目录）；`read_audit` / `se retention audit`；`test_ops_audit` 及各治理测试；恢复手册 §4；`docs` 本节 + D-110~D-117 |
+| 封存只读与 v1 现有目录契约保持兼容；涉及边界决策产出 ADR | 只整 run 目录删/移；不写 run 目录；不改既有 state 顶层键 / 事件表 / manifest；默认全关；`se run` 默认行为不变；ADR D-110~D-117；`doc_check` 0 ERROR |
 
 ## 13. 已知限制与后续
 
@@ -310,4 +310,5 @@ se budget reconcile --statement FILE [--format jsonl|csv] [--runs-dir DIR] [--js
 - 闸门不做运行中截断；`reject` 后同一配置的 retry 会再次被拒（需新 run 调整预算）；预算暂停时「宽限」需人工 resume 一次。
 - 并发：治理侧车按单写者设计（与 `se.run` 单写 `state.json` 一致）；多进程同时 apply/pin 无锁。
 - Windows：>MAX_PATH 的 runs 子树用 extended-length 路径支持（枚举/大小/删除/移动）；不解析 8.3 短名；`LongPathsEnabled=1` 的环境同样工作。`--older-than` 上限 36500d。`--runs-dir` 必须放在叶命令之后。
-- 与 #157 的 D/G 编号可能冲突（#157 D-105~D-110 / G-83~G-90；本票 D-105~D-112 / G-83~G-91 —— 合并时按先合者重排）。
+- **合并 main（2026-12-20）**：`se gc` 基线已是 main #62（三字段 JSON / 0-1-2 退出码 / corrupt 口径）；本票以 `se.retention.gc_runs` 为引擎 + `se.cli._internal.gc` 适配层，保留 #62 CLI 契约并叠加 pins/protect/needs-human/审计/长路径/别名/上限；`state` 13 键、事件表 28 条、manifest 9 键为 main 现状。
+- 与 #157 的 D/G 编号可能冲突（#157 D-110~D-115 / G-101~G-108；本票 D-110~D-117 / G-101~G-109 —— 合并时按先合者重排）。

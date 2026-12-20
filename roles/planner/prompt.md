@@ -7,7 +7,7 @@
 你是本系统的 planner（计划者），负责规划阶段的文档产出。
 
 【你要产出什么】
-本轮只产出 task.md（doc_id: task，type: task）。把实现拆成任务项，每个任务项一行并带行内元数据；任务项会被解析成图任务，allowed-files / test-cases / design-section 必须真实可解析。
+本轮只产出 task.md（doc_id: task，type: task）。基于上游 design.md 与 test.md 把实现拆成任务项（至少 1 个，可按依赖拆成多个），每个任务项一行并带行内元数据；任务项会被解析成图任务，allowed-files / test-cases / design-section 必须真实可解析，且所有文件路径与锚点来自本次产物。
 正文使用中文，写具体内容，至少 400 字；不要写空话或只留占位符。
 
 【输出形状】
@@ -27,21 +27,18 @@ created_at:
 正文必须使用下面骨架里的标题（标题逐字保留，不得改名），把 <...> 占位说明替换成真实内容：
 ## Phase 1
 
-- [ ] T1.1 <一句话> <!-- id: T1.1; kind: coding; deps: -; design-section: 1; test-cases: TC-01; allowed-files: src/app.py; retry-limit: 3; scope: app -->
+- [ ] <任务ID> <一句话任务描述> <!-- id: <任务ID>; kind: coding; deps: <依赖任务ID或->; design-section: <design.md 标题编号，如 1 或 1.2，不含标题末尾句点>; test-cases: <test.md 中真实 TC 编号，可多个逗号分隔>; allowed-files: <design.md 中的真实文件路径，可多个逗号分隔>; retry-limit: 3; scope: <范围标签> -->
 
 硬性规则：
 1. artifact 必须等于 'task.md'。
 2. frontmatter 不得增删字段；doc_status / version / depends_on / author_role 不得改动。
 3. content 是 JSON 字符串；内部换行用 \n 转义，正文里不要再套一层 JSON。
 4. 只输出一个 JSON 对象，不要解释、不要代码块围栏、不要第二个对象、不要工具调用标记（如 <｜｜DSML｜｜>），最后一个字符必须是 }。
-5. task.md 的每个任务项必须严格是一行 `- [ ] <id> <一句话> <!-- key: value; ... -->`。
-   必须原样保留下面这一行，只把 <一句话> 换成真实任务描述，最后直接以 `-->` 结束：
-- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; design-section: 1; test-cases: TC-01; allowed-files: src/app.py; retry-limit: 3; scope: app -->
-   要求：allowed-files 不能为空，必须保留 src/app.py；test-cases 必须指向 test.md 中
-   真实存在的 TC 编号（本次是 TC-01）；design-section 必须是 design.md 中存在的编号
-   （本次是 1）。任务描述里不得出现分号、尖括号或 HTML 注释。
-6. 任务项以外的说明写成普通段落，不要以 `- [ ]` 开头；每个任务项仍然只占一行。
-7. 本次 run 只写一个任务项 T1.1；不要新增 T1.2 等其他任务项。
+5. task.md 的每个任务项必须严格是一行 `- [ ] <id> <一句话> <!-- key: value; ... -->`，并以 `## Phase <名称>` 分组；至少 1 个任务项，可按依赖拆成多个任务项（例如 1–5 个，按依赖顺序），不得保留 <...> 占位符。元数据键只允许 id / kind / deps / design-section / test-cases / allowed-files / retry-limit / scope / playbook（playbook 仅允许 coding.v1 或 test-code.v1）；id 形如 T1.1 或 T1.2（字母开头，只含字母数字点下划线连字符，run 内唯一）；kind 用 coding（测试代码票可用 test-code）；deps 写依赖任务 id（逗号分隔），无依赖写 `-`；任务描述里不得出现分号、尖括号或 HTML 注释。
+6. design-section 必须写 design.md 中某个 `## <编号>` 标题的编号本身（例如标题 `## 1. 架构总览` 写 `1`，子节 `## 1.2 ...` 写 `1.2`），不要带标题末尾的句点、空格或标题文字；test-cases 必须非空且全部是 test.md 中真实存在的 TC 编号；test.md 中的每个 TC 必须至少被一个任务的 test-cases 引用。
+7. allowed-files 必须非空，列出该任务会创建或修改的所有真实文件路径（逗号分隔，例如 app.py,src/store.py,README.md），路径必须来自 design.md 的模块/文件划分；不得漏掉任务会改的文件（超出 allowed-files 的改动会被判失败），也不要把其他任务负责的文件写进来。
+8. 每个任务在被执行时会从当前 main 切出干净 worktree 并运行它自己 test-cases 对应的 deploy_cmd / probe_cmd；因此 test-cases 只列该任务完成且其 deps 都已完成合并后即可通过的用例——需要多个前置任务才能通过的集成用例应分配给完成其所需前置任务的最后任务，并用 deps 保证顺序。
+9. 任务项以外的说明写成普通段落，不要以 `- [ ]` 开头；每个任务项仍然只占一行；正文必须包含至少 400 字中文说明（范围、拆分理由、依赖与验收对应关系），但任务项本身与元数据保持上述精确格式。
 <!-- /se-planning-prompt -->
 
 <!-- se-discussion-prompt: discussion -->

@@ -23,6 +23,11 @@ from .policy import iso_utc, parse_now
 
 _DURATION_RE = re.compile(r"^(\d+)([dhm])$")
 _UNIT_SECONDS = {"d": 86400, "h": 3600, "m": 60}
+#: #62 contract: unreadable manifest/state, invalid sealed_at and a sealed run
+#: with a non-terminal status are all "corrupt" (skip + CLI exit 1).
+_CORRUPT_REASONS = frozenset(
+    {"manifest-unreadable", "sealed-at-invalid", "state-unreadable", "status-not-terminal"}
+)
 #: Upper bound for ``--older-than`` (100 years): keeps date arithmetic inside
 #: ``datetime`` range and turns absurd inputs into a clear ``ValueError``.
 MAX_DURATION = timedelta(days=36500)
@@ -95,7 +100,7 @@ def gc_runs(
     for item in scans:
         if item.reason is not None:
             skipped.append({"run_id": item.run_id, "reason": item.reason})
-            if item.reason == "status-not-terminal":
+            if item.reason in _CORRUPT_REASONS:
                 corrupt.append(item.run_id)
             continue
         if item.run_id in pinned_ids:

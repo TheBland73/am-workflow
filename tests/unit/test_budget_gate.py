@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 STATE_KEYS = set(
     "run_id seq status project_path graph_ref config versions "
-    "tasks tickets running queue quarantine".split()
+    "tasks tickets running queue quarantine evaluation".split()
 )
 
 

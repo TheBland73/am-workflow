@@ -65,6 +65,14 @@ EVENT_NAMES = {
     "run_completed",
     "run_failed",
     "doc_status_changed",
+    "goal_snapshot_frozen",
+    "evaluation_round_started",
+    "evaluation_review_completed",
+    "evaluation_decision_recorded",
+    "evaluation_author_revised",
+    "evaluation_acceptance_recorded",
+    "evaluation_human_decision_recorded",
+    "evaluation_terminated",
 }
 STATE_KEYS = {
     "run_id",
@@ -79,6 +87,7 @@ STATE_KEYS = {
     "running",
     "queue",
     "quarantine",
+    "evaluation",
 }
 MANIFEST_KEYS = {
     "run_id",
@@ -89,6 +98,7 @@ MANIFEST_KEYS = {
     "versions",
     "roles",
     "sealed_at",
+    "evaluation",
 }
 T0 = H.utc(2026, 6, 1)
 
@@ -123,12 +133,12 @@ def _contracts(run_dir: Path) -> tuple[dict[str, Any], dict[str, Any], list[dict
     state = H.read_json(run_dir / "state.json")
     manifest = H.read_json(run_dir / "manifest.json")
     events = H.read_jsonl(run_dir / "events.jsonl")
-    H.check(set(state) == STATE_KEYS, f"A3 state.json 顶层应保持 12 键：{sorted(state)}")
+    H.check(set(state) == STATE_KEYS, f"A3 state.json 顶层键集被改动：{sorted(state)}")
     H.check(set(manifest) == MANIFEST_KEYS, f"A3 manifest 字段集被改动：{sorted(manifest)}")
     for event in events:
         H.check(
             event.get("event") in EVENT_NAMES,
-            f"A3 出现 20 事件表之外的事件：{event.get('event')!r}",
+            f"A3 出现既有事件表之外的事件：{event.get('event')!r}",
         )
         H.check({"seq", "ts", "run_id", "event"} <= set(event), f"A3 事件缺共同信封：{event!r}")
         H.check(event["run_id"] == state["run_id"], "A3 事件 run_id 与 state 不一致")
@@ -543,6 +553,9 @@ def _scenario_retention_multirun_e2e() -> None:
 
 
 def _scenario_gc_e2e() -> None:
+    # #62 CLI contract (main): JSON is exactly {dry_run, deleted, skipped};
+    # preview `deleted` is the plan; corrupt runs appear as skipped + exit 1.
+    # #158 adds pins / protect / NEEDS_HUMAN protection and ops audit on top.
     with H.temp_work("se-verify-158k-gc-") as root:
         runs = root / "gc-runs"
         H.write_se_toml(root / "se.toml", paths={"runs_dir": "gc-runs"})
@@ -572,12 +585,12 @@ def _scenario_gc_e2e() -> None:
         H.check(sub.returncode == 1, f"A2 gc corrupt dry-run 应 exit 1：{sub.summary()}")
         dry = sub.json()
         H.check(
-            dry["dry_run"] is True and set(dry["would_delete"]) == {"gc-old", "gc-failed"},
-            f"A2 gc older-than 入选错误：{dry['would_delete']!r}",
+            set(dry) == {"dry_run", "deleted", "skipped"},
+            f"A2 gc --json 应恰为 #62 三字段：{sorted(dry)}",
         )
         H.check(
-            dry["deleted"] == [] and dry["corrupt"] == ["gc-corrupt"],
-            f"A2 gc dry-run deleted/corrupt 错误：{dry!r}",
+            dry["dry_run"] is True and set(dry["deleted"]) == {"gc-old", "gc-failed"},
+            f"A2 gc older-than 入选错误：{dry['deleted']!r}",
         )
         skip = {i["run_id"]: i["reason"] for i in dry["skipped"]}
         for rid, reason in (
@@ -586,8 +599,8 @@ def _scenario_gc_e2e() -> None:
             ("gc-needs-human", "needs-human"),
             ("gc-pinned", "pinned"),
             ("gc-corrupt", "status-not-terminal"),
-            (".hidden", "hidden"),
             ("junk-dir", "manifest-unreadable"),
+            (".hidden", "hidden"),
         ):
             H.check(
                 skip.get(rid) == reason, f"A2 gc {rid} 应 skip {reason}，实际 {skip.get(rid)!r}"
@@ -595,22 +608,31 @@ def _scenario_gc_e2e() -> None:
         H.assert_snapshot_unchanged(before, H.snapshot_tree(root), "A2 gc --dry-run 必须只读")
         H.check(len(_audit(root)) == 1, "A2 gc dry-run 不得写审计（仅 pin 1 条）")
 
-        # 缺 --yes → exit 2（即使存在 corrupt）；计划打印、不删。
-        noyes = _cli(["gc", "--older-than", "30d", "--json"], root, 2, "A2 gc 缺 --yes")
+        # 缺 --yes → 计划打印、不删；本夹具含 corrupt，按 main 原语义「损坏 exit 1」优先
+        # （干净目录的缺 --yes → exit 2 由 158f 的 A1 覆盖）。
+        noyes = _cli(
+            ["gc", "--older-than", "30d", "--json"], root, 1, "A2 gc 缺 --yes（含 corrupt）"
+        )
         H.check(
             noyes.json()["dry_run"] is True
-            and set(noyes.json()["would_delete"]) == {"gc-old", "gc-failed"},
+            and set(noyes.json()["deleted"]) == {"gc-old", "gc-failed"},
             "A2 gc 缺 --yes 应打印计划",
         )
         H.assert_snapshot_unchanged(before, H.snapshot_tree(root), "A2 gc 缺 --yes 不得删除")
 
-        # --yes：删除命中项；corrupt → exit 1；保护项/普通文件/隐藏/junk 仍在。
+        # --yes：删除命中项；corrupt（gc-corrupt + junk-dir）→ exit 1；保护项/普通文件/隐藏仍在。
         yes = _cli_json(
             ["gc", "--older-than", "30d", "--yes", "--json"], root, 1, "A2 gc older-than --yes"
         )
         H.check(
-            set(yes["deleted"]) == {"gc-old", "gc-failed"} and yes["corrupt"] == ["gc-corrupt"],
+            set(yes["deleted"]) == {"gc-old", "gc-failed"},
             f"A2 gc --yes 结果错误：{yes!r}",
+        )
+        yes_skip = {i["run_id"]: i["reason"] for i in yes["skipped"]}
+        H.check(
+            yes_skip.get("gc-corrupt") == "status-not-terminal"
+            and yes_skip.get("junk-dir") == "manifest-unreadable",
+            f"A2 gc --yes 应仍报告 corrupt 类 skipped：{yes_skip!r}",
         )
         H.check(
             not (runs / "gc-old").exists() and not (runs / "gc-failed").exists(),
@@ -641,11 +663,14 @@ def _scenario_gc_e2e() -> None:
             ["gc", "--all-sealed", "--dry-run", "--json"], root, 1, "A2 gc all-sealed dry-run"
         )
         H.check(
-            dry_all["would_delete"] == ["gc-new"],
-            f"A2 gc --all-sealed 应仅选 gc-new：{dry_all['would_delete']!r}",
+            dry_all["deleted"] == ["gc-new"],
+            f"A2 gc --all-sealed 应仅选 gc-new：{dry_all['deleted']!r}",
         )
+        dry_all_skip = {i["run_id"]: i["reason"] for i in dry_all["skipped"]}
         H.check(
-            dry_all["corrupt"] == ["gc-corrupt"], "A2 gc --all-sealed corrupt 应仍为 gc-corrupt"
+            dry_all_skip.get("gc-corrupt") == "status-not-terminal"
+            and dry_all_skip.get("junk-dir") == "manifest-unreadable",
+            f"A2 gc --all-sealed corrupt skipped 错误：{dry_all_skip!r}",
         )
         H.check((runs / "gc-new").is_dir(), "A2 gc --all-sealed --dry-run 不得删 gc-new")
 
@@ -661,7 +686,8 @@ def _scenario_gc_e2e() -> None:
             "A2 gc clean dry-run",
         )
         H.check(
-            cdry["would_delete"] == ["c-old"] and cdry["corrupt"] == [],
+            cdry["deleted"] == ["c-old"]
+            and cdry["skipped"] == [{"run_id": "c-new", "reason": "too-recent"}],
             f"A2 clean gc dry-run 错误：{cdry!r}",
         )
         cyes = _cli_json(
@@ -671,9 +697,7 @@ def _scenario_gc_e2e() -> None:
             "A2 gc clean older-than --yes",
         )
         H.check(
-            cyes["deleted"] == ["c-old"]
-            and cyes["corrupt"] == []
-            and (clean_runs / "c-new").is_dir(),
+            cyes["deleted"] == ["c-old"] and (clean_runs / "c-new").is_dir(),
             f"A2 clean gc --older-than --yes 错误：{cyes!r}",
         )
         call = _cli_json(
@@ -683,7 +707,7 @@ def _scenario_gc_e2e() -> None:
             "A2 gc clean all-sealed --yes",
         )
         H.check(
-            call["deleted"] == ["c-new"] and call["corrupt"] == [],
+            call["deleted"] == ["c-new"],
             f"A2 clean gc --all-sealed --yes 错误：{call!r}",
         )
         H.check(
@@ -1088,12 +1112,12 @@ def _scenario_budget_scopes_reject_warn_disabled() -> None:
         )
         planning = [t for t in state["tasks"] if t["id"] != "T1.1"]
         H.check(
-            len(planning) == 7
+            len(planning) == 9
             and all(t["status"] == "DONE" and len(t["attempts"]) == 1 for t in planning),
             "A3 reject 不得丢失既有任务/attempt 记录",
         )
         H.check(
-            len(state["tickets"]) >= 7 and all(t["status"] == "DONE" for t in state["tickets"]),
+            len(state["tickets"]) >= 9 and all(t["status"] == "DONE" for t in state["tickets"]),
             "A3 reject 不得丢失既有 tickets",
         )
         rej = _audit_events(root, "budget.reject")
@@ -1451,7 +1475,7 @@ def _scenario_doc_check_and_evidence() -> None:
     H.check("红" in devlog and "绿" in devlog, "A4 DEVLOG 应记录变异打红/回绿")
     H.check("改坏" in devlog or "改回" in devlog or "恢复" in devlog, "A4 DEVLOG 应记录变异后恢复")
     H.check("158k" in devlog, "A4 DEVLOG 应覆盖 158k")
-    H.check("D-105" in devlog and "D-112" in devlog, "A4 DEVLOG 应记录 ADR 编号")
+    H.check("D-110" in devlog and "D-117" in devlog, "A4 DEVLOG 应记录 ADR 编号")
 
 
 SCENARIOS = [

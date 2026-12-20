@@ -133,10 +133,12 @@ def test_gc_older_than_overflow_is_a_value_error(tmp_path: Path) -> None:
 def test_gc_overflow_cli_is_single_line_error(tmp_path: Path, capsys) -> None:
     runs = tmp_path / "runs"
     runs.mkdir()
-    code = main(["gc", "--runs-dir", str(runs), "--older-than", "800000d", "--dry-run"])
+    # #62 CLI contract: invalid/over-long --older-than is an argparse error (exit 2).
+    with pytest.raises(SystemExit) as excinfo:
+        main(["gc", "--runs-dir", str(runs), "--older-than", "800000d", "--dry-run"])
+    assert excinfo.value.code == 2
     captured = capsys.readouterr()
-    assert code == 1
-    assert "错误" in captured.err and "Traceback" not in captured.err + captured.out
+    assert "36500" in captured.err and "Traceback" not in captured.err + captured.out
     assert captured.out == ""
 
 
@@ -146,10 +148,11 @@ def test_gc_audit_failure_is_reported_as_failure(tmp_path: Path, make_run, capsy
     (tmp_path / ".se").write_text("blocked", encoding="utf-8")  # audit dir cannot be created
     code = main(["gc", "--runs-dir", str(runs), "--all-sealed", "--yes", "--json"])
     assert code == 1
-    report = json.loads(capsys.readouterr().out)
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert set(report) == {"dry_run", "deleted", "skipped"}
     assert report["deleted"] == ["old"]
-    assert report["audit_written"] is False
-    assert report["audit_errors"] and report["audit_errors"][0]["event"] == "gc.delete"
+    assert "审计写入失败" in captured.err
     assert not (runs / "old").exists()
 
 

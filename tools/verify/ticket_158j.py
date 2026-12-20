@@ -6,8 +6,8 @@
 - A1 ``docs/retention-budget.md``：保留策略/保护规则与 skip reason 闭集/报告
   schema/CLI/归档恢复/审计目录/自动清理，以及预算 scopes/口径/三态/宽限/
   reject/账本/对账/adapter/恢复手册/可选 usage/明确不做；
-- A2 ``docs/DECISIONS.md`` D-105 ~ D-112 连续、字段齐全、D-085 例外与各边界；
-- A3 ``docs/glossary.md`` G-83 ~ G-91 连续且与实现术语一致；
+- A2 ``docs/DECISIONS.md`` D-110 ~ D-117 连续、字段齐全、D-085 例外与各边界；
+- A3 ``docs/glossary.md`` G-101 ~ G-109 连续且与实现术语一致；
 - A4 spec-infra / spec-runtime / F-observability / spec-ui / README / CONTEXT
   同步 + ``doc_check`` 0 ERROR；
 - A5 BACKLOG 158a–158k 齐全且 done、PROGRESS 158a–158k 行、DEVLOG 158 段
@@ -217,7 +217,7 @@ def _scenario_guide() -> None:
     _must_contain(text, "A1 恢复手册", ["恢复"])
     _must_contain(text, "A1 明确不做", ["不做"])
     _must_contain(text, "A1 schema 常量", SCHEMAS)
-    _must_contain(text, "A1 决策编号", ["D-105", "D-112", "G-83", "G-91"])
+    _must_contain(text, "A1 决策编号", ["D-110", "D-117", "G-101", "G-109"])
     # 路径与实现一致（不得残留早期笔误 .se/ops/audit.jsonl / .se/ops/pins.json）。
     H.check(
         ".se/ops/audit" not in text, "A1 文档不应残留 .se/ops/audit 路径（应为 .se/audit.jsonl）"
@@ -267,7 +267,7 @@ def _scenario_guide() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# A2: DECISIONS D-105 ~ D-112
+# A2: DECISIONS D-110 ~ D-117
 # --------------------------------------------------------------------------- #
 def _adr_blocks(text: str) -> dict[int, str]:
     matches = list(re.finditer(r"^## D-(\d+)\b.*$", text, re.M))
@@ -283,10 +283,10 @@ def _scenario_adr() -> None:
     text = _text("docs/DECISIONS.md")
     blocks = _adr_blocks(text)
     H.check(
-        112 in blocks,
-        f"A2 最新 ADR 编号应为 D-112（doc_check 口径），实际最大 {max(blocks) if blocks else None}",
+        117 in blocks,
+        f"A2 最新 ADR 编号应为 D-117（doc_check 口径），实际最大 {max(blocks) if blocks else None}",
     )
-    for number in range(105, 113):
+    for number in range(110, 118):
         H.check(number in blocks, f"A2 DECISIONS.md 缺 ADR D-{number}")
         body = blocks[number]
         for label in ("日期：", "域：", "决策：", "背景：", "放弃方案：", "影响：", "状态："):
@@ -300,18 +300,18 @@ def _scenario_adr() -> None:
         )
         H.check(len(body) > 300, f"A2 D-{number} 内容过短（{len(body)} 字符）")
         H.check(re.search(r"放弃方案：.+", body) is not None, f"A2 D-{number} 放弃方案不应为空")
-    numbers = sorted(n for n in blocks if n >= 105)
-    H.check(numbers == list(range(105, 113)), f"A2 D-105~D-112 应连续且无多余：{numbers}")
+    numbers = sorted(n for n in blocks if n >= 110)
+    H.check(numbers == list(range(110, 118)), f"A2 D-110~D-117 应连续且无多余：{numbers}")
 
-    block = "\n".join(blocks[n] for n in range(105, 113))
+    block = "\n".join(blocks[n] for n in range(110, 118))
     _must_contain(
         block,
         "A2 ADR 内容",
         [
             "D-085",
             "例外",
-            "20 事件",
-            "12 键",
+            "既有事件表",
+            "13 键",
             "se gc",
             "usage",
             "宽限",
@@ -334,11 +334,11 @@ def _scenario_adr() -> None:
     H.check("可插拔" in block or "adapter" in block, "A2 ADR 应说明对账可插拔")
     H.check("归档" in block and "恢复" in block, "A2 ADR 应说明归档/恢复语义")
     # 历史行/ADR 列表同步。
-    H.check("D-105" in text and "D-112" in text, "A2 D-105~D-112 应入 DECISIONS")
+    H.check("D-110" in text and "D-117" in text, "A2 D-110~D-117 应入 DECISIONS")
 
 
 # --------------------------------------------------------------------------- #
-# A3: glossary G-83 ~ G-91
+# A3: glossary G-101 ~ G-109
 # --------------------------------------------------------------------------- #
 def _glossary_rows(text: str) -> dict[int, str]:
     rows: dict[int, str] = {}
@@ -352,8 +352,8 @@ def _glossary_rows(text: str) -> dict[int, str]:
 def _scenario_glossary() -> None:
     text = _text("docs/glossary.md")
     rows = _glossary_rows(text)
-    H.check(max(rows) == 91, f"A3 最新术语应为 G-91（doc_check 口径），实际最大 {max(rows)}")
-    for number in range(83, 92):
+    H.check(max(rows) == 109, f"A3 最新术语应为 G-109（doc_check 口径），实际最大 {max(rows)}")
+    for number in range(101, 110):
         H.check(number in rows, f"A3 glossary 缺术语 G-{number}")
         row = rows[number]
         H.check(row.count("|") >= 7, f"A3 G-{number} 行结构不完整：{row[:200]!r}")
@@ -363,9 +363,9 @@ def _scenario_glossary() -> None:
             len(cells) >= 7 and all(cells[:3]),
             f"A3 G-{number} 编号/中文名/英文名不应为空：{cells[:3]!r}",
         )
-    numbers = sorted(n for n in rows if n >= 83)
-    H.check(numbers == list(range(83, 92)), f"A3 G-83~G-91 应连续且无多余：{numbers}")
-    block = "\n".join(rows[n] for n in range(83, 92))
+    numbers = sorted(n for n in rows if n >= 101)
+    H.check(numbers == list(range(101, 110)), f"A3 G-101~G-109 应连续且无多余：{numbers}")
+    block = "\n".join(rows[n] for n in range(101, 110))
     _must_contain(
         block,
         "A3 术语覆盖",
@@ -389,7 +389,7 @@ def _scenario_glossary() -> None:
             "budget-reconcile/1",
             "ops-pins/1",
             "budget-spend/1",
-            "20 事件",
+            "既有事件表",
         ],
     )
     # 术语与实现一致：常量/类名确在源码公开面。
@@ -496,8 +496,8 @@ def _scenario_specs_and_doc_check() -> None:
             "budget.reject",
             "NEEDS_HUMAN",
             "config_error",
-            "12 键",
-            "20 事件",
+            "13 键",
+            "既有事件表",
             "resume",
             "宽限",
             "outcome",
@@ -507,7 +507,7 @@ def _scenario_specs_and_doc_check() -> None:
             "warn",
         ],
     )
-    H.check("D-105" in runtime and "D-112" in runtime, "A4 spec-runtime 应同步 D-105~D-112 索引")
+    H.check("D-110" in runtime and "D-117" in runtime, "A4 spec-runtime 应同步 D-110~D-117 索引")
     H.check(
         "state.json" in sec and "manifest" in sec,
         "A4 spec-runtime §4.14 应说明 state/manifest 不变量",
@@ -681,8 +681,8 @@ SCENARIOS = [
         "A1 docs/retention-budget.md 主题/闭集/schema/CLI/审计/预算/恢复/不做/对照表",
         _scenario_guide,
     ),
-    ("A2 DECISIONS D-105~D-112 连续、字段齐全、D-085 例外、边界与语义", _scenario_adr),
-    ("A3 glossary G-83~G-91 连续、术语覆盖、与实现常量一致", _scenario_glossary),
+    ("A2 DECISIONS D-110~D-117 连续、字段齐全、D-085 例外、边界与语义", _scenario_adr),
+    ("A3 glossary G-101~G-109 连续、术语覆盖、与实现常量一致", _scenario_glossary),
     (
         "A4 spec-infra/runtime/F-observability/spec-ui/README/CONTEXT + doc_check 0 ERROR",
         _scenario_specs_and_doc_check,

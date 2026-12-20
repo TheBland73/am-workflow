@@ -34,6 +34,14 @@ GC_SKIP_REASONS = {
     "hidden",
     "retained",
 }
+#: #62 契约（main 已合入的 se gc）：不可读 manifest/state、非法 sealed_at 与
+#: 已封存但非终态都算 corrupt（skipped 同时保留具体 reason）。
+GC_CORRUPT_REASONS = {
+    "manifest-unreadable",
+    "sealed-at-invalid",
+    "state-unreadable",
+    "status-not-terminal",
+}
 _SEEN: set[str] = set()
 
 
@@ -77,15 +85,10 @@ def _validate(report: dict[str, Any], runs_dir: Path) -> None:
         )
     for item in report["failed"]:
         H.check(set(item) >= {"run_id", "error"}, f"A4 gc.failed 项应含 run_id/error：{item!r}")
+    corrupt_reasons = {i["run_id"] for i in report["skipped"] if i["reason"] in GC_CORRUPT_REASONS}
     H.check(
-        set(report["corrupt"])
-        <= {i["run_id"] for i in report["skipped"] if i["reason"] == "status-not-terminal"},
-        "A3 corrupt 应来自 status-not-terminal 的 skipped 项",
-    )
-    H.check(
-        {i["run_id"] for i in report["skipped"] if i["reason"] == "status-not-terminal"}
-        == set(report["corrupt"]),
-        f"A3 corrupt 应恰为 status-not-terminal 的 run：{report['corrupt']!r}",
+        corrupt_reasons == set(report["corrupt"]),
+        f"A3 corrupt 应恰为 corrupt 类 skipped 项（#62 口径）：{report['corrupt']!r}",
     )
     json.dumps(report, ensure_ascii=False)
 
@@ -290,9 +293,12 @@ def _scenario_all_sealed_and_corrupt() -> None:
                 skipped[rid]["reason"] == reason,
                 f"A2 {rid} 应 skip reason={reason}，实际 {skipped[rid]['reason']!r}",
             )
+        expected_corrupt = {
+            rid for rid, reason in expect_reasons.items() if reason in GC_CORRUPT_REASONS
+        }
         H.check(
-            set(rep["corrupt"]) == {"d-running", "d-paused", "d-weird"},
-            f"A3 corrupt 应恰为 sealed 但 state 非终态：{rep['corrupt']!r}",
+            set(rep["corrupt"]) == expected_corrupt,
+            f"A3 corrupt 应恰为损坏类 run（#62 口径）：{rep['corrupt']!r}",
         )
         H.check(
             not (set(rep["would_delete"]) & set(expect_reasons)),
@@ -319,7 +325,7 @@ def _scenario_all_sealed_and_corrupt() -> None:
             f"A2 未到 older_than 应 too-recent：{by.get('a-done-just')!r}",
         )
         H.check(
-            set(rep_old["corrupt"]) == {"d-running", "d-paused", "d-weird"},
+            set(rep_old["corrupt"]) == expected_corrupt,
             "A3 older_than 模式下 corrupt 仍应识别",
         )
         H.check(
@@ -333,7 +339,7 @@ def _scenario_all_sealed_and_corrupt() -> None:
             f"A4 实际删除应恰为 would_delete：{applied['deleted']!r}",
         )
         H.check(
-            set(applied["corrupt"]) == {"d-running", "d-paused", "d-weird"},
+            set(applied["corrupt"]) == expected_corrupt,
             "A4 执行模式仍应报告 corrupt",
         )
         for rid in expected_eligible:
@@ -358,8 +364,7 @@ def _scenario_all_sealed_and_corrupt() -> None:
         H.check(again["deleted"] == [], f"A4 重复 gc 不应再删：{again['deleted']!r}")
         H.check(again["would_delete"] == [], "A4 重复 gc would_delete 应为空")
         H.check(
-            again["corrupt"] == applied["corrupt"]
-            or set(again["corrupt"]) == {"d-running", "d-paused", "d-weird"},
+            again["corrupt"] == applied["corrupt"] or set(again["corrupt"]) == expected_corrupt,
             "A4 重复 gc 仍应报告损坏 run",
         )
         H.check(len(_audit(root)) == audit_before, "A4 无 eligible 时不得追加审计")

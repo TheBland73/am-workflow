@@ -169,7 +169,7 @@
 | 只读 | `control/rejected/` | 展示请求被拒原因 |
 | 写 | `control/<uuid>.json` | 四个命令文件；由 F 本地服务 `POST /control` 写；写完不再改动 |
 
-- **治理侧车（#158）**：`.se/audit.jsonl`（`ops-audit/1` 全局治理审计）、`.se/pins.json`、`.se/archive/`、`.se/budget/ledger.jsonl` 属于 CLI / 运维治理，**不在 F 读取清单内**（`.se/` 一律不碰）；UI 不新增事件、不显示治理数据；查询走 `se retention audit` / `se budget ...`。`se gc` / `se retention` 只整 run 删 / 移、不改 run 内文件，故 F 读取契约与 20 事件表不变。
+- **治理侧车（#158）**：`.se/audit.jsonl`（`ops-audit/1` 全局治理审计）、`.se/pins.json`、`.se/archive/`、`.se/budget/ledger.jsonl` 属于 CLI / 运维治理，**不在 F 读取清单内**（`.se/` 一律不碰）；UI 不新增事件、不显示治理数据；查询走 `se retention audit` / `se budget ...`。`se gc` / `se retention` 只整 run 删 / 移、不改 run 内文件，故 F 读取契约与既有事件表（main 现 28 条）不变。
 
 ## 9. 节点与连线（A12 / A15）
 

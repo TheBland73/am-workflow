@@ -108,8 +108,11 @@ def _scan_one(run_id: str, path: Path) -> RunScan:
     if not isinstance(manifest, Mapping):
         return RunScan(run_id, path, size, None, None, None, "manifest-unreadable", False)
     sealed_raw = manifest.get("sealed_at")
-    if not isinstance(sealed_raw, str) or not sealed_raw.strip():
+    if sealed_raw is None or sealed_raw == "":
         return RunScan(run_id, path, size, None, None, None, "unsealed", False)
+    if not isinstance(sealed_raw, str):
+        # #62 gc contract: a non-string sealed_at (int/bool/list/object) is corrupt.
+        return RunScan(run_id, path, size, None, None, None, "sealed-at-invalid", False)
     sealed_dt = _parse_ts(sealed_raw)
     if sealed_dt is None:
         return RunScan(run_id, path, size, None, sealed_raw, None, "sealed-at-invalid", False)

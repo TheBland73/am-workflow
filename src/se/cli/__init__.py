@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -12,8 +13,13 @@ from typing import Any
 
 import se
 from se import retention as retention_api
+from se.cli._internal.gc import duration_arg, run_gc
 from se.config import load_config
+from se.contracts import check_refs, check_schema, check_vocab
 from se.ops import read_audit
+from se.orchestrator import Sealer
+
+_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -36,11 +42,16 @@ def _build_parser() -> argparse.ArgumentParser:
     run_command = commands.add_parser("run", help="启动一个 run（D-021）")
     run_command.add_argument("--idea", required=True, help="一句话想法")
     run_command.add_argument("--config", default=argparse.SUPPRESS, help="se.toml 路径")
-
+    check_command = commands.add_parser("check", help="运行 C 域三个检查器（§1.4）")
+    check_command.add_argument("run_id", help="run-id")
+    seal_command = commands.add_parser("seal", help="幂等补写封存（§1.4）")
+    seal_command.add_argument("run_id", help="run-id")
     gc_command = commands.add_parser("gc", help="清理已 sealed 的整 run（spec-infra §1.4）")
     _add_common(gc_command)
     gc_mode = gc_command.add_mutually_exclusive_group(required=True)
-    gc_mode.add_argument("--older-than", default=None, help="按 sealed_at 早于 <N>d|<N>h|<N>m")
+    gc_mode.add_argument(
+        "--older-than", default=None, type=duration_arg, help="按 sealed_at 早于 <N>d|<N>h|<N>m"
+    )
     gc_mode.add_argument("--all-sealed", action="store_true", help="删除全部已 sealed run")
     gc_command.add_argument("--dry-run", action="store_true", help="只打印将删除/跳过的 run")
     gc_command.add_argument("--yes", action="store_true", help="确认实际删除")
@@ -139,80 +150,6 @@ def _render_apply(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _render_gc(report: dict[str, Any]) -> str:
-    lines = [f"se gc · {report.get('runs_dir')} · dry_run={report.get('dry_run')}"]
-    planned = report.get("would_delete", [])
-    deleted = report.get("deleted", [])
-    if report.get("dry_run"):
-        lines.append(
-            f"would_delete={len(planned)}: " + (", ".join(planned) if planned else "(none)")
-        )
-    else:
-        lines.append(f"deleted={len(deleted)}: " + (", ".join(deleted) if deleted else "(none)"))
-    counts = Counter(item.get("reason", "?") for item in report.get("skipped", []))
-    if counts:
-        lines.append(
-            "skipped: " + ", ".join(f"{key}={value}" for key, value in sorted(counts.items()))
-        )
-    if report.get("corrupt"):
-        lines.append("corrupt: " + ", ".join(report["corrupt"]))
-    for item in report.get("failed", []):
-        lines.append(f"  FAILED {item.get('run_id')}: {item.get('error')}")
-    if not report.get("dry_run"):
-        lines.append(
-            f"audit_written={report.get('audit_written', False)} "
-            f"audit_errors={len(report.get('audit_errors', []))}"
-        )
-    for item in report.get("audit_errors", []):
-        lines.append(
-            f"  AUDIT_FAILED {item.get('run_id')}: {item.get('event')} {item.get('error')}"
-        )
-    return "\n".join(lines)
-
-
-def _cmd_gc(args: argparse.Namespace) -> int:
-    runs_dir = _runs_dir(args)
-    if args.dry_run:
-        report = retention_api.gc_runs(
-            runs_dir,
-            older_than=args.older_than,
-            all_sealed=args.all_sealed,
-            dry_run=True,
-        )
-        if args.as_json:
-            _print_json(report)
-        else:
-            print(_render_gc(report))
-        return 1 if report.get("corrupt") else 0
-    plan = retention_api.gc_runs(
-        runs_dir,
-        older_than=args.older_than,
-        all_sealed=args.all_sealed,
-        dry_run=True,
-    )
-    if not args.yes:
-        if args.as_json:
-            _print_json(plan)
-        else:
-            print(_render_gc(plan))
-        print("缺少 --yes：未执行删除（dry-run 计划见上）", file=sys.stderr)
-        return 2
-    report = retention_api.gc_runs(
-        runs_dir,
-        older_than=args.older_than,
-        all_sealed=args.all_sealed,
-        dry_run=False,
-    )
-    if args.as_json:
-        _print_json(report)
-    else:
-        print(_render_gc(report))
-    audit_bad = bool(report.get("audit_errors")) or (
-        bool(report.get("deleted")) and not report.get("audit_written")
-    )
-    return 1 if report.get("failed") or report.get("corrupt") or audit_bad else 0
-
-
 def _cmd_retention(args: argparse.Namespace) -> int:
     runs_dir = _runs_dir(args)
     sub = args.retention_command
@@ -284,16 +221,73 @@ def _cmd_budget(args: argparse.Namespace) -> int:
     return _budget_cli.run(args, _config(args), _runs_dir(args))
 
 
+def _resolve_run(run_id: str) -> Path:
+    if _RUN_ID.fullmatch(run_id) is None or run_id in {".", ".."} or run_id.endswith("."):
+        raise ValueError(f"非法 run-id：{run_id!r}")
+    runs_dir = Path(load_config().paths.runs_dir)
+    run_dir = runs_dir / run_id
+    if not run_dir.is_dir():
+        raise FileNotFoundError(f"run 不存在：{run_dir}")
+    resolved_root = runs_dir.resolve(strict=True)
+    if run_dir.resolve(strict=True).parent != resolved_root:
+        raise ValueError(f"run 路径越界：{run_dir}")
+    return run_dir
+
+
+def _check(run_id: str) -> int:
+    run_dir = _resolve_run(run_id)
+    findings: list[dict[str, Any]] = []
+    for checker in (check_schema, check_vocab, check_refs):
+        findings.extend(checker(run_dir))
+    findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
+    for finding in findings:
+        print(json.dumps(finding, ensure_ascii=True, sort_keys=True))
+    return 1 if findings else 0
+
+
+def _seal(run_id: str) -> int:
+    run_dir = _resolve_run(run_id)
+    sealed_at = Sealer(run_dir).seal()
+    print(f"sealed {run_id} at {sealed_at}")
+    return 0
+
+
+def _fail(command: str, exc: BaseException) -> int:
+    message = f"se {command} 失败：{exc}"
+    try:
+        print(message, file=sys.stderr)
+    except UnicodeEncodeError:
+        print(f"se {command} failed: {ascii(str(exc))}", file=sys.stderr)
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``se`` CLI in-process; returns the process exit code."""
     args = _build_parser().parse_args(argv)
-    try:
-        if args.command == "run":
+    if args.command == "run":
+        try:
             run_dir = se.run(args.idea, wait_for_control=True, config=_config(args))
-            print(run_dir.name)
-            return 0
-        if args.command == "gc":
-            return _cmd_gc(args)
+        except (ValueError, TypeError, OSError) as exc:
+            return _fail("run", exc)
+        print(run_dir.name)
+        return 0
+    if args.command == "check":
+        try:
+            return _check(args.run_id)
+        except (OSError, ValueError) as exc:
+            return _fail("check", exc)
+    if args.command == "seal":
+        try:
+            return _seal(args.run_id)
+        except (OSError, ValueError) as exc:
+            return _fail("seal", exc)
+    if args.command == "gc":
+        try:
+            return run_gc(args)
+        except (ValueError, TypeError, OSError) as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+    try:
         if args.command == "retention":
             return _cmd_retention(args)
         if args.command == "budget":

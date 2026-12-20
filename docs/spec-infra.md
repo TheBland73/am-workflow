@@ -1,7 +1,7 @@
 # spec · 工程基建（G 域）
 
-> 状态：定稿（2026-12-12）｜ 依据：D-007 / D-011 / D-019 / D-021 / D-022 / D-053 / D-076 ~ D-086
-> 上游：[spec-runtime.md](spec-runtime.md)、[spec-execution.md](spec-execution.md)、[spec-orchestrator.md](spec-orchestrator.md)、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-ui.md](spec-ui.md)
+> 状态：定稿（2026-12-12）；阶段 3.2 评价 v1 基建扩展（2026-12-19，D-105 ~ D-109）｜ 依据：D-007 / D-011 / D-019 / D-021 / D-022 / D-053 / D-076 ~ D-086 / D-105 ~ D-109
+> 上游：[spec-runtime.md](spec-runtime.md)、[spec-execution.md](spec-execution.md)、[spec-orchestrator.md](spec-orchestrator.md)、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-ui.md](spec-ui.md)、[spec-evaluation.md](spec-evaluation.md)
 > 本文件只回答四件事：技术选型、目录结构、测试策略、CI 配置。运行语义不在这里重复。
 
 ## 1. 技术选型表
@@ -25,7 +25,7 @@
 | 本地页面服务 | 实现 / 构建归 F；`src/ui/server/index.ts` 用 Node `node:http`，只服务静态文件 + 两个窄写端点；G 只定启动、端口、生命周期、安全边界 | 与 UI 同语言、同构建；路由白名单显式；不引入 G 侧服务 | G 侧 Python 服务（与 F 端点双实现，违反 D-019 / D-074）；Express / Fastify（两个路由不值得加依赖）；编排器同进程（UI 崩溃带崩编排器） | D-083 |
 | 页面服务写端点 | 不设 token；仅 loopback + Origin 检查；`POST /control` 形状校验、`PUT /layout` schema 校验；命令文件即审计 | 本机任意进程本来就能直接写 `control/`，token 不构成安全边界；与 D-074 一致 | token / 登录（防不住同机进程，增加配置）；绑定 `0.0.0.0`（暴露到局域网）；服务端做命令语义判断（越界） | D-084 |
 | 封存 | `manifest.sealed_at` 非空即封存；UI 写盘前检查并返回 `409 RUN_SEALED`；编排器拒绝启动已封存 run；再跑开新 run | Windows 目录只读属性不阻止新建文件，必须有显式门；manifest 在 F 只读清单内（A11） | 只靠文件系统只读（Windows 不可靠）；UI 读 `state.json` 判断（越过 D-074）；允许解封复用 run-id（违反 D-015） | D-086 |
-| 清理 | `se gc` 只删除已 sealed 的整 run 目录；参数见 §1.4；#158 `se retention` 按策略整 run 删除/归档（默认全关） | 审计与封存按整 run 保留；不做按文件裁剪；pins / 未封存 / needs-human 永不自动清理 | 定时自动清理（丢审计）；按条数裁剪（静默截断）；按文件删除（破坏封存语义） | D-085 |
+| 清理 | `se gc` 只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；参数见 §1.4；#158 `se retention` 按策略整 run 删除/归档（默认全关） | 审计与封存按整 run 保留；不做按文件裁剪；pins / 未封存 / needs-human 永不自动清理 | 定时自动清理（丢审计）；按条数裁剪（静默截断）；按文件删除（破坏封存语义） | D-085、D-106 |
 
 ### 1.2 F 域交接：本地页面服务
 
@@ -57,6 +57,8 @@
 | `timeouts.probe_s` | `900` | 门 / 探针单条命令 |
 | `model.request_timeout_s` | `120` | 单次直调模型请求 |
 | `discussion.max_rounds` | `3` | 讨论轮数上限（D-035 / D-050） |
+| `evaluation.max_revisions` | `2` | 评价门业务修改预算上限（初始评价 + 最多两轮修改 = 最多三次评价；非负整数；D-107） |
+| `evaluation.checklist_version` | `se-evaluation-checks-v1` | 评价检查表版本，冻结进 `EvaluationPlan`（非空字符串；D-107） |
 | `ui.host` | `127.0.0.1` | 只允许 loopback |
 | `ui.port` | `4173` | 页面服务默认端口 |
 | `ui.layout_debounce_ms` | `300` | `PUT /layout` 防抖（D-073） |
@@ -70,14 +72,14 @@
 | `harness.pi_bin` | `pi` | Pi 可执行名 |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
-| `retention.enabled` | `false` | 仅控制 `se.run` 末尾自动清理（#158 / D-105）；显式 `se retention` CLI 始终按策略评估 |
+| `retention.enabled` | `false` | 仅控制 `se.run` 末尾自动清理（#158 / D-110）；显式 `se retention` CLI 始终按策略评估 |
 | `retention.max_age_days` | `0` | 已封存 completed run 的 TTL（天）；`0`=不按时间清理 |
 | `retention.failed_max_age_days` | `0` | failed run 的 TTL；`0` 回退 `max_age_days` |
 | `retention.max_runs` | `0` | `runs_dir` 直接子 run 数上限；`0`=不限 |
 | `retention.max_bytes` | `0` | `runs_dir` 直接子 run 目录总字节上限；`0`=不限 |
 | `retention.keep_recent` | `0` | 始终保留最新 N 个可清理候选 |
 | `retention.archive` | `false` | `true`=归档到 `.se/archive/<run-id>`，`false`=删除 |
-| `budget.enabled` | `false` | 预算总开关（#158 / D-110） |
+| `budget.enabled` | `false` | 预算总开关（#158 / D-115） |
 | `budget.on_exceed` | `pause` | 超限动作：`warn` / `pause` / `reject` |
 | `budget.warn_percent` | `80` | 1..100；`spent*100 >= limit*warn_percent` → warn |
 | `budget.run_tokens` / `budget.run_cost_usd` | `0` / `0.0` | 单 run 阈值（0=关） |
@@ -88,6 +90,7 @@
 - 所有超时为秒，必须为正数；`0` 不是“无限”，配置 `0` 视为非法。
 - 例外：`retention.*` / `budget.*` 的数值 `0` / `false` 表示**该规则关闭**（详见 [retention-budget.md](retention-budget.md) 的「保留策略」与「预算策略」两节）；其余配置项仍遵守上一条。
 - 数值只影响运行参数，不改变任何状态机语义。
+- `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1")`；`max_revisions` 必须为非负整数，`checklist_version` 非空；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
 
 ### 1.4 CLI 命令面与 `se gc`
 
@@ -123,10 +126,10 @@ se gc [--runs-dir <path>] (--older-than <duration> | --all-sealed) [--dry-run] [
 - 删除条件必须全部满足：`manifest.json` 可解析；`manifest.sealed_at` 是非空 ISO-8601；`state.json.status` ∈ `completed` / `failed`；若给了 `--older-than`，`sealed_at` 早于截止时间。
 - `sealed_at` 非空但 `state.json.status` 仍为 `running` / `paused` / `needs_human` → 视为损坏，跳过并报错，退出码 `1`。
 - 任一条件不满足 → 跳过并报告，不删除；**未 sealed 的 run 永远不删**，即使给了 `--all-sealed`。
-- 删除单位是整 run 目录；不做按文件清理；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。#158 起另有 `se retention apply`：按 `[retention]` 策略**整 run 删除或归档**（归档到 `.se/archive/<run-id>`，可 `restore`），受 pins / protect / NEEDS_HUMAN / 未封存保护，仍不按文件；`se gc` 的上述安全边界不变。
+- 删除单位是整 run 目录（含 `targets/`、`evaluations/`、`acceptances/` 等全部子目录）；不做按文件清理、不裁剪历史评价轮次；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。#158 起另有 `se retention apply`：按 `[retention]` 策略**整 run 删除或归档**（归档到 `.se/archive/<run-id>`，可 `restore`），受 pins / protect / NEEDS_HUMAN / 未封存保护，仍不按文件；`se gc` 的上述安全边界不变。
 - 退出码：`0` 成功 / dry-run；`1` 删除失败或发现损坏 run；`2` 缺少 `--yes`。
 
-**#158 实现与扩展**：`se.retention.gc_runs` 落地本契约；在既有条件上**额外**保护 `pins` / `protect` / `NEEDS_HUMAN` / hidden / symlink（更严，不放松任何既有删除条件）；`gc.delete` / `gc.failed` 写 `.se/audit.jsonl`（`ops-audit/1`），审计失败记 `audit_errors[]` 且 CLI exit 1（`deleted` 非空但 `audit_written=false` 也 1）；`--json` 报告字段为 `dry_run / runs_dir / deleted / would_delete / skipped / failed / corrupt / audit_written / audit_errors`；`--older-than` 上限 36500d（溢出 → 单行 `ValueError`）；Windows 下对 runs 子树使用 `\\?\` 扩展路径（>MAX_PATH 可正确计量 / 删除），`pin` / `protect` / `restore` 对大小写 / 尾点别名取规范名。完整字段、退出码与示例见 [retention-budget.md](retention-budget.md) 的「se gc 契约」一节；保留策略的 delete/archive 走 `se retention apply`（整 run 目录，同样不按文件）。
+**#158 实现与扩展**：`se gc` 由 `se.retention.gc_runs` 驱动，CLI 输出保持上表三字段 JSON（`dry_run` / `deleted` / `skipped`）与 0/1/2 退出码；在 #62 条件上**额外**保护 `pins` / `protect` / `NEEDS_HUMAN` / hidden / symlink（更严，不放松既有删除条件），损坏按 #62 口径（manifest/state 不可读、`sealed_at` 非法、已 sealed 但 `state.status` 非终态 → 跳过并 exit 1）；`gc.delete` / `gc.failed` 写 `.se/audit.jsonl`（`ops-audit/1`），审计失败 → exit 1；`--older-than` 上限 36500d（超限 argparse exit 2）；Windows 下对 runs 子树使用 `\\?\` 扩展路径（>MAX_PATH 可正确计量 / 删除），`pin` / `protect` / `restore` 对大小写 / 尾点别名取规范名。保留策略的 delete/archive 走 `se retention apply`（整 run 目录，同样不按文件）。完整字段、退出码与示例见 [retention-budget.md](retention-budget.md) 的「se gc 契约」一节。
 
 ### 1.5 真跑一个 run（真实 provider）
 
@@ -155,14 +158,15 @@ se/
 │  └─ workflows/
 │     └─ ci.yml                    # 唯一 workflow，见 §4
 ├─ docs/                           # 开发层文档（现有）
-├─ roles/                          # 七角色，启动时扫描
+├─ roles/                          # 八个固定角色，启动时扫描（D-105 新增第 8 个角色 evaluator）
 │  ├─ pm/                          #   role.yaml + prompt.md + output.schema.json
 │  ├─ architect/
 │  ├─ planner/
 │  ├─ coder/
 │  ├─ tester/
 │  ├─ reviewer/
-│  └─ fixer/
+│  ├─ fixer/
+│  └─ evaluator/                   #   三席共用模板（requirement/feasibility/delivery 视角块）
 ├─ skills/                         # 全局 skill；v1 为空，机制就绪
 ├─ schemas/                        # pydantic 导出的 JSON Schema（契约集）
 │  ├─ state.schema.json
@@ -173,7 +177,8 @@ se/
 │  ├─ manifest.schema.json
 │  ├─ role.schema.json
 │  ├─ events.schema.json
-│  └─ artifact.schema.json
+│  ├─ artifact.schema.json
+│  └─ evaluation.schema.json       # 评价记录契约（D-105 ~ D-109；与其余 schema 同源生成）
 ├─ scripts/
 │  └─ gen_schemas.py               # pydantic → schemas/*.json；--check 供 CI 用
 ├─ src/
@@ -189,6 +194,8 @@ se/
 │  │  ├─ tracker/                  # 公开：TrackerAdapter、MarkdownTracker
 │  │  ├─ vcs/                      # 公开：GitAdapter、CliGit
 │  │  ├─ probe/                    # 公开：ProbeRunner
+│  │  ├─ roles/                    # 公开：load_roles()（8 角色，含 evaluator）
+│  │  ├─ evaluation/               # 公开：评价模型/规则/报告/提示词/EvaluationRunner/冻结存储
 │  │  ├─ changelog/                # 公开：ChangelogWriter
 │  │  ├─ ops/                      # 公开：ops_dir、append_audit、read_audit、write_json_atomic（#158）
 │  │  ├─ retention/                # 公开：RetentionPolicy、plan_retention、apply_retention、gc_runs、pins、restore_archive
@@ -219,7 +226,10 @@ se/
 │     ├─ events.jsonl
 │     ├─ graph.json
 │     ├─ layout.json
-│     ├─ artifacts/                # D-063：九类 + review/<task-id>.md
+│     ├─ artifacts/                # D-063：九类 + review/<task-id>.md；proposal.md 仅当前可读副本
+│     ├─ targets/                  # D-106：goal.json + 不可变 proposal-0001-rN.md 快照
+│     ├─ evaluations/              # D-106：eval-NNNN/{plan,request,input-snapshot,reviews/,decision,evaluation.md,...}
+│     ├─ acceptances/              # D-106：acceptance-NNNN.json 接受记录
 │     ├─ logs/<ticket-id>/         # D-064：result.json + stdout / stderr
 │     ├─ quarantine/<task-id>/     # D-056：只读隔离区
 │     ├─ control/
@@ -246,6 +256,8 @@ se/
 | `src/se/contracts` | `__init__.py` | `check_schema`、`check_vocab`、`check_refs`、`validate_envelope`、`validate_payload`、`version_hash` |
 | `src/se/orchestrator` | `__init__.py` | `Orchestrator`、`RunStore`、`GraphBuilder`、`ControlConsumer`、`DocArtifactWriter`、`Sealer` |
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |
+| `src/se/roles` | `__init__.py` | `load_roles()`（读取 8 个角色，含 `evaluator` 与 `goal` / `evaluation_review` 输出类型） |
+| `src/se/evaluation` | `__init__.py` | 评价常量（`EVALUATION_SEATS`、`SEAT_LABELS`、`POLICY_VERSION`、`CHECKLIST_VERSION`、`REPORT_TEMPLATE_VERSION`、`MAX_REVISIONS`、`SCHEMA_VERSIONS`、`HUMAN_DECISION_TYPES`、`REASON_CODES`）；`EvaluationContractError`、`ImmutabilityError`、`EvaluationReportError`、`content_hash`、`canonical_hash`、`version_of`、`validate_record`、`default_evaluation_plan`、`decide_round`、`build_revision_request`、`validate_review_against_request`、`render_evaluation_report`、`GOAL_OUTPUT_SCHEMA`、`REVIEW_OUTPUT_SCHEMA`、`REVISION_AUTHOR_OUTPUT_SCHEMA`、`evaluator_system_prompt`、`goal_request`、`author_revision_request`、`freeze_goal_snapshot`、`freeze_proposal_snapshot`、`load_goal_snapshot`、`resolve_accepted_proposal`、`EvaluationRunner` |
 | `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness` |
 | `src/se/tracker` | `__init__.py` | `TrackerAdapter`、`MarkdownTracker` |
 | `src/se/vcs` | `__init__.py` | `GitAdapter`、`CliGit` |
@@ -289,7 +301,7 @@ se/
 
 至少覆盖：
 
-1. 规划流水线 `discussion → proposal → requirement → spec → {design, test} → task`，proposal 必产出。
+1. 规划流水线 `discussion → goal → proposal → evaluation → requirement → spec → {design, test} → task`，proposal 必产出；评价门覆盖首轮 pass、revise 后再 pass、耗尽/交人、`evaluation-decision` 四类决定与接受记录门控（离线假 provider）。
 2. `task.md` 前 coding 任务项不存在；校验通过后追加；第二次追加被拒绝。
 3. 4 张编码票、`allowed_files` 两两重叠：最多 3 张 `RUNNING`，重叠者排队。
 4. 漂移：假 CLI 写白名单外文件 → `FAILED_DRIFT` → 干净重试；3 次后隔离 + `NEEDS_HUMAN`。

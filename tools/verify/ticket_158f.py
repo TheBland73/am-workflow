@@ -54,6 +54,8 @@ def _json_cli(
 # A1: se gc 参数契约 / dry-run / JSON / 人类输出
 # --------------------------------------------------------------------------- #
 def _scenario_gc_dry_run_and_defaults() -> None:
+    # #62 CLI contract (main): JSON is exactly {dry_run, deleted, skipped};
+    # preview `deleted` is the plan; corrupt/failed are reported as skipped.
     with H.temp_work("se-verify-158f-gc1-") as root:
         custom = root / "custom-runs"
         other = root / "other-runs"
@@ -73,17 +75,16 @@ def _scenario_gc_dry_run_and_defaults() -> None:
         H.check(sub.returncode == 0, f"A1 gc 子进程 --json 应 exit 0：{sub.summary()}")
         data = sub.json()
         H.check(data["dry_run"] is True, f"A1 --dry-run --json 的 dry_run 应为 true：{data!r}")
-        for key in ("dry_run", "deleted", "would_delete", "skipped", "failed", "corrupt"):
-            H.check(key in data, f"A1 gc --json 缺字段 {key}：{sorted(data)}")
         H.check(
-            set(data["would_delete"]) == {"cfg-old", "cfg-new"},
-            f"A1 --all-sealed 应选 config runs_dir 的两个已封存 run：{data['would_delete']!r}",
+            set(data) == {"dry_run", "deleted", "skipped"},
+            f"A1 gc --json 应恰为 #62 三字段：{sorted(data)}",
         )
-        H.check(data["deleted"] == [] and data["failed"] == [], "A1 dry-run 不应 deleted/failed")
-        H.check("other-old" not in data["would_delete"], "A1 不应扫描 --runs-dir 之外的 other-runs")
         H.check(
-            "default-old" not in data["would_delete"], "A1 有 [paths].runs_dir 时不应回落到 ./runs"
+            set(data["deleted"]) == {"cfg-old", "cfg-new"},
+            f"A1 --all-sealed 应选 config runs_dir 的两个已封存 run：{data['deleted']!r}",
         )
+        H.check("other-old" not in data["deleted"], "A1 不应扫描 --runs-dir 之外的 other-runs")
+        H.check("default-old" not in data["deleted"], "A1 有 [paths].runs_dir 时不应回落到 ./runs")
         H.check(
             (custom / "cfg-old").is_dir() and (custom / "cfg-new").is_dir(),
             "A1 --dry-run 不得删除 run",
@@ -99,7 +100,10 @@ def _scenario_gc_dry_run_and_defaults() -> None:
             f"A1 人类输出应含将删 run：{human.stdout!r}",
         )
         H.check(
-            any(word in human.stdout for word in ("would_delete", "将删", "skipped", "跳过")),
+            any(
+                word in human.stdout
+                for word in ("would delete", "skip", "would_delete", "将删", "跳过")
+            ),
             f"A1 人类输出应含将删/跳过摘要：{human.stdout!r}",
         )
         try:
@@ -117,8 +121,8 @@ def _scenario_gc_dry_run_and_defaults() -> None:
             label="gc --runs-dir",
         )
         H.check(
-            set(data["would_delete"]) == {"other-old"},
-            f"A1 --runs-dir 覆盖失效：{data['would_delete']!r}",
+            set(data["deleted"]) == {"other-old"},
+            f"A1 --runs-dir 覆盖失效：{data['deleted']!r}",
         )
 
         # --older-than：阈值按 sealed_at；未命中 too-recent。
@@ -129,8 +133,8 @@ def _scenario_gc_dry_run_and_defaults() -> None:
             label="gc --older-than",
         )
         H.check(
-            set(data["would_delete"]) == {"cfg-old"},
-            f"A1 --older-than 30d 应只选 cfg-old：{data['would_delete']!r}",
+            set(data["deleted"]) == {"cfg-old"},
+            f"A1 --older-than 30d 应只选 cfg-old：{data['deleted']!r}",
         )
         reasons = {item["run_id"]: item["reason"] for item in data["skipped"]}
         H.check(
@@ -160,8 +164,7 @@ def _scenario_gc_dry_run_and_defaults() -> None:
             label="gc no --yes --json",
         )
         H.check(
-            noyes_json["dry_run"] is True
-            and set(noyes_json["would_delete"]) == {"cfg-old", "cfg-new"},
+            noyes_json["dry_run"] is True and set(noyes_json["deleted"]) == {"cfg-old", "cfg-new"},
             f"A1 缺 --yes --json 应输出 dry-run 计划：{noyes_json!r}",
         )
         H.check((custom / "cfg-old").is_dir(), "A1 缺 --yes 不得删除")
@@ -190,13 +193,21 @@ def _scenario_gc_exit_codes_and_failures() -> None:
                 f"A1 argparse 应打印 usage/error：{res.stderr!r}",
             )
 
-        # 非法 duration → 单行中文、exit 1、无 traceback。
+        # #62 CLI contract: 非法 duration 是 argparse 错误 → exit 2 + usage，无 traceback。
         bad_duration = H.run_cli(
             ["gc", "--runs-dir", str(runs), "--older-than", "bogus", "--dry-run"],
             cwd=root,
             timeout=120,
         )
-        H.assert_single_line_cn_error(bad_duration, "A1 非法 --older-than")
+        H.assert_no_traceback(bad_duration, "A1 非法 --older-than")
+        H.check(
+            bad_duration.returncode == 2,
+            f"A1 非法 --older-than 应 argparse exit 2：{bad_duration.summary()}",
+        )
+        H.check(
+            "usage" in bad_duration.stderr.lower() or "error" in bad_duration.stderr.lower(),
+            f"A1 非法 --older-than 应打印 usage/error：{bad_duration.stderr!r}",
+        )
 
         # runs-dir 不存在 / 是文件 → 单行中文、exit 1。
         missing = H.run_cli(
@@ -213,7 +224,7 @@ def _scenario_gc_exit_codes_and_failures() -> None:
         )
         H.assert_single_line_cn_error(notdir, "A1 --runs-dir 是文件")
 
-        # 损坏 run：dry-run 也 exit 1，corrupt 非空且不删。
+        # 损坏 run：dry-run 也 exit 1；#62 三字段 JSON 中在 skipped 报告（不删除）。
         H.make_run(runs, "bad-corrupt", status="running", sealed_at=_sealed(40), tasks=[])
         corrupt, _ = _json_cli(
             ["gc", "--runs-dir", str(runs), "--all-sealed", "--dry-run", "--json"],
@@ -222,17 +233,22 @@ def _scenario_gc_exit_codes_and_failures() -> None:
             label="gc corrupt dry-run",
         )
         H.check(
-            corrupt["corrupt"] == ["bad-corrupt"],
-            f"A1 损坏 run 应进 corrupt：{corrupt['corrupt']!r}",
+            set(corrupt) == {"dry_run", "deleted", "skipped"},
+            f"A1 corrupt dry-run JSON 应恰为 #62 三字段：{sorted(corrupt)}",
+        )
+        crippled = {item["run_id"]: item["reason"] for item in corrupt["skipped"]}
+        H.check(
+            crippled.get("bad-corrupt") == "status-not-terminal",
+            f"A1 损坏 run 应进 skipped(status-not-terminal)：{crippled!r}",
         )
         H.check(
-            {"old-a", "old-b", "new-a"} <= set(corrupt["would_delete"]),
-            f"A1 dry-run 仍应列将删：{corrupt['would_delete']!r}",
+            {"old-a", "old-b", "new-a"} <= set(corrupt["deleted"]),
+            f"A1 dry-run 仍应列将删：{corrupt['deleted']!r}",
         )
         H.check((runs / "bad-corrupt").is_dir(), "A1 dry-run 不得删除 corrupt run")
         H.check((runs / "old-a").is_dir(), "A1 dry-run 不得删除 old-a")
 
-        # --dry-run --yes 同时给：dry-run 优先，不删（exit 0/1 取决于 corrupt，这里用干净目录）。
+        # --dry-run --yes 同时给：dry-run 优先，不删（exit 0）。
         with H.temp_work("se-verify-158f-gc2b-") as r2:
             rd2 = r2 / "runs"
             H.make_run(rd2, "only-old", sealed_at=_sealed(40))
@@ -247,18 +263,23 @@ def _scenario_gc_exit_codes_and_failures() -> None:
             )
             H.check((rd2 / "only-old").is_dir(), "A1 --dry-run --yes 不得删除")
 
-        # --yes 执行：exit 0、deleted 正确、new-a 保留、审计 gc.delete。
+        # --yes 执行（带 1 个 corrupt）：exit 1，其余候选继续删，审计 gc.delete ×3。
         data, _ = _json_cli(
             ["gc", "--runs-dir", str(runs), "--all-sealed", "--yes", "--json"],
             root,
             expect=1,
             label="gc corrupt execute",
         )
+        H.check(set(data) == {"dry_run", "deleted", "skipped"}, "A2 执行 JSON 应为 #62 三字段")
         H.check(
             set(data["deleted"]) == {"old-a", "old-b", "new-a"},
             f"A2 执行应删 old-a/old-b/new-a（全 sealed）：{data['deleted']!r}",
         )
-        H.check(data["corrupt"] == ["bad-corrupt"], "A2 执行模式仍应报告 corrupt（exit 1 的依据）")
+        crippled = {item["run_id"]: item["reason"] for item in data["skipped"]}
+        H.check(
+            crippled.get("bad-corrupt") == "status-not-terminal",
+            f"A2 执行模式仍应在 skipped 报告 corrupt（exit 1 的依据）：{crippled!r}",
+        )
         H.check((runs / "bad-corrupt").is_dir(), "A2 corrupt run 不得被删除")
         H.check(not (runs / "old-a").exists(), "A2 --yes 后 old-a 应删除")
         audit = H.read_jsonl(root / ".se" / "audit.jsonl")
@@ -282,12 +303,12 @@ def _scenario_gc_exit_codes_and_failures() -> None:
                 label="gc --yes clean",
             )
             H.check(
-                ok["deleted"] == ["good"] and ok["failed"] == [],
+                ok["deleted"] == ["good"],
                 f"A1 干净 --yes 应 exit 0 且 deleted=['good']：{ok!r}",
             )
             H.check(not (rd3 / "good").exists(), "A1 --yes 应实际删除")
 
-            # 删除失败（Windows 打开句柄锁住文件）→ failed、exit 1、run 保留、可重跑。
+            # 删除失败（Windows 打开句柄锁住文件）→ failed 进 skipped、exit 1、run 保留、可重跑。
             locked = H.make_run(rd3, "locked-run", sealed_at=_sealed(40))
             handle = open(locked / "artifacts" / "report.md", "r", encoding="utf-8")
             try:
@@ -299,9 +320,10 @@ def _scenario_gc_exit_codes_and_failures() -> None:
                 )
             finally:
                 handle.close()
+            failed_reasons = {item["run_id"]: item["reason"] for item in fail["skipped"]}
             H.check(
-                len(fail["failed"]) == 1 and fail["failed"][0]["run_id"] == "locked-run",
-                f"A1 删除失败应进 failed：{fail['failed']!r}",
+                failed_reasons.get("locked-run", "").startswith("delete failed:"),
+                f"A1 删除失败应在 skipped 报告 delete failed：{failed_reasons!r}",
             )
             H.check(fail["deleted"] == [], f"A1 删除失败不得静默进 deleted：{fail['deleted']!r}")
             H.check((rd3 / "locked-run").is_dir(), "A1 删除失败后原目录应保留")
@@ -312,15 +334,12 @@ def _scenario_gc_exit_codes_and_failures() -> None:
                 label="gc retry after unlock",
             )
             H.check(
-                retry["deleted"] == ["locked-run"] and retry["failed"] == [],
+                retry["deleted"] == ["locked-run"],
                 f"A1 解锁后重跑应成功删除：{retry!r}",
             )
             H.check(not (rd3 / "locked-run").exists(), "A1 重跑后 locked-run 应删除")
 
 
-# --------------------------------------------------------------------------- #
-# A2: se retention plan / apply
-# --------------------------------------------------------------------------- #
 def _scenario_retention_plan_apply_cli() -> None:
     with H.temp_work("se-verify-158f-ret-") as root:
         runs = root / "runs"
@@ -713,8 +732,8 @@ def _assert_run_sealed(run_dir: Path, label: str) -> None:
     )
     H.check(bool(manifest.get("sealed_at")), f"{label}：manifest.sealed_at 应存在（封存）")
     H.check(
-        state.get("status") == "completed" and len(state) == 12,
-        f"{label}：state 顶层应保持 12 键，实际 {len(state)}：{sorted(state)}",
+        state.get("status") == "completed" and len(state) == 13,
+        f"{label}：state 顶层应保持 13 键（main 含 evaluation），实际 {len(state)}：{sorted(state)}",
     )
 
 
@@ -897,10 +916,10 @@ def _scenario_existing_run_and_help() -> None:
     sources = [cli_source, budget_cli.read_text(encoding="utf-8") if budget_cli.is_file() else ""]
     for text in sources:
         for forbidden in (
-            "_internal",
             "retention._internal",
-            "from se.retention._internal",
-            "se.ops._internal",
+            "budget._internal",
+            "ops._internal",
+            "config._internal",
         ):
             H.check(forbidden not in text, f"A4 CLI 不应 import 内部模块（发现 {forbidden!r}）")
     H.check(

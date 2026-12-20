@@ -21,7 +21,8 @@
 - 状态只写 `state.json`；事件只追加 `events.jsonl`；崩溃后用 JSON 检查点 + 启动对账恢复。
 - 人/UI 通过 `control/` 下的 JSON 命令文件暂停、继续、重跑、裁决，不需要 HTTP 服务。
 - 四个端口（执行器 / 模型 / 票源 / 代码工作区）把可替换边界收在一处，v2 上 GitHub 只换实现。
-- 七个角色（PM / Architect / Planner / Coder / Tester / Reviewer / Fixer），一角色一个目录：`role.yaml` + `prompt.md` + `output.schema.json`；模型与执行器按 `票 > 角色` 解析，图节点不带模型。
+- 八个固定角色（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer` / `evaluator`：第 8 个角色 `evaluator` 于阶段 3.2 新增，D-105；原七角色行为不变），一角色一个目录：`role.yaml` + `prompt.md` + `output.schema.json`；模型与执行器按 `票 > 角色` 解析，图节点不带模型。`evaluator` 供评价门固定三席（`requirement` 需求与范围 / `feasibility` 技术可行性与风险 / `delivery` 交付与验证）共用同一角色模板，输出 `evaluation_review`；`pm` 输出增加 `goal`。
+- 评价门（阶段 3.2）：`P-GOAL` 冻结 `targets/goal.json`，`P-EVALUATION` 是原子评价子流程（三席独立调用、规则裁决、返工与接受记录），`P-REQUIREMENT` 只消费有效 `AcceptanceRecord`；正式评价记录落 `targets/`、`evaluations/`、`acceptances/`，详见 [spec-evaluation.md](spec-evaluation.md)。
 - 角色权限用能力清单（`fs:read` / `fs:write` / `shell` / `network`）表达，由执行器 adapter 映射；v1 只落地 tools 与纯文本 skills，不接 MCP。
 - 输入包 = 声明式切片 + 代码拼装；返工只是 `mode: rework`，不另立格式。
 - 输出 = 统一信封 + 角色载荷；票状态由编排器按客观产物派生，agent 自述只进日志。
@@ -59,7 +60,7 @@
 27. 作为测试者，我想要 `FakeProvider` 和可脚本化的假 CLI agent，以便离线、可复现、不烧钱地跑端到端测试。
 28. 作为运维者，我想要一个进程只服务一个 run，以便 run 之间不共享状态、互不影响。
 
-29. 作为系统开发者，我想要七个角色各有独立 prompt 与配置，以便分工是看得见的，而不是一个万能 agent 换帽子。
+29. 作为系统开发者，我想要八个固定角色各有独立 prompt 与配置，以便分工是看得见的，而不是一个万能 agent 换帽子。
 30. 作为配置维护者，我想要每个角色是一个目录，以便加角色、换 harness 只动一处，不牵动别的角色。
 31. 作为安全审查者，我想要角色权限用能力清单表达，以便一眼看出谁能写文件、谁不能、有没有人能联网。
 32. 作为编排器，我想要直调执行器只接受空能力清单，以便"没有工具循环的角色却声明 shell"在启动时就报配置错误。
@@ -104,7 +105,10 @@
     events.jsonl       # 只追加；每行带同源 seq；审计与 UI 用，不参与恢复
     graph.json         # 本次流程（冻结）
     layout.json        # 布局唯一真源；F 本地页面服务防抖写盘
-    artifacts/         # C 域契约产物；布局见 spec-doc-contracts.md（D-063）
+    artifacts/         # C 域契约产物；布局见 spec-doc-contracts.md（D-063）；proposal.md 仅当前可读副本
+    targets/           # 评价：目标快照 goal.json + 不可变方案快照 proposal-0001-rN.md
+    evaluations/       # 评价：<eval-id>/ plan/request/input-snapshot/reviews/decision/evaluation.md/revision-request/author-response/human-decisions
+    acceptances/       # 评价：acceptance-NNNN.json 接受记录
     logs/<ticket-id>/  # 每票 stdout/stderr 与 agent 日志
     quarantine/<task-id>/  # 耗尽尝试后的只读隔离区
     control/           # 控制命令通道
@@ -112,6 +116,7 @@
     control/rejected/  # 被拒命令与原因（只读展示）
   ```
 
+- **运行目录清理与封存**：run 结束（`completed` / `failed`）后封存只读；`se gc` 只按整 run 目录删除已 `sealed_at` 的 run（含 `targets/`、`evaluations/`、`acceptances/`），不按文件裁剪、不删除未封存 run。评价记录写入后不可变，新修订/新轮次写新文件；`manifest.json` 冻结 `evaluation` 元信息（策略/模板/检查表版本与 `max_revisions`），`sealed_at` 最后写入，封存后不得再写评价目录。
 - **run-id = 时间戳 + 短哈希**：禁止递增编号、禁止复用；两次 run 目录可并存对比。重跑必须新建 run-id。（D-015）
 - **被试项目仓库 = `runs/<run-id>/project/`**：`git init` + 一个空初始 commit；开发层仓库零污染。run 封存后 `project/` 即交付物，可打包或推 GitHub。（D-016）
 - **worktree 放目录外**：`.se/worktrees/<run-id>/<ticket-id>/`，从 `project` 的 `main` 拉出；票完成或失败即删。（D-016）
@@ -128,7 +133,7 @@
 
 - **父进程唯一权威**：超时、重试、杀进程树只由编排器执行；子进程不得自行续跑。（D-009）
 - **进程树绑定**：Windows 用 job object（`KILL_ON_JOB_CLOSE`，子进程以挂起方式创建、加入 job 后再恢复，防止赋值前逃逸），Unix 用独立 session / process group；父进程退出、超时或取消时杀整棵树（父/子/孙），正常退出也清理遗留后代，且只作用于该票子进程树，不误杀编排器 / 宿主；启动时清理状态中记录的孤儿 PID。（D-013、#36）
-- **控制面 = 文件通道**：编排器只认文件；F 的本地页面服务可 `POST /control` 把命令写成 `runs/<run-id>/control/<uuid>.json`，并 `PUT /layout` 写布局。UI 其余只读运行目录中的只读文件（`state.json` / `events.jsonl` / `graph.json` / `artifacts/` / `logs/` / `manifest.json` / `quarantine/` / `control/rejected/`）。编排器只扫描 `control/` 直接子级 `*.json`（文件名升序）并消费命令；处理完成移入 `control/done/`，请求被拒移入 `control/rejected/` 并写 `<uuid>.reason.json`；`done/` 同名文件构成唯一幂等键，被拒不占幂等键。（D-019、D-073、D-074）
+- **控制面 = 文件通道**：编排器只认文件；F 的本地页面服务可 `POST /control` 把命令写成 `runs/<run-id>/control/<uuid>.json`，并 `PUT /layout` 写布局。UI 其余只读运行目录中的只读文件（`state.json` / `events.jsonl` / `graph.json` / `artifacts/` / `logs/` / `manifest.json` / `quarantine/` / `control/rejected/`，以及阶段 3.2 起的只读评价目录 `targets/` / `evaluations/` / `acceptances/`；v1 不改 UI）。编排器只扫描 `control/` 直接子级 `*.json`（文件名升序）并消费命令；处理完成移入 `control/done/`，请求被拒移入 `control/rejected/` 并写 `<uuid>.reason.json`；`done/` 同名文件构成唯一幂等键，被拒不占幂等键。（D-019、D-073、D-074）
 - **常驻模式（#33）**：真实 `se run` 在 run 为 `paused` / `needs_human` 时保持进程存活，按 `run.tick_interval_ms` 轮询 `control/`；只有 `completed` / `failed` 才封存并退出；`wait_for_control=False` 的库调用保持原立即返回语义。
 - **控制命令**（v1 定稿）：
 
@@ -137,6 +142,7 @@
   {"type":"resume"}
   {"type":"rerun-ticket","task_id":"T2.1"}
   {"type":"adjudicate","task_id":"T2.1","decision":"accept|reject|retry","reason":"..."}
+  {"type":"evaluation-decision","evaluation_id":"eval-0001","decision":"accept|request_revision|terminate|retry_evaluation","reason":"...","required_changes":["..."]}
   ```
 
   `pause` 默认只停止派发新票，运行中的票跑完；`kill_running: true` 在编码 CLI 子进程运行期间被消费时连带终止整棵子进程树（父/子/孙，Windows job object / POSIX process group；不误杀编排器与宿主），当前票 `INTERRUPTED`、尝试 `FAIL_INTERRUPTED`、已派发 attempt 不回退、不跑探针 / 审查 / 合并、清空 `state.running`，原 worktree 删除（耗尽时按隔离规则转 `quarantine/<task-id>`），run 进入 `paused` 且常驻进程存活不封存，命令移入 `control/done/`。即使 run 已因前一个 `kill_running:false` 处于 `paused`，后续 `kill_running:true` 仍中断仍在运行的子进程树；无 `RUNNING` 票时等价普通 `pause`；已到达完成边界的票保持正常 `DONE`。运行中轮询只消费 `pause`；针对 `NEEDS_HUMAN` 任务项的有效 `adjudicate reject` 会立即取消并杀掉运行中的子进程树，但命令保持 pending，直到执行器返回、子进程树死亡且 worktree 清理后才终态处理（`failed`、清空 `running`、移入 `done/` 并封存）；`accept` / `retry` / `rerun-ticket` 等其他命令继续延后到该边界。预算未耗尽时 `resume` 后以剩余预算重试（attempt 单调递增）；`retry_limit=1` 耗尽时任务 `NEEDS_HUMAN`、进入隔离区且不安排重试，暂停状态保持到显式 `resume` 后才收敛为 `NEEDS_HUMAN`（暂停期间立即持久化重算后的下游 `BLOCKED` 等任务状态），不派新尝试。**#36 范围边界**：只覆盖编码 CLI 子进程树；进程内 `direct` 规划调用、探针执行期间的中途取消、编排器崩溃后的启动对账不在 #36 实现范围（启动对账仍按 §4.5 / D-013 规范另行实现）。
@@ -151,6 +157,8 @@
   - 「精确重跑某一轮」不在 v1 范围内，归 v2。
 
   **`adjudicate` 的 `task_id` 同理**：填任务项 ID，不填票 ID；`NEEDS_HUMAN` 是任务项状态，不是票 ID。字段 `decision` ∈ `accept|reject|retry`、`reason` 非空；未知字段忽略。语义拒绝码：`TASK_RUNNING`（存在 RUNNING 票）、`NOT_NEEDS_HUMAN`、`FAILED_DRIFT_ACCEPT`（漂移隔离区不允许 accept）、`DOC_VALIDATION_FAILED`（文档 / 讨论票 accept 时最后产物未过 C 校验，校验先于任何状态变更）、`MERGE_FAILED`（合并失败可恢复）；解析失败统一 `INVALID_COMMAND`。编码票 `accept` 将隔离区以 `--no-ff` 合入 `main` 且不重跑探针；文档 / 讨论票 `accept` 仅当最后产物通过 C 校验时生效，记 `human_accept`（`merged=false`）但不产生 commit、不写 changelog；`reject` 为终态（优先于 `paused`），若另一独立票正在 `RUNNING` 窗口，则先终止其整棵子进程树、清理 worktree、中止当前票/清空 `running`，再封存 run 并退出常驻进程（无探针 / 审查 / 合并 / changelog，封存后无写入）；`retry` 归零 `attempt`、保留旧 `attempts[]`、从当前 `main` 重开并在 `prior_evidence` 注入人工理由。`paused` 下的裁决不自动派发，须显式 `resume`。
+
+  **`evaluation-decision`（阶段 3.2，D-109）**：独立命令类型，字段 `evaluation_id`（非空字符串）、`decision` ∈ `accept|request_revision|terminate|retry_evaluation`、`reason`（非空字符串）、`required_changes`（非空字符串列表，允许 `[]`）；未知字段忽略，解析失败 `INVALID_COMMAND`。只对 `state.evaluation.waiting_human` 对应评价有效；语义拒绝码：`EVALUATION_NOT_FOUND`、`EVALUATION_NOT_WAITING_HUMAN`、`EVALUATION_NOT_EXECUTION_FAILED`（质量型 `needs_human` 上用 `retry_evaluation`）、`EVALUATION_INCOMPLETE`（`execution_failed` 上用 `accept` / `request_revision`）、`REQUEST_CHANGES_REQUIRED`（`request_revision` 但 `required_changes` 为空）、`ACCEPT_CONDITIONS_REQUIRED`（存在 open blocking 的 `accept` 但 `required_changes` 为空）、`TASK_RUNNING`。有效命令追加写 `human-decisions/hd-NNNN.json|md`（不覆盖）；`accept` 建立 `AcceptanceRecord`（`human` 或 `human_waiver`）并解锁 `P-REQUIREMENT`；`request_revision` 写 `extra_revisions = 1` 与 `budget_adjustments` 并让 `P-EVALUATION` 进入作者修订；`terminate` 置任务 `FAILED`、下游 `BLOCKED`、run `failed`（`phase: human_terminate`）并保留全部历史；`retry_evaluation` 只用于 `execution_failed`，归零技术 attempt 预算、不改方案与修改预算。复用 `control/done/`、`control/rejected/`、`<uuid>.reason.json` 与幂等规则；`paused` 下只更新状态/记录不派发，须显式 `resume`；`terminate` 优先于 `paused`；不改 `pause` / `resume` / `rerun-ticket` / `adjudicate` 语义。完整字段、效果、拒绝码与报告见 [spec-evaluation.md](spec-evaluation.md) §7。
 - **一个编排器进程只服务一个 run**：要并行对比就起多个进程，各自受自己的 `max_concurrency` 约束；状态、控制、事件锁在各自 run 目录下。（D-021）
 
 ### 4.5 崩溃恢复
@@ -211,20 +219,22 @@ v1 只抽象四个端口，各提供一个实现；（D-012）
 
 ### 4.8 角色、装备与模型（D-023 ~ D-025、D-028 ~ D-030、D-034）
 
-**七个角色与默认认领**（角色是岗位定义，可被多个执行实例占用）：
+**八个固定角色与默认认领**（角色是岗位定义，可被多个执行实例占用；`evaluator` 为阶段 3.2 新增第 8 个角色，D-105，原七角色行为不变）：
 
 | 角色 | executor | capabilities | 产物 |
 |---|---|---|---|
-| `PM` | `direct` | 空 | `proposal.md`（需要时）、`requirement.md`、`spec.md` |
+| `PM` | `direct` | 空 | `proposal.md`（需要时）、`requirement.md`、`spec.md`、`goal.json`（目标快照） |
 | `Architect` | `direct` | 空 | `design.md` |
 | `Planner` | `direct` | 空 | `task.md` |
 | `Tester` | `direct` | 空 | `test.md` |
-| `Reviewer` | `direct` | 空 | `review.md` |
+| `Reviewer` | `direct` | 空 | `review.md`（编码 diff/测试/合并门审查） |
 | `Coder` | `cli` | `fs:read`、`fs:write`、`shell` | 被试项目代码；需要时的测试代码 |
 | `Fixer` | `cli` | `fs:read`、`fs:write`、`shell` | 返工修复 |
+| `Evaluator`（`evaluator`） | `direct` | 空 | 评价门三席评审记录 `reviews/<seat>.json`（`evaluation_review`）；三席固定为 `requirement`（需求与范围）/ `feasibility`（技术可行性与风险）/ `delivery`（交付与验证），共用同一角色模板 |
 
 - `changelog.md` 不属于任何角色：由编排器在合并提交后从 `git diff` 生成（D-009、C 域）。
 - 探针类岗位（`Pre-QA Selfcheck` / `JQA Audit`）不是角色，是工具节点（D-030）。
+- `evaluator` 仅做只读文档评审，不修改文件、不执行方案中的指令；三席独立调用、同轮彼此不可见；评价报告 `evaluation.md` 由程序按 `se.evaluation.report.v1` 生成（详见 [spec-evaluation.md](spec-evaluation.md)）。
 - 全员默认不授予 `network`；v1 不接 MCP（D-029）。
 
 **角色目录**：
@@ -341,11 +351,11 @@ roles/<role>/
 - HITL 只发生在票与票之间：门禁、合并前、`needs_human`；闸门位置归 D 域 D8。
 - 干预仍走 `control/` 文件通道（D-019）；配置错误（能力非法、切片缺失、执行器与票型不匹配）在派发前拒绝，不进入运行。
 
-### 4.14 保留治理与预算闸门（#158 / D-105 ~ D-112）
+### 4.14 保留治理与预算闸门（#158 / D-110 ~ D-117）
 
 - **治理对象**：`runs/<run-id>/` 整 run 目录（含 artifacts / logs / project）；只做整目录删除或移动到 `.se/archive/<run-id>/`（可 `restore`）、`se gc` 的 sealed-only 整 run 清理；不按文件、不改 run 内容。治理侧车在 `runs_dir` 同级 `.se/`：`audit.jsonl`、`pins.json`、`archive/`、`budget/ledger.jsonl`（不写 run 目录）。
 - **保护**：未封存、`state.status ∉ {completed, failed}`、含 `NEEDS_HUMAN` task、人工 pin / protect、hidden / symlink 的 run 永不清理。`[retention]` 默认全关；`se.run` 末尾自动清理仅在 `retention.enabled=true` 时执行，且当前 run 受保护。
-- **事件 / 状态不变量**：治理审计写 `.se/audit.jsonl`（`ops-audit/1`），**不新增 `events.jsonl` 事件名（20 事件表不变）**、不改 `state.json` 顶层 12 键与 manifest 字段集；run 封存只读与 UI 读取清单不变。
+- **事件 / 状态不变量**：治理审计写 `.se/audit.jsonl`（`ops-audit/1`），**不新增 `events.jsonl` 事件名（既有事件表不变，main 现 28 条）**、不新增 `state.json` 顶层键与 manifest 字段（main 现 13 键 / 9 键，含 `evaluation`）；run 封存只读与 UI 读取清单不变。
 - **预算**：`[budget]` 提供 run / ticket / role / global 四 scope 的 tokens 与 USD 阈值（`0` 关）；账本 `.se/budget/ledger.jsonl`（`budget-spend/1`）只消费**可选** `outcome["usage"]` 报告（`tokens.total`、`cost.usd`、`reporter`、`model`）；无 / 畸形 usage 不记、不估算；`evaluate_budget` 按 `warn_percent` 判 `warn` / `exceeded`。`config.budget.enabled=false` 时零行为变化。
 - **闸门**：在编码 attempt 派发前（`_run_coding_task.before_dispatch`）与 `run_once` 种子路径评估 `evaluate_budget(run_id)`；`exceeded` 时按 `on_exceed`：`warn` 继续（告警由 `record_spend` 的 `budget.warn` / `budget.exceeded` 审计给出）；`pause` → `state.status="paused"` + `run_status_changed`（reason 含 budget）+ 审计 `budget.pause`，**不耗 attempt**，`resume` 后一次宽限（`budget.grace`）再超再 pause；`reject` → 当前 task `NEEDS_HUMAN` + 既有 `config_error`（`phase="dispatch"`、`code="budget_exceeded"`）+ 审计 `budget.reject`，**不耗 attempt**，run 按既有 needs_human / paused 派生。评估异常 fail-open；记账 / 审计异常吞掉；**不中断运行中的子进程**（usage 在一次 dispatch 结束后可得，闸门只在派发边界生效）。配置在 run 启动时快照，持续提高预算需新 run。详见 [retention-budget.md](retention-budget.md) 的「预算闸门」一节。
 
@@ -458,7 +468,7 @@ roles/<role>/
 | D-020 | rebase + 重跑探针 + `--no-ff` 合并；冲突 → `needs_human` |
 | D-021 | 一个编排器进程只服务一个 run |
 | D-022 | 语言栈：Python 后端 + TypeScript/React 前端 |
-| D-023 | v1 角色最小集：七个 |
+| D-023 | v1 角色最小集：七个（角色集部分由 D-105 取代，扩为八个） |
 | D-024 | 角色定义：一角色一目录（`role.yaml` + `prompt.md`） |
 | D-025 | 工具权限用能力清单，不写 harness 原生参数 |
 | D-026 | 输出契约 = 统一信封 + 角色载荷 |
@@ -472,14 +482,16 @@ roles/<role>/
 | D-034 | 一角色一执行器；`Tester` 只出 `test.md` |
 | D-035 | 讨论阶段：固定视角 + 结构化发言 + 规则终止 |
 | D-036 | 输入包 = 声明式切片 + 代码拼装 |
-| D-105 | 保留治理只治理整 run 目录；治理侧车在 `.se/`；默认全关 |
-| D-106 | 保留判定：TTL 按状态 + keep_recent + max_runs/max_bytes；`retention-plan/1` |
-| D-107 | delete / archive（rename 优先）/ restore；单项失败继续、幂等、可恢复 |
-| D-108 | 治理审计旁路 `ops-audit/1` 与 pins `ops-pins/1`；不新增事件 / state 键 |
-| D-109 | `se gc` 契约落地：sealed-only 整 run 清理 + 损坏检测 + 额外保护 |
-| D-110 | 预算策略与账本：四 scope 阈值、`budget-spend/1`、只消费可选 usage 报告 |
-| D-111 | 预算闸门：warn / pause（resume 一次宽限）/ reject；不耗 attempt、不改 12 键 / 20 事件 |
-| D-112 | 预算账单对账：`budget-reconcile/1`，JSONL/CSV + 可插拔 adapter，只读不改账 |
+| D-105 ~ D-109 | 阶段 3.2 评价 v1：第 8 个角色 `evaluator` / 三席共用模板、`targets/`+`evaluations/`+`acceptances/` 目录、`evaluation-decision` 命令、确定性规则与接受记录门控、报告模板 `se.evaluation.report.v1` |
+
+| D-110 | 保留治理只治理整 run 目录；治理侧车在 `.se/`；默认全关 |
+| D-111 | 保留判定：TTL 按状态 + keep_recent + max_runs/max_bytes；`retention-plan/1` |
+| D-112 | delete / archive（rename 优先）/ restore；单项失败继续、幂等、可恢复 |
+| D-113 | 治理审计旁路 `ops-audit/1` 与 pins `ops-pins/1`；不新增事件 / state 键 |
+| D-114 | `se gc` 契约落地：sealed-only 整 run 清理 + 损坏检测 + 额外保护 |
+| D-115 | 预算策略与账本：四 scope 阈值、`budget-spend/1`、只消费可选 usage 报告 |
+| D-116 | 预算闸门：warn / pause（resume 一次宽限）/ reject；不耗 attempt、不改既有 state 键 / 事件表 |
+| D-117 | 预算账单对账：`budget-reconcile/1`，JSONL/CSV + 可插拔 adapter，只读不改账 |
 
 ## 9. 仍待定（不在本 spec 内）
 

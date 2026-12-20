@@ -29,8 +29,10 @@ def test_gc_cli_contract_and_exit_codes(tmp_path: Path, make_run, capsys) -> Non
     dry = main(["gc", "--runs-dir", str(runs), "--older-than", "7d", "--dry-run", "--json"])
     assert dry == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["dry_run"] is True and out["would_delete"] == ["old"]
-    assert out["deleted"] == [] and out["corrupt"] == []
+    # #62 contract: exactly three keys; in preview `deleted` is the plan.
+    assert set(out) == {"dry_run", "deleted", "skipped"}
+    assert out["dry_run"] is True and out["deleted"] == ["old"]
+    assert {item["run_id"]: item["reason"] for item in out["skipped"]} == {"recent": "too-recent"}
     assert (runs / "old").is_dir()
     assert read_audit(runs) == []
 
@@ -38,22 +40,27 @@ def test_gc_cli_contract_and_exit_codes(tmp_path: Path, make_run, capsys) -> Non
     no_yes = main(["gc", "--runs-dir", str(runs), "--older-than", "7d", "--json"])
     assert no_yes == 2
     payload = json.loads(capsys.readouterr().out)
-    assert payload["dry_run"] is True and payload["would_delete"] == ["old"]
+    assert payload["dry_run"] is True and payload["deleted"] == ["old"]
     assert (runs / "old").is_dir()
 
     applied = main(["gc", "--runs-dir", str(runs), "--older-than", "7d", "--yes", "--json"])
     assert applied == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["deleted"] == ["old"] and result["would_delete"] == []
+    assert set(result) == {"dry_run", "deleted", "skipped"}
+    assert result["dry_run"] is False and result["deleted"] == ["old"]
     assert not (runs / "old").exists() and (runs / "recent").is_dir()
     assert [entry["event"] for entry in read_audit(runs)] == ["gc.delete"]
 
-    # Corrupt sealed run (state not terminal) -> exit code 1 and corrupt list.
+    # Corrupt sealed run (state not terminal) -> exit code 1, not deleted.
     make_run(runs, "corrupt", status="running", sealed_at="2000-01-01T00:00:00Z")
     corrupt = main(["gc", "--runs-dir", str(runs), "--older-than", "7d", "--dry-run", "--json"])
     assert corrupt == 1
     report = json.loads(capsys.readouterr().out)
-    assert report["corrupt"] == ["corrupt"]
+    assert set(report) == {"dry_run", "deleted", "skipped"}
+    assert "corrupt" not in report["deleted"]
+    assert {item["run_id"]: item["reason"] for item in report["skipped"]}["corrupt"] == (
+        "status-not-terminal"
+    )
 
     # --older-than and --all-sealed are mutually exclusive (argparse exit 2).
     with pytest.raises(SystemExit) as excinfo:
