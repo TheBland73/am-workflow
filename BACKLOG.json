@@ -1345,14 +1345,14 @@
     ],
     "estimate": 0,
     "src_files": 0,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_66.py",
     "acceptance": [
       "仅新增验证脚本/测试辅助/文档，不改生产代码",
       "核对阶段 5 全部票 DONE、CI 配置可解析且与本地门禁一致、四条 CLI 帮助/退出码与 C 检查器/seal/gc 边界",
       "执行干净克隆脚本完成安装+全量门禁+CLI 冒烟；无真实模型/真实 key"
     ],
-    "note": "Phase 5 Wave 5 verify-only"
+    "note": "Phase 5 Wave 5 verify-only；独立 Verify Author 编写 tools/verify/ticket_66.py（2541 行，sha256 01661deb...aa18，无生产改动）。覆盖 BACKLOG #55–#65 done/#66 verify-only/#67-#68 todo、verify-only 全路径范围检查、单 ci.yml 解析与 Ubuntu+Windows/UI/离线 e2e 门禁一致（拒绝伪命令/占位/未实现工具链）、黑盒 CLI 14 组边界（check 只读+三类 finding+非法 run-id、seal 冻结/依赖版本刷新/CHANGELOG/幂等/无部分写、gc 参数/UTC/dry-run/缺 --yes exit2/整树删除/未封存保留/损坏 exit1/非递归/目录链接/`..`/`.se/worktrees`）、真实 clean_clone_check（隔离 env/TMP、900s、残留检查、外层 repo 不变）。Verify 初始红缺脚本 rc=2；绿 PASS 14 groups（clean clone 181.7s）；D-098 变异 src/se/cli `_check` return 1→0 红 3 failed（含 finding classes exit 期望 1 得 0）→ 恢复 sha256 480151c6...4cd0 → 绿；Reviewer 首轮 5 blocking（GC link skip、seal 文档快照自证、gc JSON 计划弱断言、scope 范围不全、缺 GC 非递归）修复后复审 APPROVE；QA logs/66-qa-gate.log 全门禁 exit0（pytest 356 passed 2 deselected、e2e 22 passed、UI 146 passed、verify 14/14）。"
   },
   {
     "no": "67",
