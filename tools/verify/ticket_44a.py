@@ -130,10 +130,13 @@ EVIDENCE_FIELDS = ("source", "ref", "quote")
 BASELINE_SHA256 = {
     "P-PROPOSAL": "098c14d49f789049e8930e2f13980a239af9b94f0774b9fd1adb7d215bb5ee57",
     "P-REQUIREMENT": "27057d9f1bf7b62a130d5ac691704fb22466a89b66c2f598690cbe2abc2adf9a",
-    "P-SPEC": "6fe1c98a67d7d22b196ec3223112096b3efd96414e0a531e843a860295dd85ac",
-    "P-DESIGN": "a2da6530fba49b170fd3e0d32d50a5ffa3558b924c97a4468affa4562e1c20ed",
-    "P-TEST": "1b998203c9e80c5b2402c962636fe0b0f4167b13f0d954bab542995633f674c6",
-    "P-TASK": "5a0fd4f9dd2728f1aa8074be6408aec12c0e6b9a5a08311a038c69dd20e39a2f",
+    # #69 (generic-planning-prompts) reworded P-SPEC / P-DESIGN / P-TEST / P-TASK
+    # to be project-agnostic; these frozen digests were updated with that
+    # deliberate prompt-contract change.
+    "P-SPEC": "d64eeec65b7f9997b71086c04ee3a05e1b6c8db4504c0192a5723e66d3fbd2b2",
+    "P-DESIGN": "8c16ea082e30660c499a9e0aa7ecd13c2b831b7574f404296a6367afe2950dbe",
+    "P-TEST": "f7e7c5c4582c4548ead41cf3090fa75b9efadf088c3f699380301a59fc27d9c3",
+    "P-TASK": "b901734353004b412dd97d4947276feb13b0244594e02080fc08ee316f5d0020",
 }
 REQUIRED_EVALUATION_EXPORTS = (
     "GOAL_OUTPUT_SCHEMA",
