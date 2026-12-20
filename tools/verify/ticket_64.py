@@ -254,7 +254,6 @@ def parse_markdown(name: str, text: str) -> Document:
 
     inline: list[InlineSpan] = []
     for block in prose:
-        block_text = "\n".join(line for _, line in block.lines)
         for line_no, line in block.lines:
             for match in re.finditer(r"`+([^`\n]+)`+", line):
                 span = match.group(1).strip()
@@ -432,9 +431,7 @@ def strip_prompts_and_env(command: str) -> str:
     text = command.strip()
     while True:
         before = text
-        text = re.sub(
-            r"^(?:\$\s+|PS(?:\s+[^>]*)?>\s+|[A-Za-z]:\\[^>]*>\s+)", "", text
-        )
+        text = re.sub(r"^(?:\$\s+|PS(?:\s+[^>]*)?>\s+|[A-Za-z]:\\[^>]*>\s+)", "", text)
         text = re.sub(
             r"^(?:\$env:[A-Za-z_][A-Za-z0-9_]*\s*=\s*"
             r"(?:\"[^\"]*\"|'[^']*'|[^\s;]+)\s*;?\s*)+",
@@ -442,10 +439,10 @@ def strip_prompts_and_env(command: str) -> str:
             text,
             flags=re.IGNORECASE,
         )
-        text = re.sub(r"^(?:export|set)\s+(?=[A-Za-z_][A-Za-z0-9_]*=)", "", text, flags=re.IGNORECASE)
         text = re.sub(
-            r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|[^\s]+)\s+)+", "", text
+            r"^(?:export|set)\s+(?=[A-Za-z_][A-Za-z0-9_]*=)", "", text, flags=re.IGNORECASE
         )
+        text = re.sub(r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|[^\s]+)\s+)+", "", text)
         text = text.strip()
         if text == before:
             break
@@ -600,9 +597,7 @@ def _validate_se_args(
     if first not in cli_names:
         if future_ok:
             return []
-        return [
-            f"{where}: se 子命令 {first!r} 不存在（实际: {', '.join(sorted(cli_names))}）"
-        ]
+        return [f"{where}: se 子命令 {first!r} 不存在（实际: {', '.join(sorted(cli_names))}）"]
     return []
 
 
@@ -856,9 +851,7 @@ def is_shell_fence(fence: Fence) -> bool:
     return False
 
 
-def lookup_context_for_line(
-    doc: Document, line_no: int
-) -> str:
+def lookup_context_for_line(doc: Document, line_no: int) -> str:
     for fence in doc.fences:
         end = fence.start_line + len(fence.body.splitlines()) + 1
         if fence.start_line <= line_no <= end:
@@ -933,7 +926,9 @@ def validate_commands(
                 for chain in split_chains(logical):
                     cwd_match = re.match(r"(?i)^\(?\s*cd\s+(.+)$", chain)
                     if cwd_match:
-                        target = cwd_match.group(1).strip().rstrip(")").strip("\"'").replace("\\", "/")
+                        target = (
+                            cwd_match.group(1).strip().rstrip(")").strip("\"'").replace("\\", "/")
+                        )
                         while target.startswith("./"):
                             target = target[2:]
                         target = target.rstrip("/")
@@ -1082,9 +1077,7 @@ def secret_problems(path: Path, text: str) -> list[str]:
         for match in re.finditer(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}", line):
             token = match.group(0)
             if not placeholder_like(token):
-                problems.append(
-                    f"{rel}:{line_no}: 疑似 sk- API key（长度 {len(token)}，已脱敏）"
-                )
+                problems.append(f"{rel}:{line_no}: 疑似 sk- API key（长度 {len(token)}，已脱敏）")
         for name, token_re in (
             ("AWS access key", r"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])"),
             ("GitHub token", r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
@@ -1127,9 +1120,7 @@ def secret_problems(path: Path, text: str) -> list[str]:
             if re.fullmatch(r"[A-Fa-f0-9]{32,}", token):
                 if len(set(token.lower())) <= 2:
                     continue
-                problems.append(
-                    f"{rel}:{line_no}: 疑似长 hex 密钥（长度 {len(token)}，已脱敏）"
-                )
+                problems.append(f"{rel}:{line_no}: 疑似长 hex 密钥（长度 {len(token)}，已脱敏）")
                 continue
             has_digit = any(ch.isdigit() for ch in token)
             has_upper = any(ch.isupper() for ch in token)
@@ -1151,9 +1142,7 @@ def secret_problems(path: Path, text: str) -> list[str]:
 
 def docs_default_claim_problem(docs_text: str) -> str | None:
     """Reject claims that the default path uses a real/paid/network model."""
-    default_words = re.compile(
-        r"(?i)\b(?:by\s+default|default(?:s)?\s+to|default(?:ly)?)\b|默认"
-    )
+    default_words = re.compile(r"(?i)\b(?:by\s+default|default(?:s)?\s+to|default(?:ly)?)\b|默认")
     positive = re.compile(
         r"(?i)\b(?:uses?|calls?|requires?|needs?)\s+(?:the\s+|an?\s+)?"
         r"(?:real|live|remote|paid|network|online|Anthropic|OpenAI|API|provider|model|LLM)\b|"
@@ -1165,9 +1154,7 @@ def docs_default_claim_problem(docs_text: str) -> str | None:
         r"(?i)\b(?:not|no|never|without|offline|deterministic|fake|unset|disabled|"
         r"doesn't|don't|isn't|aren't)\b|不|无|未|离线|确定性|假|无需|不需要"
     )
-    contrast = re.compile(
-        r"(?i)\b(?:only|unless|except|but|when|if)\b|只有|才|除非|但是|而"
-    )
+    contrast = re.compile(r"(?i)\b(?:only|unless|except|but|when|if)\b|只有|才|除非|但是|而")
     for match in default_words.finditer(docs_text):
         tail = docs_text[match.end() : match.end() + 140]
         cut = contrast.search(tail)
@@ -1284,13 +1271,10 @@ def check_provider(docs: list[Document], combined: str) -> tuple[list[str], list
                     offline_run_ok = True
         for block in doc.prose:
             for _, line in block.lines:
-                if (
-                    re.search(
-                        r"(?:^|\s)(?:uv\s+run\s+)?se\s+run\s+--idea(?:=|\s+)\S+",
-                        line,
-                    )
-                    and not PROVIDER_ENABLE_RE.search(line)
-                ):
+                if re.search(
+                    r"(?:^|\s)(?:uv\s+run\s+)?se\s+run\s+--idea(?:=|\s+)\S+",
+                    line,
+                ) and not PROVIDER_ENABLE_RE.search(line):
                     offline_run_seen = True
                     offline_run_ok = True
     if not offline_run_seen:
@@ -1332,6 +1316,276 @@ def check_provider(docs: list[Document], combined: str) -> tuple[list[str], list
     return default_problems, switch_problems
 
 
+OFFLINE_RUN_RE = re.compile(r"(?:^|\s)(?:uv\s+run\s+)?se\s+run\s+--idea(?:=|\s+)\S+")
+CAVEAT_HARNESS_RE = re.compile(
+    r"(?i)\bharness\b|\bfake_harness_toml\b|\bfake\s+harness\b|\bFakeCliHarness\b|"
+    r"\bclaude_bin\b|\bclaude_args\b|假\s*CLI|本地\s*CLI|本地离线假|\blocal\s+CLI\b"
+)
+CAVEAT_DETAIL_RE = re.compile(
+    r"(?i)编码票|\bcoding\b|完整离线|complete(?:ly)?\s+offline|等待人工|needs[_\s]+human|"
+    r"\bclaude_bin\b|\bclaude_args\b|需要本机|本机已安装|needs?\s+(?:a\s+)?local\s+CLI|"
+    r"\blocal\s+CLI\b"
+)
+GC_WARNING_RE = re.compile(
+    r"(?i)警告|warning|caution|危险|会删除|删除所有|将被删除|deletes?\s+all|"
+    r"irreversible|不可恢复|确认不再需要|only\s+when\s+you\s+no\s+longer|destructive"
+)
+GC_CLEANUP_RE = re.compile(r"(?i)清理|cleanup|清理已封存|可选清理|删除|delete|runs/|--dry-run")
+
+
+def _requires_git_prerequisite(text: str) -> bool:
+    lines = text.splitlines()
+    strong = re.compile(
+        r"(?i)前置|prereq|requirement|要求|需要|必需|required|requires?|install|安装|"
+        r"worktree|隔离|合并|版本|version|>=|≥|\bgit\s+\d+\.\d+"
+    )
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if re.match(r"(?i)^(?:[$>]\s*)?git\s+(?:--version|version|-v)\b", stripped):
+            continue
+        if not re.search(r"(?i)\bgit\b", line):
+            continue
+        if strong.search(line):
+            return True
+        previous = "\n".join(lines[max(0, index - 3) : index])
+        if re.search(r"(?i)前置|prereq|requirements?|环境要求", previous):
+            return True
+    return False
+
+
+def _requires_node_226(text: str) -> bool:
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if not re.search(r"(?i)\bnode(?:\.?js)?\b", line):
+            continue
+        if not re.search(r"\b22\.6(?:\.\d+)?\b", line):
+            continue
+        window = "\n".join(lines[max(0, index - 3) : index + 4])
+        if re.search(
+            r"(?i)\b22\.6(?:\.\d+)?\+|必须|要求|至少|min(?:imum)?|>=|≥|"
+            r"or\s+(?:newer|later)|或更新|以上|required|requires?|prereq|前置|环境要求",
+            window,
+        ):
+            return True
+    return False
+
+
+def _offline_run_examples(
+    docs: list[Document],
+) -> list[tuple[Document, int, str, str]]:
+    occurrences: list[tuple[Document, int, str, str]] = []
+    for doc in docs:
+        for fence in doc.fences:
+            pending_env: list[str] = []
+            for offset, logical in logical_fence_lines(fence.body):
+                line_no = fence.start_line + 1 + offset
+                stripped = logical.strip()
+                if not stripped:
+                    continue
+                if stripped.startswith("#"):
+                    pending_env = []
+                    continue
+                env_probe = strip_prompts_and_env(stripped)
+                if not env_probe and ENV_ONLY_RE.match(stripped):
+                    pending_env.append(stripped)
+                    continue
+                if OFFLINE_RUN_RE.search(stripped):
+                    env_text = "\n".join(pending_env + [stripped])
+                    if not PROVIDER_ENABLE_RE.search(env_text):
+                        occurrences.append((doc, line_no, "fence", stripped))
+                pending_env = []
+        for span in doc.inline:
+            if OFFLINE_RUN_RE.search(span.span) and not PROVIDER_ENABLE_RE.search(span.span):
+                occurrences.append((doc, span.line_no, "inline", span.span))
+        for block in doc.prose:
+            for line_no, line in block.lines:
+                if OFFLINE_RUN_RE.search(line) and not PROVIDER_ENABLE_RE.search(line):
+                    occurrences.append((doc, line_no, "prose", line))
+    return occurrences
+
+
+def check_offline_harness_caveat(docs: list[Document]) -> list[str]:
+    if not docs:
+        return ["README.md 与/或 docs/QUICKSTART.md 缺失，无法验证离线 harness 注意事项"]
+    occurrences = _offline_run_examples(docs)
+    if not occurrences:
+        return ["未找到离线 se run --idea 示例，无法验证 harness/本地 CLI 注意事项"]
+    problems: list[str] = []
+    seen: set[tuple[str, int]] = set()
+    for doc, line_no, _, _ in occurrences:
+        key = (doc.name, line_no)
+        if key in seen:
+            continue
+        seen.add(key)
+        lines = doc.text.splitlines()
+        window = "\n".join(lines[max(0, line_no - 11) : line_no + 10])
+        if CAVEAT_HARNESS_RE.search(window) and CAVEAT_DETAIL_RE.search(window):
+            continue
+        problems.append(
+            f"{doc.name}:{line_no}: 离线 se run --idea 示例附近未说明 "
+            "harness/本地假 CLI 约束（不能把默认规划离线写成完整 se run 离线）"
+        )
+    return problems
+
+
+def _iter_command_fragments(docs: list[Document]) -> list[tuple[Document, int, str]]:
+    fragments: list[tuple[Document, int, str]] = []
+    for doc in docs:
+        for fence in doc.fences:
+            if fence.body.strip():
+                fragments.append((doc, fence.start_line, fence.body))
+        for span in doc.inline:
+            fragments.append((doc, span.line_no, span.span))
+        for block in doc.prose:
+            for line_no, line in block.lines:
+                stripped = line.strip().lstrip("-*+> ").strip()
+                if re.match(
+                    r"(?i)^(?:[$>]\s*)?(?:[A-Za-z_][A-Za-z0-9_]*=|export\s|set\s|"
+                    r"\$env:|uv\s+run\s+se\b|se\s+run\b)",
+                    stripped,
+                ):
+                    fragments.append((doc, line_no, line))
+    return fragments
+
+
+def _explains_model_switch(text: str) -> bool:
+    for match in re.finditer(r"SE_MODEL_PROVIDER", text):
+        window = text[max(0, match.start() - 150) : match.end() + 450]
+        if "[model]" not in window:
+            continue
+        if not re.search(r"(?i)修改|更改|change|modify|edit|update|switch|切换", window):
+            continue
+        if not re.search(
+            r"(?i)同时|只能|只覆盖|仅|alone|only|insufficient|not\s+enough|also|并|需",
+            window,
+        ):
+            continue
+        if re.search(r"(?i)\bprovider\b|协议", window):
+            return True
+    return False
+
+
+def check_provider_repo_semantics(docs: list[Document], combined: str) -> list[str]:
+    if not docs:
+        return ["README.md 与/或 docs/QUICKSTART.md 缺失，无法验证仓库 provider 语义"]
+    problems: list[str] = []
+    if not re.search(r"\bDEEPSEEK_API_KEY\b", combined):
+        problems.append("文档未引用仓库实际环境变量 DEEPSEEK_API_KEY")
+    if not re.search(r"se\.toml", combined) or "[model]" not in combined:
+        problems.append("文档未说明真实 provider 由 se.toml 的 [model] 段配置")
+    model_ok = False
+    for match in re.finditer(r"\[model\]", combined):
+        window = combined[max(0, match.start() - 350) : match.end() + 450]
+        if (
+            re.search(r"(?i)\bprovider\b", window)
+            and re.search(r"(?i)openai", window)
+            and re.search(r"(?i)api_key_env|DEEPSEEK_API_KEY", window)
+        ):
+            model_ok = True
+            break
+    if not model_ok:
+        problems.append(
+            "文档未围绕 se.toml [model] 说明仓库实际的 provider=openai / api_key_env 语义"
+        )
+    if not _explains_model_switch(combined):
+        problems.append(
+            "文档未说明 SE_MODEL_PROVIDER 仅覆盖协议选择，切换协议需同时修改 se.toml [model]"
+        )
+    provider_truthy = r"(?i)SE_PROVIDER\s*=\s*(?:1|true|yes|on)\b"
+    example_ok = False
+    for _, _, text in _iter_command_fragments(docs):
+        if (
+            re.search(provider_truthy, text)
+            and "DEEPSEEK_API_KEY" in text
+            and re.search(r"(?i)(?:uv\s+run\s+)?se\s+run\b", text)
+        ):
+            example_ok = True
+            break
+    if not example_ok:
+        problems.append(
+            "缺少与仓库 se.toml 一致的现行示例："
+            "SE_PROVIDER=1 DEEPSEEK_API_KEY=<key> uv run se run --idea ..."
+        )
+    return problems
+
+
+def check_active_anthropic_example(docs: list[Document], combined: str) -> list[str]:
+    if not docs:
+        return ["README.md 与/或 docs/QUICKSTART.md 缺失，无法检查 Anthropic provider 示例"]
+    found: list[tuple[str, int]] = []
+    for doc, line_no, text in _iter_command_fragments(docs):
+        if not re.search(r"(?i)SE_PROVIDER\s*=\s*(?:1|true|yes|on)\b", text):
+            continue
+        if "ANTHROPIC_API_KEY" not in text:
+            continue
+        if not re.search(r"(?i)(?:uv\s+run\s+)?se\s+run\b", text):
+            continue
+        found.append((doc.name, line_no))
+    if found and not _explains_model_switch(combined):
+        return [
+            f"{found[0][0]}:{found[0][1]}: 文档给出 SE_PROVIDER=1 + ANTHROPIC_API_KEY "
+            "的现行示例，但未说明需同时修改 se.toml [model]"
+        ]
+    return []
+
+
+def _gc_yes_occurrences(doc: Document) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for fence in doc.fences:
+        for offset, logical in logical_fence_lines(fence.body):
+            line_no = fence.start_line + 1 + offset
+            if re.search(r"\b(?:uv\s+run\s+)?se\s+gc\b", logical) and re.search(
+                r"(?:^|\s)--yes\b", logical
+            ):
+                found.append((line_no, logical))
+    for span in doc.inline:
+        if re.search(r"\b(?:uv\s+run\s+)?se\s+gc\b", span.span) and re.search(
+            r"(?:^|\s)--yes\b", span.span
+        ):
+            found.append((span.line_no, span.span))
+    for block in doc.prose:
+        for line_no, line in block.lines:
+            stripped = line.strip().lstrip("-*+> ").strip().strip("`").strip()
+            if re.match(r"(?i)^(?:[$>]\s*)?(?:uv\s+run\s+)?se\s+gc\b", stripped) and re.search(
+                r"(?:^|\s)--yes\b", stripped
+            ):
+                found.append((line_no, stripped))
+    return found
+
+
+def _ui_section_line(doc: Document) -> int | None:
+    for line_no, line in enumerate(doc.text.splitlines(), 1):
+        if re.match(r"^#{1,6}\s", line) and re.search(
+            r"(?i)\bUI\b|本地\s*UI|页面服务|local\s+UI", line
+        ):
+            return line_no
+    return None
+
+
+def check_gc_destructive(docs: list[Document]) -> list[str]:
+    if not docs:
+        return ["README.md 与/或 docs/QUICKSTART.md 缺失，无法检查 se gc 破坏性命令说明"]
+    problems: list[str] = []
+    all_sealed_yes = False
+    for doc in docs:
+        lines = doc.text.splitlines()
+        ui_line = _ui_section_line(doc)
+        for line_no, text in _gc_yes_occurrences(doc):
+            window = "\n".join(lines[max(0, line_no - 13) : line_no + 12])
+            has_warning = bool(GC_WARNING_RE.search(window))
+            has_cleanup = bool(GC_CLEANUP_RE.search(window))
+            if has_warning and has_cleanup and "--all-sealed" in text:
+                all_sealed_yes = True
+            if not (has_warning and has_cleanup):
+                where = "UI 之前的" if ui_line is not None and line_no < ui_line else ""
+                problems.append(
+                    f"{doc.name}:{line_no}: {where}破坏性 se gc --yes 命令缺少删除警告/清理说明"
+                )
+    if not all_sealed_yes:
+        problems.append("文档未给出位于清理警告上下文的 se gc --all-sealed --yes 示例")
+    return problems
+
+
 def main() -> int:
     missing_files: list[str] = []
     for path in (README, QUICKSTART, PYVERSION):
@@ -1358,9 +1612,7 @@ def main() -> int:
                     f".python-version 内容必须为 3.13，实际为 {raw_pyversion!r}"
                 )
             if len(lines) > 1:
-                pyversion_problems.append(
-                    f".python-version 必须只有一行，实际 {len(lines)} 行"
-                )
+                pyversion_problems.append(f".python-version 必须只有一行，实际 {len(lines)} 行")
     record(
         "python-version",
         pyversion_problems,
@@ -1388,10 +1640,14 @@ def main() -> int:
         ) or re.search(r"(?i)\b22(?:\.\d+)?\b[^\n]{0,25}\bNode(?:\.?js)?\b", combined)
         if not node_22:
             prereq_problems.append("未写明前置 Node 22")
+        if not _requires_node_226(combined):
+            prereq_problems.append("未写明 Node 22.6/22.6+ 最低版本要求")
+        if not _requires_git_prerequisite(combined):
+            prereq_problems.append("未写明前置 Git")
     record(
         "prerequisites",
         prereq_problems,
-        "文档写明 Python 3.13、uv、Node 22",
+        "文档写明 Python 3.13、uv、Node 22（≥22.6）、Git",
     )
 
     # 3. Required setup/build/test commands in code segments.
@@ -1475,13 +1731,9 @@ def main() -> int:
                         cwd_ui = True
                     elif re.match(r"^\(?cd\s+(?:\.\.|\.|/)", stripped_line):
                         cwd_ui = False
-                    source_fragments.append(
-                        (logical, bool(cd_ui_re.search(logical)) or cwd_ui)
-                    )
+                    source_fragments.append((logical, bool(cd_ui_re.search(logical)) or cwd_ui))
             for span in doc.inline:
-                source_fragments.append(
-                    (span.span, bool(cd_ui_re.search(span.span)))
-                )
+                source_fragments.append((span.span, bool(cd_ui_re.search(span.span))))
         for raw_fragment, has_cd_ui in source_fragments:
             for segment in split_chains(strip_shell_comment(raw_fragment)):
                 if "serve" not in segment or "npm" not in segment:
@@ -1519,8 +1771,7 @@ def main() -> int:
                     serve_attempts.append(f"缺少 npm 参数分隔符 --: {stripped[:100]}")
                     continue
                 pass_args = [
-                    tok.strip("[]").strip()
-                    for tok in after_serve[after_serve.index("--") + 1 :]
+                    tok.strip("[]").strip() for tok in after_serve[after_serve.index("--") + 1 :]
                 ]
                 pass_args = [tok for tok in pass_args if tok]
                 run_value: str | None = None
@@ -1602,9 +1853,13 @@ def main() -> int:
         for name in sorted(cli_names):
             if not re.search(rf"\bse\s+{re.escape(name)}\b", combined):
                 cli_doc_problems.append(f"文档未记录实际 CLI 子命令 se {name}")
-        if not re.search(r"\bse\s+seal\s+(?:<[^>\n]+>|[A-Za-z_][\w-]*|[\"'][^\"'\n]+[\"'])", combined):
+        if not re.search(
+            r"\bse\s+seal\s+(?:<[^>\n]+>|[A-Za-z_][\w-]*|[\"'][^\"'\n]+[\"'])", combined
+        ):
             cli_doc_problems.append("文档未记录 se seal <run-id>")
-        if not re.search(r"\bse\s+check\s+(?:<[^>\n]+>|[A-Za-z_][\w-]*|[\"'][^\"'\n]+[\"'])", combined):
+        if not re.search(
+            r"\bse\s+check\s+(?:<[^>\n]+>|[A-Za-z_][\w-]*|[\"'][^\"'\n]+[\"'])", combined
+        ):
             cli_doc_problems.append("文档未记录 se check <run-id>")
         if not re.search(r"\bse\s+gc\b", combined):
             cli_doc_problems.append("文档未记录 se gc")
@@ -1626,6 +1881,18 @@ def main() -> int:
         provider_switch_problems,
         "SE_PROVIDER=1 显式启用真实模型并要求环境变量提供 key",
     )
+    provider_repo_problems = check_provider_repo_semantics(docs, combined)
+    record(
+        "provider-repo-alignment",
+        provider_repo_problems,
+        "真实 provider 示例与 se.toml [model] 的 openai / DEEPSEEK_API_KEY 语义一致，并说明 SE_MODEL_PROVIDER 不足",
+    )
+    provider_anthropic_problems = check_active_anthropic_example(docs, combined)
+    record(
+        "provider-anthropic-example",
+        provider_anthropic_problems,
+        "未出现未说明修改 [model] 的 ANTHROPIC_API_KEY 现行示例",
+    )
 
     # Offline se run command presence (valid command form).
     offline_cmd_problems: list[str] = []
@@ -1635,6 +1902,18 @@ def main() -> int:
         "offline-se-run-command",
         offline_cmd_problems,
         "文档包含离线 se run --idea 命令示例",
+    )
+    harness_caveat_problems = check_offline_harness_caveat(docs)
+    record(
+        "offline-harness-caveat",
+        harness_caveat_problems,
+        "离线 se run --idea 示例附近说明 [harness]/本地假 CLI 约束（未宣称裸跑即完整离线）",
+    )
+    gc_destructive_problems = check_gc_destructive(docs)
+    record(
+        "gc-destructive-warning",
+        gc_destructive_problems,
+        "破坏性 se gc --all-sealed --yes 位于清理警告上下文，且未在 UI 前无警告宣传",
     )
 
     # 7. Secrets.
@@ -1701,9 +1980,7 @@ def main() -> int:
     # 9. No instruction to commit secrets; optional runs/.se disposition info.
     commit_problems: list[str] = []
     if not docs_missing:
-        neg = re.compile(
-            r"(?i)\b(?:do\s+not|don't|never|not|avoid)\b|不要|勿|禁止|别|不得|切勿"
-        )
+        neg = re.compile(r"(?i)\b(?:do\s+not|don't|never|not|avoid)\b|不要|勿|禁止|别|不得|切勿")
         patterns = [
             re.compile(
                 r"(?i)\bgit\s+(?:add|commit)\b[^\n]{0,100}"
