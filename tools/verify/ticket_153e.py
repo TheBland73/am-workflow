@@ -13,8 +13,8 @@
 2. 同步文档：spec-runtime §4.1（注册表/版本基线/版本写入位置）、spec-execution
    （注册表/能力映射/错误分类）、spec-infra §1.3（dsh_bin / dsh_args 与默认值）、
    spec-ui §1.2（run_started 可选 harness 字段）、CONTEXT（注册表/指南指针）；
-3. glossary.md 新增 G-83.. 顺序术语（注册表 / 前检 / 最低兼容版本 / 适配器错误），
-   DECISIONS.md 新增 D-105.. 顺序决策（注册表 / 能力映射 / 前检与版本 / 真实基线）；
+3. glossary.md 新增 G-101.. 顺序术语（注册表 / 前检 / 最低兼容版本 / 适配器错误），
+   DECISIONS.md 新增 D-110.. 顺序决策（注册表 / 能力映射 / 前检与版本 / 真实基线）；
 4. ``python tools/doc_check.py`` 退出 0、无 ERROR。
 """
 
@@ -246,8 +246,8 @@ def _check_synced_docs() -> None:
             ("版本",),
             ("manifest", "run_started", "versions", "events"),
             ("2.0.0", "1.8.0", "0.3.0"),
-            ("D-109", "role.harness", "模型命名空间"),
-            ("D-110", "四键", "最后一条"),
+            ("D-114", "role.harness", "模型命名空间"),
+            ("D-115", "四键", "最后一条"),
         ],
         "spec-runtime §4.1（注册表/版本基线/版本写入位置）",
     )
@@ -306,10 +306,10 @@ def _check_glossary_and_decisions() -> None:
     ids = sorted(number for number, _ in rows)
     H._assert(ids, "glossary.md 没解析到任何 G-nn 词条")
     new_ids = [number for number in ids if number > 82]
-    H._assert(new_ids, "glossary.md 未新增 G-83 之后的词条")
+    H._assert(new_ids, "glossary.md 未新增 G-101 之后的词条")
     H._assert(
         new_ids == list(range(83, 83 + len(new_ids))),
-        f"glossary 新术语编号不连续或未从 G-83 续号：{new_ids!r}",
+        f"glossary 新术语编号不连续或未从 G-101 续号：{new_ids!r}",
     )
     H._assert(len(new_ids) >= 4, f"glossary 新术语少于 4 条：{new_ids!r}")
     new_rows = "\n".join(row for number, row in rows if number > 82)
@@ -333,11 +333,11 @@ def _check_glossary_and_decisions() -> None:
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(decisions)
         parsed.append((number, decisions[match.start() : end]))
     new_decisions = [(number, body) for number, body in parsed if number > 104]
-    H._assert(new_decisions, "DECISIONS.md 未新增 D-105 之后的决策")
+    H._assert(new_decisions, "DECISIONS.md 未新增 D-110 之后的决策")
     new_numbers = [number for number, _ in new_decisions]
     H._assert(
         new_numbers == list(range(105, 105 + len(new_numbers))),
-        f"DECISIONS 新决策编号不连续或未从 D-105 续号：{new_numbers!r}",
+        f"DECISIONS 新决策编号不连续或未从 D-110 续号：{new_numbers!r}",
     )
     H._assert(len(new_numbers) >= 4, f"DECISIONS 新决策少于 4 条：{new_numbers!r}")
     new_text = "\n".join(body for _, body in new_decisions)
@@ -351,7 +351,7 @@ def _check_glossary_and_decisions() -> None:
             ("DSH", "dsh"),
             ("pi",),
         ],
-        "DECISIONS 新增决策（D-105..）",
+        "DECISIONS 新增决策（D-110..）",
     )
     print(f"  glossary new={new_ids}; decisions new={new_numbers}")
 
@@ -402,7 +402,7 @@ def main() -> int:
     _check_doc_check()
     print(
         "OK 153e harness-adapters guide (4 acceptance items, 3-adapter table, HarnessSpec steps, "
-        "error kinds, live/CI); README/specs/CONTEXT synced; glossary G-83.. + decisions D-105..; "
+        "error kinds, live/CI); README/specs/CONTEXT synced; glossary G-101.. + decisions D-110..; "
         "doc_check exit 0 / 0 ERROR"
     )
     return 0

@@ -79,27 +79,48 @@ def test_each_planning_ticket_has_a_complete_request(
     assert "【你是谁】" in system and "【你要产出什么】" in system and "【输出形状】" in system
 
 
-def test_task_skeleton_is_parseable(tmp_path: Path) -> None:
-    """The exact task-item line must survive into the prompt verbatim."""
+def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
+    """#69: the task prompt keeps the exact line shape without a baked-in sample."""
     system = planning_request("P-TASK", idea="x", run_dir=tmp_path)["system"]
-    line = (
-        "- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; "
-        "design-section: 1; test-cases: TC-01; allowed-files: src/app.py; "
-        "retry-limit: 3; scope: app -->"
-    )
-    assert line in system
-    assert "allowed-files 不能为空" in system
-    assert "test.md 中\n   真实存在的 TC 编号" in system
+    assert "- [ ] <任务ID> <一句话任务描述> <!-- id:" in system
+    assert "design-section:" in system
+    assert "不含标题末尾句点" in system
+    assert "test-cases:" in system
+    assert "allowed-files:" in system
+    assert "allowed-files 必须非空" in system
+    assert "不得保留 <...> 占位符" in system
+    assert "coding.v1" in system and "test-code.v1" in system
+    assert "src/app.py" not in system
+    assert "只写一个任务项" not in system
+    assert "必须原样保留" not in system
 
 
-def test_test_skeleton_has_executable_commands(tmp_path: Path) -> None:
-    """The TC block must be parseable and the probe must not rely on state.json."""
+def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> None:
+    """#69: TCs are real behavioral probes tied to spec/REQ, not a file-exists stub."""
     system = planning_request("P-TEST", idea="x", run_dir=tmp_path)["system"]
     assert "### TC-01" in system
-    assert "deploy_cmd: python -c" in system
-    assert "probe_cmd: python -c" in system
-    assert "src/app.py" in system
-    assert "不许依赖 state.json" in system
+    assert "requirement:" in system
+    assert "deploy_cmd:" in system
+    assert "probe_cmd:" in system
+    assert "禁止空转、占位、永真断言或只检查文件是否存在" in system
+    assert "spec.md 中对应接口/规则标注的 REQ 编号" in system
+    assert "不得编造 spec.md 未出现的 requirement 编号" in system
+    assert "无缩进、无列表符号、无加粗、无代码围栏" in system
+    assert "不依赖 state.json" in system
+    assert "requirement.md" not in system
+    assert "src/app.py" not in system
+    assert "必须原样保留" not in system
+    assert "最稳妥是直接照抄" not in system
+
+
+def test_spec_and_design_prompts_require_runnable_interface(tmp_path: Path) -> None:
+    """#69: spec defines a concrete entrypoint and design maps it to real files."""
+    spec = planning_request("P-SPEC", idea="x", run_dir=tmp_path)["system"]
+    design = planning_request("P-DESIGN", idea="x", run_dir=tmp_path)["system"]
+    assert "启动命令" in spec
+    assert "标注其对应的 REQ 编号" in spec
+    assert "spec.md" in design and "allowed-files" in design
+    assert "src/app.py" not in design
 
 
 def test_dependent_ticket_receives_upstream_context(tmp_path: Path) -> None:

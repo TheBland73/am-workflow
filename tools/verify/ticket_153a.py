@@ -47,7 +47,16 @@ REPO = H.REPO
 ROLES = REPO / "roles"
 REGISTRY_FILE = REPO / "src" / "se" / "runtime" / "_internal" / "harness_registry.py"
 CLI_AGENT_FILE = REPO / "src" / "se" / "runtime" / "_internal" / "cli_agent.py"
-ROLE_CODES = {"architect", "coder", "fixer", "planner", "pm", "reviewer", "tester"}
+ROLE_CODES = {
+    "architect",
+    "coder",
+    "evaluator",
+    "fixer",
+    "planner",
+    "pm",
+    "reviewer",
+    "tester",
+}
 CLAUDE_HEADLESS = (
     "claude",
     "-p",

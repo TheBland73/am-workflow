@@ -4,7 +4,7 @@
 每场景独立临时目录 + 真实项目 git + loopback 假 OpenAI 服务 + 假 claude（写 src/app.py）：
 1. 收敛：3 次讨论 [pm,architect,planner]，risk 空/stop=false -> completed/sealed；
    discussion.md frozen + D-069 哈希 + open_questions=无；提案/需求含全文与 discussion@<v>；
-   graph 封存 T1.1，project/main 含 src/app.py，任务/票全 DONE，无残留 worktree，DAG 33/40。
+   graph 封存 T1.1，project/main 含 src/app.py，任务/票全 DONE，无残留 worktree，DAG 38/47。
 2. stop：risk 全非空 + planner stop=true -> 恰好 3 次仅 R1；open_questions 五字段完整。
 3. max_rounds=2 未收敛：6 次调用（R1/R2 无 R3）；3 条五字段 open_questions；frozen + 哈希；
    提案/需求含全文、三条风险与版本标签；其他文档 frozen。
@@ -168,8 +168,12 @@ def _check_scenario_5(result: dict[str, Any]) -> None:
         f"#40 {label} 不应有 quarantine：{result['quarantine_entries']}",
     )
     _assert(
-        not result["doc_requests"] and not result["review_requests"],
-        f"#40 {label} 不应请求下游 doc/review",
+        not result["doc_requests"]
+        and not result["review_requests"]
+        and not result["goal_requests"]
+        and not result["evaluator_requests"]
+        and not result["author_requests"],
+        f"#40 {label} 不应请求下游 doc/review/goal/evaluation/author",
     )
     for name in ("discussion.md", "proposal.md", "requirement.md"):
         _assert(name not in result["artifacts"], f"#40 {label} 不应产出 {name}")

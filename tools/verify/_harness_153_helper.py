@@ -28,7 +28,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 
-#: state.json 的 12 个顶层键（#153 要求新增版本记录后集合不变）。
+#: state.json 的顶层键（main 合并后 13 键，#153 新增版本记录后集合不变）。
 STATE_KEYS = frozenset(
     {
         "run_id",
@@ -43,6 +43,7 @@ STATE_KEYS = frozenset(
         "running",
         "queue",
         "quarantine",
+        "evaluation",
     }
 )
 

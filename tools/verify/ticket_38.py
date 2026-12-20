@@ -30,7 +30,7 @@ PERSPECTIVE = {
 }
 DOC_ARTIFACT = {"pm": "proposal.md", "architect": "design.md", "planner": "task.md"}
 OUTPUTS = {
-    "pm": ("proposal", "requirement", "spec"),
+    "pm": ("goal", "proposal", "requirement", "spec"),
     "architect": ("design",),
     "planner": ("task",),
 }
@@ -133,8 +133,11 @@ def _check_roles(load_roles: Any) -> dict[str, Any]:
         )
         _ok(tuple(role.outputs) == OUTPUTS[code], f"#38 {code} outputs={tuple(role.outputs)!r}")
         _ok(role.executor == "direct" and role.harness is None, f"#38 {code} executor/harness 变化")
+        # #70 (direct-role-model-alignment) aligned direct role models to the
+        # configured OpenAI-compatible provider model (se.toml [model].name);
+        # the capability assertion from #38 is unchanged.
         _ok(
-            role.model == "claude-sonnet-5-5" and role.capabilities == (),
+            role.model == "deepseek-chat" and role.capabilities == (),
             f"#38 {code} direct model/capabilities 变化：{role.model!r}/{role.capabilities!r}",
         )
     print("OK #38 roles discussion_transcript only_for=discussion preserved=3")

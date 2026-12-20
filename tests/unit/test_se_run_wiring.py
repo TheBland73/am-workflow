@@ -147,6 +147,7 @@ def test_se_run_uses_the_real_provider_when_env_is_set(
     executor = captured["direct_executor"]
     assert isinstance(executor, DirectModelExecutor)
     assert executor.timeout_s == float(config.model.request_timeout_s)
+    assert executor.max_tokens == config.model.max_tokens
     assert captured["idea"] == "provider"
 
 
@@ -265,7 +266,7 @@ def test_pi_harness_uses_the_registered_headless_flags(
 
     se.run("pi coding", config=config, runs_dir=tmp_path / "runs")
 
-    # #153 / D-109: pi is a registered harness, so the config default keeps its
+    # #153 / D-114: pi is a registered harness, so the config default keeps its
     # headless flags and --tools capability mapping.  The coder role declares
     # ``harness: claude``, so its model name (a claude-namespace id) is NOT
     # injected into pi: pi falls back to its own configured default model.

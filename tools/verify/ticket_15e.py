@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+if str(REPO / "src") not in sys.path:
+    sys.path.insert(0, str(REPO / "src"))
+
+from se.evaluation import canonical_hash, content_hash, default_evaluation_plan  # noqa: E402
 
 #: task id, artifact, doc_id/type, role, dependency refs (version rewritten later).
 PLANNING = (
@@ -208,7 +213,282 @@ REQUESTS: list[dict[str, object]] = []
 REVIEW_REQUESTS: list[dict[str, object]] = []
 #: The three discussion-speech requests (pm -> architect -> planner) per round.
 DISCUSSION_REQUESTS: list[dict[str, object]] = []
+#: #45: P-GOAL / evaluator / author-revision requests are recorded separately so
+#: the original six-doc and three-discussion counters keep their meaning.
+GOAL_REQUESTS: list[dict[str, object]] = []
+EVALUATION_REQUESTS: list[dict[str, object]] = []
+AUTHOR_REQUESTS: list[dict[str, object]] = []
+PROPOSAL_HASHES: dict[str, str] = {}
 _LOCK = threading.Lock()
+SEATS = ("requirement", "feasibility", "delivery")
+SEAT_MARKERS = {
+    "requirement": "需求与范围",
+    "feasibility": "技术可行性与风险",
+    "delivery": "交付与验证",
+}
+
+
+def _goal_payload(idea: str = "offline goal") -> dict[str, object]:
+    return {
+        "schema_version": "se.evaluation.goal.v1",
+        "goal_id": "goal-0001",
+        "idea": idea,
+        "confirmed_goals": [{"id": "G-01", "statement": "离线验收目标"}],
+        "scope": {"in": ["规划与评价链"], "out": ["真实模型联调"]},
+        "constraints": [{"id": "CON-01", "statement": "离线确定性验证"}],
+        "decision_criteria": [{"id": "DC-01", "statement": "记录可追溯且哈希一致"}],
+        "acceptance_expectations": [{"id": "AE-01", "statement": "接受记录门控需求"}],
+        "clarifications": [],
+        "open_questions": [],
+    }
+
+
+def _json_objects(text: str) -> list[dict[str, object]]:
+    decoder = json.JSONDecoder()
+    found: list[dict[str, object]] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, dict):
+            found.append(value)
+            for item in value.values():
+                collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                return
+            collect(parsed)
+
+    index = 0
+    while (pos := text.find("{", index)) != -1:
+        try:
+            value, end = decoder.raw_decode(text[pos:])
+        except ValueError:
+            index = pos + 1
+            continue
+        collect(value)
+        index = pos + max(end, 1)
+    return found
+
+
+def _seat_from_prompt(system: str, user: str) -> str:
+    match = re.search(r"seat\s*[:：]\s*(requirement|feasibility|delivery)", system)
+    if match:
+        return match.group(1)
+    for seat, label in SEAT_MARKERS.items():
+        if label in system:
+            return seat
+    match = re.search(
+        r'"(?:evaluation_seat|seat)"\s*:\s*"(requirement|feasibility|delivery)"', user
+    )
+    if match:
+        return match.group(1)
+    for seat, label in SEAT_MARKERS.items():
+        if label in user:
+            return seat
+    return "requirement"
+
+
+def _closest_hash(text: str, needle: str) -> str | None:
+    position = text.rfind(needle)
+    hashes = [(m.start(), m.group(0)) for m in re.finditer(r"sha256:[0-9a-f]{64}", text)]
+    if not hashes:
+        return None
+    if position == -1:
+        return hashes[-1][1]
+    return min(hashes, key=lambda item: abs(item[0] - position))[1]
+
+
+def _evaluation_context(
+    system: str, user: str, revision_hashes: dict[str, str] | None = None
+) -> dict[str, object]:
+    text = f"{system}\n{user}"
+    hashes = revision_hashes if revision_hashes is not None else PROPOSAL_HASHES
+    objects = _json_objects(text)
+    request_obj = next(
+        (
+            obj
+            for obj in objects
+            if isinstance(obj.get("proposal"), dict)
+            and "plan_ref" in obj
+            and isinstance(obj.get("evaluation_id"), str)
+            and isinstance(obj.get("round_no"), int)
+        ),
+        None,
+    )
+    revisions = [int(m.group(1)) for m in re.finditer(r"proposal-\d{4}-r(\d+)", text)]
+    markers = [int(m.group(1)) for m in re.finditer(r"PROPOSAL-R(\d+)-BODY-MARKER", text)]
+    rev_no = max(revisions + markers + [1])
+    revision_id = f"proposal-0001-r{rev_no}"
+    if request_obj is not None and isinstance(request_obj.get("proposal"), dict):
+        revision_id = str(request_obj["proposal"].get("revision_id") or revision_id)
+        rev_no = int(request_obj["proposal"].get("revision_no") or rev_no)
+    eval_ids = sorted({m.group(0) for m in re.finditer(r"eval-\d{4}", text)})
+    evaluation_id = (
+        str(request_obj["evaluation_id"])
+        if request_obj is not None
+        else (eval_ids[-1] if eval_ids else "eval-0001")
+    )
+    cycle_id = (
+        str(request_obj.get("cycle_id"))
+        if request_obj is not None
+        else ("ecycle-0001" if "ecycle-" not in text else re.search(r"ecycle-\d{4}", text).group(0))
+    )
+    round_no = int(request_obj["round_no"]) if request_obj is not None else rev_no
+    plan_ref: dict[str, object] = {}
+    if request_obj is not None and isinstance(request_obj.get("plan_ref"), dict):
+        plan_ref = dict(request_obj["plan_ref"])
+    if not plan_ref:
+        for obj in objects:
+            if isinstance(obj.get("plan_id"), str) and isinstance(obj.get("content_hash"), str):
+                plan_ref = {"plan_id": obj["plan_id"], "content_hash": obj["content_hash"]}
+                break
+    if not plan_ref:
+        plan_ref = {
+            "plan_id": "evalplan-0001",
+            "content_hash": canonical_hash(default_evaluation_plan(2)),
+        }
+    target_hash = hashes.get(revision_id) or _closest_hash(text, revision_id)
+    for obj in objects:
+        if isinstance(obj.get("content_hash"), str) and obj.get("revision_id") == revision_id:
+            target_hash = str(obj["content_hash"])
+            break
+        target = obj.get("target")
+        if (
+            isinstance(target, dict)
+            and target.get("proposal_revision_id") == revision_id
+            and isinstance(target.get("content_hash"), str)
+        ):
+            target_hash = target["content_hash"]
+            break
+    if target_hash is None:
+        # Default planning flow always uses r1; the hash is remembered when the
+        # proposal document reply is produced.
+        target_hash = hashes.get("proposal-0001-r1")
+    if target_hash is None:
+        raise AssertionError("ticket_15e: cannot determine proposal content hash")
+    return {
+        "seat": _seat_from_prompt(system, user),
+        "evaluation_id": evaluation_id,
+        "cycle_id": cycle_id,
+        "round_no": round_no,
+        "revision_id": revision_id,
+        "target_hash": target_hash,
+        "plan_ref": {
+            "plan_id": str(plan_ref.get("plan_id") or "evalplan-0001"),
+            "content_hash": str(
+                plan_ref.get("content_hash") or canonical_hash(default_evaluation_plan(2))
+            ),
+        },
+    }
+
+
+def review_payload(
+    system: str,
+    user: str,
+    *,
+    revision_hashes: dict[str, str] | None = None,
+    findings: list[dict[str, object]] | None = None,
+    prior_reviews: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    ctx = _evaluation_context(system, user, revision_hashes)
+    return {
+        "schema_version": "se.evaluation.review.v1",
+        "review_id": f"{ctx['evaluation_id']}/{ctx['seat']}/R{ctx['round_no']}",
+        "evaluation_id": ctx["evaluation_id"],
+        "cycle_id": ctx["cycle_id"],
+        "round_no": ctx["round_no"],
+        "seat": ctx["seat"],
+        "target": {
+            "proposal_revision_id": ctx["revision_id"],
+            "content_hash": ctx["target_hash"],
+        },
+        "plan_ref": ctx["plan_ref"],
+        "status": "complete",
+        "findings": list(findings or []),
+        "prior_finding_reviews": list(prior_reviews or []),
+        "notes": [],
+    }
+
+
+def remember_proposal(artifact: str, content: str) -> None:
+    if artifact == "proposal.md":
+        PROPOSAL_HASHES["proposal-0001-r1"] = content_hash(content)
+
+
+def author_payload(system: str, user: str) -> dict[str, object]:
+    text = f"{system}\n{user}"
+    revisions = [int(m.group(1)) for m in re.finditer(r"proposal-\d{4}-r(\d+)", text)]
+    markers = [int(m.group(1)) for m in re.finditer(r"PROPOSAL-R(\d+)-BODY-MARKER", text)]
+    if markers:
+        new_no = max(markers) + 1
+    elif revisions:
+        new_no = max(revisions)
+    else:
+        new_no = 1
+    new_id = f"proposal-0001-r{new_no}"
+    finding_ids = sorted(set(re.findall(r"eval-\d{4}/[a-z]+/F\d{2,}", text)))
+    objects = _json_objects(text)
+    for obj in objects:
+        if obj.get("schema_version") == "se.evaluation.revision_request.v1":
+            items = obj.get("items") or []
+            ids = [
+                str(item["finding_id"])
+                for item in items
+                if isinstance(item, dict) and isinstance(item.get("finding_id"), str)
+            ]
+            if ids:
+                finding_ids = ids
+            break
+    proposal_content = _document("proposal.md", "proposal", "pm", ["discussion@00000000"])
+    author_response = {
+        "schema_version": "se.evaluation.author_response.v1",
+        "evaluation_id": "eval-0001",
+        "cycle_id": "ecycle-0001",
+        "round_no": 1,
+        "proposal_revision_id": new_id,
+        "human_decision_id": None,
+        "items": [
+            {
+                "finding_id": finding_id,
+                "action": "fixed",
+                "statement": f"已修复 {finding_id}",
+                "evidence": [
+                    {
+                        "source": "proposal",
+                        "ref": f"{new_id}#Proposed Solution",
+                        "quote": "已补充",
+                    }
+                ],
+                "change_location": "## Proposed Solution",
+            }
+            for finding_id in finding_ids
+        ],
+    }
+    return {"proposal_content": proposal_content, "author_response": author_response}
+
+
+def _is_goal_schema(schema: dict[str, object] | None) -> bool:
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    keys = set(props) if isinstance(props, dict) else set()
+    return {"confirmed_goals", "decision_criteria"} <= keys or (
+        {"goal_id", "confirmed_goals"} <= keys
+    )
+
+
+def _is_evaluation_schema(schema: dict[str, object] | None) -> bool:
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    keys = set(props) if isinstance(props, dict) else set()
+    return {"review_id", "seat", "findings", "prior_finding_reviews"} <= keys
+
+
+def _is_author_schema(schema: dict[str, object] | None) -> bool:
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    keys = set(props) if isinstance(props, dict) else set()
+    return {"proposal_content", "author_response"} <= keys
 
 
 def _document(artifact: str, doc_id: str, role: str, deps: list[str]) -> str:
@@ -303,6 +583,74 @@ class Handler(BaseHTTPRequestHandler):
         system = messages[0].get("content", "") if messages else ""
         user = messages[1].get("content", "") if len(messages) > 1 else ""
         combined = f"{system}\n{user}"
+        schema = _extract_schema(system)
+        new_payload: dict[str, object] | None = None
+        new_reply_id: str | None = None
+        if _is_goal_schema(schema):
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            payload_goal = _goal_payload(
+                idea_match.group(1).strip() if idea_match else "offline goal"
+            )
+            with _LOCK:
+                GOAL_REQUESTS.append(
+                    {
+                        "model": body.get("model"),
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                    }
+                )
+            new_payload, new_reply_id = payload_goal, "chatcmpl-15e-goal"
+        elif _is_evaluation_schema(schema):
+            payload_review = review_payload(system, user)
+            with _LOCK:
+                EVALUATION_REQUESTS.append(
+                    {
+                        "model": body.get("model"),
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                        "response": payload_review,
+                    }
+                )
+            new_payload, new_reply_id = payload_review, "chatcmpl-15e-eval"
+        elif _is_author_schema(schema):
+            payload_author = author_payload(system, user)
+            with _LOCK:
+                AUTHOR_REQUESTS.append(
+                    {
+                        "model": body.get("model"),
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                    }
+                )
+            new_payload, new_reply_id = payload_author, "chatcmpl-15e-author"
+        if new_payload is not None:
+            reply = {
+                "id": new_reply_id,
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": body.get("model") or "offline-doc-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(new_payload, ensure_ascii=False),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+            data = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if _is_review_request(system, user):
             # Reviewer flow (ticket #30) reuses this fake provider from #15e;
             # answer with a valid PASSED payload without disturbing REQUESTS.
@@ -380,9 +728,11 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 )
             entry = next(item for item in DOC_PLANNING if item[1] == artifact)
+            content = _document(artifact, entry[2], entry[3], list(entry[4]))
+            remember_proposal(artifact, content)
             payload = {
                 "artifact": artifact,
-                "content": _document(artifact, entry[2], entry[3], list(entry[4])),
+                "content": content,
             }
             reply_id = "chatcmpl-15e"
         reply = {
@@ -493,6 +843,10 @@ def offline_segment() -> None:
         REQUESTS.clear()
         DISCUSSION_REQUESTS.clear()
         REVIEW_REQUESTS.clear()
+        GOAL_REQUESTS.clear()
+        EVALUATION_REQUESTS.clear()
+        AUTHOR_REQUESTS.clear()
+        PROPOSAL_HASHES.clear()
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}/v1"
@@ -514,6 +868,20 @@ def offline_segment() -> None:
             with _LOCK:
                 requests = list(REQUESTS)
                 discussion_requests = list(DISCUSSION_REQUESTS)
+                goal_requests = list(GOAL_REQUESTS)
+                evaluation_requests = list(EVALUATION_REQUESTS)
+                author_requests = list(AUTHOR_REQUESTS)
+            assert len(goal_requests) == 1, (
+                f"(a) 期望 1 次 P-GOAL 目标请求，只收到 {len(goal_requests)} 次；"
+                f"se run 退出码 {proc.returncode}；stderr 末尾：{proc.stderr.strip()[-400:]}"
+            )
+            assert len(evaluation_requests) == 3, (
+                f"(a) 期望 3 次评审席位请求，只收到 {len(evaluation_requests)} 次；"
+                f"se run 退出码 {proc.returncode}；stderr 末尾：{proc.stderr.strip()[-400:]}"
+            )
+            assert not author_requests, (
+                f"(a) 首轮通过不应调用作者修订，实际 {len(author_requests)} 次"
+            )
             assert len(discussion_requests) == len(DISCUSSION_ROLES), (
                 f"(a) 期望 {len(DISCUSSION_ROLES)} 次讨论发言请求（pm -> architect -> planner），"
                 f"只收到 {len(discussion_requests)} 次；se run 退出码 {proc.returncode}；"

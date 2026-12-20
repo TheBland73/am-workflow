@@ -18,10 +18,11 @@ import yaml
 
 from ...config import load_config
 
-#: The seven role codes are fixed and lower-case (D-041); sorted like the dirs.
+#: The eight role codes are fixed and lower-case (D-041 / D-105); sorted like the dirs.
 ROLE_CODES: tuple[str, ...] = (
     "architect",
     "coder",
+    "evaluator",
     "fixer",
     "planner",
     "pm",
@@ -61,10 +62,12 @@ _OUTPUT_TYPES = frozenset(
         "proposal",
         "requirement",
         "spec",
+        "goal",
         "design",
         "task",
         "test",
         "review",
+        "evaluation_review",
         "changelog",
         "discussion_summary",
     }
