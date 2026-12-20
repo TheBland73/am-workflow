@@ -1543,7 +1543,7 @@
     "deps": [],
     "estimate": 150,
     "src_files": 4,
-    "status": "doing",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_78.py",
     "acceptance": [
       "抽出 probe 内部共享命令解析 helper（parse_blocks/split_command/inline_python_code），ProbeRunner 执行与 C 域校验复用同一套 argv 拆分及 python/python3 -c 代码提取语义（含可执行文件路径与 -c 前选项）；对 deploy_cmd/probe_cmd 的内联代码仅用 compile(code, \"<test-probe>\", \"exec\") 做纯静态检查，不 exec、不启动命令、不联网、不调用模型",
