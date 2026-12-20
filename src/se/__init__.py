@@ -124,6 +124,7 @@ def _direct_executor(config: Config) -> ExecutorAdapter:
         return PlanningExecutor()
     timeout_s = float(config.model.request_timeout_s)
     model = config.model
+    max_tokens = int(model.max_tokens)
     if _selected_provider(config) == "openai":
         key_env = model.api_key_env
         return OpenAICompatibleExecutor(
@@ -131,6 +132,7 @@ def _direct_executor(config: Config) -> ExecutorAdapter:
             base_url=model.base_url,
             model=model.name or "gpt-4o-mini",
             timeout_s=timeout_s,
+            max_tokens=max_tokens,
         )
     key_env = model.api_key_env
     return DirectModelExecutor(
@@ -138,6 +140,7 @@ def _direct_executor(config: Config) -> ExecutorAdapter:
         base_url=model.base_url,
         model=model.name or "claude-opus-5-5",
         timeout_s=timeout_s,
+        max_tokens=max_tokens,
     )
 
 

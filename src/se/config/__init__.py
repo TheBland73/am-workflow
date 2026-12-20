@@ -35,6 +35,8 @@ class _TimeoutsConfig:
 @dataclasses.dataclass(frozen=True, slots=True)
 class _ModelConfig:
     request_timeout_s: int = 120
+    #: Max completion tokens for one model request (e.g. long proposal revisions).
+    max_tokens: int = 8192
     #: Model provider protocol (15d): ``anthropic`` or ``openai``.
     provider: str = "anthropic"
     #: Optional endpoint override; ``None`` leaves the SDK default / env.
