@@ -260,6 +260,48 @@ def freeze_documents(
                 "to": target,
             }
         )
+    review_dir = artifacts / "review"
+    if target == "frozen" and review_dir.is_dir():
+        for path in sorted(review_dir.glob("*.md")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if not any(line.startswith("doc_status: approved") for line in lines):
+                continue
+            version_at = next(
+                (i for i, line in enumerate(lines) if line.startswith("version:")), None
+            )
+            if version_at is None:
+                raise ValueError(f"{path.name} has no version line")
+            content = []
+            for index, line in enumerate(lines):
+                if index == version_at:
+                    continue
+                if line.startswith("depends_on:"):
+                    updated = []
+                    for ref in _dependency_refs(line):
+                        name, _, _ = ref.partition("@")
+                        if name not in versions:
+                            raise ValueError(
+                                f"{path.name} depends on unprocessed artifact {name!r}"
+                            )
+                        updated.append(f"{name}@{versions[name]}")
+                    line = f"depends_on: [{', '.join(updated)}]"
+                elif line.startswith("doc_status:"):
+                    line = "doc_status: frozen"
+                content.append(line)
+            digest = hashlib.sha256(
+                "\n".join(line.rstrip() for line in content).encode("utf-8")
+            ).hexdigest()[:8]
+            content.insert(version_at, f"version: {digest}")
+            pending.append((path, "\n".join(content)))
+            events.append(
+                {
+                    "event": "doc_status_changed",
+                    "artifact": path.relative_to(run_dir).as_posix(),
+                    "doc_id": _doc_id(content, path.stem),
+                    "from": "approved",
+                    "to": "frozen",
+                }
+            )
     for path, text in pending:
         _atomic_write(path, text)
     return versions, events
