@@ -1401,5 +1401,21 @@
       "tests/unit/test_planning_prompts.py 同步为通用契约断言；历史冻结哈希基线（ticket_23.py / ticket_44a.py）随提示词更新并注释说明；新增非实现方编写 tools/verify/ticket_69.py（D-098 变异红/绿记录），全量门禁通过"
     ],
     "note": "阶段 6 W0 预检阻塞 #1：规划提示词硬编码最小待办样例导致教务管理系统真跑会产出脱节单任务与空转验收用例；独立验证脚本由非实现方编写"
+  },
+  {
+    "no": "70",
+    "slug": "direct-role-model-alignment",
+    "title": "direct 角色模型对齐 DeepSeek provider（reviewer 模型不匹配修复）",
+    "deps": [],
+    "estimate": 60,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_70.py",
+    "acceptance": [
+      "六个 direct 角色 roles/{pm,architect,planner,tester,reviewer,evaluator}/role.yaml 的 model.direct 均为 deepseek-chat，与 se.toml [model].name 及 provider=openai 一致；coder/fixer 的 model.cli 保持 deepseek-v4.1-flash 不变；capabilities 等其余配置不变",
+      "tools/verify/ticket_38.py 中历史 direct 模型断言同步为 deepseek-chat 并注释说明由 #70 取代；不弱化其他断言",
+      "新增非实现方独立编写 tools/verify/ticket_70.py：验证六 direct 角色与 se.toml/load_roles 配置、离线端到端（假 OpenAI provider + 假 claude harness，经公开 se.run/CLI 入口）确认 reviewer 请求的 model 字段为 deepseek-chat 且 run 完成；记录 D-098 变异红/绿；全量门禁通过"
+    ],
+    "note": "阶段 6 W0 预检阻塞 #2：orchestrator.py:1983 为 reviewer 票写 model=role.model，而 role.yaml 为 claude-opus-5-5；OpenAICompatibleExecutor 原样发送导致 DeepSeek 端点拒绝。独立验证脚本由非实现方编写"
   }
 ]
