@@ -39,6 +39,8 @@ created_at:
 7. allowed-files 必须非空，列出该任务会创建或修改的所有真实文件路径（逗号分隔，例如 app.py,src/store.py,README.md），路径必须来自 design.md 的模块/文件划分；不得漏掉任务会改的文件（超出 allowed-files 的改动会被判失败），也不要把其他任务负责的文件写进来。
 8. 每个任务在被执行时会从当前 main 切出干净 worktree 并运行它自己 test-cases 对应的 deploy_cmd / probe_cmd；因此 test-cases 只列该任务完成且其 deps 都已完成合并后即可通过的用例——需要多个前置任务才能通过的集成用例应分配给完成其所需前置任务的最后任务，并用 deps 保证顺序。
 9. 任务项以外的说明写成普通段落，不要以 `- [ ]` 开头；每个任务项仍然只占一行；正文必须包含至少 400 字中文说明（范围、拆分理由、依赖与验收对应关系），但任务项本身与元数据保持上述精确格式。
+10. 分配 test-cases 前必须逐个核对每个 TC 的 deploy_cmd/probe_cmd 实际调用的入口与功能（例如 `python -m pkg <subcommand>` 需要 __main__.py 与对应 service/查询实现）：只有当这些入口、文件与功能在该任务及其 deps 完成后都已存在且可用时，才可把该 TC 放进该任务的 test-cases；需要后续任务才实现的功能的 TC 不得分配给前置任务（例如仅建表与基础工具的任务不得认领需要后续任务才实现的子命令或业务功能的 TC）。
+11. 每个任务至少 1 个可在本任务完成且 deps 合并后通过的 test-cases；若某个基础层任务没有仅依赖其产出即可通过的 TC，则把它并入首个消费它的任务（或调整拆分使该任务包含可独立验证的入口与用例），不要保留没有可执行 TC 的纯基础任务。allowed-files 必须包含该任务分配到 TC 的 deploy_cmd/probe_cmd 所调用的入口与模块文件（例如 CLI 的 __main__.py）；若入口文件属于后续任务，把该 TC 分配给包含该入口的任务。正文中必须逐个 TC 说明分配到哪个任务及依据（所依赖的命令/入口在哪个任务完成后就绪）。
 <!-- /se-planning-prompt -->
 
 <!-- se-discussion-prompt: discussion -->
