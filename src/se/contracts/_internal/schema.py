@@ -91,15 +91,22 @@ def _check_test(rel: str, body: str, result: list[dict[str, Any]]) -> None:
             result.append(c.issue(rel, "W4", base, f"duplicate TC id: {tc_id}"))
         seen.add(tc_id)
         fields: dict[str, str] = {}
+        active: str | None = None
         for raw in lines:
             match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", raw.strip())
+            if match is not None and match.group(1) in c.TC_FIELDS:
+                active = match.group(1)
+                fields[active] = match.group(2).strip()
+                continue
+            if active in {"deploy_cmd", "probe_cmd"}:
+                # Multi-line Python continuation of deploy_cmd / probe_cmd.
+                if raw.strip():
+                    fields[active] = f"{fields[active]}\n{raw.rstrip()}".strip()
+                continue
             if match is None:
                 continue
-            key, value = match.group(1), match.group(2).strip()
-            if key not in c.TC_FIELDS:
-                result.append(c.issue(rel, "W3", f"{base}.{key}", f"unknown TC field: {key}"))
-            else:
-                fields[key] = value
+            key = match.group(1)
+            result.append(c.issue(rel, "W3", f"{base}.{key}", f"unknown TC field: {key}"))
         for field in c.TC_REQUIRED:
             if not fields.get(field):
                 result.append(c.issue(rel, "W1", f"{base}.{field}", f"missing TC field: {field}"))

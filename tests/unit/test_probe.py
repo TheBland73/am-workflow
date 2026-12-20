@@ -402,3 +402,30 @@ def test_runner_is_callable_as_probe_port(tmp_path: Path) -> None:
     runner = ProbeRunner(timeout_s=10.0)
     ticket = {"id": "T1.1-a1-N_gate", "anchors": {"test_cases": ["TC-01"]}}
     assert runner(ticket, tmp_path) == 0
+
+
+def test_multiline_probe_command_continuation_executes(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    (run_dir / "artifacts").mkdir(parents=True)
+    ok_probe = (
+        f'probe_cmd: "{sys.executable}" -c "\n'
+        "value = 2 + 2\n"
+        "if value != 4:\n"
+        "    raise SystemExit(1)\n"
+        '"\n'
+    )
+    (run_dir / "artifacts" / "test.md").write_text(
+        "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+        "expected: ok\ndeploy_cmd: " + OK + "\n" + ok_probe + "\n",
+        encoding="utf-8",
+    )
+    ticket = {"id": "T1.1-a1-N_code", "anchors": {"test_cases": ["TC-01"]}}
+    assert ProbeRunner(timeout_s=30.0).run(ticket, run_dir) == 0
+
+    failing = ok_probe.replace("value = 2 + 2", "value = 2 + 1")
+    (run_dir / "artifacts" / "test.md").write_text(
+        "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+        "expected: ok\ndeploy_cmd: " + OK + "\n" + failing + "\n",
+        encoding="utf-8",
+    )
+    assert ProbeRunner(timeout_s=30.0).run(ticket, run_dir) != 0

@@ -119,6 +119,7 @@ def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> Non
     assert "统一写 `python`（不要写 `python3`" in system
     assert "禁止在 assert 逗号后写赋值或另一条语句" in system
     assert "assert cond, x=y" in system
+    assert "在同一 TC 块内用续行写 Python 代码" in system
     assert "语法错误、未定义变量或未捕获异常都会使探针失败" in system
     assert "requirement.md" not in system
     assert "src/app.py" not in system
