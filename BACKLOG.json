@@ -1451,5 +1451,22 @@
       "独立 Verify Author 编写 tools/verify/ticket_72.py：经公开 se.run 离线（假 OpenAI provider + 假 claude）捕获三席 evaluator 请求断言绑定字段/系统提示词；以更严格假 provider 仅在 prompt 含完整绑定值时返回合法评审，验证 run 完成且三席匹配；记录 D-098 变异红/绿；全量门禁通过"
     ],
     "note": "阶段 6 真实 run 2（20261220T101344991714Z-5d14cbdc）第二轮 eval-0002 连续出现 invalid evaluation payload: review_id / evaluation_id / round_no 与输入不一致（requirement a3-a7、feasibility a8），根因是 _review_ticket prompt 未显式绑定包装字段导致模型沿用旧轮次/误猜值；只改 1 个 src .py（runner.py）+ evaluator prompt 数据 + 测试"
+  },
+  {
+    "no": "73",
+    "slug": "author-revision-bindings",
+    "title": "作者修订提示词显式绑定输出字段（修复第二轮及以后 author_response 编号/轮次失配）",
+    "deps": [],
+    "estimate": 100,
+    "src_files": 1,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_73.py",
+    "acceptance": [
+      "se.evaluation.author_revision_request 的 user prompt 增加【输出绑定】：给出实际 author_response 固定字段（schema_version=se.evaluation.author_response.v1、evaluation_id、cycle_id、round_no 整数、proposal_revision_id、human_decision_id 字符串或 null）以及 items[].finding_id 必须恰好覆盖的列表；输出 JSON 形状使用实际绑定值而非硬编码 round_no:1/null/占位编号；明确不得漏写/多写 items、不得添加未声明字段",
+      "roles/pm/prompt.md author-revision 提示块同步输出绑定硬规则（固定字段逐字采用 user prompt 绑定值、round_no 为整数、human_decision_id 无人工决定为 null 否则 hd-NNNN、items 覆盖且不得照抄示例占位符/旧编号）；保留原 frontmatter/四章节/只读安全与既有规则",
+      "tests/unit/test_roles.py 增加 pm author-revision 绑定断言；新增 tests/unit/test_author_revision_bindings.py 覆盖自动第二轮修订（eval-0002/round 2/human_decision_id null/r3）与人工 request_revision（eval-0001/round 1/hd-0001/r2）公开 API 行为；ticket_44a 既有 verify 仍通过",
+      "独立 Verify Author 编写 tools/verify/ticket_73.py：经公开 se.evaluation.author_revision_request 两种场景断言绑定字段/required finding ids/形状；并覆盖真实离线 se.run 场景（如复用/构造作者修订路径）验证 prompt 含绑定且 strict 假 provider 仅在绑定完整时返回合法响应；记录 D-098 变异红/绿；全量门禁与 ticket_44a 通过"
+    ],
+    "note": "Reviewer 对 #72 的 nit1：author revision prompt 硬编码 round_no:1/null 与占位 <评价编号>，rules.py 严格比对 author_response cycle/eval/round/human_decision；第二轮自动 revise 或后续人工修订会复刻同类失配。只改 1 个 src .py（evaluation/_internal/prompts.py）+ pm prompt 数据 + tests"
   }
 ]
