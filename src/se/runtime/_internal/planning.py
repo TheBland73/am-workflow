@@ -289,8 +289,17 @@ class PlanningExecutor:
         if not (text.startswith("---\n") and all(f in text for f in fields) and headings):
             return 1
         if task_id == "P-TASK":
-            section = text.split("design-section:")[1].split(";")[0].strip()
+            sections = re.findall(r"design-section:\s*([^;\s]+)", text)
             design = run_dir / "artifacts" / "design.md"
-            if not design.is_file() or f"## {section}." not in design.read_text(encoding="utf-8"):
+            if not sections or not design.is_file():
                 return 1
+            headings = [
+                line.strip()
+                for line in design.read_text(encoding="utf-8").splitlines()
+                if line.startswith("## ")
+            ]
+            for section in sections:
+                pattern = re.compile(rf"^##\s+{re.escape(section)}(?:\.(?!\d)|\s|$)")
+                if sum(1 for heading in headings if pattern.match(heading)) != 1:
+                    return 1
         return 0
