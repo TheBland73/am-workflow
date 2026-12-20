@@ -1434,5 +1434,22 @@
       "独立 Verify Author 编写 tools/verify/ticket_71.py 覆盖配置默认/覆盖/非法、两个适配器请求 max_tokens、离线公开入口 run 捕获请求；记录 D-098 变异红/绿；全量门禁通过"
     ],
     "note": "阶段 6 真实 run 20261220T092751518958Z-89067e83 根因：roles/reviewer 等 direct 请求 max_tokens 硬编码 4096，评价作者修订长输出（诊断需 5941 tokens）被截断为非法 JSON → evaluation execution_failed。诊断日志 logs/diag-author-call*.log；实现只改 src .py 4 文件（config、__init__、direct_model、openai_model）+ docs/tests/verify"
+  },
+  {
+    "no": "72",
+    "slug": "review-prompt-bindings",
+    "title": "评估评审提示词显式绑定输出包装字段（修复第二轮 review_id/evaluation_id/round_no 失配）",
+    "deps": [],
+    "estimate": 120,
+    "src_files": 1,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_72.py",
+    "acceptance": [
+      "EvaluationRunner._review_ticket 的 user prompt 显式给出本次 review 的逐字绑定值：schema_version=se.evaluation.review.v1、status=complete、evaluation_id、cycle_id、round_no、seat、review_id=<eid>/<seat>/R<n>、target={proposal_revision_id,content_hash}、plan_ref={plan_id,content_hash}；findings[].id 前缀 <eid>/<seat>/F、seat/target.revision/status=open 约束；prior_finding_reviews 必须恰好覆盖本席旧阻断 id（无则 []，不得漏写/多写/越席）且输出不得添加未声明字段",
+      "roles/evaluator/prompt.md 三席提示词补全同样的输出绑定硬规则（包装字段逐字采用 user prompt 绑定值、review_id 格式、finding id/seat/target、prior_finding_reviews 覆盖）；不改变既有席位职责/只读约束，且不触碰六个规划 prompt 冻结哈希",
+      "tests/unit/test_roles.py 增加三席 evaluator_system_prompt 绑定规则断言；tests/e2e/test_run_full_flow.py 断言三张评审票 prompt 含实际 eval-0001/round1/seat/target/plan_ref/review_id/findings id/prior=[] 绑定文本",
+      "独立 Verify Author 编写 tools/verify/ticket_72.py：经公开 se.run 离线（假 OpenAI provider + 假 claude）捕获三席 evaluator 请求断言绑定字段/系统提示词；以更严格假 provider 仅在 prompt 含完整绑定值时返回合法评审，验证 run 完成且三席匹配；记录 D-098 变异红/绿；全量门禁通过"
+    ],
+    "note": "阶段 6 真实 run 2（20261220T101344991714Z-5d14cbdc）第二轮 eval-0002 连续出现 invalid evaluation payload: review_id / evaluation_id / round_no 与输入不一致（requirement a3-a7、feasibility a8），根因是 _review_ticket prompt 未显式绑定包装字段导致模型沿用旧轮次/误猜值；只改 1 个 src .py（runner.py）+ evaluator prompt 数据 + 测试"
   }
 ]
