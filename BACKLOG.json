@@ -1385,5 +1385,21 @@
       "CI 增加 gen_schemas.py --check 与 UI gen:check 等真实步骤，全绿；无占位或吞错步骤"
     ],
     "note": "阶段 5 #63 发现的规格差异（pydantic/JSON Schema/TS 类型流水线缺失）；登记为后续票，未在阶段 5 以占位命令进 CI"
+  },
+  {
+    "no": "69",
+    "slug": "generic-planning-prompts",
+    "title": "规划提示词去样例硬编码（项目无关的 P-SPEC/P-DESIGN/P-TEST/P-TASK）",
+    "deps": [],
+    "estimate": 160,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_69.py",
+    "acceptance": [
+      "roles/pm/prompt.md(P-SPEC)、roles/architect/prompt.md(P-DESIGN)、roles/tester/prompt.md(P-TEST)、roles/planner/prompt.md(P-TASK) 去除 src/app.py 与“只写一个任务项 T1.1/必须原样保留示例块/最稳妥照抄”等样例硬编码，保持原有 frontmatter/标题/JSON 输出契约与严格格式",
+      "P-SPEC/P-DESIGN 要求给出真实可执行启动入口/文件路径并适配当前环境既有运行时（无联网安装第三方依赖）；P-TEST 要求 1+ 条可追溯 spec/REQ 的真实行为断言，deploy_cmd/probe_cmd 为直接 argv 可执行命令，禁止空转/占位/永真/仅查文件存在；P-TASK 允许 1..N 任务，allowed-files 取 design 真实路径、锚点真实、所有 TC 被引用且依赖顺序保证每任务 gate 可过",
+      "tests/unit/test_planning_prompts.py 同步为通用契约断言；历史冻结哈希基线（ticket_23.py / ticket_44a.py）随提示词更新并注释说明；新增非实现方编写 tools/verify/ticket_69.py（D-098 变异红/绿记录），全量门禁通过"
+    ],
+    "note": "阶段 6 W0 预检阻塞 #1：规划提示词硬编码最小待办样例导致教务管理系统真跑会产出脱节单任务与空转验收用例；独立验证脚本由非实现方编写"
   }
 ]
