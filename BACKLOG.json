@@ -1258,14 +1258,14 @@
     ],
     "estimate": 380,
     "src_files": 3,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_62.py",
     "acceptance": [
       "--runs-dir / (--older-than N{d,h,m} | --all-sealed) 互斥必填；--dry-run / --yes / --json；缺 --yes 打印计划退出 2",
       "仅直接子目录；跳过 symlink/junction、不接受 ..、不递归；仅删除 sealed_at 非空+状态 completed/failed（且满足年龄）的整 run 目录",
       "未封存永不删；sealed_at 非空但状态非终态视为损坏跳过并最终退出 1；JSON 形状 {dry_run,deleted,skipped:[{run_id,reason}]}；不动 .se/worktrees"
     ],
-    "note": "Phase 5 Wave 2 #2"
+    "note": "生产新增 3 src 文件/194 行（gc.py 180、cli +14、cli/_internal/__init__ 0）：se gc 参数 --runs-dir/--older-than 严格 ^[1-9][0-9]*[dhm]$/--all-sealed 互斥必填/--dry-run/--yes/--json；默认/配置/相对/绝对 runs-dir，拒绝 .. 与非目录，缺失目录空结果不创建；仅直接子目录、普通文件忽略、symlink/junction 不跟随，整 run 目录安全递归删除（内部链接只删链接本身）；条件 manifest 对象+非空合法 ISO sealed_at+state completed/failed+older-than UTC 严格早于 cutoff；未封存永不删；损坏 run（manifest/state 缺失/坏/非对象、sealed_at 非法类型/格式、已封存非终态）跳过并最终 exit 1 且继续处理合法候选；dry-run 优先且遇损坏 exit 1；缺 --yes 打印计划退 2；JSON 精确 {dry_run,deleted,skipped:[{run_id,reason}]}；删除失败 exit 1；不动 .se/worktrees；tests/unit/test_cli_gc.py 5 用例。Verify 初始红 0/32 exit 1 → 绿 32/32 exit 0；D-098 变异 delete 分支改 skip → 红 15/32 exit 1 → 恢复 sha256 83ea6fe2...8213 → 绿。Reviewer APPROVE 无 blocking（非阻断：超长时长 OverflowError、空 runs-dir、naive/date ISO 接受、内部导入风格、main docstring 缺 gc）；QA verify 55-62 全绿、build 455ms、ruff/format 197、mypy 52、pytest 354 passed 2 deselected、UI 146 passed 全 exit 0。"
   },
   {
     "no": "63",
