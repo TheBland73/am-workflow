@@ -273,14 +273,30 @@ class EvaluationRunner:
 
     def _review_ticket(self, eid, n, seat, req, plan_ref, seat_prior, try_no):
         prop = req["proposal"]
+        target = {"proposal_revision_id": prop["revision_id"], "content_hash": prop["content_hash"]}
+        bound_plan_ref = {
+            "plan_id": plan_ref["plan_id"],
+            "content_hash": plan_ref["content_hash"],
+        }
+        prior_ids = [
+            item["id"]
+            for item in seat_prior
+            if isinstance(item, Mapping) and isinstance(item.get("id"), str)
+        ]
         prompt = (
             f"想法：{self.idea.strip() or '（未提供）'}；{eid}/{CYCLE_ID} 第{n}轮；席位：{seat}\n"
             f"方案：{prop['revision_id']} content_hash={prop['content_hash']}；计划：{plan_ref['plan_id']} {plan_ref['content_hash']}\n"
             f"目标{_jd(req['goal_snapshot'])}｜旧阻断{_jd(seat_prior)}｜作者{_jd(req['author_response'])}\n"
             f"方案全文：\n{prop['full_text']}\n"
+            "【输出绑定（必须逐字采用，不得沿用旧轮次或其它评价的编号）】\n"
+            f'- schema_version="se.evaluation.review.v1"；status="complete"；evaluation_id="{eid}"；cycle_id="{CYCLE_ID}"；round_no={n}（整数）；seat="{seat}"；review_id="{eid}/{seat}/R{n}"\n'
+            f"- target={_jd(target)}\n"
+            f"- plan_ref={_jd(bound_plan_ref)}\n"
+            f'- findings[].id 必须以 "{eid}/{seat}/F" 开头（两位以上数字编号，如 {eid}/{seat}/F01）；findings[].seat="{seat}"；findings[].target.revision="{prop["revision_id"]}"；findings[].status="open"\n'
+            f"- prior_finding_reviews 必须恰好覆盖本席旧阻断项 id：{_jd(prior_ids)}（每项含 finding_id/resolution/reason/evidence；无旧阻断项时必须为 []，不得漏写、多写或复核其他席位）\n"
+            "- 顶层字段与嵌套字段必须严格符合 REVIEW_OUTPUT_SCHEMA，不得添加未声明字段。\n"
             "仅返回符合 REVIEW_OUTPUT_SCHEMA 的 JSON 对象；只读评审，不得修改文件。"
         )
-        target = {"proposal_revision_id": prop["revision_id"], "content_hash": prop["content_hash"]}
         t = {"id": f"{self.task_id}-a{self.attempt_no}-{eid}-{seat}-try{try_no}", "evidence": []}
         t.update(task_id=self.task_id, attempt_no=self.attempt_no, node_id="N_evaluation")
         t.update(role="evaluator", executor="direct", status="QUEUED", technical_try=try_no)
