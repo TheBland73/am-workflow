@@ -1484,5 +1484,22 @@
       "独立 Verify Author 编写 tools/verify/ticket_74.py：经公开 load_config 断言仓库 se.toml 解析值为 16384；离线公开 se.run（假 OpenAI provider + 假 claude，基于仓库 se.toml 配置的临时副本/覆盖 base_url）捕获所有模型请求 max_tokens==16384 且 run completed/sealed；记录 D-098 变异（移除 se.toml max_tokens 行→红；恢复→绿）；全量门禁与既有 ticket_71/ticket_72/ticket_73 verify 回归"
     ],
     "note": "阶段 6 run3 20261220T112748639417Z-c52b5035 根因：多轮修订 r2/r3 后 proposal r3 达 11226 字符，author r4 真实 DeepSeek 在 max_tokens=8192 下 finish_reason=length（completion_tokens=8192 content_len=13723 截断）；诊断 16384 下 finish_reason=stop completion_tokens=10527 parse_ok proposal_len=14792（logs/diag-author-r4-8192.log / diag-author-r4-16384.log）。仅改 se.toml 配置 + 单测，无 src .py 改动"
+  },
+  {
+    "no": "75",
+    "slug": "planning-gate-executability",
+    "title": "规划提示词保证 test 探针语法合法与 task/TC 依赖分配可执行",
+    "deps": [],
+    "estimate": 100,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_75.py",
+    "acceptance": [
+      "roles/tester/prompt.md P-TEST 追加语法可执行硬规则：Python 代码语法合法可单行 python -c 执行、统一用 python 不用 python3、字段单行无换行、assert 逗号后只能是已定义表达式禁止赋值/另一语句（assert cond,x=y 非法）、变量用分号独立语句、引号括号配对；保留既有 #69 通用契约与输出格式",
+      "roles/planner/prompt.md P-TASK 追加任务/TC 依赖分配规则：分配前逐个核对 TC deploy_cmd/probe_cmd 实际调用入口与功能；仅在该任务+deps 完成后可用的 TC 才能分配；需后续功能的 TC 不得给前置任务；每任务至少 1 个可执行 TC，纯基础任务无对应 TC 时并入首个消费任务；allowed-files 必须覆盖所分配 TC 调用入口/模块（如 __main__.py）；正文逐个 TC 说明归属与依据；保留既有输出格式",
+      "tests/unit/test_planning_prompts.py 增加上述规则断言；ticket_23/ticket_44a 冻结哈希随 P-TEST/P-TASK 更新并注释；ticket_69 verify 等既有 prompt 契约回归通过",
+      "独立 Verify Author 编写 tools/verify/ticket_75.py：经公开 se.runtime.planning_request(P-TEST/P-TASK) 断言新增关键规则文本与旧契约保留、哈希基线同步、pytest test_planning_prompts + ticket_23/ticket_44a/ticket_69 verify 回归；记录 D-098 变异（破坏新增规则→红；恢复→绿）；全量门禁通过"
+    ],
+    "note": "阶段 6 run4 T1.1 a1 gate FAIL_GATE：test.md TC-01 probe_cmd 含非法 Python `assert r.returncode==0,j=r.stdout`（SyntaxError），且 planner 把需 schedule/grade 功能的 TC-01/TC-04 分给无 __main__.py 的 T1.1 基础任务；只改 roles tester/planner prompt 数据 + 测试/冻结基线，无 src .py 改动"
   }
 ]
