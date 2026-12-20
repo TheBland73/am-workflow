@@ -1353,5 +1353,37 @@
       "执行干净克隆脚本完成安装+全量门禁+CLI 冒烟；无真实模型/真实 key"
     ],
     "note": "Phase 5 Wave 5 verify-only"
+  },
+  {
+    "no": "67",
+    "slug": "ui-toolchain-gaps",
+    "title": "补齐 UI lint / typecheck / 分层测试脚本（规格差异遗留）",
+    "deps": [],
+    "estimate": 420,
+    "src_files": 3,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_67.py",
+    "acceptance": [
+      "真实 ESLint 配置与 lint 脚本（不伪造命令）；tsc --noEmit 在当前代码通过并加入 typecheck",
+      "拆分 UI test:unit / test:contract / test:e2e（或登记真实等价映射）并纳入本地/CI 门禁",
+      "CI 增加真实 lint/typecheck/test 分层步骤且全绿；无占位或吞错步骤"
+    ],
+    "note": "阶段 5 #63 发现的规格差异（spec-infra §3.4/§4 的 UI lint/typecheck/分层测试脚本当前缺失/不可运行）；未在阶段 5 伪造进 CI，登记为后续票"
+  },
+  {
+    "no": "68",
+    "slug": "schema-generation-pipeline",
+    "title": "补齐 schemas/ 与 gen_schemas / gen-types / gen:check 流水线（规格差异遗留）",
+    "deps": [],
+    "estimate": 500,
+    "src_files": 5,
+    "status": "todo",
+    "verify": "uv run python tools/verify/ticket_68.py",
+    "acceptance": [
+      "按 spec-infra §2.2/§3.4/§4 建立同源 schema 生成器与 --check 漂移门禁（无假脚本）",
+      "schemas/*.schema.json 与 src/ui/src/generated/contracts.ts 生成链可复现并校验",
+      "CI 增加 gen_schemas.py --check 与 UI gen:check 等真实步骤，全绿；无占位或吞错步骤"
+    ],
+    "note": "阶段 5 #63 发现的规格差异（pydantic/JSON Schema/TS 类型流水线缺失）；登记为后续票，未在阶段 5 以占位命令进 CI"
   }
 ]
