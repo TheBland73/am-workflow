@@ -300,3 +300,13 @@ def test_load_config_rejects_empty_model_override(tmp_path: Path, key: str) -> N
 
     with pytest.raises(ValueError, match=f"model.{key}"):
         load_config(config_path)
+
+
+def test_repo_se_toml_configures_max_tokens_for_long_revisions() -> None:
+    root = Path(__file__).resolve().parents[2]
+    model = load_config(root / "se.toml").model
+
+    assert model.provider == "openai"
+    assert model.name == "deepseek-chat"
+    assert model.max_tokens == 16384
+    assert model.max_tokens > 8192
