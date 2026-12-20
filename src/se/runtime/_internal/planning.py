@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ...contracts._internal.schema import check_test_syntax
+
 #: task id -> (artifact, doc type, author role, upstream task ids)
 PLANNING_DOCS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
     "P-DISCUSSION": ("discussion.md", "discussion", "orchestrator", ()),
@@ -287,6 +289,8 @@ class PlanningExecutor:
             line for line in _BODIES[task_id].splitlines() if line.startswith(("## ", "### "))
         ]
         if not (text.startswith("---\n") and all(f in text for f in fields) and headings):
+            return 1
+        if task_id == "P-TEST" and check_test_syntax(text):
             return 1
         if task_id == "P-TASK":
             sections = re.findall(r"design-section:\s*([^;\s]+)", text)

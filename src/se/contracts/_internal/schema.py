@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ...probe._internal import parse_blocks, python_syntax_error
 from . import common as c
 from .eval_schema import check_evaluation
 
@@ -110,6 +111,34 @@ def _check_test(rel: str, body: str, result: list[dict[str, Any]]) -> None:
         for field in c.TC_REQUIRED:
             if not fields.get(field):
                 result.append(c.issue(rel, "W1", f"{base}.{field}", f"missing TC field: {field}"))
+        result.extend(_syntax_findings(rel, tc_id, fields))
+
+
+def _syntax_findings(rel: str, tc_id: str, fields: dict[str, str]) -> list[dict[str, Any]]:
+    """Statically compile inline ``python -c`` code in deploy/probe commands."""
+    findings: list[dict[str, Any]] = []
+    for field in ("deploy_cmd", "probe_cmd"):
+        command = fields.get(field)
+        if not command:
+            continue
+        message = python_syntax_error(command)
+        if message is not None:
+            findings.append(c.issue(rel, "W2", f"tc.{tc_id}.{field}", message))
+    return findings
+
+
+def check_test_syntax(text: str) -> list[dict[str, Any]]:
+    """Run the C-domain Python syntax gate over a ``test.md`` document.
+
+    The planning P-TEST gate calls this before freeze so invalid inline commands
+    are rejected before any coding task exists.  Only ``compile`` runs.
+    """
+    _, body = c.split_frontmatter(text)
+    findings: list[dict[str, Any]] = []
+    for tc_id, fields in parse_blocks(body).items():
+        findings.extend(_syntax_findings("artifacts/test.md", tc_id, fields))
+    findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
+    return findings
 
 
 def _check_task(rel: str, body: str, result: list[dict[str, Any]]) -> None:

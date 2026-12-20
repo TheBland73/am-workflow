@@ -194,3 +194,119 @@ def test_multiline_deploy_and_probe_code_is_not_an_unknown_tc_field(tmp_path: Pa
 
     assert [finding for finding in findings if finding["path"].endswith(".try")] == []
     assert findings == []
+
+
+_VALID_SINGLE = "python -c \"import sys; x = 1; assert x == 1, 'ok'; sys.exit(0)\""
+_VALID_EMPTY = 'python -c "import sys; sys.exit(0)"'
+_VALID_MULTILINE_DEPLOY = (
+    'python -c "\n'
+    "try:\n"
+    "    value = 1\n"
+    "except Exception:\n"
+    "    value = 2\n"
+    "else:\n"
+    "    value = 3\n"
+    "finally:\n"
+    "    value += 1\n"
+    "if value != 4:\n"
+    "    raise SystemExit(1)\n"
+    '"'
+)
+_VALID_MULTILINE_PROBE = (
+    'python -c "\n'
+    "from pathlib import Path\n"
+    "try:\n"
+    "    value = 1\n"
+    "except Exception:\n"
+    "    value = 0\n"
+    "if value != 1:\n"
+    "    raise SystemExit(5)\n"
+    '"'
+)
+
+
+def _set_test_commands(root: Path, deploy: str, probe: str) -> None:
+    path = root / "artifacts" / "test.md"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    deploy_lines = [line for line in lines if line.startswith("deploy_cmd: ")]
+    probe_lines = [line for line in lines if line.startswith("probe_cmd: ")]
+    assert deploy_lines and probe_lines
+    for index, line in enumerate(lines):
+        if line.startswith("deploy_cmd: "):
+            lines[index] = f"deploy_cmd: {deploy}"
+        elif line.startswith("probe_cmd: "):
+            lines[index] = f"probe_cmd: {probe}"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe", "expected_field"),
+    (
+        (_VALID_EMPTY, 'python -c "x=1; def post(): return 1"', "probe_cmd"),
+        ('python -c "x=1; def deploy(): return 1"', _VALID_EMPTY, "deploy_cmd"),
+        ('python -c "print(1"', _VALID_EMPTY, "deploy_cmd"),
+        (_VALID_EMPTY, 'python -c "x = \'abc"', "probe_cmd"),
+        (_VALID_EMPTY, 'python3 -c "x=1; def post(): return 1"', "probe_cmd"),
+        (
+            'python -c "\nif True:\n    x = 1\n  y = 2\n"',
+            _VALID_EMPTY,
+            "deploy_cmd",
+        ),
+    ),
+)
+def test_inline_python_syntax_errors_are_w2_findings(
+    tmp_path: Path, deploy: str, probe: str, expected_field: str
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    findings = check_schema(root)
+
+    assert {finding["path"] for finding in findings} == {f"tc.TC-01.{expected_field}"}
+    issue = findings[0]
+    assert issue["file"] == "artifacts/test.md"
+    assert issue["rule"] == "W2"
+    message = issue["message"].lower()
+    assert "syntax" in message or "syntaxerror" in message
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe"),
+    (
+        (_VALID_SINGLE, _VALID_SINGLE),
+        (_VALID_MULTILINE_DEPLOY, _VALID_MULTILINE_PROBE),
+        (_VALID_EMPTY, "python script.py --check"),
+        ("node --version", "node -e \"console.log('ok')\""),
+    ),
+)
+def test_valid_inline_python_and_non_python_commands_pass(
+    tmp_path: Path, deploy: str, probe: str
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    assert check_schema(root) == []
+
+
+def test_inline_python_syntax_check_is_static_only(tmp_path: Path) -> None:
+    root = _write_run(tmp_path / "run")
+    marker = tmp_path / "probe-ran.txt"
+    valid = f"python -c \"from pathlib import Path; Path('{marker.as_posix()}').write_text('ran')\""
+    _set_test_commands(root, _VALID_EMPTY, valid)
+    assert check_schema(root) == []
+    assert not marker.exists()
+
+    invalid = (
+        'python -c "from pathlib import Path; '
+        f"Path('{marker.as_posix()}').write_text('ran'); "
+        'x=1; def post(): return 1"'
+    )
+    _set_test_commands(root, _VALID_EMPTY, invalid)
+    findings = check_schema(root)
+    assert any(
+        finding["file"] == "artifacts/test.md"
+        and finding["rule"] == "W2"
+        and finding["path"] == "tc.TC-01.probe_cmd"
+        for finding in findings
+    )
+    assert not marker.exists()
