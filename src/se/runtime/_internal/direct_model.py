@@ -229,7 +229,7 @@ class DirectModelExecutor:
         max_attempts: int = 3,
         timeout_s: float = 120.0,
         backoff_s: float = 1.0,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         client: Any | None = None,
     ) -> None:
         if max_attempts < 1:
@@ -262,6 +262,10 @@ class DirectModelExecutor:
     @property
     def max_attempts(self) -> int:
         return self._max_attempts
+
+    @property
+    def max_tokens(self) -> int:
+        return self._max_tokens
 
     def _client_or_create(self) -> Any:
         if self._client is not None:
