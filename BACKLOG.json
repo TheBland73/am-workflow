@@ -1468,5 +1468,21 @@
       "独立 Verify Author 编写 tools/verify/ticket_73.py：经公开 se.evaluation.author_revision_request 两种场景断言绑定字段/required finding ids/形状；并覆盖真实离线 se.run 场景（如复用/构造作者修订路径）验证 prompt 含绑定且 strict 假 provider 仅在绑定完整时返回合法响应；记录 D-098 变异红/绿；全量门禁与 ticket_44a 通过"
     ],
     "note": "Reviewer 对 #72 的 nit1：author revision prompt 硬编码 round_no:1/null 与占位 <评价编号>，rules.py 严格比对 author_response cycle/eval/round/human_decision；第二轮自动 revise 或后续人工修订会复刻同类失配。只改 1 个 src .py（evaluation/_internal/prompts.py）+ pm prompt 数据 + tests"
+  },
+  {
+    "no": "74",
+    "slug": "deepseek-max-tokens-config",
+    "title": "se.toml 配置 max_tokens=16384（修复多轮方案修订 8192 截断）",
+    "deps": [],
+    "estimate": 40,
+    "src_files": 0,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_74.py",
+    "acceptance": [
+      "se.toml [model] 显式设置 max_tokens = 16384（配置键由 #71 引入，正值校验由 load_config 保证），附带注释说明多轮方案修订完整 proposal 输出需 >8192；provider=openai/base_url/name/api_key_env 保持原值",
+      "tests/unit/test_config.py 新增用例经公开 load_config(repo se.toml) 断言 model.provider=openai、name=deepseek-chat、max_tokens==16384 且 >8192",
+      "独立 Verify Author 编写 tools/verify/ticket_74.py：经公开 load_config 断言仓库 se.toml 解析值为 16384；离线公开 se.run（假 OpenAI provider + 假 claude，基于仓库 se.toml 配置的临时副本/覆盖 base_url）捕获所有模型请求 max_tokens==16384 且 run completed/sealed；记录 D-098 变异（移除 se.toml max_tokens 行→红；恢复→绿）；全量门禁与既有 ticket_71/ticket_72/ticket_73 verify 回归"
+    ],
+    "note": "阶段 6 run3 20261220T112748639417Z-c52b5035 根因：多轮修订 r2/r3 后 proposal r3 达 11226 字符，author r4 真实 DeepSeek 在 max_tokens=8192 下 finish_reason=length（completion_tokens=8192 content_len=13723 截断）；诊断 16384 下 finish_reason=stop completion_tokens=10527 parse_ok proposal_len=14792（logs/diag-author-r4-8192.log / diag-author-r4-16384.log）。仅改 se.toml 配置 + 单测，无 src .py 改动"
   }
 ]
