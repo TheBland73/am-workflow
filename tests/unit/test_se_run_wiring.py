@@ -147,6 +147,7 @@ def test_se_run_uses_the_real_provider_when_env_is_set(
     executor = captured["direct_executor"]
     assert isinstance(executor, DirectModelExecutor)
     assert executor.timeout_s == float(config.model.request_timeout_s)
+    assert executor.max_tokens == config.model.max_tokens
     assert captured["idea"] == "provider"
 
 

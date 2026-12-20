@@ -253,7 +253,15 @@ class TestFailureClassification:
         assert json.dumps(SCHEMA, ensure_ascii=False, sort_keys=True) in system["content"]
         assert request["messages"][1] == {"role": "user", "content": "p"}
         assert request["model"] == "gpt-4o-mini"
-        assert request["max_tokens"] == 4096
+        assert request["max_tokens"] == 8192
+
+    def test_request_uses_configured_max_tokens(self) -> None:
+        client = _FakeClient([_reply('{"ok": true}')])
+        provider = _provider(client, max_tokens=16384)
+
+        provider.complete(system="s", prompt="p", schema=SCHEMA)
+
+        assert client.calls[0]["max_tokens"] == 16384
 
     @pytest.mark.parametrize(
         "kwargs",

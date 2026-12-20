@@ -56,6 +56,7 @@
 | `timeouts.review_s` | `600` | 审查票单次尝试 |
 | `timeouts.probe_s` | `900` | 门 / 探针单条命令 |
 | `model.request_timeout_s` | `120` | 单次直调模型请求 |
+| `model.max_tokens` | `8192` | 单次直调模型请求的最大输出 token 数（正整数） |
 | `discussion.max_rounds` | `3` | 讨论轮数上限（D-035 / D-050） |
 | `evaluation.max_revisions` | `2` | 评价门业务修改预算上限（初始评价 + 最多两轮修改 = 最多三次评价；非负整数；D-107） |
 | `evaluation.checklist_version` | `se-evaluation-checks-v1` | 评价检查表版本，冻结进 `EvaluationPlan`（非空字符串；D-107） |
