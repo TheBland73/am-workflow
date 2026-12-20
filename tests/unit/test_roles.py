@@ -78,6 +78,16 @@ def test_planning_system_prompt_is_the_role_file_text() -> None:
         assert system in prompts[role_code], (task_id, role_code)
 
 
+def test_evaluator_system_prompts_require_explicit_output_binding() -> None:
+    from se.evaluation import EVALUATION_SEATS, evaluator_system_prompt
+
+    for seat in EVALUATION_SEATS:
+        system = evaluator_system_prompt(seat)
+        assert "review_id=<evaluation_id>/<seat>/R<round_no>" in system
+        assert "prior_finding_reviews" in system
+        assert "不得漏写、多写或复核其他席位" in system
+
+
 def test_unknown_top_level_field_is_rejected(tmp_path: Path) -> None:
     yaml_text = (ROLES / "pm" / "role.yaml").read_text(encoding="utf-8") + "foo: 1\n"
     target = _copy_roles(tmp_path)

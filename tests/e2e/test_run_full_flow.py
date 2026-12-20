@@ -107,6 +107,24 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     eval_task = next(task for task in state["tasks"] if task["id"] == "P-EVALUATION")
     assert eval_task["status"] == "DONE"
     assert eval_task["evaluation_acceptance_id"] == "acceptance-0001"
+    evaluator_tickets = [
+        ticket for ticket in state["tickets"] if ticket.get("response_kind") == "evaluation_review"
+    ]
+    assert len(evaluator_tickets) == 3
+    for ticket in evaluator_tickets:
+        seat = ticket["evaluation_seat"]
+        prompt = ticket["prompt"]
+        assert ticket["evaluation_id"] == "eval-0001"
+        assert ticket["round_no"] == 1
+        assert f'review_id="eval-0001/{seat}/R1"' in prompt
+        assert 'evaluation_id="eval-0001"' in prompt
+        assert 'cycle_id="ecycle-0001"' in prompt
+        assert "round_no=1" in prompt
+        assert f'seat="{seat}"' in prompt
+        assert '"proposal_revision_id": "proposal-0001-r1"' in prompt
+        assert '"plan_id": "evalplan-0001"' in prompt
+        assert f'findings[].id 必须以 "eval-0001/{seat}/F" 开头' in prompt
+        assert "prior_finding_reviews 必须恰好覆盖本席旧阻断项 id：[]" in prompt
 
     graph = _read_json(run_dir / "graph.json")
     assert set(graph["workflow"]) == {"nodes", "edges", "playbooks"}
