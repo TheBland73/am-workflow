@@ -145,7 +145,11 @@ def test_gc_overflow_cli_is_single_line_error(tmp_path: Path, capsys) -> None:
 def test_gc_audit_failure_is_reported_as_failure(tmp_path: Path, make_run, capsys) -> None:
     runs = tmp_path / "runs"
     make_run(runs, "old", sealed_at="2000-01-01T00:00:00Z")
-    (tmp_path / ".se").write_text("blocked", encoding="utf-8")  # audit dir cannot be created
+    # Block only the audit log (as a directory): pins.json stays readable on every
+    # platform, so gc deletes the run and then fails to append its audit event.
+    se_dir = tmp_path / ".se"
+    se_dir.mkdir()
+    (se_dir / "audit.jsonl").mkdir()
     code = main(["gc", "--runs-dir", str(runs), "--all-sealed", "--yes", "--json"])
     assert code == 1
     captured = capsys.readouterr()
