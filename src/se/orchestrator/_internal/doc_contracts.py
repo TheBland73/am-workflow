@@ -285,23 +285,12 @@ def freeze_documents(
                             )
                         updated.append(f"{name}@{versions[name]}")
                     line = f"depends_on: [{', '.join(updated)}]"
-                elif line.startswith("doc_status:"):
-                    line = "doc_status: frozen"
                 content.append(line)
             digest = hashlib.sha256(
                 "\n".join(line.rstrip() for line in content).encode("utf-8")
             ).hexdigest()[:8]
             content.insert(version_at, f"version: {digest}")
             pending.append((path, "\n".join(content)))
-            events.append(
-                {
-                    "event": "doc_status_changed",
-                    "artifact": path.relative_to(run_dir).as_posix(),
-                    "doc_id": _doc_id(content, path.stem),
-                    "from": "approved",
-                    "to": "frozen",
-                }
-            )
     for path, text in pending:
         _atomic_write(path, text)
     return versions, events

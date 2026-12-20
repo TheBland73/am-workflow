@@ -138,6 +138,12 @@ def _main() -> int:
         clone = Path(tmp) / "repo"
         _log(f"exporting committed HEAD to {clone}")
         _export_head(clone)
+        clone_tmp = clone / ".tmp"
+        clone_tmp.mkdir()
+        env["TMP"] = str(clone_tmp)
+        env["TEMP"] = str(clone_tmp)
+        env["TMPDIR"] = str(clone_tmp)
+        env["NODE_COMPILE_CACHE"] = str(clone_tmp / "node-compile-cache")
         for forbidden in (".venv", "node_modules", ".se", "runs"):
             if (clone / forbidden).exists():
                 raise SystemExit(f"clean clone unexpectedly contains {forbidden}")
