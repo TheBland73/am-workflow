@@ -1899,3 +1899,11 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 - **独立 verify（D-098）**：`tools/verify/ticket_63.py` 40 项（解析 YAML + 作业/步骤/顺序/命令/文件存在性/锁文件/本地 ruff）；初始红 `logs/63-verify-initial-red.log` 19/23 exit 1（旧单 Windows job 缺矩阵/format/e2e）；绿 `logs/63-verify-green.log` `summary: 40/40 passed`；变异 `ci.yml` 移除 `windows-latest` → `logs/63-mutation-red.log` 29/30 exit 1；恢复 sha256 `68df7c7b06421341a0ccf9d858ae803f54a9dd3044ce064e18289bb264fc9b66` → `logs/63-mutation-green.log` exit 0。
 - **Reviewer（只读独立）**：APPROVE 无 blocking。非阻断：concurrency group 可对齐 spec 为 `ci-${{ github.workflow }}-${{ github.ref }}`；未实现 spec 的失败上传 junit；spec §4 称 e2e 不装 Node，但现有 `tests/e2e/ui` 需要 Node 22.6+ 与 `src/ui/dist`，故 e2e job 加 Node/build 属必要对齐；closeout 文档待本节补齐。
 - **QA（只读）**：`logs/63-qa-gate.log`：verify 63 40/40；build `built in 460ms`；ruff/format `199 files already formatted`；mypy 52 files；pytest `356 passed, 2 deselected in 103.75s`；`pytest -m e2e -q` `22 passed, 336 deselected in 20.26s`；UI `10 files / 146 passed in 12.38s`；`uv lock --check` `Resolved 35 packages`；git status clean。
+
+
+### #63 真实 CI 触发的跨平台修复（2026-12-20）
+
+- **初次 PR CI**：新增矩阵首次运行 `python-ubuntu-latest` 失败（46 passed? 实际 `2 failed, 346 passed, 8 skipped, 2 deselected`）：① `tests/unit/test_adjudicate.py::test_retry_resets_budget_keeps_history_and_injects_reason` 在 Linux 隔离区目录未被清理（`_force_rmtree` 原 `os.chmod(failed, stat.S_IWRITE)` 在 POSIX 去掉读/执行位且未解锁只读父目录）；② `tests/unit/test_cli_agent.py::test_configured_harness_bin_keeps_registered_flags[C:\tools\claude.exe]` 在 POSIX 无法识别 Windows 反斜杠路径（`_harness_key` 直接 `Path(command)`）。Windows/ui/e2e 三 job 绿。
+- **修复提交**：`6265643` 修改 `src/se/vcs/_internal/git.py` `_force_rmtree` 错误回调同时 chmod 父目录与目标为 `S_IRWXU`、symlink 直接 unlink、目录 rmdir/文件 unlink；`45c8f1b` 修改 `src/se/runtime/_internal/cli_agent.py` `_harness_key` 先将 `\` 归一为 `/` 再取 stem/parent/suffix。无测试断言改动。
+- **远端 CI 复跑**：PR #203 新 head `bf48fa4`（Git Data API 重放两提交）run `50561592362` 四 job 全绿：`python-ubuntu-latest` pass 58s、`python-windows-latest` pass 3m56s、`ui` pass 30s、`e2e-fake-llm` pass 22s。
+- **复审与 QA**：reviewer 复审两个修复提交 APPROVE 无 blocking（非阻断：chmod parent 0o700 永久收紧、无新增独立 POSIX 回归测试）；QA 在 HEAD `45c8f1b` 复跑 `logs/63-qa-gate-fixes.log`：verify 63 40/40、build 478ms、ruff/format 199、mypy 52、pytest `356 passed, 2 deselected in 103.80s`、UI `10 files / 146 passed in 13.09s`、git status clean。
