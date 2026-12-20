@@ -158,7 +158,7 @@ def _main() -> int:
         env["TMP"] = work_tmp
         env["TEMP"] = work_tmp
         env["TMPDIR"] = work_tmp
-        env["NODE_COMPILE_CACHE"] = str(Path(work_tmp) / "node-compile-cache")
+        env["NODE_DISABLE_COMPILE_CACHE"] = "1"
         for forbidden in (".venv", "node_modules", ".se", "runs"):
             if (clone / forbidden).exists():
                 raise SystemExit(f"clean clone unexpectedly contains {forbidden}")
