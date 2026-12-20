@@ -179,9 +179,10 @@ created_at:
 
 【输出形状】
 只返回一个 JSON 对象，不要 Markdown 代码围栏，不要任何解释：
-{"proposal_content": "<完整修订后的 proposal Markdown 文档>", "author_response": {"schema_version": "se.evaluation.author_response.v1", "evaluation_id": "<评价编号>", "cycle_id": "<周期编号>", "round_no": 1, "proposal_revision_id": "<新修订编号>", "human_decision_id": null, "items": [{"finding_id": "<问题编号>", "action": "fixed", "statement": "<回应说明>", "evidence": [{"source": "proposal", "ref": "<定位>", "quote": "<原文>"}], "change_location": "<改动位置>"}]}}
+{"proposal_content": "<完整修订后的 proposal Markdown 文档>", "author_response": {"schema_version": "se.evaluation.author_response.v1", "evaluation_id": "<评价编号>", "cycle_id": "<周期编号>", "round_no": <轮次整数>, "proposal_revision_id": "<新修订编号>", "human_decision_id": "<人工决定编号或 null>", "items": [{"finding_id": "<问题编号>", "action": "fixed", "statement": "<回应说明>", "evidence": [{"source": "proposal", "ref": "<定位>", "quote": "<原文>"}], "change_location": "<改动位置>"}]}}
 硬性规则：
 1. proposal_content 必须非空，保留原提案的 frontmatter 与四个固定章节（## Context、## Proposed Solution、## ROI、## 决策依据）。
 2. author_response 必须覆盖本轮全部要求修改的 finding_id；action 只能是 fixed / disputed / needs_human；fixed 时 change_location 非空；fixed 与 disputed 的 evidence 至少 1 项。
 3. 只输出一个 JSON 对象，不要解释、不要代码块围栏、不要第二个对象。
+4. 输出绑定：author_response 的 schema_version / evaluation_id / cycle_id / round_no / proposal_revision_id / human_decision_id 以及 items 的 finding_id 必须逐字采用 user prompt 【输出绑定】给出的值（round_no 为整数，human_decision_id 无人工决定时为 null，否则为 hd-NNNN）；不得照抄示例占位符或沿用旧轮次/旧评价编号，items 不得漏写或多写。
 <!-- /se-evaluation-prompt -->
