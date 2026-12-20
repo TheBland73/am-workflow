@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import se
+from se.cli._internal.gc import duration_arg, run_gc
 from se.config import load_config
 from se.contracts import check_refs, check_schema, check_vocab
 from se.orchestrator import Sealer
@@ -26,6 +27,14 @@ def _build_parser() -> argparse.ArgumentParser:
     check_command.add_argument("run_id", help="run-id")
     seal_command = commands.add_parser("seal", help="幂等补写封存（§1.4）")
     seal_command.add_argument("run_id", help="run-id")
+    gc_command = commands.add_parser("gc", help="清理已封存 run（§1.4）")
+    gc_command.add_argument("--runs-dir", metavar="PATH", help="run 根目录")
+    older = gc_command.add_mutually_exclusive_group(required=True)
+    older.add_argument("--older-than", metavar="DURATION", type=duration_arg)
+    older.add_argument("--all-sealed", action="store_true")
+    gc_command.add_argument("--dry-run", action="store_true")
+    gc_command.add_argument("--yes", action="store_true")
+    gc_command.add_argument("--json", action="store_true")
     return parser
 
 
@@ -86,6 +95,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _seal(args.run_id)
         except (OSError, ValueError) as exc:
             return _fail("seal", exc)
+    if args.command == "gc":
+        try:
+            return run_gc(args)
+        except (OSError, ValueError) as exc:
+            return _fail("gc", exc)
     return 2
 
 
