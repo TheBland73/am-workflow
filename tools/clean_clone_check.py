@@ -130,15 +130,29 @@ def _run_id_from(stdout: str) -> str:
     raise SystemExit(f"se run did not print a run-id in stdout: {stdout!r}")
 
 
+def _short_temp_dir() -> str | None:
+    """Prefer the OS temp root directly to keep Windows git worktree paths short."""
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            base = Path(local) / "Temp"
+            if base.is_dir():
+                return str(base)
+        return None
+    base = Path("/tmp")
+    return str(base) if base.is_dir() else None
+
+
 def _main() -> int:
     uv = _tool("uv")
     npm = _tool("npm")
     env = _clean_env()
+    temp_base = _short_temp_dir()
     with (
-        tempfile.TemporaryDirectory(prefix="se-clean-clone-") as tmp,
-        tempfile.TemporaryDirectory(prefix="t", dir=str(Path(tmp).parent)) as work_tmp,
+        tempfile.TemporaryDirectory(prefix="se-c-", dir=temp_base) as tmp,
+        tempfile.TemporaryDirectory(prefix="t-", dir=temp_base) as work_tmp,
     ):
-        clone = Path(tmp) / "repo"
+        clone = Path(tmp)
         _log(f"exporting committed HEAD to {clone}")
         _export_head(clone)
         env["TMP"] = work_tmp
