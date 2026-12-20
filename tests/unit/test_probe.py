@@ -429,3 +429,8 @@ def test_multiline_probe_command_continuation_executes(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert ProbeRunner(timeout_s=30.0).run(ticket, run_dir) != 0
+
+
+def test_single_line_semicolon_probe_executes(tmp_path: Path) -> None:
+    probe = f'"{sys.executable}" -c "x=1; assert x==1, \'ok\'; raise SystemExit(0)"'
+    assert _gate(tmp_path, _block("TC-01", probe), ["TC-01"]) == 0

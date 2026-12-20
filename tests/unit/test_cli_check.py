@@ -181,3 +181,30 @@ def test_cli_check_stdout_is_ascii_json_under_non_utf8_locale(tmp_path: Path):
     text = proc.stdout.decode("ascii")
     findings = [json.loads(line) for line in text.splitlines() if line.strip()]
     assert any("决策依据" in finding["message"] for finding in findings)
+
+
+def test_cli_check_reports_inline_python_syntax_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    run = _write_run(tmp_path)
+    test_md = run / "artifacts" / "test.md"
+    text = test_md.read_text(encoding="utf-8").replace(
+        "probe_cmd: y",
+        'probe_cmd: python -c "x=1; def post(): return 1"',
+    )
+    assert 'probe_cmd: python -c "x=1; def post(): return 1"' in text
+    test_md.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["check", "run-60"]) == 1
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    findings = [json.loads(line) for line in lines]
+    matching = [
+        finding
+        for finding in findings
+        if finding["file"] == "artifacts/test.md"
+        and finding["rule"] == "W2"
+        and finding["path"] == "tc.TC-01.probe_cmd"
+    ]
+    assert matching
+    assert "syntax" in matching[0]["message"].lower()

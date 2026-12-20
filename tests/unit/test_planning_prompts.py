@@ -119,6 +119,8 @@ def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> Non
     assert "统一写 `python`（不要写 `python3`" in system
     assert "禁止在 assert 逗号后写赋值或另一条语句" in system
     assert "assert cond, x=y" in system
+    assert "分号后禁止直接接 `def`" in system
+    assert "复杂逻辑改用合法多行续行或辅助脚本" in system
     assert "在同一 TC 块内用续行写 Python 代码" in system
     assert "语法错误、未定义变量或未捕获异常都会使探针失败" in system
     assert "requirement.md" not in system
@@ -176,6 +178,35 @@ def test_task_verify_rejects_subsection_anchor(tmp_path: Path) -> None:
         task.replace("design-section: 3.1;", "design-section: 3;"), encoding="utf-8"
     )
     assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 0
+
+
+def test_p_test_verify_rejects_inline_python_syntax_errors(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    valid = 'python -c "import sys; sys.exit(0)"'
+    multiline = 'python -c "\ntry:\n    value = 1\nexcept Exception:\n    value = 0\n"'
+
+    def document(deploy: str, probe: str) -> str:
+        return (
+            "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+            "depends_on: [spec@00000000]\nauthor_role: tester\n"
+            "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+            "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: ok\ndeploy_cmd: {deploy}\nprobe_cmd: {probe}\n"
+        )
+
+    for deploy, probe in (
+        ('python -c "x=1; def deploy(): return 1"', valid),
+        ('python -c "print(1"', valid),
+        (valid, 'python -c "x=1; def post(): return 1"'),
+        ('python -c "\nif True:\n    x = 1\n  y = 2\n"', valid),
+    ):
+        path.write_text(document(deploy, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    path.write_text(document(valid, multiline), encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
 
 
 def test_unknown_task_id_fails_loudly(tmp_path: Path) -> None:
