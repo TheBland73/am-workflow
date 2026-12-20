@@ -88,6 +88,13 @@ def test_evaluator_system_prompts_require_explicit_output_binding() -> None:
         assert "不得漏写、多写或复核其他席位" in system
 
 
+def test_pm_author_revision_prompt_requires_output_binding() -> None:
+    prompt = load_roles()["pm"].prompt
+    assert "输出绑定" in prompt
+    assert "human_decision_id 无人工决定时为 null" in prompt
+    assert "不得照抄示例占位符或沿用旧轮次/旧评价编号" in prompt
+
+
 def test_unknown_top_level_field_is_rejected(tmp_path: Path) -> None:
     yaml_text = (ROLES / "pm" / "role.yaml").read_text(encoding="utf-8") + "foo: 1\n"
     target = _copy_roles(tmp_path)
