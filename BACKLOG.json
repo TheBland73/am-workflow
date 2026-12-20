@@ -1518,5 +1518,22 @@
       "独立 Verify Author 编写 tools/verify/ticket_76.py：经公开 planning_request 断言 P-TASK 规则 token；经公开 se.runtime.PlanningExecutor.verify 对临时 artifacts/design.md+task.md 矩阵验证（合法 ## 2 通过 / ### 3.1 拒绝 / 不存在或重复 ## 标题拒绝 / 多任务中任一非法即拒绝）；隔离环境运行 pytest test_planning_prompts 与 ticket_23/44a/69/75 回归；D-098 变异（破坏 verify 锚点循环→红；恢复→绿）；全量门禁通过"
     ],
     "note": "阶段 6 run5 终结失败根因：task.md 中 T1.2 design-section=3.1，而 design.md 仅 `### 3.1` 子节（`## ` 只有 1/2/3），PlanningExecutor.verify 仅 text.split 第一个 design-section 且用 `## {section}.` 子串匹配（命中 `### 3.1.`）导致文档门禁假通过，随后 graph seal `_check_anchors` 抛 ValueError design-section '3.1' does not uniquely resolve → run failed/sealed。只改 1 src .py(planning.py)+planner prompt 数据+tests；另 review 时补齐全部 task 项校验"
+  },
+  {
+    "no": "77",
+    "slug": "multiline-test-probes",
+    "title": "test.md 探针支持多行续行并让 schema 校验容忍续行代码",
+    "deps": [],
+    "estimate": 120,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_77.py",
+    "acceptance": [
+      "src/se/probe/__init__.py _parse_blocks 支持字段续行：字段行后的非字段/非 ### 标题行并入当前字段值（保留换行与缩进）；遇到下一个已知字段行或 ### TC 标题或 ### 其它标题即刷新；_split_command 可把多行 python -c 引号内代码解析为单个 argv 项并由 ProbeRunner 正常执行/按退出码判定",
+      "src/se/contracts/_internal/schema.py _check_test 对 deploy_cmd/probe_cmd 的多行续行代码（如 try:/if: 等看似 key:value 的行）并入当前字段、不报 unknown TC field；字段必需性检查仍生效；字段前的未知字段仍报 W3",
+      "roles/tester/prompt.md P-TEST 规则 9 明确允许单行或续行写法（续行到下一已知字段/### TC 标题、引号最终闭合、语法合法、续行不得含 ### 标题或字段行）；tests/unit/test_planning_prompts.py 断言同步；ticket_23/44a/72/73 冻结哈希更新为新的 P-TEST 哈希",
+      "tests/unit/test_probe.py 增加多行 probe 执行通过/失败用例；tests/unit/test_contracts_schema.py 增加多行 deploy/probe 不报 unknown field 用例；独立 Verify Author 编写 tools/verify/ticket_77.py：经公开 ProbeRunner/check_schema/planning_request 验证续行解析执行、跨 TC 边界、schema 容忍与必需字段仍检出、prompt token、哈希/回归；D-098 变异（破坏续行累积→红；恢复→绿）；全量门禁通过"
+    ],
+    "note": "阶段 6 run6 T1.1 a1 根因：tester 生成 6 条 TC 的 probe_cmd 为多行 python -c（含 try:/for: 等续行），旧 ProbeRunner._parse_blocks 只取字段首行导致 probe_cmd 截断为未闭合引号无法执行；旧 check_schema(_check_test) 会把续行中 `try:` 误报 unknown TC field。run6 在 T1.1 运行时被停止保留现场；只改 2 个 src .py(probe/__init__.py, contracts/_internal/schema.py)+tester prompt 数据+tests"
   }
 ]
