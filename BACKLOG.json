@@ -1298,14 +1298,14 @@
     ],
     "estimate": 0,
     "src_files": 0,
-    "status": "todo",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_64.py",
     "acceptance": [
       "根 README.md、docs/QUICKSTART.md、.python-version（3.13）齐备",
       "写明 Python 3.13/uv/Node 22、uv sync --locked、npm ci/build/test、离线 se run 与 UI serve、四条 CLI 命令、SE_PROVIDER 显式开关与不默认联网/不需要 key",
       "不包含任何真实 key；命令与仓库实际脚本一致"
     ],
-    "note": "Phase 5 Wave 4 #1"
+    "note": "新增根 README.md、docs/QUICKSTART.md、.python-version（3.13）及 tools/verify/ticket_64.py（docs/verify-only，无 src 改动）：写明 Python 3.13/uv/Node 22（22.6+）/Git 前置，uv sync --locked、npm ci --prefix src/ui、build、ruff check/format、mypy、pytest -q、UI test，UI serve（--run/--port 4173），四条 CLI 命令与参数/退出码；如实说明默认不设 SE_PROVIDER 仅规划阶段离线确定性、编码票仍由 [harness] 本地 CLI 执行（默认 claude；完全离线需假 harness），显式 SE_PROVIDER=1 才启用真实模型并通过环境变量提供 key，仓库 se.toml 为 OpenAI 兼容/DeepSeek 配置（SE_MODEL_PROVIDER 单独不够），无真实 key；未实现 lint/typecheck/gen 注明 #67/#68，gc --yes 单独警告区。Verify 初始红 4 passed/10 failed exit1 → 绿 18/18 exit0；D-098 变异 .python-version 3.12 → uv 兼容性 exit2 → 恢复 sha256 02e735b3...e398 → 绿。Reviewer 首轮 5 blocking（verify F841/格式、离线 se run 误导、Anthropic 示例与 se.toml 不符、gc --yes 在 UI 前删除刚生成 run、verify 覆盖弱）→ 5643b37 修 docs+verify → 复审 APPROVE；QA verify 18/18、build 501ms、ruff/format 202、mypy 52、pytest 356 passed 2 deselected、UI 146 passed 全 exit0。"
   },
   {
     "no": "65",
