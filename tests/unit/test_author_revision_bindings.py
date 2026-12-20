@@ -67,3 +67,25 @@ def test_human_requested_revision_binds_human_decision_id() -> None:
     }
     assert json.dumps(bound, ensure_ascii=False, sort_keys=True) in prompt
     assert '"eval-0001/requirement/F01"' in prompt
+
+
+def test_human_only_revision_without_revision_request_does_not_require_empty_items() -> None:
+    human_decision = {
+        "human_decision_id": "hd-0001",
+        "evaluation_id": "eval-0001",
+        "cycle_id": "ecycle-0001",
+        "round_no": 1,
+        "decision": "request_revision",
+        "required_changes": ["修复"],
+    }
+    prompt = author_revision_request(
+        idea="测试",
+        request=_request(1, "eval-0001"),
+        human_decision=human_decision,
+        prior_proposal_text="原方案",
+        new_revision_id="proposal-0001-r2",
+    )["prompt"]
+    assert "items 至少 1 项" in prompt
+    assert "覆盖：[]" not in prompt
+    assert '"human_decision_id": "hd-0001"' in prompt
+    assert "不得添加未声明字段" in prompt
