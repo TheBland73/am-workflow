@@ -12,7 +12,9 @@
    ``CLEAN CLONE CHECK OK`` 并清理临时目录；失败输出原始错误并非零退出。
 
 本验证只读外层仓库（除系统临时目录外），先做结构扫描，然后真实执行一次
-``python tools/clean_clone_check.py``（允许 900 秒），并在隔离的临时根下
+``python tools/clean_clone_check.py``（允许 900 秒），并在隔离的临时根、
+生效的系统临时根（``%LOCALAPPDATA%/Temp`` / ``/tmp``）的 ``se-c-*`` / ``t-*``
+条目、以及脚本日志里的 ``exporting committed HEAD to <path>`` 路径上
 检查成功/失败两条路径都不泄漏临时目录、不改动外层已跟踪文件。
 
 当前 #65 未实现（脚本不存在）时必须失败退出 1。
@@ -44,6 +46,8 @@ FAILURE_TIMEOUT_S = 180
 OUTPUT_TAIL_LINES = 20
 FULL_OUTPUT_LIMIT = 120_000
 RESIDUE_PRINT_LIMIT = 30
+TEMP_ENTRY_PREFIXES = ("se-c-", "t-")
+EXPORT_PATH_RE = re.compile(r"exporting committed HEAD to\s+(.+?)\s*$", re.IGNORECASE)
 
 HOSTILE_ENV = {
     "SE_PROVIDER": "1",
@@ -383,6 +387,82 @@ def _entries_under(root: Path) -> list[str]:
     )
 
 
+def _os_temp_roots() -> list[Path]:
+    roots: list[Path] = []
+
+    def add(path: Path) -> None:
+        try:
+            if not path.is_dir():
+                return
+            resolved = path.resolve()
+        except OSError:
+            return
+        if resolved not in roots:
+            roots.append(resolved)
+
+    add(Path(tempfile.gettempdir()))
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            add(Path(local) / "Temp")
+    else:
+        add(Path("/tmp"))
+    return roots
+
+
+def _temp_prefix_snapshot() -> set[str]:
+    entries: set[str] = set()
+    for root in _os_temp_roots():
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if child.name.startswith(TEMP_ENTRY_PREFIXES):
+                entries.add(f"{root}::{child.name}")
+    return entries
+
+
+def _logged_export_paths(text: str) -> list[Path]:
+    paths: list[Path] = []
+    for line in text.splitlines():
+        match = EXPORT_PATH_RE.search(line)
+        if match is None:
+            continue
+        raw = match.group(1).strip().strip("\"'")
+        if raw:
+            paths.append(Path(raw))
+    return paths
+
+
+def _check_os_temp_cleanup(
+    failures: list[str],
+    label: str,
+    before: set[str],
+    after: set[str],
+    combined: str,
+) -> None:
+    leaked = sorted(after - before)
+    _record(
+        failures,
+        not leaked,
+        f"{label}: no new se-c-*/t-* entries remain under OS temp",
+    )
+    if leaked:
+        print("FAIL leaked OS temp entries: " + ", ".join(leaked))
+    export_paths = _logged_export_paths(combined)
+    remaining = [str(path) for path in export_paths if os.path.lexists(str(path))]
+    _record(
+        failures,
+        not remaining,
+        f"{label}: {len(export_paths)} logged export path(s) removed"
+        if export_paths
+        else f"{label}: no export path left behind (no export path logged)",
+    )
+    if remaining:
+        print("FAIL exported clone still exists: " + ", ".join(remaining))
+
+
 def _main_env(work_parent: Path, child_tmp: Path) -> dict[str, str]:
     env = os.environ.copy()
     env.update(HOSTILE_ENV)
@@ -471,12 +551,14 @@ def _run_failure_fixture(work_parent: Path, fail_tmp: Path, failures: list[str])
 
     command = [sys.executable, str(fixture / "tools" / "clean_clone_check.py")]
     print("INFO: running clean_clone_check.py in failure fixture (missing uv.lock)", flush=True)
+    temp_before = _temp_prefix_snapshot()
     returncode, stdout, stderr, timed_out = _run_process(
         command,
         cwd=fixture,
         env=_failure_fixture_env(fail_tmp),
         timeout_s=FAILURE_TIMEOUT_S,
     )
+    temp_after = _temp_prefix_snapshot()
     combined = stdout + "\n" + stderr
     _record(
         failures,
@@ -504,6 +586,13 @@ def _run_failure_fixture(work_parent: Path, fail_tmp: Path, failures: list[str])
     )
     if residue:
         print("FAIL residue: " + ", ".join(residue))
+    _check_os_temp_cleanup(
+        failures,
+        "failure path",
+        temp_before,
+        temp_after,
+        combined,
+    )
 
 
 def _cleanup_path(path: Path) -> None:
@@ -550,12 +639,14 @@ def main() -> int:
             "npm ci + full pytest may take several minutes",
             flush=True,
         )
+        temp_before = _temp_prefix_snapshot()
         returncode, stdout, stderr, timed_out = _run_process(
             [sys.executable, "tools/clean_clone_check.py"],
             cwd=REPO,
             env=_main_env(work_parent, child_tmp),
             timeout_s=MAIN_TIMEOUT_S,
         )
+        temp_after = _temp_prefix_snapshot()
         combined = stdout + "\n" + stderr
         _record(
             failures,
@@ -592,6 +683,13 @@ def main() -> int:
         )
         if residue:
             print("FAIL residue: " + ", ".join(residue))
+        _check_os_temp_cleanup(
+            failures,
+            "main run",
+            temp_before,
+            temp_after,
+            combined,
+        )
 
         fail_tmp = work_parent / "fail-tmp"
         fail_tmp.mkdir()
