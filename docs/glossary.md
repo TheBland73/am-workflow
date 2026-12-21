@@ -124,6 +124,7 @@
 | G-98 | 评价状态 | evaluation status | `state.json.evaluation.status` 的封闭集合：`pending`/`running`/`waiting_human`/`accepted`/`terminated`/`execution_failed`；只表示评价周期进度，不替代自动决定 outcome 或 run 状态 | run 状态（≠）、任务状态（≠）、自动决定 outcome（≠） | D-107、spec-evaluation §6.3 | 已定 |
 | G-99 | 评价请求 | `EvaluationRequest` | 一轮评价的冻结输入包 `evaluations/<eval-id>/request.json`：绑定运行/轮次身份、GoalSnapshot、EvaluationPlan、方案修订全文与哈希、三席、prior blocking findings、作者回应与讨论未决问题；`schema_version = se.evaluation.request.v1` | 输入快照（≠，G-100）、评审请求（口语） | D-105 ~ D-107、spec-evaluation §4.5 | 已定 |
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
+| G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

@@ -14,6 +14,24 @@ _EVAL_ID_RE = re.compile(r"^eval-\d{4}$")
 _PROPOSAL_RE = re.compile(r"^proposal-\d{4}-r[1-9]\d*\.md$")
 _HD_RE = re.compile(r"^hd-\d{4}\.(json|md)$")
 _ACC_RE = re.compile(r"^acceptance-\d{4}\.json$")
+_REVISION_ID_RE = re.compile(r"^proposal-(\d{4})-r([1-9]\d*)$")
+_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_PART_HEADINGS = frozenset(("## Context", "## Proposed Solution", "## ROI", "## 决策依据"))
+_DRAFT_KEYS = frozenset(
+    (
+        "schema_version",
+        "evaluation_id",
+        "cycle_id",
+        "round_no",
+        "new_revision_id",
+        "parent_revision_id",
+        "parent_content_hash",
+        "human_decision_id",
+        "author_revision_chunk_chars",
+        "parts",
+    )
+)
+_DRAFT_PART_KEYS = frozenset(("part_no", "part_total", "heading", "original_hash", "content"))
 _SEATS = frozenset(("requirement", "feasibility", "delivery"))
 _EVAL_FILES = frozenset(
     (
@@ -77,6 +95,77 @@ def _load_and_validate(path: Path, rel: str, kind: str, result: list[dict[str, A
         validate_record(kind, value)
     except Exception as exc:  # noqa: BLE001 - every validator failure is a finding
         result.append(c.issue(rel, "EVAL", "record", f"{kind}: {exc}"))
+
+
+def _draft_problem(value: Any, eid: str) -> str | None:
+    if not isinstance(value, dict) or set(value) != _DRAFT_KEYS:
+        return "author draft fields invalid"
+    if value["schema_version"] != "se.evaluation.author-draft.v1":
+        return "author draft schema_version invalid"
+    round_no = value["round_no"]
+    if type(round_no) is not int or round_no < 1 or eid != f"eval-{round_no:04d}":
+        return "author draft evaluation/round invalid"
+    if value["evaluation_id"] != eid or value["cycle_id"] != "ecycle-0001":
+        return "author draft identity invalid"
+    new_id, old_id = value["new_revision_id"], value["parent_revision_id"]
+    if not (isinstance(new_id, str) and isinstance(old_id, str)):
+        return "author draft revision id invalid"
+    new_match = _REVISION_ID_RE.fullmatch(new_id)
+    old_match = _REVISION_ID_RE.fullmatch(old_id)
+    if new_match is None or old_match is None:
+        return "author draft revision id invalid"
+    if (
+        new_match.group(1) != old_match.group(1)
+        or int(new_match.group(2)) != int(old_match.group(2)) + 1
+    ):
+        return "author draft revision binding invalid"
+    if (
+        not isinstance(value["parent_content_hash"], str)
+        or _HASH_RE.fullmatch(value["parent_content_hash"]) is None
+    ):
+        return "author draft parent hash invalid"
+    hd = value["human_decision_id"]
+    if hd is not None and not (isinstance(hd, str) and re.fullmatch(r"hd-\d{4}", hd)):
+        return "author draft human decision invalid"
+    chunk = value["author_revision_chunk_chars"]
+    if type(chunk) is not int or chunk < 1:
+        return "author draft chunk budget invalid"
+    parts = value["parts"]
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 10_000:
+        return "author draft parts invalid"
+    total = parts[0].get("part_total") if isinstance(parts[0], dict) else None
+    if type(total) is not int or total < 2:
+        return "author draft part total invalid"
+    for index, part in enumerate(parts, 1):
+        if not isinstance(part, dict) or set(part) != _DRAFT_PART_KEYS:
+            return "author draft part fields invalid"
+        if type(part["part_no"]) is not int or part["part_no"] != index:
+            return "author draft part position invalid"
+        if part["part_total"] != total:
+            return "author draft part position invalid"
+        if not isinstance(part["heading"], str) or part["heading"] not in _PART_HEADINGS:
+            return "author draft heading invalid"
+        if (
+            not isinstance(part["original_hash"], str)
+            or _HASH_RE.fullmatch(part["original_hash"]) is None
+        ):
+            return "author draft original hash invalid"
+        if not isinstance(part["content"], str) or not part["content"].strip():
+            return "author draft content invalid"
+    return None
+
+
+def _check_author_draft(path: Path, rel: str, eid: str, result: list[dict[str, Any]]) -> None:
+    text = _read_text(path, rel, result)
+    if text is None:
+        return
+    try:
+        value = json.loads(text)
+    except (json.JSONDecodeError, ValueError) as exc:
+        result.append(c.issue(rel, "W1", "record", f"author draft invalid JSON: {exc}"))
+        return
+    if (problem := _draft_problem(value, eid)) is not None:
+        result.append(c.issue(rel, "EVAL", "record", problem))
 
 
 def _check_report_md(rel: str, eval_id: str, text: str, result: list[dict[str, Any]]) -> None:
@@ -151,6 +240,8 @@ def _check_eval_dir(entry_dir: Path, rel: str, result: list[dict[str, Any]]) -> 
                 _check_report_md(child, entry_dir.name, text, result)
         elif entry.name in _RECORD_KINDS:
             _load_and_validate(entry, child, _RECORD_KINDS[entry.name], result)
+        elif entry.name == "author-draft.json":
+            _check_author_draft(entry, child, entry_dir.name, result)
         else:
             result.append(c.issue(child, "W4", "path", f"unknown eval file: {entry.name}"))
 

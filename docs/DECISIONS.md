@@ -1058,6 +1058,15 @@
 - 影响：`spec-orchestrator.md`（9 任务、playbooks、`evaluation` 节点、P-EVALUATION、state.evaluation、事件、门控）、`spec-runtime.md`（目录、控制命令、8 角色）、`spec-ui.md`（读取白名单、事件表 20→28、命令表、拒绝码、展示数据要求）、`spec-infra.md`（目录树、`[evaluation]` 配置、角色数 8、`se.evaluation` 公开 API、gc）；`src/se/evaluation`、`roles/evaluator/*`、编排器与控制命令实现。
 - 状态：accepted
 
+## D-110 长方案作者修订分段输出与可恢复断点
+- 日期：2026-12-21
+- 域：E 评价 / D 编排器（票 #83）
+- 决策：作者修订超过 `evaluation.author_revision_chunk_chars`（默认 8000 字符，正整数，可配置）时，不把整篇长方案压进一次模型输出；运行器把原方案按四个标记节切成有界片段，逐段请求该节正文并把已校验片段写入临时 `author-draft.json` 断点，恢复时跳过已完成段；全段齐全后单独请求 `author_response` 元数据，按原节序拼回全文，再按原快照哈希与 `AuthorResponse` 契约校验并冻结正式记录。短方案维持原单次输出；provider 的 `finish_reason=length` 仍经 #81 的保真链路进入失败票和下一次 attempt，不吞错、不削弱契约；临时断点在正式回应/快照确认后删除，不属于正式记录或历史 run 迁移。
+- 背景：约 36.9 KB 的 `proposal-0001-r6.md` 作者修订一次性输出受输出预算/截断风险影响，旧 run 根因未证实；分段和字符预算提供可观测、可重试、可调小的稳健路径。
+- 放弃方案：① 仅调大 `max_tokens`——成本高且仍可能超限；② 自动删节内容或改契约——会损坏方案；③ 把半成品当正式回应——破坏不可变门控。
+- 影响：`config`、`contracts` 草稿校验、`evaluation` prompts/runner、`orchestrator` 作者票校验、`spec-evaluation` / `spec-doc-contracts` / `spec-infra` / `spec-ui` / `glossary` 与离线测试。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |

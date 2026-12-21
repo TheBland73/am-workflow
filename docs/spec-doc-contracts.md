@@ -460,6 +460,7 @@ runs/<run-id>/
       evaluation.md
       revision-request.json
       author-response.json
+      author-draft.json        # temporary segmented-author checkpoint, not a formal record
       human-decisions/hd-0001.json
       human-decisions/hd-0001.md
     eval-0002/...
@@ -468,7 +469,7 @@ runs/<run-id>/
 ```
 
 - 运行目录合法顶层白名单：`manifest.json`、`state.json`、`events.jsonl`、`graph.json`、`layout.json`、`artifacts/`、`logs/`、`quarantine/`、`control/`、`project/`、`targets/`、`evaluations/`、`acceptances/`。
-- `targets/` 只允许 `goal.json` 与方案快照 `proposal-<id>-r<N>.md`；`evaluations/<eval-id>/` 只允许上表列出的文件与 `reviews/`、`human-decisions/` 两个子目录；`acceptances/` 只允许 `acceptance-NNNN.json`。不得把这些文件写进 `artifacts/`。
+- `targets/` 只允许 `goal.json` 与方案快照 `proposal-<id>-r<N>.md`；`evaluations/<eval-id>/` 只允许上表列出的文件与 `reviews/`、`human-decisions/` 两个子目录；`acceptances/` 只允许 `acceptance-NNNN.json`。`author-draft.json` 仅是由运行器校验并清理的临时作者分段断点，不是正式记录、不进入哈希链或报告；不得把这些文件写进 `artifacts/`。
 - `artifacts/` 白名单保持 §1 不变；`artifacts/proposal.md` 只保留为**当前可读副本**，不是冻结快照，不得作为评价或需求消费的唯一依据。
 - 未知文件 / 未知子目录不读取、不写入；`check-schema` 对评价目录执行同样的路径与命名白名单校验（全小写，`human-decisions/hd-NNNN.json|md` 等）。
 
@@ -476,13 +477,14 @@ runs/<run-id>/
 
 - 11 个持久化记录 kind 与 schema 版本固定：`goal_snapshot`（`se.evaluation.goal.v1`）、`proposal_revision`（`se.evaluation.proposal_revision.v1`）、`evaluation_plan`（`se.evaluation.plan.v1`）、`evaluation_request`（`se.evaluation.request.v1`）、`input_snapshot`（`se.evaluation.input_snapshot.v1`）、`review`（`se.evaluation.review.v1`）、`decision`（`se.evaluation.decision.v1`）、`revision_request`（`se.evaluation.revision_request.v1`）、`author_response`（`se.evaluation.author_response.v1`）、`human_decision`（`se.evaluation.human_decision.v1`）、`acceptance_record`（`se.evaluation.acceptance_record.v1`）；嵌入的 `Finding` 另有 `validate_record("finding", ...)`。
 - 正式保存的三份评审、决定、修改要求、作者回应、人工决定与接受记录必须按声明 schema 校验；`se.evaluation.validate_record(kind, record)` 是机器校验入口，非法字段/枚举/版本/跨字段约束一律拒绝（`EvaluationContractError`，`ValueError` 子类）。
+- 临时 `author-draft.json` 不走正式记录 `validate_record`，由运行器每次恢复时做结构与绑定校验（版本、轮次身份、待修订父修订、原方案哈希、片段总数/位置/标题/正文哈希）；其内容不可替代 `author-response.json` 或任何冻结快照，正式落盘仍走 `validate_record` 与不可覆盖原子写。
 - 评价报告 `evaluation.md` 不使用 §2 的 artifacts frontmatter，而使用固定模板 `se.evaluation.report.v1` 的 YAML 头（`report_type` / `report_version` / `evaluation_id`）与固定八节（见 [spec-evaluation.md](spec-evaluation.md) §8）；`human-decisions/hd-NNNN.md` 固定标题 `# 人工决定报告` 与五节。`check-schema` 对二者执行固定模板契约检查，不套用 `task.md` / `design.md` 的 W1–W4 规则。
 - 字段表与字段级校验见 `spec-evaluation.md` §4（GoalSnapshot / ProposalRevision / EvaluationPlan / EvaluationRequest / InputSnapshot / Review / Finding / Decision / RevisionRequest / AuthorResponse / HumanDecision / AcceptanceRecord）；本节不复制第二份字段定义（P1）。
 
 ### 11.3 哈希与不可变性
 
 - 内容哈希：文本 `content_hash(text)` 先归一 `\r\n`/`\r` 为 `\n`，UTF-8 + SHA-256 hex，返回 `sha256:<64hex>`；规范 JSON 哈希 `canonical_hash(value)` 按 `json.dumps(ensure_ascii=False, sort_keys=True, separators=(",", ":"))` + UTF-8 + SHA-256 返回同一格式；`version_of(value)` 为 canonical hash 前 8 位。
-- 所有冻结与正式记录（`targets/`、`evaluations/` 下 `plan.json` / `request.json` / `input-snapshot.json` / `reviews/` / `decision.json` / `evaluation.md` / `revision-request.json` / `author-response.json` / `human-decisions/`、`acceptances/`）写入后**不可变、不可覆盖**；同一轮重跑不覆盖旧轮次，方案新修订不改写旧快照字节。
+- 所有冻结与正式记录（`targets/`、`evaluations/` 下 `plan.json` / `request.json` / `input-snapshot.json` / `reviews/` / `decision.json` / `evaluation.md` / `revision-request.json` / `author-response.json` / `human-decisions/`、`acceptances/`）写入后**不可变、不可覆盖**；同一轮重跑不覆盖旧轮次，方案新修订不改写旧快照字节。临时 `author-draft.json` 是唯一可随分段进度更新并在正式回应/快照确认后删除的评价目录文件，不属于上述冻结与正式记录。
 - 写入采用同目录临时文件 + `fsync` + 原子替换；目标已存在且内容 canonical 相同幂等返回，不同内容抛 `EvaluationContractError` / `ImmutabilityError`（`ValueError` 子类）。`artifacts/proposal.md` 当前可读副本可原子覆盖为新快照内容，但哈希校验只看 `targets/` 冻结快照。
 - 每条阻断项可追溯到具体方案修订、目标锚点或规则依据；每个决定可追溯到同轮评审与计划/规则版本。
 
@@ -492,6 +494,7 @@ runs/<run-id>/
 - run 完成/失败时才封存；评价等待人工决定时 run 为 `needs_human` / `paused`，不封存，常驻模式继续等待 `evaluation-decision`。
 - 清理（`se gc`）只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；不按文件清理、不裁剪历史轮次、不删除未 sealed run；未封存 run 永远不删。
 - 封存后评价记录只读；历史报告与旧轮次按当时模板版本与记录保存，不能热替换模板或手改文件。
+- 新运行完成作者修订后会清理临时断点；历史已封存 run 的目录保持原样，封存操作不改写既有评价文件。
 
 ### 11.5 UI / F 域读取白名单
 

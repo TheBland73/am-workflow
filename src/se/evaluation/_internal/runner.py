@@ -80,6 +80,90 @@ def _wt(path, text, label):
     return text
 
 
+_DRAFT_SCHEMA = "se.evaluation.author-draft.v1"
+_DRAFT_KEYS = frozenset(
+    {
+        "schema_version",
+        "evaluation_id",
+        "cycle_id",
+        "round_no",
+        "new_revision_id",
+        "parent_revision_id",
+        "parent_content_hash",
+        "human_decision_id",
+        "author_revision_chunk_chars",
+        "parts",
+    }
+)
+_DRAFT_PART_KEYS = frozenset({"part_no", "part_total", "heading", "original_hash", "content"})
+_AUTHOR_HEADINGS = ("## Context", "## Proposed Solution", "## ROI", "## 决策依据")
+
+
+def _author_fragments(text, limit):
+    """Split a long proposal into deterministic provider-sized fragments."""
+    normal = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normal.splitlines(keepends=True)
+    starts = [(i, line.strip()) for i, line in enumerate(lines) if line.strip() in _AUTHOR_HEADINGS]
+    _req(
+        len(starts) == 4 and {h for _, h in starts} == set(_AUTHOR_HEADINGS), "长方案必需标题不完整"
+    )
+    prefix, sections = "".join(lines[: starts[0][0]]), []
+    for pos, (line_no, heading) in enumerate(starts):
+        end_line = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        body = "".join(lines[line_no + 1 : end_line])
+        _req(bool(body.strip()), f"长方案章节正文为空：{heading}")
+        cut = 0
+        while cut < len(body):
+            end = min(cut + limit, len(body))
+            if end < len(body):
+                for sep in ("\n\n", "\n", " "):
+                    found = body.rfind(sep, cut, end)
+                    while found >= cut and not body[cut : found + len(sep)].strip():
+                        found = body.rfind(sep, cut, found)
+                    if found >= cut:
+                        end = found + len(sep)
+                        break
+                _req(bool(body[cut:end].strip()), f"长方案片段为空：{heading}")
+            sections.append((heading, body[cut:end]))
+            cut = end
+    _req(len(sections) > 1 and all(bool(piece.strip()) for _, piece in sections), "长方案分段不足")
+    return prefix, sections
+
+
+def _load_author_draft(path, header, fragments):
+    """Validate an existing draft against the current revision inputs."""
+    if not path.exists():
+        return []
+    draft = _rj(path, "作者分段草稿")
+    _req(set(draft) == _DRAFT_KEYS, "作者分段草稿字段非法")
+    _req(all(draft[key] == value for key, value in header.items()), "作者分段草稿绑定不一致")
+    parts = draft["parts"]
+    _req(isinstance(parts, list) and len(parts) <= len(fragments), "作者分段草稿片段数非法")
+    for index, (saved, (heading, original)) in enumerate(zip(parts, fragments), 1):
+        want = {
+            "part_no": index,
+            "part_total": len(fragments),
+            "heading": heading,
+            "original_hash": _chash(original),
+        }
+        ok = isinstance(saved, Mapping) and set(saved) == _DRAFT_PART_KEYS
+        ok = ok and all(saved[key] == value for key, value in want.items())
+        ok = ok and type(saved["content"]) is str and bool(saved["content"].strip())
+        _req(ok, "作者分段草稿片段校验失败")
+    return list(parts)
+
+
+def _assemble_author_draft(prefix, fragments, parts):
+    _req(len(parts) == len(fragments), "作者分段草稿尚未完成")
+    out, previous = [prefix], None
+    for saved, (heading, _original) in zip(parts, fragments, strict=True):
+        if heading != previous:
+            out.append(f"{heading}\n")
+            previous = heading
+        out.append(saved["content"])
+    return "".join(out)
+
+
 def _latest_proposal_snapshot(root):
     d = root / "targets"
     ms = [_PROP_RE.fullmatch(p.name) for p in (d.iterdir() if d.is_dir() else []) if p.is_file()]
@@ -194,6 +278,11 @@ class EvaluationRunner:
         self.gate, self.max_revisions = kw.get("gate"), kw.get("max_revisions", 2)
         self.run_id = kw.get("run_id") or (self.run_dir.name or "run")
         self.task_id, self.attempt_no = kw.get("task_id", "P-EVALUATION"), kw.get("attempt_no", 1)
+        self.author_chunk_chars = kw.get("author_revision_chunk_chars", 8000)
+        _req(
+            type(self.author_chunk_chars) is int and self.author_chunk_chars > 0,
+            "author_revision_chunk_chars 必须是正整数",
+        )
         self._tries = {}
 
     def run_attempt(self):
@@ -435,6 +524,7 @@ class EvaluationRunner:
         nno, nrid = pno + 1, f"{PROPOSAL_ID}-r{pno + 1}"
         ptext, prid = p["full_text"], p["revision_id"]
         arp = d / "author-response.json"
+        draft_path = d / "author-draft.json"
         snap = self.run_dir / "targets" / f"{nrid}.md"
         exp = human["human_decision_id"] if human else None
         old = None
@@ -445,30 +535,34 @@ class EvaluationRunner:
         except Exception:
             return "FAIL_CONTRACT"
         if old is not None and snap.is_file():
+            draft_path.unlink(missing_ok=True)
             return "OK"
         kw = dict(idea=self.idea, request=req, revision_request=rr)
         kw.update(human_decision=human, prior_proposal_text=ptext, new_revision_id=nrid)
-        info = _p.author_revision_request(**kw)
-        t = {"id": f"{self.task_id}-a{self.attempt_no}-{eid}-author-r{nno}", "evidence": []}
-        t.update(task_id=self.task_id, attempt_no=self.attempt_no, node_id="N_evaluation")
-        t.update(kind="doc", role="pm", executor="direct", status="QUEUED", human_decision=human)
-        t.update(system=info["system"], prompt=info["prompt"], schema=info["schema"])
-        t.update(response_kind="evaluation_revision", evaluation_id=eid, cycle_id=CYCLE_ID)
-        t.update(round_no=n, proposal_revision_id=nrid, revision_request=rr, prior_proposal=ptext)
-        tgt = {"proposal_id": PROPOSAL_ID, "parent_revision_id": prid, "parent_revision_no": pno}
-        tgt.update(parent_content_hash=_chash(ptext), revision_id=nrid, revision_no=nno)
-        t.update(target=tgt, human_decision_id=exp)
-        t["input_hash"] = _hash(t)
-        if self.gate is not None and not self.gate():
-            return "PAUSED"
         try:
-            payload = _payload(self.dispatch(t))
-            _req(set(payload) == {"proposal_content", "author_response"}, "作者字段不符")
-            content = payload["proposal_content"]
+            if len(ptext) <= self.author_chunk_chars:
+                info = _p.author_revision_request(**kw)
+                t = self._author_ticket(eid, n, nno, nrid, pno, prid, ptext, rr, human, exp)
+                t.update(system=info["system"], prompt=info["prompt"], schema=info["schema"])
+                t.update(response_kind="evaluation_revision")
+                t["input_hash"] = _hash(t)
+                if self.gate is not None and not self.gate():
+                    return "PAUSED"
+                payload = _payload(self.dispatch(t))
+                _req(set(payload) == {"proposal_content", "author_response"}, "作者字段不符")
+                content = payload["proposal_content"]
+                resp = dict(payload["author_response"])
+            else:
+                result = self._segmented_author(
+                    n, eid, d, draft_path, req, rr, human, exp, ptext, pno, nno, nrid, prid
+                )
+                if result == "PAUSED":
+                    return result
+                content, resp = result
             _validate_proposal_doc(content)
             if snap.is_file():
                 _req(_chash(content) == _chash(snap.read_text(encoding="utf-8")), "快照哈希不符")
-            _validate("author_response", resp := dict(payload["author_response"]))
+            _validate("author_response", resp)
             ok = (resp["evaluation_id"], resp["cycle_id"], resp["round_no"]) == (eid, CYCLE_ID, n)
             ok = ok and (resp["proposal_revision_id"], resp["human_decision_id"]) == (nrid, exp)
             _req(ok, "author_response 绑定不一致")
@@ -480,7 +574,100 @@ class EvaluationRunner:
         if not snap.is_file():
             freeze_proposal_snapshot(self.run_dir, content, nno, PROPOSAL_ID)
             _wbytes(self.run_dir / "artifacts" / "proposal.md", content.encode())
+        draft_path.unlink(missing_ok=True)
         return "OK"
+
+    def _author_ticket(self, eid, n, nno, nrid, pno, prid, ptext, rr, human, exp):
+        t = {"id": f"{self.task_id}-a{self.attempt_no}-{eid}-author-r{nno}", "evidence": []}
+        t.update(task_id=self.task_id, attempt_no=self.attempt_no, node_id="N_evaluation")
+        t.update(kind="doc", role="pm", executor="direct", status="QUEUED", human_decision=human)
+        t.update(evaluation_id=eid, cycle_id=CYCLE_ID, round_no=n, proposal_revision_id=nrid)
+        t.update(revision_request=rr, prior_proposal=ptext, human_decision_id=exp)
+        tgt = {"proposal_id": PROPOSAL_ID, "parent_revision_id": prid, "parent_revision_no": pno}
+        tgt.update(parent_content_hash=_chash(ptext), revision_id=nrid, revision_no=nno)
+        t["target"] = tgt
+        return t
+
+    def _segmented_author(
+        self, n, eid, d, draft_path, req, rr, human, exp, ptext, pno, nno, nrid, prid
+    ):
+        limit = self.author_chunk_chars
+        prefix, fragments = _author_fragments(ptext, limit)
+        header = {
+            "schema_version": _DRAFT_SCHEMA,
+            "evaluation_id": eid,
+            "cycle_id": CYCLE_ID,
+            "round_no": n,
+            "new_revision_id": nrid,
+            "parent_revision_id": prid,
+            "parent_content_hash": _chash(ptext),
+            "human_decision_id": exp,
+            "author_revision_chunk_chars": limit,
+        }
+        saved = _load_author_draft(draft_path, header, fragments)
+        for index in range(len(saved), len(fragments)):
+            if self.gate is not None and not self.gate():
+                return "PAUSED"
+            heading, original = fragments[index]
+            info = _p.author_revision_part_request(
+                idea=self.idea,
+                request=req,
+                revision_request=rr,
+                human_decision=human,
+                prior_proposal_text=ptext,
+                new_revision_id=nrid,
+                heading=heading,
+                part_no=index + 1,
+                part_total=len(fragments),
+                original_part=original,
+            )
+            t = self._author_ticket(eid, n, nno, nrid, pno, prid, ptext, rr, human, exp)
+            t.update(id=f"{self.task_id}-a{self.attempt_no}-{eid}-author-r{nno}-p{index + 1}")
+            t.update(system=info["system"], prompt=info["prompt"], schema=info["schema"])
+            t.update(response_kind="evaluation_author_part", evaluation_part_no=index + 1)
+            t["evaluation_part_total"] = len(fragments)
+            t["input_hash"] = _hash(t)
+            payload = _payload(self.dispatch(t))
+            _req(
+                isinstance(payload, Mapping) and set(payload) == {"part_content"},
+                "作者分段字段不符",
+            )
+            revised = payload["part_content"]
+            _req(type(revised) is str and bool(revised.strip()), "作者分段正文为空")
+            saved.append(
+                {
+                    "part_no": index + 1,
+                    "part_total": len(fragments),
+                    "heading": heading,
+                    "original_hash": _chash(original),
+                    "content": revised,
+                }
+            )
+            _wbytes(draft_path, _jd({**header, "parts": saved}).encode())
+        content = _assemble_author_draft(prefix, fragments, saved)
+        if self.gate is not None and not self.gate():
+            return "PAUSED"
+        info = _p.author_revision_response_request(
+            idea=self.idea,
+            request=req,
+            revision_request=rr,
+            human_decision=human,
+            proposal_text=content,
+            new_revision_id=nrid,
+        )
+        t = self._author_ticket(eid, n, nno, nrid, pno, prid, ptext, rr, human, exp)
+        t.update(id=f"{self.task_id}-a{self.attempt_no}-{eid}-author-response-r{nno}")
+        t.update(system=info["system"], prompt=info["prompt"], schema=info["schema"])
+        t.update(response_kind="evaluation_author_meta")
+        t["input_hash"] = _hash(t)
+        payload = _payload(self.dispatch(t))
+        _req(
+            isinstance(payload, Mapping)
+            and set(payload) == {"author_response"}
+            and isinstance(payload["author_response"], Mapping),
+            "作者分段回应字段不符",
+        )
+        return content, dict(payload["author_response"])
 
     def _ensure_acceptance(self, req, reviews, dec):
         by = {f["id"]: f for review in reviews for f in review["findings"]}
