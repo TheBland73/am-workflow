@@ -171,11 +171,12 @@ runs/<run-id>/artifacts/
 | `preconditions` | 是 | 前置条件 |
 | `input` | 是 | 输入参数 |
 | `expected` | 是 | 可观察断言 |
-| `deploy_cmd` | 是 | 真实可执行命令；轻量准备并快速退出，禁止启动常驻/后台服务（W5）；内联 `python -c <code>` 代码须通过静态语法检查（W2）；禁止固定端口字面量（W6） |
-| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2）；禁止固定端口字面量（W6） |
+| `deploy_cmd` | 是 | 真实可执行命令；轻量准备并快速退出，禁止启动常驻/后台服务（W5）；内联 `python -c <code>` 代码须通过静态语法检查（W2）与标准库导入检查（W7）；禁止固定端口字面量（W6） |
+| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2）与标准库导入检查（W7）；禁止固定端口字面量（W6） |
 
 - `test.md` 必须先于 `task.md` 产出稳定 TC ID（D-049）。
 - `deploy_cmd` / `probe_cmd` 中形如 `python -c <code>` / `python3 -c <code>`（含可执行文件路径与 `-c` 前选项）的内联 Python 代码，由与探针执行相同的命令拆分规则提取，仅用 `compile(code, "<test-probe>", "exec")` 做静态编译检查（不执行、不启动命令、不联网、不调用模型）；语法不合法时 `check-schema` 报 W2，`file=artifacts/test.md`、`path=tc.TC-xx.deploy_cmd` / `tc.TC-xx.probe_cmd`、`message` 指出 Python 语法错误。规划阶段 P-TEST 文档门禁复用同一校验，在冻结与派发 coding 任务前拒绝非法 `test.md`。合法单行分号语句、合法多行续行、无 `-c` 的 Python 命令与非 Python 命令不受影响。
+- 标准库导入契约（确定性静态门禁，与 W2 同一 checker、P-TEST 门禁同样生效）：**W7**：`deploy_cmd` / `probe_cmd` 的内联 `python -c` 代码只能导入 Python 标准库顶层模块，允许的顶层导入根名限于 `sys.stdlib_module_names`、`sys.builtin_module_names` 与 `__future__`；用 AST 解析全部 `import` / `from ... import ...` 节点（含多行与续行），相对导入和其他非标准库顶层名报 W7，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。禁止 `import cookiejar`、`from cookiejar import CookieJar` 等错误写法；正确写法为 `from http import cookiejar` 或 `import http.cookiejar`。内联探针应通过 HTTP、子进程或脚本文件使用项目代码，不得直接 import 项目模块或第三方模块；纯字符串/注释中的文本不误报，非 Python 命令不受影响；语法错误仍仅报 W2，不重复报 W7。检查仅做 AST/`sys` 集合判断，不执行、不导入、不启动子进程、不联网、不调用模型。
 - HTTP 服务与端口契约（确定性静态门禁，与 W2 同一 checker、P-TEST 门禁同样生效）：
   - **W5**：`deploy_cmd` 仅做轻量准备并快速退出；若其内联 Python 调用 `subprocess.Popen`、`multiprocessing.Process`、`asyncio.create_subprocess_exec` 或 `asyncio.create_subprocess_shell`（含导入别名）启动常驻/后台服务，报 W5，`path=tc.TC-xx.deploy_cmd`，消息指出应改为只在 `probe_cmd` 内启动并在 `finally`/`atexit` 中清理。
   - **W6**：`deploy_cmd` / `probe_cmd` 中禁止固定端口字面量（如 `--port 8171`、`--port '8171'`、`--port=8171`、`port=8171`、`http://127.0.0.1:8171`、`http://localhost:8171`）；动态端口变量、`port=0` / `--port 0` 与运行时绑定（如 socket 绑定 `('127.0.0.1', 0)` 后取实际端口）必须通过。报 W6，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
@@ -288,7 +289,7 @@ runs/<run-id>/artifacts/
 - 矩阵是权限**上限**；实际输入包仍由 `role.yaml.inputs` 与切片规则决定，角色不得自行扩大上下文（D-036、D-041）。
 - `docs/` 下四份开发层规矩文件由人写；运行层角色只读（见 §9）。
 
-## 6. 写入层校验清单（W1–W6）
+## 6. 写入层校验清单（W1–W7）
 
 校验顺序：**信封 schema → payload schema → C 写入校验 → 原子落盘**。任一步失败 = 该文档票 `FAILED`，不落半成品（D-039）。
 
@@ -344,6 +345,13 @@ runs/<run-id>/artifacts/
 - 必须在运行时获取空闲回环端口（如 socket 绑定 `('127.0.0.1', 0)` 后用 `getsockname()[1]` 取得实际端口再传给应用与客户端）；动态端口变量、`port=0` / `--port 0` 与运行时绑定必须通过。
 - 报 W6，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
 
+### W7 内联 Python 导入非标准库 / 相对导入 → 拒写
+
+- `deploy_cmd` / `probe_cmd` 的内联 `python -c` 代码只允许导入 Python 标准库顶层模块：`sys.stdlib_module_names`、`sys.builtin_module_names` 或 `__future__`；相对导入和其他非标准库顶层名一律报 W7。
+- 通用拦截 `import cookiejar`、`import json,os,socket,cookiejar`、`from cookiejar import CookieJar`、别名导入与嵌套/惰性导入；放行 `from http import cookiejar`、`import http.cookiejar`、正常标准库多名称导入与 `from __future__ import ...`。
+- 内联探针应通过 HTTP、子进程或脚本文件使用项目代码，不直接 import 项目模块；纯字符串/注释中的 `import` 文本不误报，非 Python 命令不受影响；语法错误仅报 W2，不重复报 W7。
+- 报 W7，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
+
 ## 7. 可脚本检查清单
 
 三个检查器都返回退出码 0/1，并输出 `{file, rule, path, message}`。
@@ -354,7 +362,7 @@ runs/<run-id>/artifacts/
 - Markdown frontmatter：W1 必填、W2 枚举、W3 未知字段、`version` 格式。
 - `changelog.ndjson`：逐行 JSON 可解析；W1/W2/W3；`seq` 连续。
 - `task.md`：行内元数据可解析；W1/W2/W3。
-- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）；W5 `deploy_cmd` 后台/常驻服务启动模式；W6 `deploy_cmd`/`probe_cmd` 固定端口字面量。
+- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）；W5 `deploy_cmd` 后台/常驻服务启动模式；W6 `deploy_cmd`/`probe_cmd` 固定端口字面量；W7 `deploy_cmd`/`probe_cmd` 内联 Python 非标准库或相对导入。
 - `discussion.md`：`## R<n>` / `### <role>-R<n>` 结构；W1。
 
 ### `check-vocab`
