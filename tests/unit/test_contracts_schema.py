@@ -310,3 +310,81 @@ def test_inline_python_syntax_check_is_static_only(tmp_path: Path) -> None:
         for finding in findings
     )
     assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "deploy",
+    (
+        "python -c \"import subprocess,sys; subprocess.Popen([sys.executable,'app.py'])\"",
+        "python -c \"from subprocess import Popen as P; import sys; P([sys.executable,'app.py'])\"",
+        'python -c "import multiprocessing; multiprocessing.Process(target=print)"',
+        "python -c \"import asyncio; asyncio.create_subprocess_exec('app')\"",
+        "python -c \"from asyncio import create_subprocess_shell; create_subprocess_shell('app')\"",
+    ),
+)
+def test_deploy_cmd_background_service_is_w5(tmp_path: Path, deploy: str) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, _VALID_EMPTY)
+
+    findings = check_schema(root)
+
+    assert [finding["path"] for finding in findings] == ["tc.TC-01.deploy_cmd"]
+    issue = findings[0]
+    assert issue["file"] == "artifacts/test.md"
+    assert issue["rule"] == "W5"
+    assert "deploy_cmd" in issue["message"]
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe", "expected_field"),
+    (
+        ("app.py --port 8171", _VALID_EMPTY, "deploy_cmd"),
+        (_VALID_EMPTY, "python -c \"x='--port 8172'\"", "probe_cmd"),
+        ('python -c "port=8173"', _VALID_EMPTY, "deploy_cmd"),
+        (_VALID_EMPTY, "python -c \"x='--port=8174'\"", "probe_cmd"),
+        (_VALID_EMPTY, "python -c \"url='http://127.0.0.1:8175'\"", "probe_cmd"),
+        (_VALID_EMPTY, "python -c \"url='http://localhost:8176'\"", "probe_cmd"),
+    ),
+)
+def test_fixed_port_literal_is_w6(
+    tmp_path: Path, deploy: str, probe: str, expected_field: str
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    findings = check_schema(root)
+
+    assert {finding["path"] for finding in findings} == {f"tc.TC-01.{expected_field}"}
+    issue = findings[0]
+    assert issue["file"] == "artifacts/test.md"
+    assert issue["rule"] == "W6"
+    assert "port" in issue["message"].lower()
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe"),
+    (
+        (
+            _VALID_EMPTY,
+            'python -c "\n'
+            "import socket,subprocess,sys\n"
+            "s=socket.socket(); s.bind(('127.0.0.1',0)); port=s.getsockname()[1]; s.close()\n"
+            "p=subprocess.Popen([sys.executable,'app.py','--port',str(port)])\n"
+            "try:\n"
+            "    url=f'http://127.0.0.1:{port}/health'\n"
+            "finally:\n"
+            "    p.terminate(); p.wait()\n"
+            '"',
+        ),
+        ('python -c "port=0; print(port)"', _VALID_EMPTY),
+        (_VALID_EMPTY, "python -c \"port=int('0'); url=f'http://127.0.0.1:{port}'\""),
+        ("app.py --port 0", _VALID_EMPTY),
+    ),
+)
+def test_dynamic_or_ephemeral_port_passes_contract_gate(
+    tmp_path: Path, deploy: str, probe: str
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    assert check_schema(root) == []

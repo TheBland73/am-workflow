@@ -1554,5 +1554,23 @@
       "单元测试覆盖 schema 语法矩阵、静态只编译不执行（副作用标记文件不出现）、PlanningExecutor.verify P-TEST 拒绝与 CLI 结构化输出；独立 Verify Author 编写 tools/verify/ticket_78.py：经公开入口验证最小非法样本、deploy/probe 两字段、合法矩阵、se check、规划门禁与 ticket_75/ticket_77 回归；D-098 变异验证（破坏校验调用与语法错误分支均变红，恢复后绿）；初红终绿、既有断言不弱化、无 type: ignore、不跳过 e2e；单票 4 个 src .py / 净增 101 行，无需拆票；全量门禁与 CI 全绿"
     ],
     "note": "阶段 6 run7 根因：artifacts/test.md TC-04/TC-05 的 probe_cmd 为单行 `python -c \"...; def post(...): ...\"`，Python 不允许分号后直接接 def，fixer 无权修改 test.md，导致 T1.2 三次失败、T1.3/T1.4 阻塞、run 停在 needs_human 未封存。本轮在规划期用确定性静态编译门禁拦截坏测试，不新增 LLM 修复或审查环节；只改 4 个 src .py（probe/_internal.py 新增、probe/__init__.py、contracts/_internal/schema.py、runtime/_internal/planning.py）+ tester prompt 数据 + tests/docs"
+  },
+  {
+    "no": "79",
+    "slug": "ptest-http-probe-contract",
+    "title": "P-TEST HTTP 探针契约：tester 提示词规则与 deploy_cmd/固定端口静态门禁（W5/W6）",
+    "deps": [],
+    "estimate": 200,
+    "src_files": 1,
+    "status": "doing",
+    "verify": "uv run python tools/verify/ticket_79.py",
+    "acceptance": [
+      "roles/tester/prompt.md（P-TEST 块）明确：deploy_cmd 只做轻量准备并快速退出，禁止通过 subprocess.Popen / multiprocessing.Process / asyncio.create_subprocess_exec/shell 启动常驻或后台服务、禁止留下后台进程；若 spec 定义 HTTP 服务，服务只能在 probe_cmd 内启动、等待就绪、断言，并在 finally/atexit 中关闭，即使断言失败也先清理子进程；禁止写死本地端口（含 8171–8177），必须在运行时用 socket 绑定 ('127.0.0.1', 0) 获取空闲回环端口并传给应用与客户端；附简洁正确的动态端口 + 服务启停示例；保持原骨架与既有规则 token",
+      "C 域 schema 与 P-TEST 规划门禁共用同一 checker，新增确定性静态规则：W5 拒绝 deploy_cmd 内联 Python 以 subprocess.Popen / multiprocessing.Process / asyncio.create_subprocess_exec / asyncio.create_subprocess_shell 启动后台/常驻服务；W6 拒绝 deploy_cmd/probe_cmd 中固定端口字面量（至少 --port 8171、--port '8171'、port=8171、http://127.0.0.1:8171 等，含 = 与 localhost 变体），动态端口变量/port=0/运行时绑定必须通过；不存在于另一字段的误报",
+      "结构化 issue：file=artifacts/test.md、rule=W5/W6、path=tc.TC-xx.deploy_cmd 或 tc.TC-xx.probe_cmd、message 为可操作规则说明；check-schema/`se check` 返回失败，PlanningExecutor.verify 在 P-TEST 门禁拒绝非法 test.md（冻结前拦截，不进入 coding）",
+      "docs/spec-doc-contracts.md §3.6/§6/§7 同步 W5/W6 规则、含义与示例；tests/unit/test_contracts_schema.py 与 tests/unit/test_planning_prompts.py 覆盖正反例及新提示词规则；同步 ticket_23/44a/72/73/77 冻结 P-TEST 哈希基线；既有 W1/W2 语法规则、多行续行、合法分号、普通 probe 行为不被破坏",
+      "独立 verify-author 编写 tools/verify/ticket_79.py：经公开包根入口/CLI/Orchestrator 验证嵌入失败 run 样本的反例（Popen 启服务 + 8171–8177 固定端口）、正例（deploy_cmd 快速退出 + probe_cmd 动态端口 + 启动/就绪/断言/finally 清理）、规划门禁与 CLI、提示词规则、W1/W2/续行/分号回归；记录初始红、修复后绿、D-098 变异（删 W5 或 W6 分支红、恢复哈希一致后绿）、独立 reviewer 无 blocking、全量门禁与 4 个 CI 全绿；不改 ProbeRunner 语义"
+    ],
+    "note": "阶段 7 run 20261220T191904348492Z-acf8c5dc 根因：test.md 将 HTTP 服务放进 deploy_cmd（subprocess.Popen 常驻）且写死端口 8171–8177（Windows 动态端口排除段 8159–8258 → WinError 10013；后台服务又使 deploy_cmd 在 ProbeRunner 进程树等待下超时）。本票只强化 tester P-TEST 契约并新增 W5/W6 静态门禁，不改 ProbeRunner 语义，不启动真实 se run"
   }
 ]

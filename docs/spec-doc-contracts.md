@@ -171,11 +171,14 @@ runs/<run-id>/artifacts/
 | `preconditions` | 是 | 前置条件 |
 | `input` | 是 | 输入参数 |
 | `expected` | 是 | 可观察断言 |
-| `deploy_cmd` | 是 | 真实可执行命令；内联 `python -c <code>` 代码须通过静态语法检查（W2） |
-| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2） |
+| `deploy_cmd` | 是 | 真实可执行命令；轻量准备并快速退出，禁止启动常驻/后台服务（W5）；内联 `python -c <code>` 代码须通过静态语法检查（W2）；禁止固定端口字面量（W6） |
+| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2）；禁止固定端口字面量（W6） |
 
 - `test.md` 必须先于 `task.md` 产出稳定 TC ID（D-049）。
 - `deploy_cmd` / `probe_cmd` 中形如 `python -c <code>` / `python3 -c <code>`（含可执行文件路径与 `-c` 前选项）的内联 Python 代码，由与探针执行相同的命令拆分规则提取，仅用 `compile(code, "<test-probe>", "exec")` 做静态编译检查（不执行、不启动命令、不联网、不调用模型）；语法不合法时 `check-schema` 报 W2，`file=artifacts/test.md`、`path=tc.TC-xx.deploy_cmd` / `tc.TC-xx.probe_cmd`、`message` 指出 Python 语法错误。规划阶段 P-TEST 文档门禁复用同一校验，在冻结与派发 coding 任务前拒绝非法 `test.md`。合法单行分号语句、合法多行续行、无 `-c` 的 Python 命令与非 Python 命令不受影响。
+- HTTP 服务与端口契约（确定性静态门禁，与 W2 同一 checker、P-TEST 门禁同样生效）：
+  - **W5**：`deploy_cmd` 仅做轻量准备并快速退出；若其内联 Python 调用 `subprocess.Popen`、`multiprocessing.Process`、`asyncio.create_subprocess_exec` 或 `asyncio.create_subprocess_shell`（含导入别名）启动常驻/后台服务，报 W5，`path=tc.TC-xx.deploy_cmd`，消息指出应改为只在 `probe_cmd` 内启动并在 `finally`/`atexit` 中清理。
+  - **W6**：`deploy_cmd` / `probe_cmd` 中禁止固定端口字面量（如 `--port 8171`、`--port '8171'`、`--port=8171`、`port=8171`、`http://127.0.0.1:8171`、`http://localhost:8171`）；动态端口变量、`port=0` / `--port 0` 与运行时绑定（如 socket 绑定 `('127.0.0.1', 0)` 后取实际端口）必须通过。报 W6，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
 - 任务 → TC 映射的唯一真源是 `task.md` 的 `test-cases`；`test.md` 不写 `task` 字段，避免在 `task.md` 尚未生成时引用不存在的 ID。
 - 可见范围：`coding` 任务项的 Coder **不拿到** `test.md`；`test-code` 任务项的 Coder 拿到只读输入（D-038）。权限矩阵见 §5。
 
@@ -285,7 +288,7 @@ runs/<run-id>/artifacts/
 - 矩阵是权限**上限**；实际输入包仍由 `role.yaml.inputs` 与切片规则决定，角色不得自行扩大上下文（D-036、D-041）。
 - `docs/` 下四份开发层规矩文件由人写；运行层角色只读（见 §9）。
 
-## 6. 写入层校验清单（W1–W4）
+## 6. 写入层校验清单（W1–W6）
 
 校验顺序：**信封 schema → payload schema → C 写入校验 → 原子落盘**。任一步失败 = 该文档票 `FAILED`，不落半成品（D-039）。
 
@@ -329,6 +332,18 @@ runs/<run-id>/artifacts/
 - run 内 `doc_id` / `TC ID` / 任务项 `id` 重复。
 - `discussion.md` 缺 `## open_questions`；`claim` 的 `evidence` 为空。
 
+### W5 `deploy_cmd` 启动后台 / 常驻服务 → 拒写
+
+- `deploy_cmd` 只做轻量准备并快速退出；禁止通过 `subprocess.Popen`、`multiprocessing.Process`、`asyncio.create_subprocess_exec`、`asyncio.create_subprocess_shell`（含导入别名）启动后台/常驻服务或留下后台进程（`ProbeRunner` 会等待整棵进程树退出，后台服务将导致超时）。
+- 若 spec 定义 HTTP 服务，只能在 `probe_cmd` 内启动、等待就绪、执行断言，并在 `finally`/`atexit` 中关闭子进程（即使断言失败也先清理）。
+- 报 W5，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd`。
+
+### W6 固定端口字面量 → 拒写
+
+- `deploy_cmd` / `probe_cmd` 禁止写死本地端口（含 8171–8177 或任何固定端口字面量）：`--port 8171`、`--port '8171'`、`--port=8171`、`port=8171`、`http://127.0.0.1:8171`、`http://localhost:8171` 等均拒绝。
+- 必须在运行时获取空闲回环端口（如 socket 绑定 `('127.0.0.1', 0)` 后用 `getsockname()[1]` 取得实际端口再传给应用与客户端）；动态端口变量、`port=0` / `--port 0` 与运行时绑定必须通过。
+- 报 W6，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
+
 ## 7. 可脚本检查清单
 
 三个检查器都返回退出码 0/1，并输出 `{file, rule, path, message}`。
@@ -339,7 +354,7 @@ runs/<run-id>/artifacts/
 - Markdown frontmatter：W1 必填、W2 枚举、W3 未知字段、`version` 格式。
 - `changelog.ndjson`：逐行 JSON 可解析；W1/W2/W3；`seq` 连续。
 - `task.md`：行内元数据可解析；W1/W2/W3。
-- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）。
+- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）；W5 `deploy_cmd` 后台/常驻服务启动模式；W6 `deploy_cmd`/`probe_cmd` 固定端口字面量。
 - `discussion.md`：`## R<n>` / `### <role>-R<n>` 结构；W1。
 
 ### `check-vocab`
