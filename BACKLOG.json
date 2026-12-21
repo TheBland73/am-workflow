@@ -1520,6 +1520,42 @@
     "note": "阶段 6 run5 终结失败根因：task.md 中 T1.2 design-section=3.1，而 design.md 仅 `### 3.1` 子节（`## ` 只有 1/2/3），PlanningExecutor.verify 仅 text.split 第一个 design-section 且用 `## {section}.` 子串匹配（命中 `### 3.1.`）导致文档门禁假通过，随后 graph seal `_check_anchors` 抛 ValueError design-section '3.1' does not uniquely resolve → run failed/sealed。只改 1 src .py(planning.py)+planner prompt 数据+tests；另 review 时补齐全部 task 项校验"
   },
   {
+    "no": "77",
+    "slug": "multiline-test-probes",
+    "title": "test.md 探针支持多行续行并让 schema 校验容忍续行代码",
+    "deps": [],
+    "estimate": 120,
+    "src_files": 2,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_77.py",
+    "acceptance": [
+      "src/se/probe/__init__.py _parse_blocks 支持字段续行：字段行后的非字段/非 ### 标题行并入当前字段值（保留换行与缩进）；遇到下一个已知字段行或 ### TC 标题或 ### 其它标题即刷新；_split_command 可把多行 python -c 引号内代码解析为单个 argv 项并由 ProbeRunner 正常执行/按退出码判定",
+      "src/se/contracts/_internal/schema.py _check_test 对 deploy_cmd/probe_cmd 的多行续行代码（如 try:/if: 等看似 key:value 的行）并入当前字段、不报 unknown TC field；字段必需性检查仍生效；字段前的未知字段仍报 W3",
+      "roles/tester/prompt.md P-TEST 规则 9 明确允许单行或续行写法（续行到下一已知字段/### TC 标题、引号最终闭合、语法合法、续行不得含 ### 标题或字段行）；tests/unit/test_planning_prompts.py 断言同步；ticket_23/44a/72/73 冻结哈希更新为新的 P-TEST 哈希",
+      "tests/unit/test_probe.py 增加多行 probe 执行通过/失败用例；tests/unit/test_contracts_schema.py 增加多行 deploy/probe 不报 unknown field 用例；独立 Verify Author 编写 tools/verify/ticket_77.py：经公开 ProbeRunner/check_schema/planning_request 验证续行解析执行、跨 TC 边界、schema 容忍与必需字段仍检出、prompt token、哈希/回归；D-098 变异（破坏续行累积→红；恢复→绿）；全量门禁通过"
+    ],
+    "note": "阶段 6 run6 T1.1 a1 根因：tester 生成 6 条 TC 的 probe_cmd 为多行 python -c（含 try:/for: 等续行），旧 ProbeRunner._parse_blocks 只取字段首行导致 probe_cmd 截断为未闭合引号无法执行；旧 check_schema(_check_test) 会把续行中 `try:` 误报 unknown TC field。run6 在 T1.1 运行时被停止保留现场；只改 2 个 src .py(probe/__init__.py, contracts/_internal/schema.py)+tester prompt 数据+tests"
+  },
+  {
+    "no": "78",
+    "slug": "probe-syntax-validation",
+    "title": "test.md 探针内联 Python 语法静态门禁与规划期确定性拦截",
+    "deps": [],
+    "estimate": 150,
+    "src_files": 4,
+    "status": "done",
+    "verify": "uv run python tools/verify/ticket_78.py",
+    "acceptance": [
+      "抽出 probe 内部共享命令解析 helper（parse_blocks/split_command/inline_python_code），ProbeRunner 执行与 C 域校验复用同一套 argv 拆分及 python/python3 -c 代码提取语义（含可执行文件路径与 -c 前选项）；对 deploy_cmd/probe_cmd 的内联代码仅用 compile(code, \"<test-probe>\", \"exec\") 做纯静态检查，不 exec、不启动命令、不联网、不调用模型",
+      "合法场景无误报：合法单行分号语句、合法多行续行（#77）、无 -c 的 Python 命令、非 Python 命令（如 node -e）；非法场景必须命中：分号后 def 等复合语句（含 python3 -c）、括号或引号未闭合、非法缩进",
+      "C 域 check_schema 对 deploy_cmd 与 probe_cmd 的 Python 语法错误输出结构化 issue：file=artifacts/test.md、rule=W2、path=tc.TC-xx.deploy_cmd 或 tc.TC-xx.probe_cmd、message 指出 Python 语法错误；`se check` CLI 呈现该 issue 并退出非 0；docs/spec-doc-contracts.md §3.6/§6/§7 同步",
+      "规划阶段 P-TEST 文档门禁复用同一 C 域校验（无分叉重复实现），非法 test.md 在冻结前被拒：经公开 Orchestrator + 离线 fake PlanningExecutor 验证 P-TEST 未通过、无 P-TASK/coding 票或任务、无 task_graph_sealed/run_completed 事件、manifest 未封存",
+      "roles/tester/prompt.md 规则 9 最小对齐：明确禁止分号后直接接 def/if/for/while/try/with/class 等复合语句，复杂逻辑改用合法多行续行或辅助脚本；tests/unit/test_planning_prompts.py 断言同步；ticket_23/44a/72/73/77 冻结 P-TEST 哈希基线同步为新值",
+      "单元测试覆盖 schema 语法矩阵、静态只编译不执行（副作用标记文件不出现）、PlanningExecutor.verify P-TEST 拒绝与 CLI 结构化输出；独立 Verify Author 编写 tools/verify/ticket_78.py：经公开入口验证最小非法样本、deploy/probe 两字段、合法矩阵、se check、规划门禁与 ticket_75/ticket_77 回归；D-098 变异验证（破坏校验调用与语法错误分支均变红，恢复后绿）；初红终绿、既有断言不弱化、无 type: ignore、不跳过 e2e；单票 4 个 src .py / 净增 101 行，无需拆票；全量门禁与 CI 全绿"
+    ],
+    "note": "阶段 6 run7 根因：artifacts/test.md TC-04/TC-05 的 probe_cmd 为单行 `python -c \"...; def post(...): ...\"`，Python 不允许分号后直接接 def，fixer 无权修改 test.md，导致 T1.2 三次失败、T1.3/T1.4 阻塞、run 停在 needs_human 未封存。本轮在规划期用确定性静态编译门禁拦截坏测试，不新增 LLM 修复或审查环节；只改 4 个 src .py（probe/_internal.py 新增、probe/__init__.py、contracts/_internal/schema.py、runtime/_internal/planning.py）+ tester prompt 数据 + tests/docs"
+  },
+  {
     "no": "158a",
     "slug": "ops-audit",
     "title": "治理操作审计底座：`.se/audit.jsonl` 只追加审计日志 + ops 根路径",

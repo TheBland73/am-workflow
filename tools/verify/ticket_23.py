@@ -64,7 +64,7 @@ BASELINE_SHA256 = {
     # the pre-migration baseline).
     "P-SPEC": "d64eeec65b7f9997b71086c04ee3a05e1b6c8db4504c0192a5723e66d3fbd2b2",
     "P-DESIGN": "8c16ea082e30660c499a9e0aa7ecd13c2b831b7574f404296a6367afe2950dbe",
-    "P-TEST": "21be83f0fedcdfc6c4148303d50f5d4e7d4622ebcb214cac778f52352aa54a54",
+    "P-TEST": "dea345505f1fef58550fbb5130d4206b48c6469044c900fb9d213f1d7b6576d8",
     "P-TASK": "c36aec86f4b884fc989fa90dd3f8d9247d3bf514c95a7aff30d5be3e0f9d4fb8",
 }
 
