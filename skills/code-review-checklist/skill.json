@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "text",
+  "name": "code-review-checklist",
+  "version": "1.0.0",
+  "source": "builtin",
+  "description": "审查者只读代码审查清单：按 CR-01 至 CR-08 逐项取证，输出 {verdict, rubric}。",
+  "capabilities": [],
+  "roles": ["reviewer"],
+  "compatibility": ">=0.1.0 <1.0.0",
+  "sha256": "5973e24253cff85526785d1eecedffc504aa4fbc9b1f2888f4e0b0a2d5bb7ef6"
+}

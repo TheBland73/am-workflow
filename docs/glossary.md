@@ -106,6 +106,11 @@
 | G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
 | G-82 | 常驻模式 | resident mode | `se run` 在 run 状态为 `paused` / `needs_human` 时保持进程存活、按 `run.tick_interval_ms` 轮询 `control/` 的运行方式；公开开关 `wait_for_control`（默认关闭；CLI `se run` 开启），只有 `completed` / `failed` 才封存并退出 | 常驻等待（别名） | D-019、#33 | 已定 |
+| G-83 | 技能 | skill | 全局共享的纯文本操作手册，位于 `skills/<name>/SKILL.md`，由技能清单（G-84）约束；只提供指令，不携带可执行代码，不授予工具或能力（D-029 / ADR-150） | 工具（≠）、插件（≠） | ADR-150 | 已定 |
+| G-84 | 技能清单 | skill manifest | 每个技能目录下的 `skill.json`：声明 schema_version、kind（仅 `text`）、name、version、source、capabilities、roles、compatibility、SKILL.md 的 SHA-256 与可选 description；未知字段拒绝 | 技能元数据（口语） | ADR-150 | 已定 |
+| G-85 | 技能锁 | skill lock | 技能根目录下 `skill-lock.json`：锁定已安装技能的 name/version/source/capabilities/roles/compatibility/sha256，并与目录清单逐字段交叉校验；引用技能前必须已锁定 | 版本锁（口语）、lockfile（别名） | ADR-150 | 已定 |
+| G-86 | 技能审计日志 | skill audit log | 技能根目录下只追加的 `skill-audit.jsonl`：每次 install / upgrade / remove 记一条含 ts、event、name、version、source、sha256 的事件，upgrade 另带 previous_version | 审计事件（口语） | ADR-150 | 已定 |
+| G-87 | 技能来源清单 | skill catalog | 本地离线 `catalog.json`：`schema_version: 1` 与条目数组，每条恰含 name/path/version/sha256 四个必填 pin；path 相对清单文件解析，安装前必须与来源清单和 SKILL.md 字节一致 | 本地清单源（口语）、source manifest（别名） | ADR-150 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 

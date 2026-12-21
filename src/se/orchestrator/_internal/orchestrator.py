@@ -2290,6 +2290,8 @@ class Orchestrator:
         budget round for a coding attempt (#34); planning / seeded callers keep
         the ticket's attempt number.
         """
+        # #150: fresh role loading revalidates skill lock/checksum/capability before dispatch.
+        load_roles()
         ticket["status"] = task["status"] = "RUNNING"
         task["attempt"] = round_no if round_no is not None else ticket["attempt_no"]
         started_at = _now()

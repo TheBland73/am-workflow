@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "skills": [
+    {
+      "name": "code-review-checklist",
+      "path": "code-review-checklist",
+      "version": "1.0.0",
+      "sha256": "5973e24253cff85526785d1eecedffc504aa4fbc9b1f2888f4e0b0a2d5bb7ef6"
+    }
+  ]
+}
