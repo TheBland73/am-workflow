@@ -124,6 +124,11 @@
 | G-98 | 评价状态 | evaluation status | `state.json.evaluation.status` 的封闭集合：`pending`/`running`/`waiting_human`/`accepted`/`terminated`/`execution_failed`；只表示评价周期进度，不替代自动决定 outcome 或 run 状态 | run 状态（≠）、任务状态（≠）、自动决定 outcome（≠） | D-107、spec-evaluation §6.3 | 已定 |
 | G-99 | 评价请求 | `EvaluationRequest` | 一轮评价的冻结输入包 `evaluations/<eval-id>/request.json`：绑定运行/轮次身份、GoalSnapshot、EvaluationPlan、方案修订全文与哈希、三席、prior blocking findings、作者回应与讨论未决问题；`schema_version = se.evaluation.request.v1` | 输入快照（≠，G-100）、评审请求（口语） | D-105 ~ D-107、spec-evaluation §4.5 | 已定 |
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
+| G-101 | 基准评测协议 | benchmark protocol | 固定评测输入与输出：任务清单、配置清单、重复次数、预算上限、失败重试规则、导出格式与只读校验；`schema_version = se-benchmark-protocol.v1` | 评测脚本（口语）、评测结果（≠） | D-110、benchmark-protocol.md §2 | 已定 |
+| G-102 | 评测配置 | benchmark config | 一次被比较的 SE 配置快照：TOML 路径、配置版本、完整配置的规范 JSON SHA-256、模型与 harness 元数据；CLI 里由 `--configs` 清单的 `configs[]` 声明 | 运行配置（口语）、任务（≠） | D-110、benchmark-protocol.md §2.2 | 已定 |
+| G-103 | 硬结果 | hard result | 一次 run 的可观察成败：仅当 `state.status == completed`、`manifest.sealed_at` 非空且全部任务项 `DONE` 时为 `pass`，否则 `fail`；与 token / 耗时等软指标分开 | 质量分（≠）、模型自评（≠） | D-110、benchmark-protocol.md §4.1 | 已定 |
+| G-104 | 稳定签名 | stable signature | 报告去掉 run-id、路径、时间戳与墙钟耗时后的确定性投影的规范 JSON SHA-256，用于相同配置重复运行的稳定对比 | 报告哈希（口语）、run-id（≠） | D-110、benchmark-protocol.md §4.3 | 已定 |
+| G-105 | 评测任务 | benchmark task | 一条基准评测输入：稳定 id、标题、版本、喂给 `se.run` 的 idea 与可选标签；与运行层的票（G-50）/任务项（G-49）不同层 | 工单（≠，开发层）、票（≠）、任务项（≠） | D-110、benchmark-protocol.md §2.1 | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

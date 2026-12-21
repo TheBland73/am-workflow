@@ -88,6 +88,7 @@ v1 的 CLI 入口是 `se`（Python 包 `src/se/cli/`）。`se gc` 是本项目�
 | `se seal <run-id>` | 幂等补写封存 | 只对 `completed` / `failed` 生效；写 `sealed_at`、生成 `CHANGELOG.md`、文档转 `frozen`；已 sealed 为 no-op |
 | `se check <run-id>` | 跑 C 域三个检查器 | `check-schema` / `check-vocab` / `check-refs`；退出码 0/1；输出 `{file, rule, path, message}` |
 | `se gc [options]` | 删除已 sealed 的整 run | 参数与安全边界见下 |
+| `se benchmark run --tasks <path> --configs <path> --out <dir>` | 按固定协议执行基准评测并导出报告 | 协议与报告见 [benchmark-protocol.md](benchmark-protocol.md)；只写 `--out/runs` 新增 run 与 `--out/report.{json,md}`，已有 run 文件哈希/mtime 不变 |
 
 **`se gc` 参数**
 
@@ -178,6 +179,7 @@ se/
 │  │  ├─ probe/                    # 公开：ProbeRunner
 │  │  ├─ roles/                    # 公开：load_roles()（8 角色，含 evaluator）
 │  │  ├─ evaluation/               # 公开：评价模型/规则/报告/提示词/EvaluationRunner/冻结存储
+│  │  ├─ benchmark/                # 公开：基准评测协议、只读评分器、runner 与报告（Issue #138）
 │  │  └─ changelog/                # 公开：ChangelogWriter
 │  └─ ui/                          # F 交付：TS/React + 页面服务
 │     ├─ package.json
@@ -233,6 +235,7 @@ se/
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |
 | `src/se/roles` | `__init__.py` | `load_roles()`（读取 8 个角色，含 `evaluator` 与 `goal` / `evaluation_review` 输出类型） |
 | `src/se/evaluation` | `__init__.py` | 评价常量（`EVALUATION_SEATS`、`SEAT_LABELS`、`POLICY_VERSION`、`CHECKLIST_VERSION`、`REPORT_TEMPLATE_VERSION`、`MAX_REVISIONS`、`SCHEMA_VERSIONS`、`HUMAN_DECISION_TYPES`、`REASON_CODES`）；`EvaluationContractError`、`ImmutabilityError`、`EvaluationReportError`、`content_hash`、`canonical_hash`、`version_of`、`validate_record`、`default_evaluation_plan`、`decide_round`、`build_revision_request`、`validate_review_against_request`、`render_evaluation_report`、`GOAL_OUTPUT_SCHEMA`、`REVIEW_OUTPUT_SCHEMA`、`REVISION_AUTHOR_OUTPUT_SCHEMA`、`evaluator_system_prompt`、`goal_request`、`author_revision_request`、`freeze_goal_snapshot`、`freeze_proposal_snapshot`、`load_goal_snapshot`、`resolve_accepted_proposal`、`EvaluationRunner` |
+| `src/se/benchmark` | `__init__.py` | `BenchmarkProtocolError`、`BenchmarkReadonlyError`、`FAILURE_CLASSES`、`PROTOCOL_VERSION`、`REPORT_VERSION`、`load_plan`、`score_run`、`run_benchmark`、`render_report_markdown` |
 | `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness` |
 | `src/se/tracker` | `__init__.py` | `TrackerAdapter`、`MarkdownTracker` |
 | `src/se/vcs` | `__init__.py` | `GitAdapter`、`CliGit` |

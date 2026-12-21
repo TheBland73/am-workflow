@@ -16,7 +16,7 @@
 | 模块 | 路径 | 一句话职责 | 公开入口 |
 |---|---|---|---|
 | 文档体系 | `docs/` | 决策域、术语、决策账本、活地图 | `README.md` |
-| CLI | `src/se/cli/` | 子命令入口：run / seal / check / gc | `main()` |
+| CLI | `src/se/cli/` | 子命令入口：run / seal / check / gc / benchmark | `main()` |
 | 编排器 | `src/se/orchestrator/` | 读图、算依赖、派票、收结果、写状态、封存 | `Orchestrator` |
 | 执行层 | `src/se/agents/` | 角色、切片、契约校验、讨论、派生票状态 | `RoleRegistry` |
 | 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现 | `ExecutorAdapter` |
@@ -26,6 +26,7 @@
 | 变更日志 | `src/se/changelog/` | 从 git diff 生成 changelog | `ChangelogWriter` |
 | 契约 | `src/se/contracts/` | pydantic / JSON Schema / C 检查器（含 W1–W7 校验） | `check_schema` |
 | 配置 | `src/se/config/` | `se.toml` 加载与默认值 | `load_config()` |
+| 基准评测 | `src/se/benchmark/` | 只读汇总 run 指标、固定协议 runner 与 JSON/Markdown 报告 | `run_benchmark()` / `score_run()` |
 | 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |
 | 角色配置 | `roles/` | 八个固定角色（含第 8 个角色 `evaluator`）`role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
 | 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
@@ -50,3 +51,4 @@ Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
 |---|---|
 | 2026-12-11 | 建立；先填文档体系与运行产物，代码模块留 TBD |
 | 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
+| 2026-12-21 | Issue #138：新增 `src/se/benchmark/` 与 `se benchmark`；见 [benchmark-protocol.md](benchmark-protocol.md) |
