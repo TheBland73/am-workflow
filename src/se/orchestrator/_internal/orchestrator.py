@@ -104,6 +104,9 @@ def _author_part_error(ticket: Mapping[str, Any], payload: Mapping[str, Any]) ->
     content = payload.get("part_content")
     if set(payload) != {"part_content"} or type(content) is not str or not content.strip():
         return "author revision fragment fields invalid"
+    chunk = ticket.get("evaluation_part_chars")
+    if type(chunk) is not int or chunk < 1 or len(content) > chunk:
+        return "author revision fragment exceeds chunk budget"
     part_no, total = ticket.get("evaluation_part_no"), ticket.get("evaluation_part_total")
     if (
         type(part_no) is not int

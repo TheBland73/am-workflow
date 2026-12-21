@@ -32,6 +32,7 @@ class _FakeMessages:
         self.failures = dict(failures)
         self.calls: list[tuple[str, int, str, int]] = []
         self.on_second_part: Callable[[], None] | None = None
+        self.rstrip_parts = False
 
     def create(self, **kwargs: Any) -> Any:
         prompt = kwargs["messages"][0]["content"]
@@ -41,6 +42,8 @@ class _FakeMessages:
             kind, number = "part", int(tag.group(1))
             original = target.group(1)
             revised = original.rstrip() + "\n（修订片段：已按要求更新）\n"
+            if self.rstrip_parts:
+                revised = revised.rstrip()
             payload: Any = {"part_content": revised}
         else:
             assert "输出 JSON 形状为：" in prompt
@@ -70,6 +73,8 @@ class _FakeMessages:
             return _reply({"unexpected": True})
         if mode == "empty":
             return _reply({"part_content": "   "} if kind == "part" else {"author_response": {}})
+        if mode == "overlong":
+            return _reply({"part_content": revised + ("超" * 2000)})
         return _reply(payload)
 
 
@@ -133,11 +138,22 @@ def _run(
     long_chars: int,
     chunk: int,
     check_draft_schema: bool = False,
+    rstrip_parts: bool = False,
+    corrupt_draft: Callable[[Path], None] | None = None,
 ) -> tuple[dict[str, Any], list[tuple[str, int, str, int]], Path]:
     cfg = tmp_path / "se.toml"
     cfg.write_text(f"[evaluation]\nauthor_revision_chunk_chars = {chunk}\n", encoding="utf-8")
     planner = _Planner(long_chars=long_chars)
     client = _Client(failures)
+    client.messages.rstrip_parts = rstrip_parts
+    if corrupt_draft is not None:
+
+        def corrupt() -> None:
+            matches = list((tmp_path / "runs").glob("*/evaluations/eval-0001/author-draft.json"))
+            assert len(matches) == 1
+            corrupt_draft(matches[0])
+
+        client.messages.on_second_part = corrupt
     if check_draft_schema:
 
         def inspect_draft() -> None:
@@ -215,7 +231,7 @@ def test_completed_draft_passes_schema_while_waiting_for_next_part(tmp_path: Pat
     assert state["evaluation"]["status"] == "accepted"
 
 
-@pytest.mark.parametrize("mode", ["length", "json", "contract", "empty"])
+@pytest.mark.parametrize("mode", ["length", "json", "contract", "empty", "overlong"])
 def test_part_failure_modes_retry_without_accepting_bad_output(tmp_path: Path, mode: str) -> None:
     state, calls, run_dir = _run(tmp_path, {("part", 2): mode}, long_chars=5500, chunk=1200)
     assert state["status"] == "completed"
@@ -223,6 +239,84 @@ def test_part_failure_modes_retry_without_accepting_bad_output(tmp_path: Path, m
     assert [c[:3] for c in calls].count(("part", 2, mode)) == 1
     assert [c[:3] for c in calls].count(("part", 2, "ok")) == 1
     assert not (run_dir / "evaluations" / "eval-0001" / "author-draft.json").exists()
+
+
+def test_fragments_without_trailing_newlines_keep_headings_separate(tmp_path: Path) -> None:
+    state, calls, run_dir = _run(tmp_path, {}, long_chars=3500, chunk=1200, rstrip_parts=True)
+    assert state["status"] == "completed"
+    assert state["evaluation"]["status"] == "accepted"
+    assert all(c[2] == "ok" for c in calls if c[0] == "part")
+    proposal = (run_dir / "targets" / "proposal-0001-r2.md").read_text(encoding="utf-8")
+    headings = ("## Context", "## Proposed Solution", "## ROI", "## 决策依据")
+    lines = [line.strip() for line in proposal.splitlines()]
+    assert all(heading in lines for heading in headings)
+    assert "（修订片段：已按要求更新）## " not in proposal
+    assert not (run_dir / "evaluations" / "eval-0001" / "author-draft.json").exists()
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "empty_parts",
+        "float_round",
+        "float_part_no",
+        "float_part_total",
+        "hash_type",
+        "hash_length",
+        "content_type",
+        "empty_content",
+        "oversized_content",
+    ],
+)
+def test_corrupt_draft_fails_contract_without_reset_or_formal_output(
+    tmp_path: Path, case: str
+) -> None:
+    saved: dict[str, bytes] = {}
+
+    def corrupt(path: Path) -> None:
+        draft = json.loads(path.read_text(encoding="utf-8"))
+        if case == "empty_parts":
+            draft["parts"] = []
+        elif case == "float_round":
+            draft["round_no"] = float(draft["round_no"])
+        elif case == "float_part_no":
+            draft["parts"][0]["part_no"] = float(draft["parts"][0]["part_no"])
+        elif case == "float_part_total":
+            draft["parts"][0]["part_total"] = float(draft["parts"][0]["part_total"])
+        elif case == "hash_type":
+            draft["parent_content_hash"] = 123
+        elif case == "hash_length":
+            draft["parts"][0]["original_hash"] = "sha256:" + ("0" * 63)
+        elif case == "content_type":
+            draft["parts"][0]["content"] = 123
+        elif case == "empty_content":
+            draft["parts"][0]["content"] = ""
+        elif case == "oversized_content":
+            draft["parts"][0]["content"] = "超" * 1201
+        path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
+        saved["draft"] = path.read_bytes()
+
+    state, calls, run_dir = _run(
+        tmp_path,
+        {("part", 2): "length"},
+        long_chars=3500,
+        chunk=1200,
+        corrupt_draft=corrupt,
+    )
+    draft_path = run_dir / "evaluations" / "eval-0001" / "author-draft.json"
+    assert draft_path.read_bytes() == saved["draft"]
+    issues = json.dumps(check_schema(run_dir), ensure_ascii=False)
+    assert "author-draft.json" in issues and "author draft" in issues
+    assert [c[:3] for c in calls] == [("part", 1, "ok"), ("part", 2, "length")]
+    assert state["status"] != "completed"
+    assert state["evaluation"].get("status") != "accepted"
+    assert not (run_dir / "targets" / "proposal-0001-r2.md").exists()
+    assert not (run_dir / "evaluations" / "eval-0001" / "author-response.json").exists()
+    assert "修订片段：已按要求更新" not in (run_dir / "artifacts" / "proposal.md").read_text(
+        encoding="utf-8"
+    )
+    eval_attempts = next(t["attempts"] for t in state["tasks"] if t.get("id") == "P-EVALUATION")
+    assert [a["outcome"] for a in eval_attempts][-1] == "FAIL_CONTRACT"
 
 
 @pytest.mark.parametrize("mode", ["length", "json", "contract", "empty"])

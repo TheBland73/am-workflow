@@ -136,12 +136,14 @@ def _draft_problem(value: Any, eid: str) -> str | None:
     total = parts[0].get("part_total") if isinstance(parts[0], dict) else None
     if type(total) is not int or total < 2:
         return "author draft part total invalid"
+    if len(parts) > total:
+        return "author draft part position invalid"
     for index, part in enumerate(parts, 1):
         if not isinstance(part, dict) or set(part) != _DRAFT_PART_KEYS:
             return "author draft part fields invalid"
         if type(part["part_no"]) is not int or part["part_no"] != index:
             return "author draft part position invalid"
-        if part["part_total"] != total:
+        if type(part["part_total"]) is not int or part["part_total"] != total:
             return "author draft part position invalid"
         if not isinstance(part["heading"], str) or part["heading"] not in _PART_HEADINGS:
             return "author draft heading invalid"
@@ -150,7 +152,8 @@ def _draft_problem(value: Any, eid: str) -> str | None:
             or _HASH_RE.fullmatch(part["original_hash"]) is None
         ):
             return "author draft original hash invalid"
-        if not isinstance(part["content"], str) or not part["content"].strip():
+        content = part["content"]
+        if not isinstance(content, str) or not content.strip() or len(content) > chunk:
             return "author draft content invalid"
     return None
 

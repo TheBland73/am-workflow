@@ -82,20 +82,9 @@ def _wt(path, text, label):
 
 _DRAFT_SCHEMA = "se.evaluation.author-draft.v1"
 _DRAFT_KEYS = frozenset(
-    {
-        "schema_version",
-        "evaluation_id",
-        "cycle_id",
-        "round_no",
-        "new_revision_id",
-        "parent_revision_id",
-        "parent_content_hash",
-        "human_decision_id",
-        "author_revision_chunk_chars",
-        "parts",
-    }
+    "schema_version evaluation_id cycle_id round_no new_revision_id parent_revision_id "
+    "parent_content_hash human_decision_id author_revision_chunk_chars parts".split()
 )
-_DRAFT_PART_KEYS = frozenset({"part_no", "part_total", "heading", "original_hash", "content"})
 _AUTHOR_HEADINGS = ("## Context", "## Proposed Solution", "## ROI", "## 决策依据")
 
 
@@ -135,21 +124,25 @@ def _load_author_draft(path, header, fragments):
     if not path.exists():
         return []
     draft = _rj(path, "作者分段草稿")
-    _req(set(draft) == _DRAFT_KEYS, "作者分段草稿字段非法")
-    _req(all(draft[key] == value for key, value in header.items()), "作者分段草稿绑定不一致")
+    _req(isinstance(draft, Mapping) and set(draft) == _DRAFT_KEYS, "作者分段草稿字段非法")
+    _req(
+        all(_canon(draft[key]) == _canon(value) for key, value in header.items()),
+        "作者分段草稿绑定不一致",
+    )
     parts = draft["parts"]
-    _req(isinstance(parts, list) and len(parts) <= len(fragments), "作者分段草稿片段数非法")
+    _req(isinstance(parts, list) and 1 <= len(parts) <= len(fragments), "作者分段草稿片段数非法")
+    limit = header["author_revision_chunk_chars"]
     for index, (saved, (heading, original)) in enumerate(zip(parts, fragments), 1):
+        content = saved.get("content") if isinstance(saved, Mapping) else None
         want = {
             "part_no": index,
             "part_total": len(fragments),
             "heading": heading,
             "original_hash": _chash(original),
+            "content": content,
         }
-        ok = isinstance(saved, Mapping) and set(saved) == _DRAFT_PART_KEYS
-        ok = ok and all(saved[key] == value for key, value in want.items())
-        ok = ok and type(saved["content"]) is str and bool(saved["content"].strip())
-        _req(ok, "作者分段草稿片段校验失败")
+        ok = type(content) is str and bool(content.strip()) and len(content) <= limit
+        _req(ok and _canon(saved) == _canon(want), "作者分段草稿片段校验失败")
     return list(parts)
 
 
@@ -158,6 +151,8 @@ def _assemble_author_draft(prefix, fragments, parts):
     out, previous = [prefix], None
     for saved, (heading, _original) in zip(parts, fragments, strict=True):
         if heading != previous:
+            if not out[-1].endswith("\n"):
+                out.append("\n")
             out.append(f"{heading}\n")
             previous = heading
         out.append(saved["content"])
@@ -625,7 +620,7 @@ class EvaluationRunner:
             t.update(id=f"{self.task_id}-a{self.attempt_no}-{eid}-author-r{nno}-p{index + 1}")
             t.update(system=info["system"], prompt=info["prompt"], schema=info["schema"])
             t.update(response_kind="evaluation_author_part", evaluation_part_no=index + 1)
-            t["evaluation_part_total"] = len(fragments)
+            t.update(evaluation_part_total=len(fragments), evaluation_part_chars=limit)
             t["input_hash"] = _hash(t)
             payload = _payload(self.dispatch(t))
             _req(
@@ -633,7 +628,8 @@ class EvaluationRunner:
                 "作者分段字段不符",
             )
             revised = payload["part_content"]
-            _req(type(revised) is str and bool(revised.strip()), "作者分段正文为空")
+            ok = type(revised) is str and bool(revised.strip()) and len(revised) <= limit
+            _req(ok, "作者分段正文为空或超过预算")
             saved.append(
                 {
                     "part_no": index + 1,
