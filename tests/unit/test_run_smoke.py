@@ -13,6 +13,7 @@ import se
 from se.changelog import ChangelogWriter
 from se.cli import main
 from se.config import load_config
+from se.evaluation import content_hash, validate_record
 from se.orchestrator import Orchestrator
 from se.runtime import PlanningExecutor
 
@@ -20,10 +21,27 @@ pytestmark = pytest.mark.unit
 
 STATE_KEYS = set(
     "run_id seq status project_path graph_ref config versions "
-    "tasks tickets running queue quarantine".split()
+    "tasks tickets running queue quarantine evaluation".split()
 )
 REQUIRED_FILES = ("manifest.json", "state.json", "events.jsonl", "graph.json")
-PLANNING_IDS = "P-DISCUSSION P-PROPOSAL P-REQUIREMENT P-SPEC P-DESIGN P-TEST P-TASK".split()
+PLANNING_IDS = [
+    "P-DISCUSSION",
+    "P-GOAL",
+    "P-PROPOSAL",
+    "P-EVALUATION",
+    "P-REQUIREMENT",
+    "P-SPEC",
+    "P-DESIGN",
+    "P-TEST",
+    "P-TASK",
+]
+PASS_CHAIN_EVALUATIONS = {
+    "goal_snapshot_frozen": 1,
+    "evaluation_round_started": 1,
+    "evaluation_review_completed": 3,
+    "evaluation_decision_recorded": 1,
+    "evaluation_acceptance_recorded": 1,
+}
 
 
 def _read_json(path: Path) -> Any:
@@ -63,12 +81,48 @@ def test_run_completes_the_minimal_flow(tmp_path: Path, fake_harness_toml) -> No
         assert task["attempt"] == 1
         assert [attempt["outcome"] for attempt in task["attempts"]] == ["PASS"]
     # Tickets are the persisted execution state, not a second source of truth.
+    # #39a: P-DISCUSSION dispatches one real ticket per speech (pm/architect/planner).
+    # #45: P-GOAL dispatches one goal ticket and P-EVALUATION three seat reviews.
     # #30: the successful coding attempt dispatches a reviewer ticket after the gate.
-    assert [ticket["task_id"] for ticket in state["tickets"]] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    expected_tickets = (
+        ["P-DISCUSSION"] * 3
+        + ["P-GOAL", "P-PROPOSAL"]
+        + ["P-EVALUATION"] * 3
+        + [
+            "P-REQUIREMENT",
+            "P-SPEC",
+            "P-DESIGN",
+            "P-TEST",
+            "P-TASK",
+            "T1.1",
+            "T1.1",
+        ]
+    )
+    assert [ticket["task_id"] for ticket in state["tickets"]] == expected_tickets
     assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
     reviewer = next(ticket for ticket in state["tickets"] if ticket["role"] == "reviewer")
     assert reviewer["node_id"] == "N_review"
     assert reviewer["executor"] == "direct"
+    goal_task = next(task for task in state["tasks"] if task["id"] == "P-GOAL")
+    assert goal_task["status"] == "DONE"
+    eval_task = next(task for task in state["tasks"] if task["id"] == "P-EVALUATION")
+    assert eval_task["status"] == "DONE"
+    assert eval_task["evaluation_acceptance_id"] == "acceptance-0001"
+    assert not eval_task.get("evaluation_waiting")
+    evaluator_tickets = [t for t in state["tickets"] if t["role"] == "evaluator"]
+    assert len(evaluator_tickets) == 3
+    assert all(t["node_id"] == "N_evaluation" for t in evaluator_tickets)
+    evaluation = state["evaluation"]
+    assert evaluation["status"] == "accepted"
+    assert evaluation["cycle_id"] == "ecycle-0001"
+    assert evaluation["current_round"] == 1
+    assert evaluation["current_evaluation_id"] == "eval-0001"
+    assert evaluation["current_proposal_revision_id"] == "proposal-0001-r1"
+    assert evaluation["current_acceptance_id"] == "acceptance-0001"
+    assert evaluation["last_decision_id"] == "evaldec-0001"
+    assert evaluation["revisions_used"] == 0
+    assert evaluation["max_revisions"] == 2
+    assert evaluation["waiting_human"] is None
     for key in ("running", "queue", "quarantine"):
         assert state[key] == [], key
 
@@ -99,10 +153,16 @@ def test_run_completes_the_minimal_flow(tmp_path: Path, fake_harness_toml) -> No
     # The dispatch loop records one finished ticket and one PASS attempt per task;
     # #30 adds the reviewer ticket after the coding gate.
     finished = [event for event in events if event["event"] == "ticket_finished"]
-    assert [event["task_id"] for event in finished] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    assert [event["task_id"] for event in finished] == expected_tickets
     assert all(event["status"] == "DONE" for event in finished)
     derived = [event for event in events if event["event"] == "outcome_derived"]
-    assert [event["outcome"] for event in derived] == ["PASS"] * (len(PLANNING_IDS) + 1)
+    assert [event["outcome"] for event in derived] == ["PASS"] * 15
+    eval_derived = [event for event in derived if event["task_id"] == "P-EVALUATION"]
+    assert len(eval_derived) == 4
+    assert all(event["outcome"] == "PASS" for event in eval_derived)
+    for name, count in PASS_CHAIN_EVALUATIONS.items():
+        assert len([event for event in events if event["event"] == name]) == count, name
+    assert not [event for event in events if event["event"] == "evaluation_author_revised"]
     # spec-ui event 14: phase two emits the task-area seal with its four fields.
     sealed_event = next(event for event in events if event["event"] == "task_graph_sealed")
     assert sealed_event["task_graph_sealed_at"] == graph["task_graph_sealed_at"]
@@ -158,6 +218,47 @@ def test_run_completes_the_minimal_flow(tmp_path: Path, fake_harness_toml) -> No
         "task.md",
     ):
         assert (run_dir / "artifacts" / name).is_file(), name
+    # #45: frozen goal/proposal snapshots, evaluation round records and acceptance.
+    goal = _read_json(run_dir / "targets" / "goal.json")
+    validate_record("goal_snapshot", goal)
+    assert {item["id"] for item in goal["constraints"]} >= {"CON-01"}
+    assert {item["id"] for item in goal["decision_criteria"]} >= {"DC-01"}
+    snapshot = run_dir / "targets" / "proposal-0001-r1.md"
+    assert snapshot.is_file()
+    snapshot_hash = content_hash(snapshot.read_text(encoding="utf-8"))
+    eval_dir = run_dir / "evaluations" / "eval-0001"
+    for name in (
+        "plan.json",
+        "request.json",
+        "input-snapshot.json",
+        "decision.json",
+        "evaluation.md",
+    ):
+        assert (eval_dir / name).is_file(), name
+    for seat in ("requirement", "feasibility", "delivery"):
+        assert (eval_dir / "reviews" / f"{seat}.json").is_file(), seat
+    decision = _read_json(eval_dir / "decision.json")
+    validate_record("decision", decision)
+    assert decision["outcome"] == "pass" and decision["rule_id"] == "R4"
+    assert decision["target"]["content_hash"] == snapshot_hash
+    acceptance = _read_json(run_dir / "acceptances" / "acceptance-0001.json")
+    validate_record("acceptance_record", acceptance)
+    assert acceptance["acceptance_kind"] == "auto"
+    assert acceptance["proposal_revision_id"] == "proposal-0001-r1"
+    assert acceptance["proposal_hash"] == snapshot_hash
+    report = (eval_dir / "evaluation.md").read_text(encoding="utf-8")
+    assert report.startswith(
+        "report_type: evaluation\nreport_version: se.evaluation.report.v1\n"
+        "evaluation_id: eval-0001\n\n# 多智能体评价报告\n"
+    )
+    manifest_eval = _read_json(run_dir / "manifest.json")["evaluation"]
+    assert manifest_eval == {
+        "cycle_id": "ecycle-0001",
+        "policy_version": "se-evaluation-policy-v1",
+        "template_version": "se.evaluation.report.v1",
+        "checklist_version": "se-evaluation-checks-v1",
+        "max_revisions": 2,
+    }
     # spec-doc-contracts §2: every Markdown artifact carries the generic frontmatter.
     for name in (
         "discussion.md",

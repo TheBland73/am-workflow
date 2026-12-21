@@ -236,6 +236,7 @@
 - 放弃方案：① 五角色，由 Planner 换提示词兼写全部文档——正是 L550-552 与 A 域反对的"万能 agent 换帽子"，讨论也会退化成执行层自言自语；② 在 PM / Architect 之外再拆 DocWriter / Summary 等文档角色——proposal/require/spec 同属产品判断、design 属架构判断，再拆只增 prompt 不增能力。
 - 影响：E 域需 7 套 prompt 与 7 份 payload schema；C 域 8 份产物按角色认领（changelog 无角色，由代码生成）；D 域票的 `agent_role` 只能取这七个值；F 域按角色展示分工。
 - 状态：accepted
+- 已被 D-105 取代（角色集部分）：v1 角色集扩展为八个固定角色，新增第 8 个角色 `evaluator`；原七个角色与既有行为保持不变。
 
 ## D-024 角色定义：一角色一目录
 - 日期：2026-12-11
@@ -1011,6 +1012,61 @@
 - 影响：新增 #25/#26/#27 三张票与 `tools/verify/ticket_25.py` / `ticket_26.py` / `ticket_27.py`；后续 harness 参数票的 verify 默认按本条执行。
 - 状态：accepted
 
+## D-105 多智能体评价 v1 契约、规格先行与第 8 个角色 `evaluator`
+- 日期：2026-12-19
+- 域：E 执行层 / C 文档契约 / D 编排器 / F 可观测与 UI（阶段 3.2 #42）
+- 决策：按 `docs/spec-evaluation.md`（**规格先行 / spec-first**，实现与 verify 的唯一权威）落地 proposal → requirement 评价门 v1。新增**第 8 个角色 `evaluator`**（8 个固定角色之一），三席固定为 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词；新增 `goal` / `evaluation_review` 输出类型。v1 只评价 proposal → requirement 这一道门，默认 `max_revisions = 2`，离线验证，不改 UI（阶段 4 才接页面），禁止为旧格式保留绕过真实评价链的兼容分支。
+- 背景：阶段 3.2 需要独立的多智能体评价门，防止单一“建设方案”未经独立审查直接进入需求规格；规格先行可把 E01–E20、11 个记录模型、目录/哈希/不可变、规则与报告模板一次性锁定，避免实现各方自行发明协议。
+- 放弃方案：① 拆成三个评审角色——三席只是同一评审角色的不同视角，拆角色会复制模板并让角色集失控；② 复用编码 `reviewer`——其职责面向 diff/测试/合并门，会混入编码审查语义；③ 先写实现再补规格——目录、字段与状态机将无法统一，verify 也会失去独立契约依据。
+- 影响：`docs/spec-evaluation.md`（新）、`spec-execution.md`（7→8 角色、goal/evaluation_review 输出）、`roles/evaluator/*`、`roles/pm/*`、`src/se/roles/_internal/loader.py`、`docs/DECISIONS.md` / `glossary.md`（G-83 ~ G-98）；原七个角色行为不变；D-023 的七角色结论仅保留历史，角色集部分由本条取代。
+- 状态：accepted
+- supersedes: D-023（角色集部分）
+
+## D-106 评价记录存储布局与不可变语义
+- 日期：2026-12-19
+- 域：C 文档契约 / B 运行时 / G 工程基建（阶段 3.2 #42）
+- 决策：在 `runs/<run-id>/` 下新增运行级合法目录 `targets/`（`goal.json` + 不可变方案快照 `proposal-0001-rN.md`）、`evaluations/<eval-id>/`（`plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md`）、`acceptances/`（`acceptance-NNNN.json`）。`artifacts/proposal.md` 只保留为当前可读副本，不得作为评价的唯一/冻结输入。所有冻结与正式记录使用 SHA-256 内容哈希与规范 JSON 哈希（`sha256:<64hex>`），以 temp + fsync + replace 原子写且写入后不可覆盖；同内容幂等、不同内容拒绝。`manifest.json` 冻结评价元信息（`cycle_id` / `policy_version` / `template_version` / `checklist_version` / `max_revisions`），`sealed_at` 最后写入；`se gc` 只删除已 sealed 整 run（含新目录），不按文件裁剪；UI 后续读取白名单加入三个目录。
+- 背景：机器决定不能藏在 Markdown 或调用日志里；多轮评价必须区分方案版本、目标版本与规则版本，并保证历史不可被新修订覆盖；旧 `artifacts/` 布局会被覆盖，不能承担冻结真源。
+- 放弃方案：① 把评价记录放进 `artifacts/`——会破坏现有九类平铺白名单且被文档三态覆盖语义混淆；② 只保存最新方案与最新决定——无法追溯旧轮次与人工豁免历史；③ 用递增文件覆盖写入——违反“旧版本不可变”，崩溃或重跑可能拼错版本。
+- 影响：`docs/spec-doc-contracts.md`（目录/白名单/schema 引用/不可变/哈希/原子写/封存/清理/UI 读取）、`spec-runtime.md`、`spec-infra.md`、`spec-ui.md`；`src/se/evaluation` 冻结存储与 `resolve_accepted_proposal`；manifest / seal / gc。
+- 状态：accepted
+
+## D-107 确定性评价规则门、返工预算与接受记录门控
+- 日期：2026-12-19
+- 域：D 编排器 / E 执行层（阶段 3.2 #42）
+- 决策：评价结论由纯代码确定性规则引擎 `decide_round` 计算（不调用模型）：完整性校验失败返回 `execution_status = incomplete`（不产生决定）；否则按 `R2`（`owner_decision` → `needs_human` / `HUMAN_OWNER_DECISION`）→ `R3`（作者异议且原评审未解决 → `HUMAN_DISPUTE_UNRESOLVED`）→ `R4`（无未解决阻断 → `pass` / `PASS_NO_OPEN_BLOCKING`）→ `R5`（返工无进展 → `HUMAN_NO_PROGRESS`）→ `R6`（预算耗尽 → `HUMAN_REVISION_BUDGET_EXHAUSTED`）→ `R7`（`revise` / `REVISE_BLOCKING_FINDINGS`）判断。默认 `max_revisions = 2`（初始评价 + 最多两轮修改 = 最多三次评价），配置节 `[evaluation]` 提供 `max_revisions` 与 `checklist_version`。技术失败/重试使用现有 attempt 预算，**不消耗业务修改预算**；方案修订产出新快照与新轮次。`P-EVALUATION` 是原子子流程，三席三次独立调用、同轮彼此不可见；返工由 `RevisionRequest` + `AuthorResponse` + 原席位复核推进。**只有有效 `AcceptanceRecord` 才解锁 `P-REQUIREMENT`**，requirement 输入必须携带被接受的 proposal 版本与 `AcceptanceRecord`；无效/过期哈希的接受记录永不解锁。
+- 背景：多智能体评审容易退化为投票或模型主席拍板；需要可复现、可单测的状态规则，并把技术失败与业务返工分开计数；下游必须确认消费的是哪份被接受方案。
+- 放弃方案：① 多数票或加权评分——一票有依据的阻断即可被两票“通过”抵消，且无法解释；② 技术重试计入修改预算——网络/格式问题会误耗作者修改机会；③ 只要 proposal 文件存在就启动需求——旧版本或未评审方案可能被偷偷消费。
+- 影响：`decide_round` / `build_revision_request` / `validate_review_against_request`；`RevisionRequest`、`AuthorResponse`、`Decision`、`AcceptanceRecord` 模型；`EvaluationRunner`；`P-EVALUATION` 与 `P-REQUIREMENT` 门控；E01–E18、E20 规则验收。
+- 状态：accepted
+
+## D-108 评价报告模板 `se.evaluation.report.v1`
+- 日期：2026-12-19
+- 域：F 可观测与 UI / C 文档契约（阶段 3.2 #42）
+- 决策：每轮正式评价生成 `evaluations/<eval-id>/evaluation.md`，固定使用模板 `se.evaluation.report.v1`：固定 YAML 头三字段（`report_type: evaluation`、`report_version: se.evaluation.report.v1`、`evaluation_id`）、固定一级标题 `# 多智能体评价报告` 与八个固定二级章节（`1. 本轮评价是什么`、`2. 自动结论与下一步`、`3. 需要处理的问题`、`4. 待人工决定`、`5. 各评审席位的意见`、`6. 与上一轮相比`、`7. 决定依据与待补事项`、`8. 去哪里核对原件`）。固定字段、表格列、排序与用词；“无。”表示确实没有，“不适用”表示本轮不涉及，空节保留标题；不得自行增加章节/标题/小节。模板由普通程序 `render_evaluation_report` 从同轮结构化记录生成，不增加模型总结；同输入逐字节确定；模板版本随运行冻结。生成所需字段缺失、版本/哈希不符或模板版本不一致时必须 `raise EvaluationReportError`，不得补占位文字放行（E19 / E20）。人工决定另生成 `hd-NNNN.md`（固定标题与五节）。
+- 背景：机器记录需要一份可直接阅读、归档和展示的稳定报告；若由模型自由排版，标题/顺序/空值会漂移，页面、下游与报告结论对不上。
+- 放弃方案：① 让模型额外写总结报告——多一轮不确定输出，且可能改写结构化结论；② 只存 JSON 不生成可读报告——人需要打开即读，阶段 4 页面也需要稳定展示源；③ 允许缺字段时写“无。”——会把生成错误伪装成“没有问题”。
+- 影响：`render_evaluation_report`、`EvaluationReportError`；`evaluation.md` / `hd-NNNN.md` 生成与测试（E19 / E20）；`spec-ui.md` 报告展示数据要求。
+- 状态：accepted
+
+## D-109 `P-GOAL` / `P-EVALUATION` 编排集成与 `evaluation-decision` 控制命令
+- 日期：2026-12-19
+- 域：D 编排器 / B 运行时 / F 可观测与 UI（阶段 3.2 #42）
+- 决策：规划任务扩为 9 项，主链 `P-DISCUSSION → P-GOAL → P-PROPOSAL → P-EVALUATION → P-REQUIREMENT → P-SPEC → {P-DESIGN, P-TEST} → P-TASK`；`P-GOAL` 由 `pm`（direct）输出结构化 `goal.json`（含 `DC-01`/`CON-01` 锚点），`P-PROPOSAL` 以下游输入携带目标快照。节点类型封闭词表新增 `evaluation`；新增剧本 `doc-goal.v1` 与 `evaluation.v1`；`P-EVALUATION` 内部为原子子流程，外层图保持 DAG。`state.json` 顶层新增 `evaluation` 对象（`cycle_id`、`status`、`current_round`、`current_evaluation_id`、`current_proposal_revision_id`、`current_proposal_hash`、`revisions_used`、`max_revisions`、`last_decision_id`、`current_acceptance_id`、`waiting_human`、`human_decision_ids`、`budget_adjustments`）；评价任务新增尝试结果 `NEEDS_HUMAN`（八值→九值）与 `evaluation_*` / `goal_snapshot_frozen` 事件。扩展 `control/` 文件通道新增独立命令类型 `evaluation-decision`（字段 `evaluation_id`、`decision` ∈ {`accept`,`request_revision`,`terminate`,`retry_evaluation`}、`reason`、`required_changes`），复用 `control/done/`、`control/rejected/`、`<uuid>.reason.json` 与幂等规则；拒绝码包括 `EVALUATION_NOT_FOUND`、`EVALUATION_NOT_WAITING_HUMAN`、`EVALUATION_NOT_EXECUTION_FAILED`、`EVALUATION_INCOMPLETE`、`REQUEST_CHANGES_REQUIRED`、`ACCEPT_CONDITIONS_REQUIRED`、`TASK_RUNNING`、`INVALID_COMMAND`；与 `pause` / `resume` / `adjudicate` 及“两个 `NEEDS_HUMAN` → `paused`”兼容，不改旧命令语义。阶段 4 才接页面表单（v1 不改 UI）。
+- 背景：评价门必须接入真实规划主链与状态/事件/封存体系，人的四类决定需要可审计的文件命令入口；复用 `adjudicate` 枚举会混淆编码裁决与业务评价决策。
+- 放弃方案：① 在图上画回边循环——破坏 DAG 冻结与调度；② 用 `adjudicate` 复用 `accept/reject/retry`——语义与对象不同，无法表达 `request_revision` 追加预算或 `retry_evaluation` 区分技术失败；③ 只做 runner 不接编排器/状态/事件——无法经公开入口验证，也无法形成可封存运行记录。
+- 影响：`spec-orchestrator.md`（9 任务、playbooks、`evaluation` 节点、P-EVALUATION、state.evaluation、事件、门控）、`spec-runtime.md`（目录、控制命令、8 角色）、`spec-ui.md`（读取白名单、事件表 20→28、命令表、拒绝码、展示数据要求）、`spec-infra.md`（目录树、`[evaluation]` 配置、角色数 8、`se.evaluation` 公开 API、gc）；`src/se/evaluation`、`roles/evaluator/*`、编排器与控制命令实现。
+- 状态：accepted
+
+## D-110 长方案作者修订分段输出与可恢复断点
+- 日期：2026-12-21
+- 域：E 评价 / D 编排器（票 #83）
+- 决策：作者修订超过 `evaluation.author_revision_chunk_chars`（默认 8000 字符，正整数，可配置）时，不把整篇长方案压进一次模型输出；运行器把原方案按四个标记节切成有界片段，逐段请求该节正文并把已校验片段写入临时 `author-draft.json` 断点，恢复时跳过已完成段；全段齐全后单独请求 `author_response` 元数据，按原节序拼回全文，再按原快照哈希与 `AuthorResponse` 契约校验并冻结正式记录。短方案维持原单次输出；provider 的 `finish_reason=length` 仍经 #81 的保真链路进入失败票和下一次 attempt，不吞错、不削弱契约；临时断点在正式回应/快照确认后删除，不属于正式记录或历史 run 迁移。
+- 背景：约 36.9 KB 的 `proposal-0001-r6.md` 作者修订一次性输出受输出预算/截断风险影响，旧 run 根因未证实；分段和字符预算提供可观测、可重试、可调小的稳健路径。
+- 放弃方案：① 仅调大 `max_tokens`——成本高且仍可能超限；② 自动删节内容或改契约——会损坏方案；③ 把半成品当正式回应——破坏不可变门控。
+- 影响：`config`、`contracts` 草稿校验、`evaluation` prompts/runner、`orchestrator` 作者票校验、`spec-evaluation` / `spec-doc-contracts` / `spec-infra` / `spec-ui` / `glossary` 与离线测试。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1087,3 +1143,4 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |

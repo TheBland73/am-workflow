@@ -10,8 +10,6 @@ process tree so a pipe-holding grandchild cannot wedge the caller.
 from __future__ import annotations
 
 import os
-import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -21,6 +19,9 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+
+from ._internal import parse_blocks as _parse_blocks
+from ._internal import split_command as _split_command
 
 __all__ = ["ProbeRunner"]
 
@@ -43,36 +44,12 @@ _CREATE_SUSPENDED = 0x00000004
 #: noise while still distinguishing two different processes on one pid.
 _IDENTITY_TOLERANCE_S = 0.01
 
-_TC_HEADING = re.compile(r"^###\s+(TC-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*$")
-_FIELD = re.compile(r"^(requirement|preconditions|input|expected|deploy_cmd|probe_cmd)\s*:\s?(.*)$")
-
 
 def _read_test_md(run_dir: Path) -> str | None:
     try:
         return (run_dir / "artifacts" / "test.md").read_text(encoding="utf-8")
     except OSError:
         return None
-
-
-def _parse_blocks(text: str) -> dict[str, dict[str, str]]:
-    """Map ``TC-<id>`` to its field lines; a field value is the whole rest of the line."""
-    blocks: dict[str, dict[str, str]] = {}
-    current: dict[str, str] | None = None
-    for raw in text.splitlines():
-        line = raw.rstrip("\r")
-        heading = _TC_HEADING.match(line)
-        if heading is not None:
-            current = blocks.setdefault(heading.group(1), {})
-            continue
-        if line.startswith("### "):
-            current = None
-            continue
-        if current is None:
-            continue
-        field = _FIELD.match(line)
-        if field is not None:
-            current[field.group(1)] = field.group(2).strip()
-    return blocks
 
 
 def _requested_ids(ticket: Mapping[str, Any]) -> list[str]:
@@ -85,31 +62,6 @@ def _requested_ids(ticket: Mapping[str, Any]) -> list[str]:
     if isinstance(raw, (list, tuple)):
         return [str(item) for item in raw if str(item)]
     return []
-
-
-def _strip_windows_quotes(token: str) -> str:
-    """Drop one matched pair of quotes that non-POSIX ``shlex`` keeps in the token."""
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
-        return token[1:-1]
-    return token
-
-
-def _split_command(command: str) -> list[str] | None:
-    """Split one command line into argv without a shell (quotes and spaces kept).
-
-    POSIX ``shlex`` treats ``\\`` as an escape, which silently mangles unquoted
-    Windows paths (``C:\\Python313\\python.exe`` -> ``C:Python313python.exe``).
-    On Windows split in non-POSIX mode so separators survive, then remove the
-    surrounding quotes that mode leaves on quoted arguments.
-    """
-    windows = sys.platform == "win32"
-    try:
-        argv = shlex.split(command, posix=not windows)
-    except ValueError:
-        return None
-    if windows:
-        argv = [_strip_windows_quotes(token) for token in argv]
-    return argv or None
 
 
 def _popen_kwargs(suspend: bool) -> dict[str, Any]:

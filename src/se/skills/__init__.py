@@ -21,7 +21,7 @@ from ..config import load_config
 
 SKILL_MANIFEST, SKILL_TEXT = "skill.json", "SKILL.md"
 SKILL_LOCK, SKILL_AUDIT = "skill-lock.json", "skill-audit.jsonl"
-_ROLES = ("architect", "coder", "fixer", "planner", "pm", "reviewer", "tester")
+_ROLES = ("architect", "coder", "evaluator", "fixer", "planner", "pm", "reviewer", "tester")
 _CAPS = frozenset({"fs:read", "fs:write", "shell", "network"})
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")

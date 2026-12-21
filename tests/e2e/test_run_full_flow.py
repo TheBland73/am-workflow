@@ -16,11 +16,23 @@ from typing import Any
 
 import pytest
 
+from se.contracts import check_refs
+
 pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
-PLANNING_IDS = "P-DISCUSSION P-PROPOSAL P-REQUIREMENT P-SPEC P-DESIGN P-TEST P-TASK".split()
+PLANNING_IDS = [
+    "P-DISCUSSION",
+    "P-GOAL",
+    "P-PROPOSAL",
+    "P-EVALUATION",
+    "P-REQUIREMENT",
+    "P-SPEC",
+    "P-DESIGN",
+    "P-TEST",
+    "P-TASK",
+]
 
 
 def _run_cli(cwd: Path, idea: str) -> subprocess.CompletedProcess[str]:
@@ -67,9 +79,52 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     for task in state["tasks"]:
         assert task["attempt"] == 1
         assert [attempt["outcome"] for attempt in task["attempts"]] == ["PASS"]
-    # #30: the successful coding attempt dispatches a reviewer ticket after the gate.
-    assert [ticket["task_id"] for ticket in state["tickets"]] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    # #39a: P-DISCUSSION dispatches one real ticket per speech; #45 adds P-GOAL
+    # and three evaluator seats for P-EVALUATION; #30 adds reviewer.
+    expected_tickets = (
+        ["P-DISCUSSION"] * 3
+        + ["P-GOAL", "P-PROPOSAL"]
+        + ["P-EVALUATION"] * 3
+        + [
+            "P-REQUIREMENT",
+            "P-SPEC",
+            "P-DESIGN",
+            "P-TEST",
+            "P-TASK",
+            "T1.1",
+            "T1.1",
+        ]
+    )
+    assert [ticket["task_id"] for ticket in state["tickets"]] == expected_tickets
     assert all(ticket["status"] == "DONE" for ticket in state["tickets"])
+    evaluation = state["evaluation"]
+    assert evaluation["status"] == "accepted"
+    assert evaluation["current_evaluation_id"] == "eval-0001"
+    assert evaluation["current_acceptance_id"] == "acceptance-0001"
+    assert evaluation["last_decision_id"] == "evaldec-0001"
+    assert evaluation["revisions_used"] == 0
+    assert evaluation["max_revisions"] == 2
+    eval_task = next(task for task in state["tasks"] if task["id"] == "P-EVALUATION")
+    assert eval_task["status"] == "DONE"
+    assert eval_task["evaluation_acceptance_id"] == "acceptance-0001"
+    evaluator_tickets = [
+        ticket for ticket in state["tickets"] if ticket.get("response_kind") == "evaluation_review"
+    ]
+    assert len(evaluator_tickets) == 3
+    for ticket in evaluator_tickets:
+        seat = ticket["evaluation_seat"]
+        prompt = ticket["prompt"]
+        assert ticket["evaluation_id"] == "eval-0001"
+        assert ticket["round_no"] == 1
+        assert f'review_id="eval-0001/{seat}/R1"' in prompt
+        assert 'evaluation_id="eval-0001"' in prompt
+        assert 'cycle_id="ecycle-0001"' in prompt
+        assert "round_no=1" in prompt
+        assert f'seat="{seat}"' in prompt
+        assert '"proposal_revision_id": "proposal-0001-r1"' in prompt
+        assert '"plan_id": "evalplan-0001"' in prompt
+        assert f'findings[].id 必须以 "eval-0001/{seat}/F" 开头' in prompt
+        assert "prior_finding_reviews 必须恰好覆盖本席旧阻断项 id：[]" in prompt
 
     graph = _read_json(run_dir / "graph.json")
     assert set(graph["workflow"]) == {"nodes", "edges", "playbooks"}
@@ -88,6 +143,18 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     names = [event["event"] for event in events]
     assert names[0] == "run_started"
     assert names[1] == "template_frozen"
+    for name in (
+        "goal_snapshot_frozen",
+        "evaluation_round_started",
+        "evaluation_decision_recorded",
+        "evaluation_acceptance_recorded",
+    ):
+        assert names.count(name) == 1, name
+    assert names.count("evaluation_review_completed") == 3
+    assert names.count("evaluation_author_revised") == 0
+    derived = [event for event in events if event["event"] == "outcome_derived"]
+    assert [event["outcome"] for event in derived] == ["PASS"] * 15
+    assert len([event for event in derived if event["task_id"] == "P-EVALUATION"]) == 4
     frozen = events[1]
     assert frozen["template_frozen_at"] == graph["template_frozen_at"]
     assert frozen["node_count"] == len(graph["workflow"]["nodes"])
@@ -96,7 +163,7 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     created = [event for event in events if event["event"] == "task_created"]
     assert [event["task_id"] for event in created] == [*PLANNING_IDS, "T1.1"]
     finished = [event for event in events if event["event"] == "ticket_finished"]
-    assert [event["task_id"] for event in finished] == [*PLANNING_IDS, "T1.1", "T1.1"]
+    assert [event["task_id"] for event in finished] == expected_tickets
     assert all(event["status"] == "DONE" for event in finished)
     # spec-ui event 14: phase two emits the task-area seal with its four fields.
     sealed_event = next(event for event in events if event["event"] == "task_graph_sealed")
@@ -117,6 +184,18 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
 
     manifest = _read_json(run_dir / "manifest.json")
     assert manifest["sealed_at"] == completed["completed_at"]
+    assert manifest["evaluation"] == {
+        "cycle_id": "ecycle-0001",
+        "policy_version": "se-evaluation-policy-v1",
+        "template_version": "se.evaluation.report.v1",
+        "checklist_version": "se-evaluation-checks-v1",
+        "max_revisions": 2,
+    }
+    assert (run_dir / "targets" / "goal.json").is_file()
+    assert (run_dir / "targets" / "proposal-0001-r1.md").is_file()
+    assert (run_dir / "evaluations" / "eval-0001" / "decision.json").is_file()
+    assert (run_dir / "evaluations" / "eval-0001" / "evaluation.md").is_file()
+    assert (run_dir / "acceptances" / "acceptance-0001.json").is_file()
     assert (run_dir / "artifacts" / "CHANGELOG.md").is_file()
     for name in (
         "discussion.md",
@@ -140,3 +219,6 @@ def test_cli_run_completes_the_flow_in_one_command(tmp_path: Path, fake_harness_
     spec = (run_dir / "artifacts" / "spec.md").read_text(encoding="utf-8")
     assert "## 1. 接口定义" in spec
     assert "## 3. 边界条件与错误码" in spec
+    review = (run_dir / "artifacts" / "review" / "T1.1.md").read_text(encoding="utf-8")
+    assert "doc_status: approved" in review
+    assert check_refs(run_dir) == []

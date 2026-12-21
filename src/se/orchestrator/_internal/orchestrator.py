@@ -15,12 +15,14 @@ from pathlib import Path
 from typing import Any
 from ...changelog import ChangelogWriter
 from ...config import Config, load_config
+from ... import evaluation as _ev
 from ...probe import ProbeRunner
 from ...roles import load_roles
-from ...runtime import ExecutorAdapter, planning_request
+from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
-from . import adjudicate, attempts, control
+from . import adjudicate, attempts, control, evaluation_decisions
+from .discussion import DiscussionRunner
 from .doc_contracts import coding_tasks_from_task_md, freeze_documents
 from .graph import GraphBuilder
 from .outcome import derive, finished_event
@@ -57,6 +59,92 @@ def _safe_component(value: object, what: str) -> str:
 def _now() -> str:
     """Return the current UTC instant in the event/state timestamp format."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _goal_error(outcome: Mapping[str, Any]) -> str | None:
+    result: Any = outcome.get("result")
+    if not isinstance(result, Mapping) or result.get("files_modified") != []:
+        raise ValueError("goal envelope files_modified invalid")
+    evidence = result.get("evidence")
+    if not isinstance(evidence, list) or not evidence:
+        raise ValueError("goal envelope evidence must be a non-empty list")
+    _ev.validate_record("goal_snapshot", result.get("payload"))
+    return None
+
+
+def _author_error(ticket: Mapping[str, Any], payload: Mapping[str, Any], run_dir) -> str | None:
+    content = payload.get("proposal_content")
+    if set(payload) != {"proposal_content", "author_response"} or not isinstance(content, str):
+        return "author revision fields invalid"
+    norm = content.replace("\r\n", "\n").replace("\r", "\n")
+    front, sep, body = norm.partition("\n---\n")
+    need = "doc_id: doc_status: version: depends_on: created_at:".split()
+    heads = ("## Context", "## Proposed Solution", "## ROI", "## 决策依据")
+    ok = norm.startswith("---\n") and bool(sep) and all(k in front for k in need)
+    ok = ok and "type: proposal" in front and "author_role: pm" in front
+    if not ok or not all(h in [line.strip() for line in body.splitlines()] for h in heads):
+        return "author revision proposal document invalid"
+    snap = Path(run_dir) / "targets" / f"{ticket['proposal_revision_id']}.md"
+    if snap.is_file() and _ev.content_hash(content) != _ev.content_hash(snap.read_text("utf-8")):
+        return "author revision snapshot hash mismatch"
+    response = payload["author_response"]
+    _ev.validate_record("author_response", response)
+    rr = ticket.get("revision_request") or {}
+    required = {i["finding_id"] for i in rr.get("items", []) if isinstance(i, Mapping)}
+    keys = "evaluation_id cycle_id round_no proposal_revision_id human_decision_id".split()
+    if (
+        tuple(response[k] for k in keys) != tuple(ticket.get(k) for k in keys)
+        or {i["finding_id"] for i in response["items"]} != required
+    ):
+        return "author_response binding mismatch"
+    return None
+
+
+def _author_part_error(ticket: Mapping[str, Any], payload: Mapping[str, Any]) -> str | None:
+    content = payload.get("part_content")
+    if set(payload) != {"part_content"} or type(content) is not str or not content.strip():
+        return "author revision fragment fields invalid"
+    chunk = ticket.get("evaluation_part_chars")
+    if type(chunk) is not int or chunk < 1 or len(content) > chunk:
+        return "author revision fragment exceeds chunk budget"
+    part_no, total = ticket.get("evaluation_part_no"), ticket.get("evaluation_part_total")
+    if (
+        type(part_no) is not int
+        or type(total) is not int
+        or part_no < 1
+        or total < 1
+        or part_no > total
+    ):
+        return "author revision fragment position invalid"
+    return None
+
+
+def _author_meta_error(ticket: Mapping[str, Any], payload: Mapping[str, Any]) -> str | None:
+    if set(payload) != {"author_response"} or not isinstance(payload["author_response"], Mapping):
+        return "author revision metadata fields invalid"
+    response = payload["author_response"]
+    _ev.validate_record("author_response", response)
+    rr = ticket.get("revision_request") or {}
+    required = {item["finding_id"] for item in rr.get("items", []) if isinstance(item, Mapping)}
+    keys = "evaluation_id cycle_id round_no proposal_revision_id human_decision_id".split()
+    if (
+        tuple(response[key] for key in keys) != tuple(ticket.get(key) for key in keys)
+        or {item["finding_id"] for item in response["items"]} != required
+    ):
+        return "author_response binding mismatch"
+    return None
+
+
+def _trailing_contract_failures(task: Mapping[str, Any], window: int) -> int:
+    """Count trailing consecutive ``FAIL_CONTRACT`` attempts in the budget window."""
+    if window <= 0:
+        return 0
+    count = 0
+    for item in reversed((task.get("attempts") or [])[-window:]):
+        if not isinstance(item, Mapping) or item.get("outcome") != "FAIL_CONTRACT":
+            break
+        count += 1
+    return count
 
 
 def _pid_of(outcome: Mapping[str, Any]) -> int | None:
@@ -126,7 +214,7 @@ def _execute_node(
     return next(
         nodes[node_id]
         for node_id in playbook["nodes"]
-        if nodes[node_id]["type"] in {"execute", "discussion"}
+        if nodes[node_id]["type"] in {"execute", "discussion", "evaluation"}
     )
 
 
@@ -231,6 +319,197 @@ def _render_review_artifact(
     return "\n".join(f"version: {digest}" if line == placeholder else line for line in lines) + "\n"
 
 
+SEATS = ("requirement", "feasibility", "delivery")
+_EVAL = re.compile(r"eval-\d{4}")
+_EVENT_KEYS = {
+    "evaluation_round_started": ("round_started", "evaluation_id"),
+    "evaluation_review_completed": ("review_completed", "evaluation_id,seat"),
+    "evaluation_decision_recorded": ("decision_recorded", "evaluation_id"),
+    "evaluation_author_revised": ("author_revised", "proposal_revision_id"),
+    "evaluation_acceptance_recorded": ("acceptance_recorded", "acceptance_id"),
+}
+
+
+def initial_evaluation(max_revisions: int) -> dict[str, Any]:
+    ev: dict[str, Any] = {"cycle_id": "ecycle-0001", "status": "pending", "current_round": 0}
+    keys = "current_evaluation_id current_proposal_revision_id current_proposal_hash"
+    keys += " last_decision_id current_acceptance_id waiting_human"
+    ev.update(dict.fromkeys(keys.split(), None))
+    ev.update(revisions_used=0, max_revisions=int(max_revisions), human_decision_ids=[])
+    ev["budget_adjustments"] = []
+    return ev
+
+
+def manifest_evaluation(max_revisions: int) -> dict[str, Any]:
+    meta: Any = {"cycle_id": "ecycle-0001", "policy_version": _ev.POLICY_VERSION}
+    meta.update(
+        template_version=_ev.REPORT_TEMPLATE_VERSION, checklist_version=_ev.CHECKLIST_VERSION
+    )
+    meta["max_revisions"] = int(max_revisions)
+    return meta
+
+
+def _read(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def after_evaluation(run_dir: str | Path, state: dict[str, Any]) -> list[dict[str, Any]]:
+    root = Path(run_dir)
+    ev = state.setdefault("evaluation", initial_evaluation(2))
+    emitted: set[tuple[Any, ...]] = set()
+    events_path = root / "events.jsonl"
+    if events_path.is_file():
+        for line in events_path.read_text(encoding="utf-8").splitlines():
+            old = json.loads(line)
+            spec = _EVENT_KEYS.get(old.get("event"))
+            if spec:
+                emitted.add((spec[0], *(old.get(f) for f in spec[1].split(","))))
+    events: list[dict[str, Any]] = []
+
+    def add(key: tuple[Any, ...], event: dict[str, Any]) -> None:
+        if key not in emitted:
+            emitted.add(key)
+            events.append(event)
+
+    req = dec = last_dec = acc = None
+    evals_dir = root / "evaluations"
+    dirs = sorted(p for p in evals_dir.glob("eval-*") if p.is_dir()) if evals_dir.is_dir() else []
+    for directory in dirs:
+        rp, dp = directory / "request.json", directory / "decision.json"
+        request = _read(rp) if rp.is_file() else None
+        decision = _read(dp) if dp.is_file() else None
+        req, dec = request, decision
+        if decision is not None:
+            last_dec = decision
+        if request is not None:
+            req, p = request, request["proposal"]
+            eid = request["evaluation_id"]
+            event = {"event": "evaluation_round_started", "evaluation_id": eid}
+            event.update(cycle_id=request["cycle_id"], round_no=request["round_no"])
+            event.update(proposal_revision_id=p["revision_id"], proposal_hash=p["content_hash"])
+            add(("round_started", eid), event)
+        for seat in SEATS:
+            sp = directory / "reviews" / f"{seat}.json"
+            if sp.is_file():
+                review = _read(sp)
+                eid = review["evaluation_id"]
+                event = {"event": "evaluation_review_completed", "evaluation_id": eid}
+                event.update(seat=seat, round_no=review["round_no"], review_id=review["review_id"])
+                event["review_hash"] = _ev.canonical_hash(review)
+                add(("review_completed", eid, seat), event)
+        if decision is not None:
+            eid = decision["evaluation_id"]
+            event = {"event": "evaluation_decision_recorded", "evaluation_id": eid}
+            event.update(decision_id=decision["decision_id"], round_no=decision["round_no"])
+            event.update(outcome=decision["outcome"], rule_id=decision["rule_id"])
+            event["reason_codes"] = list(decision["reason_codes"])
+            add(("decision_recorded", eid), event)
+        arp = directory / "author-response.json"
+        if request is not None and arp.is_file():
+            response = _read(arp)
+            revision_id = response["proposal_revision_id"]
+            snapshot = root / "targets" / f"{revision_id}.md"
+            if snapshot.is_file():
+                eid = response["evaluation_id"]
+                event = {"event": "evaluation_author_revised", "evaluation_id": eid}
+                event.update(round_no=response["round_no"], proposal_revision_id=revision_id)
+                event.update(parent_revision_id=request["proposal"]["revision_id"])
+                event["proposal_hash"] = _ev.content_hash(snapshot.read_text(encoding="utf-8"))
+                add(("author_revised", revision_id), event)
+    adir = root / "acceptances"
+    for path in sorted(adir.glob("acceptance-*.json")) if adir.is_dir() else []:
+        acc = _read(path)
+        event = {"event": "evaluation_acceptance_recorded", "acceptance_id": acc["acceptance_id"]}
+        event.update(evaluation_id=acc["evaluation_id"], decision_id=acc["decision_id"])
+        event.update(human_decision_id=acc["human_decision_id"])
+        event.update(proposal_revision_id=acc["proposal_revision_id"])
+        event.update(proposal_hash=acc["proposal_hash"], acceptance_kind=acc["acceptance_kind"])
+        add(("acceptance_recorded", acc["acceptance_id"]), event)
+    ev["current_acceptance_id"] = None
+    if acc is not None:
+        rev_no = int(str(acc["proposal_revision_id"]).rsplit("-r", 1)[1])
+        rev = req["proposal"]["revision_id"] if req else acc["proposal_revision_id"]
+        digest = req["proposal"]["content_hash"] if req else acc["proposal_hash"]
+        rnd, used = (req["round_no"], req["revisions_used"]) if req else (0, rev_no - 1)
+        ev.update(status="accepted", current_acceptance_id=acc["acceptance_id"], waiting_human=None)
+        ev.update(current_proposal_revision_id=rev, current_proposal_hash=digest)
+        ev.update(revisions_used=used, last_decision_id=acc["decision_id"])
+        ev.update(current_evaluation_id=acc["evaluation_id"], current_round=rnd)
+        return events
+    ev["status"] = "pending" if req is None and dec is None and last_dec is None else "running"
+    ev.update(waiting_human=None, last_decision_id=last_dec["decision_id"] if last_dec else None)
+    if req is not None:
+        prop = req["proposal"]
+        ev.update(current_round=req["round_no"], current_evaluation_id=req["evaluation_id"])
+        ev.update(current_proposal_revision_id=prop["revision_id"])
+        ev.update(current_proposal_hash=prop["content_hash"], revisions_used=req["revisions_used"])
+    if dec is not None:
+        tgt = dec["target"]
+        rev_no = int(str(tgt["proposal_revision_id"]).rsplit("-r", 1)[1])
+        ev.update(last_decision_id=dec["decision_id"], current_round=dec["round_no"])
+        ev.update(current_evaluation_id=dec["evaluation_id"], revisions_used=max(0, rev_no - 1))
+        ev.update(current_proposal_revision_id=tgt["proposal_revision_id"])
+        ev.update(current_proposal_hash=tgt["content_hash"])
+        if dec["outcome"] == "needs_human":
+            waiting = {"evaluation_id": dec["evaluation_id"], "round_no": dec["round_no"]}
+            waiting.update(reason="needs_human", reason_codes=list(dec["reason_codes"]))
+            waiting.update(
+                decision_id=dec["decision_id"], proposal_revision_id=tgt["proposal_revision_id"]
+            )
+            waiting["proposal_hash"] = tgt["content_hash"]
+            ev.update(status="waiting_human", waiting_human=waiting)
+    return events
+
+
+def goal_context(run_dir: str | Path) -> str:
+    goal = _read(Path(run_dir) / "targets" / "goal.json")
+    dumped = json.dumps(goal, ensure_ascii=False, sort_keys=True)
+    meta = f"goal_version: {_ev.version_of(goal)} goal_content_hash: {_ev.canonical_hash(goal)}"
+    return f"\n\n--- 目标快照 targets/goal.json ---\n{meta}\n{dumped}"
+
+
+def acceptance_context(run_dir: str | Path) -> str:
+    resolved = _ev.resolve_accepted_proposal(run_dir)
+    acc, prop = resolved["acceptance"], resolved["proposal"]
+    return (
+        f"\n\n--- 被接受的方案版本 ---\nacceptance_id: {acc['acceptance_id']}\n"
+        f"evaluation_id: {acc['evaluation_id']}\nproposal_revision_id: {prop['revision_id']}\n"
+        f"proposal_hash: {prop['content_hash']}\n\n"
+        f"冻结快照全文：\n{resolved['proposal_text']}\n\nAcceptanceRecord JSON：\n"
+        + json.dumps(acc, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    )
+
+
+def acceptance_gate_error(state: Mapping[str, Any], run_dir: str | Path) -> str | None:
+    try:
+        resolved = _ev.resolve_accepted_proposal(run_dir)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    acc, prop = resolved["acceptance"], resolved["proposal"]
+    p = state.get("evaluation") or {}
+    keys = "current_acceptance_id current_proposal_revision_id current_proposal_hash current_evaluation_id"
+    wanted = (
+        acc["acceptance_id"],
+        prop["revision_id"],
+        prop["content_hash"],
+        acc["evaluation_id"],
+    )
+    if tuple(p.get(k) for k in keys.split()) != wanted:
+        return "state.evaluation 指针与 AcceptanceRecord 不一致"
+    return None
+
+
+def mark_execution_failed(state: dict[str, Any]) -> None:
+    ev = state["evaluation"]
+    ev.update(status="execution_failed", current_acceptance_id=None)
+    waiting = {"evaluation_id": ev.get("current_evaluation_id") or "eval-0001"}
+    waiting.update(round_no=int(ev.get("current_round") or 1), reason="execution_failed")
+    waiting.update(reason_codes=[], decision_id=None)
+    waiting.update(proposal_revision_id=ev.get("current_proposal_revision_id"))
+    waiting["proposal_hash"] = ev.get("current_proposal_hash")
+    ev["waiting_human"] = waiting
+
+
 class Orchestrator:
     """Runs one run (G-29, D-021) and the fake-ticket loop: pick, dispatch, derive, persist."""
 
@@ -279,6 +558,13 @@ class Orchestrator:
         run_dir = self._store.create_run(
             idea=idea, config=dataclasses.asdict(self._config), versions=self._versions, roles=[]
         )
+        max_revisions = int(self._config.evaluation.max_revisions)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        manifest["evaluation"] = manifest_evaluation(max_revisions)
+        self._store._write(run_dir / "manifest.json", manifest)
+        state = self._read_state(run_dir)
+        state["evaluation"] = initial_evaluation(max_revisions)
+        self._store._write(run_dir / "state.json", state)
         self._run_dir = run_dir
         self._paused = False
         if tickets:
@@ -500,9 +786,21 @@ class Orchestrator:
                 node = _execute_node(playbooks[task["playbook"]], nodes)
                 limit = int(task.get("retry_limit") or default_limit)
                 try:
-                    finished = self._run_planning_task(
-                        run_dir, state, task, node, executor, probe, idea, limit
-                    )
+                    tid = task.get("id")
+                    if tid == "P-DISCUSSION" or task.get("playbook") == "discussion.v1":
+                        finished = self._run_discussion_task(
+                            run_dir, state, task, executor, probe, idea, limit
+                        )
+                    elif tid == "P-GOAL":
+                        finished = self._run_goal_task(run_dir, state, task, executor, idea, limit)
+                    elif tid == "P-EVALUATION":
+                        finished = self._run_evaluation_task(
+                            run_dir, state, task, executor, idea, limit
+                        )
+                    else:
+                        finished = self._run_planning_task(
+                            run_dir, state, task, node, executor, probe, idea, limit
+                        )
                 except _RunTerminated:
                     # #35b: a reject consumed mid-dispatch already sealed the
                     # failed run; stop cleanly (CLI exits 0) with no later writes.
@@ -536,6 +834,188 @@ class Orchestrator:
                 return False
             if not self._wait_resident(run_dir, state):
                 return False
+
+    def _run_discussion_task(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        executor: ExecutorAdapter,
+        probe: Callable[[Mapping[str, Any], Path], int],
+        idea: str,
+        limit: int,
+    ) -> bool:
+        """Run one ``P-DISCUSSION`` task through the multi-round DiscussionRunner."""
+        task_id = str(task["id"])
+        cfg = state.get("config", {}).get("discussion", {})
+        max_rounds = max(1, int(cfg.get("max_rounds") or self._config.discussion.max_rounds))
+        while True:
+            if not self._control_gate(run_dir, state):
+                return False
+            attempts_list = task.setdefault("attempts", [])
+            attempt_no = len(attempts_list) + 1
+            unfinished = any(
+                item.get("task_id") == task_id
+                and item.get("kind") == "discussion"
+                and item.get("attempt_no") == attempt_no
+                for item in state["tickets"]
+            )
+            round_no = (
+                int(task.get("attempt", 0)) if unfinished else int(task.get("attempt", 0)) + 1
+            )
+            if not unfinished and round_no > limit:
+                task["status"] = "NEEDS_HUMAN"
+                self._persist(run_dir, state, [])
+                return True
+            started_at = _now()
+            ticket_ids: list[str] = []
+            prior = (
+                adjudicate.retry_prior_evidence(task)
+                if attempt_no > 1 or task.get("retry_reasons")
+                else None
+            )
+
+            def dispatch_utterance(
+                ticket: dict[str, Any], known_ids: set[str]
+            ) -> Mapping[str, Any]:
+                if prior:
+                    ticket["prior_evidence"] = list(prior)
+                    ticket["prompt"] = str(ticket.get("prompt", "")) + (
+                        "\n\nprior_evidence：\n"
+                        + json.dumps(prior, ensure_ascii=False, sort_keys=True)
+                    )
+                ticket["input_hash"] = hashlib.sha256(
+                    json.dumps(
+                        {k: v for k, v in ticket.items() if k != "input_hash"},
+                        sort_keys=True,
+                        ensure_ascii=False,
+                        default=str,
+                    ).encode("utf-8")
+                ).hexdigest()
+                state["tickets"].append(ticket)
+                state["queue"] = [
+                    item["id"] for item in state["tickets"] if item["status"] == "QUEUED"
+                ]
+                role = str(ticket["role"])
+
+                def validate(outcome: Mapping[str, Any]) -> str | None:
+                    result = outcome.get("result")
+                    if not isinstance(result, Mapping):
+                        return "discussion result missing envelope"
+                    if result.get("files_modified") != []:
+                        return "discussion envelope files_modified must be empty"
+                    if result.get("evidence") != []:
+                        return "discussion envelope evidence must be empty"
+                    payload = result.get("payload")
+                    try:
+                        validate_role_payload(role, "discussion", payload)
+                    except ValueError as exc:
+                        return f"invalid discussion speech: {exc}"
+                    response_to = (
+                        payload.get("response_to") if isinstance(payload, Mapping) else None
+                    )
+                    if response_to is not None and response_to not in known_ids:
+                        return f"discussion response_to unknown utterance {response_to!r}"
+                    return None
+
+                result = self._dispatch(
+                    run_dir,
+                    state,
+                    ticket,
+                    task,
+                    executor,
+                    lambda _t, _r: 0,
+                    terminal=False,
+                    emit_run_status=False,
+                    record_attempt=False,
+                    round_no=round_no,
+                    keep_task_active=True,
+                    result_validator=validate,
+                )
+                ticket_ids.append(str(ticket["id"]))
+                raw = result.get("result")
+                if result.get("outcome") == "PASS" and result.get("status") == "DONE":
+                    payload = raw.get("payload") if isinstance(raw, Mapping) else None
+                    return {"ok": True, "payload": payload}
+                return {"ok": False, "error": result.get("error") or str(result.get("outcome"))}
+
+            runner = DiscussionRunner(
+                run_dir=run_dir,
+                idea=idea,
+                task_id=task_id,
+                attempt_no=attempt_no,
+                max_rounds=max_rounds,
+                resume=unfinished,
+                gate=lambda: self._control_gate(run_dir, state),
+                dispatch=dispatch_utterance,
+            )
+            outcome = runner.run_attempt()
+            if outcome == "PAUSED":
+                if task.get("status") == "RUNNING":
+                    task["status"] = "READY"
+                    self._persist(run_dir, state, [])
+                return False
+            error: str | None = None
+            if outcome == "PASS":
+                try:
+                    probe_exit = probe({"task_id": task_id}, run_dir)
+                    if probe_exit != 0:
+                        error = f"discussion output failed C validation (exit {probe_exit})"
+                except Exception as exc:
+                    error = f"discussion C validation error: {type(exc).__name__}: {exc}"
+                if error is None:
+                    record = {
+                        "attempt_no": attempt_no,
+                        "entry_node": "N_discussion",
+                        "ticket_ids": ticket_ids,
+                        "outcome": "PASS",
+                        "started_at": started_at,
+                        "finished_at": _now(),
+                    }
+                    if prior:
+                        record["prior_evidence"] = list(prior)
+                    task["attempts"].append(record)
+                    task["attempt"] = round_no
+                    task["status"] = "DONE"
+                    self._persist(run_dir, state, [])
+                    return True
+            else:
+                error = "discussion speech failed contract"
+            (run_dir / "artifacts" / "discussion.md").unlink(missing_ok=True)
+            record = {
+                "attempt_no": attempt_no,
+                "entry_node": "N_discussion",
+                "ticket_ids": ticket_ids,
+                "outcome": "FAIL_CONTRACT",
+                "started_at": started_at,
+                "finished_at": _now(),
+            }
+            if prior:
+                record["prior_evidence"] = list(prior)
+            task["attempts"].append(record)
+            task["attempt"] = round_no
+            if round_no >= limit:
+                task["status"] = "NEEDS_HUMAN"
+                for item in reversed(state["tickets"]):
+                    if item.get("id") in ticket_ids:
+                        item["status"] = "NEEDS_HUMAN"
+                        break
+                self._persist(run_dir, state, [])
+                return True
+            task["status"] = "READY"
+            self._persist(
+                run_dir,
+                state,
+                [
+                    {
+                        "event": "retry_scheduled",
+                        "task_id": task_id,
+                        "attempt": attempt_no + 1,
+                        "reason": error or "FAIL_CONTRACT",
+                        "retry_limit": limit,
+                    }
+                ],
+            )
 
     def _run_planning_task(
         self,
@@ -577,6 +1057,25 @@ class Orchestrator:
             # so the provider receives system + prompt + schema instead of the
             # ticket JSON fallback in ``_ticket_request``.
             ticket.update(planning_request(task["id"], idea=idea, run_dir=run_dir))
+            if task["id"] == "P-PROPOSAL":
+                ticket["prompt"] = str(ticket["prompt"]) + goal_context(run_dir)
+            elif task["id"] == "P-REQUIREMENT":
+                error = acceptance_gate_error(state, run_dir)
+                if error is None:
+                    try:
+                        ticket["prompt"] = str(ticket["prompt"]) + acceptance_context(run_dir)
+                    except Exception as exc:
+                        error = f"{type(exc).__name__}: {exc}"
+                if error is not None:
+                    task["status"] = "NEEDS_HUMAN"
+                    event = {
+                        "event": "config_error",
+                        "phase": "dispatch",
+                        "code": "ACCEPTANCE_INVALID",
+                    }
+                    event.update(message=f"ACCEPTANCE_INVALID: {error}", task_id=task["id"])
+                    self._persist(run_dir, state, [event])
+                    raise attempts.DispatchConfigError("ACCEPTANCE_INVALID")
             if attempt_no > 1 or task.get("retry_reasons"):
                 ticket["prior_evidence"] = adjudicate.retry_prior_evidence(task)
             ticket["input_hash"] = hashlib.sha256(
@@ -625,6 +1124,178 @@ class Orchestrator:
         )
         return not stopped
 
+    def _run_goal_task(self, run_dir, state, task, executor, idea, limit) -> bool:
+        while True:
+            if not self._control_gate(run_dir, state):
+                return False
+            round_no = int(task.get("attempt", 0)) + 1
+            if round_no > limit:
+                task["status"] = "NEEDS_HUMAN"
+                self._persist(run_dir, state, [])
+                return True
+            attempt_no = len(task.setdefault("attempts", [])) + 1
+            ticket: Any = {"id": f"P-GOAL-a{attempt_no}-N_goal_execute", "task_id": "P-GOAL"}
+            ticket.update(attempt_no=attempt_no, node_id="N_goal_execute", kind="doc", role="pm")
+            ticket.update(_ev.goal_request(idea, run_dir=run_dir), response_kind="goal")
+            ticket.update(executor="direct", status="QUEUED", input_hash="", evidence={})
+            if attempt_no > 1 or task.get("retry_reasons"):
+                ticket["prior_evidence"] = adjudicate.retry_prior_evidence(task)
+            body = json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str)
+            ticket["input_hash"] = hashlib.sha256(body.encode("utf-8")).hexdigest()
+            state["tickets"].append(ticket)
+            state["queue"] = [t["id"] for t in state["tickets"] if t["status"] == "QUEUED"]
+            opts = {"terminal": round_no >= limit, "emit_run_status": False, "round_no": round_no}
+            opts["result_validator"] = _goal_error
+            result = self._dispatch(
+                run_dir, state, ticket, task, executor, lambda _t, _r: 0, **opts
+            )
+            if result.get("outcome") == "PASS" and result.get("status") == "DONE":
+                goal = _ev.freeze_goal_snapshot(run_dir, result["result"]["payload"])
+                event = {"event": "goal_snapshot_frozen", "goal_id": goal["goal_id"]}
+                event.update(version=_ev.version_of(goal), content_hash=_ev.canonical_hash(goal))
+                event["path"] = "targets/goal.json"
+                self._persist(run_dir, state, [event])
+                return True
+            if task.get("status") == "DONE" or round_no >= limit:
+                return True
+            event = {"event": "retry_scheduled", "task_id": task["id"], "attempt": attempt_no + 1}
+            event.update(reason=result.get("error") or "FAIL_CONTRACT", retry_limit=limit)
+            self._persist(run_dir, state, [event])
+
+    def _run_evaluation_task(self, run_dir, state, task, executor, idea, limit) -> bool:
+        task_id = "P-EVALUATION"
+        while True:
+            if not self._control_gate(run_dir, state):
+                return False
+            round_no = int(task.get("attempt", 0)) + 1
+            if round_no > limit and _trailing_contract_failures(task, round_no - 1) >= limit:
+                task["status"] = "NEEDS_HUMAN"
+                task["evaluation_waiting"] = "execution_failed"
+                mark_execution_failed(state)
+                self._persist(run_dir, state, [])
+                return True
+            attempt_no = len(task.setdefault("attempts", [])) + 1
+            started_at, first_ticket = _now(), len(state["tickets"])
+
+            def dispatch(ticket: dict[str, Any]) -> Mapping[str, Any]:
+                ticket.setdefault("status", "QUEUED")
+                state["tickets"].append(ticket)
+                state["queue"] = [t["id"] for t in state["tickets"] if t["status"] == "QUEUED"]
+
+                def validate(outcome: Mapping[str, Any]) -> str | None:
+                    raw_error = outcome.get("error")
+                    if isinstance(raw_error, Mapping):
+                        provider_error = {
+                            key: raw_error.get(key)
+                            for key in (
+                                "kind",
+                                "status_code",
+                                "message",
+                                "attempts",
+                                "finish_reason",
+                            )
+                        }
+                        ticket["provider_error"] = provider_error
+                        suffix = (
+                            f"kind={provider_error['kind']} "
+                            f"attempts={provider_error['attempts']} "
+                            f"status_code={provider_error['status_code']} "
+                            f"finish_reason={provider_error['finish_reason']} "
+                            f"message={provider_error['message']}"
+                        )
+                        if provider_error["finish_reason"] == "length":
+                            return (
+                                "evaluation provider failed "
+                                f"(truncated, finish_reason=length): {suffix}"
+                            )
+                        return f"evaluation provider failed: {suffix}"
+                    result = outcome.get("result")
+                    if not isinstance(result, Mapping):
+                        return f"evaluation result is not a mapping: {type(result).__name__}"
+                    if result.get("files_modified") != []:
+                        return "evaluation envelope files_modified must be an empty list"
+                    payload = result.get("payload")
+                    if not isinstance(payload, Mapping):
+                        return "evaluation payload must be an object"
+                    try:
+                        response_kind = ticket.get("response_kind")
+                        if response_kind == "evaluation_review":
+                            _ev.validate_review_against_request(payload, ticket["request"], ())
+                            if payload.get("seat") != ticket.get("evaluation_seat"):
+                                return "evaluation review seat mismatch"
+                        elif response_kind == "evaluation_author_part":
+                            if (error := _author_part_error(ticket, payload)) is not None:
+                                return error
+                        elif response_kind == "evaluation_author_meta":
+                            if (error := _author_meta_error(ticket, payload)) is not None:
+                                return error
+                        elif (error := _author_error(ticket, payload, run_dir)) is not None:
+                            return error
+                    except ValueError as exc:
+                        return f"invalid evaluation payload: {exc}"
+                    return None
+
+                opts: Any = {"terminal": False, "emit_run_status": False, "record_attempt": False}
+                opts.update(round_no=round_no, keep_task_active=True, result_validator=validate)
+                result = self._dispatch(
+                    run_dir, state, ticket, task, executor, lambda _t, _r: 0, **opts
+                )
+                if result.get("outcome") == "PASS" and result.get("status") == "DONE":
+                    raw = result.get("result")
+                    payload = raw.get("payload") if isinstance(raw, Mapping) else None
+                    return {"ok": True, "payload": payload}
+                return {"ok": False, "error": result.get("error") or str(result.get("outcome"))}
+
+            def gate() -> bool:
+                return self._control_gate(run_dir, state)
+
+            kw = dict(run_dir=run_dir, idea=idea, dispatch=dispatch, gate=gate)
+            kw.update(max_revisions=int(state["evaluation"]["max_revisions"]))
+            kw.update(
+                author_revision_chunk_chars=self._config.evaluation.author_revision_chunk_chars
+            )
+            kw.update(run_id=state.get("run_id"), task_id=task_id, attempt_no=attempt_no)
+            outcome = _ev.EvaluationRunner(**kw).run_attempt()
+            ticket_ids = [t["id"] for t in state["tickets"][first_ticket:]]
+            events = after_evaluation(run_dir, state)
+            if outcome == "PAUSED":
+                if task.get("status") == "RUNNING":
+                    task["status"] = "READY"
+                self._persist(run_dir, state, events)
+                return False
+            record = {"attempt_no": attempt_no, "entry_node": "N_evaluation", "outcome": outcome}
+            record.update(ticket_ids=ticket_ids, started_at=started_at, finished_at=_now())
+            task["attempt"] = round_no
+            task["attempts"].append(record)
+            task["evaluation_terminated"] = False
+            failed = outcome == "FAIL_CONTRACT"
+            exhausted = failed and _trailing_contract_failures(task, round_no) >= limit
+            attempt_event = {"event": "outcome_derived", "task_id": task_id, "outcome": outcome}
+            attempt_event.update(attempt=attempt_no, ticket=ticket_ids[-1] if ticket_ids else None)
+            if outcome != "PASS":
+                attempt_event["reason"] = "FAIL_CONTRACT" if failed else "needs_human"
+            events.append(attempt_event)
+            accepted = state["evaluation"].get("current_acceptance_id")
+            task["evaluation_acceptance_id"] = accepted if outcome == "PASS" else None
+            task["evaluation_waiting"] = "needs_human" if outcome == "NEEDS_HUMAN" else None
+            if exhausted:
+                task["evaluation_waiting"] = "execution_failed"
+            task["status"] = "DONE" if outcome == "PASS" else "NEEDS_HUMAN"
+            if failed and not exhausted:
+                task["status"] = "READY"
+            if exhausted:
+                mark_execution_failed(state)
+                for item in reversed(state["tickets"]):
+                    if item.get("task_id") == task_id and item.get("status") == "FAILED":
+                        item["status"] = "NEEDS_HUMAN"
+                        break
+            if not failed or exhausted:
+                self._persist(run_dir, state, events)
+                return True
+            event = {"event": "retry_scheduled", "task_id": task_id, "attempt": attempt_no + 1}
+            event.update(reason="FAIL_CONTRACT", retry_limit=limit)
+            self._persist(run_dir, state, [*events, event])
+
     @staticmethod
     def _adopt_planning_tasks(state: dict[str, Any], graph: Mapping[str, Any]) -> None:
         """Mirror ``graph.json.tasks[]`` into the runtime view with derived status (D-046)."""
@@ -641,6 +1312,11 @@ class Orchestrator:
             }
             for raw in graph["tasks"]
         ]
+        task = next(t for t in state["tasks"] if t["id"] == "P-EVALUATION")
+        task.update(evaluation_acceptance_id=None, evaluation_terminated=False)
+        task["evaluation_waiting"] = None
+        cfg = (state.get("config") or {}).get("evaluation") or {}
+        state.setdefault("evaluation", initial_evaluation(int(cfg.get("max_revisions", 2))))
         state["queue"] = []
 
     def _adopt_coding_tasks(
@@ -1677,6 +2353,15 @@ class Orchestrator:
                     except OSError:
                         pass
                     continue
+            elif command.kind == "evaluation-decision":
+                rejection = self._apply_evaluation_decision(run_dir, state, command)
+                if rejection is not None:
+                    code, message = rejection
+                    try:
+                        control.reject(run_dir, path, message, code=code)
+                    except OSError:
+                        pass
+                    continue
             try:
                 control.complete(run_dir, path)
             except OSError:
@@ -2135,6 +2820,149 @@ class Orchestrator:
             )
         self._persist(run_dir, state, events)
 
+    def _resume_eval(
+        self,
+        state: dict[str, Any],
+        previous: str,
+        paused: bool,
+        events: list[dict[str, Any]],
+        reason: str,
+    ) -> None:
+        if paused or previous in {"running", "failed", "completed"}:
+            return
+        state["status"] = "running"
+        count = sum(
+            isinstance(item, Mapping) and item.get("status") == "NEEDS_HUMAN"
+            for item in state.get("tasks") or []
+        )
+        event: dict[str, Any] = {"event": "run_status_changed", "from": previous, "to": "running"}
+        event.update(reason=reason, needs_human_count=count)
+        events.append(event)
+
+    def _apply_evaluation_decision(
+        self, run_dir: Path, state: dict[str, Any], command: control.Command
+    ) -> tuple[str, str] | None:
+        """Validate and apply one ``evaluation-decision`` command (spec-evaluation §7)."""
+        payload = command.payload
+        rejection = evaluation_decisions.semantic_rejection(state, run_dir, payload)
+        if rejection is not None:
+            return rejection
+        hd, acceptance, decision = evaluation_decisions.write_records(
+            run_dir, state, payload, command.name
+        )
+        evaluation_id, kind, reason = hd["evaluation_id"], hd["decision"], hd["reason"]
+        ev = state["evaluation"]
+        previous = state["status"]
+        paused = previous == "paused" or self._paused
+        ev["human_decision_ids"] = [
+            *list(ev.get("human_decision_ids") or []),
+            hd["human_decision_id"],
+        ]
+        ev["waiting_human"] = None
+        task = evaluation_decisions.find_task(state)
+        events: list[dict[str, Any]] = [
+            {
+                "event": "evaluation_human_decision_recorded",
+                "human_decision_id": hd["human_decision_id"],
+                "evaluation_id": evaluation_id,
+                "decision": kind,
+                "reason": reason,
+                "command_file": command.name,
+            }
+        ]
+        if kind == "accept":
+            assert acceptance is not None and decision is not None
+            ev.update(
+                status="accepted",
+                current_acceptance_id=acceptance["acceptance_id"],
+                last_decision_id=decision["decision_id"],
+            )
+            if task is not None:
+                task["status"] = "DONE"
+                task["evaluation_acceptance_id"] = acceptance["acceptance_id"]
+                task["evaluation_waiting"], task["evaluation_terminated"] = None, False
+            adjudicate.recompute_downstream(state)
+            events.append(
+                {
+                    "event": "evaluation_acceptance_recorded",
+                    "acceptance_id": acceptance["acceptance_id"],
+                    "evaluation_id": acceptance["evaluation_id"],
+                    "decision_id": acceptance["decision_id"],
+                    "human_decision_id": acceptance["human_decision_id"],
+                    "proposal_revision_id": acceptance["proposal_revision_id"],
+                    "proposal_hash": acceptance["proposal_hash"],
+                    "acceptance_kind": acceptance["acceptance_kind"],
+                }
+            )
+            self._resume_eval(state, previous, paused, events, "evaluation decision accept")
+            self._persist(run_dir, state, events)
+            return None
+        if kind == "terminate":
+            failed_at = _now()
+            ev.update(status="terminated", current_acceptance_id=None)
+            if task is not None:
+                task["status"] = "FAILED"
+                task["evaluation_terminated"] = True
+                task["evaluation_waiting"], task["evaluation_acceptance_id"] = None, None
+            adjudicate.recompute_downstream(state)
+            state["status"], state["queue"], state["running"] = "failed", [], []
+            state["failed_at"] = failed_at
+            needs_human_count = sum(
+                1
+                for item in state.get("tasks") or []
+                if isinstance(item, Mapping) and item.get("status") == "NEEDS_HUMAN"
+            )
+            events.extend(
+                [
+                    {
+                        "event": "evaluation_terminated",
+                        "evaluation_id": evaluation_id,
+                        "human_decision_id": hd["human_decision_id"],
+                        "reason": reason,
+                    },
+                    {
+                        "event": "run_status_changed",
+                        "from": previous,
+                        "to": "failed",
+                        "reason": f"human terminate: {reason}",
+                        "needs_human_count": needs_human_count,
+                    },
+                    {
+                        "event": "run_failed",
+                        "failed_at": failed_at,
+                        "reason": reason,
+                        "phase": "human_terminate",
+                    },
+                ]
+            )
+            self._persist(run_dir, state, events)
+            self._pending_seal = failed_at
+            return None
+        # request_revision / retry_evaluation: clear waiting and re-queue the task.
+        ev.update(status="running", waiting_human=None, current_acceptance_id=None)
+        if kind == "request_revision":
+            adjustments = ev.get("budget_adjustments")
+            if not isinstance(adjustments, list):
+                adjustments = ev["budget_adjustments"] = []
+            adjustments.append(
+                {
+                    "human_decision_id": hd["human_decision_id"],
+                    "extra_revisions": 1,
+                    "evaluation_id": evaluation_id,
+                    "at": _now(),
+                }
+            )
+        if task is not None:
+            task["status"] = "READY"
+            task["evaluation_waiting"], task["evaluation_acceptance_id"] = None, None
+            task["evaluation_terminated"] = False
+            if kind == "retry_evaluation":
+                task["attempt"] = 0
+        adjudicate.recompute_downstream(state)
+        self._resume_eval(state, previous, paused, events, f"evaluation decision {kind}")
+        self._persist(run_dir, state, events)
+        return None
+
     def _apply_pause(self, run_dir: Path, state: dict[str, Any], command: control.Command) -> None:
         kill_running = bool(command.payload.get("kill_running", False))
         self._paused = True
@@ -2279,6 +3107,8 @@ class Orchestrator:
         drift_check: Callable[[Mapping[str, Any]], str | None] | None = None,
         review: Mapping[str, Any] | None = None,
         round_no: int | None = None,
+        keep_task_active: bool = False,
+        result_validator: Callable[[Mapping[str, Any]], str | None] | None = None,
     ) -> Mapping[str, Any]:
         """Run one ticket through the executor + probe and persist its verdict.
 
@@ -2317,6 +3147,10 @@ class Orchestrator:
             "attempt": ticket["attempt_no"],
             "input_hash": ticket["input_hash"],
         }
+        for extra_key in ("round", "utterance_id"):
+            if extra_key in ticket:
+                selected[extra_key] = ticket[extra_key]
+                dispatched[extra_key] = ticket[extra_key]
         spawn_seen = False
 
         def on_start(pid: int) -> None:
@@ -2383,9 +3217,16 @@ class Orchestrator:
                 contract_error = f"executor returned {type(raw).__name__}, expected Mapping"
             spawn_pid = _pid_of(outcome)
             if not interrupted:
-                payload_error = self._write_payload(run_dir, outcome)
+                if contract_error is None and result_validator is not None:
+                    try:
+                        contract_error = result_validator(outcome)
+                    except Exception as exc:
+                        contract_error = f"{type(exc).__name__}: {exc}"
                 if contract_error is None:
-                    contract_error = payload_error
+                    # #41: only a contract-valid result may write a document
+                    # payload; a failed or raising validator must not touch
+                    # artifacts/.
+                    contract_error = self._write_payload(run_dir, outcome)
                 # §4.5 order: a contract failure wins over drift; drift wins over
                 # the gate. Only a result that could still be DONE is diffed.
                 if (
@@ -2486,7 +3327,7 @@ class Orchestrator:
         if record_attempt:
             task["attempts"].append(attempt_record)
         if outcome_name == "PASS":
-            task["status"] = "DONE"
+            task["status"] = "RUNNING" if keep_task_active else "DONE"
         elif outcome_name == "MERGE_CONFLICT":
             task["status"] = "NEEDS_HUMAN"
         else:
@@ -2527,6 +3368,7 @@ class Orchestrator:
             "error": error,
             "pid": spawn_pid,
             "record": attempt_record,
+            "result": outcome.get("result"),
         }
 
     def _gate_probe(

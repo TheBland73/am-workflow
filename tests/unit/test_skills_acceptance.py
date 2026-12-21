@@ -42,9 +42,8 @@ from se.skills import (
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ROLE_CODES = ("architect", "coder", "fixer", "planner", "pm", "reviewer", "tester")
+ROLE_CODES = ("architect", "coder", "evaluator", "fixer", "planner", "pm", "reviewer", "tester")
 PROMPT_ROLE = {
-    "P-DISCUSSION": "pm",
     "P-PROPOSAL": "pm",
     "P-REQUIREMENT": "pm",
     "P-SPEC": "pm",
@@ -1777,7 +1776,7 @@ def test_cli_expected_skill_errors_exit_1_with_stderr(
 
 
 # ---------------------------------------------------------------------------
-# v1 regression: seven roles, empty skill references, prompts unchanged
+# v1 regression: eight roles, empty skill references, prompts unchanged
 # ---------------------------------------------------------------------------
 
 

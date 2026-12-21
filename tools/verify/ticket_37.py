@@ -31,6 +31,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ticket_15e  # noqa: E402
 
 PLANNING = ticket_15e.PLANNING
+DOC_PLANNING = ticket_15e.DOC_PLANNING
 _DEPLOY = 'deploy_cmd: python -c "import sys; sys.exit(0)"\n'
 
 
@@ -322,10 +324,10 @@ def _split_messages(messages: Any) -> tuple[str, str]:
 
 
 def _infer_artifact(text: str, index: int) -> str:
-    matches = [artifact for _, artifact, *_ in PLANNING if artifact in text]
+    matches = [artifact for _, artifact, *_ in DOC_PLANNING if artifact in text]
     if len(matches) == 1:
         return matches[0]
-    return PLANNING[index % len(PLANNING)][1]
+    return DOC_PLANNING[index % len(DOC_PLANNING)][1]
 
 
 def _is_review(system: str, user: str, reviewer_prompt: str) -> bool:
@@ -386,6 +388,10 @@ class FakeProvider:
         self._reviewer_prompt = reviewer_prompt.strip()
         self.planning_requests: list[dict[str, Any]] = []
         self.review_requests: list[dict[str, Any]] = []
+        self.goal_requests: list[dict[str, Any]] = []
+        self.evaluator_requests: list[dict[str, Any]] = []
+        self.author_requests: list[dict[str, Any]] = []
+        ticket_15e.PROPOSAL_HASHES.clear()
 
     def respond(self, body: dict[str, Any]) -> str:
         system, user = _split_messages(body.get("messages") or [])
@@ -400,6 +406,30 @@ class FakeProvider:
             with self._lock:
                 self.review_requests.append(record)
             return _review_content()
+        schema = ticket_15e._extract_schema(system)
+        if ticket_15e._is_goal_schema(schema):
+            with self._lock:
+                self.goal_requests.append(record)
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            return json.dumps(
+                ticket_15e._goal_payload(idea_match.group(1).strip() if idea_match else "37 hitl"),
+                ensure_ascii=False,
+            )
+        if ticket_15e._is_evaluation_schema(schema):
+            with self._lock:
+                payload_eval = ticket_15e.review_payload(system, user)
+                self.evaluator_requests.append({**record, "response": payload_eval})
+            return json.dumps(payload_eval, ensure_ascii=False)
+        if ticket_15e._is_author_schema(schema):
+            with self._lock:
+                payload_author = ticket_15e.author_payload(system, user)
+                self.author_requests.append(record)
+            return json.dumps(payload_author, ensure_ascii=False)
+        if ticket_15e._is_discussion_request(system, user):
+            with self._lock:
+                record["artifact"] = "discussion.md"
+                self.planning_requests.append(record)
+            return json.dumps(ticket_15e.DISCUSSION_PAYLOAD, ensure_ascii=False)
         with self._lock:
             index = self._index
             self._index += 1
@@ -407,9 +437,11 @@ class FakeProvider:
             record["artifact"] = artifact
             self.planning_requests.append(record)
         entry = next(item for item in PLANNING if item[1] == artifact)
+        content = _document(artifact, entry[2], entry[3], list(entry[4]))
+        ticket_15e.remember_proposal(artifact, content)
         payload = {
             "artifact": artifact,
-            "content": _document(artifact, entry[2], entry[3], list(entry[4])),
+            "content": content,
         }
         return json.dumps(payload, ensure_ascii=False)
 

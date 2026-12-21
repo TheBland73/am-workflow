@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""#15e 验收：规划票的 prompt / schema 与 ``{artifact, content}`` 输出契约。
+"""#15e 验收：规划票的 prompt / schema 与文档/讨论输出契约。
 
 本脚本由建票方编写（D-098），实现方只读。分两段：
 
 - **离线段（默认）**：启动本机假 OpenAI 兼容服务，经公开入口
-  ``uv run se run`` 跑一次规划流程。服务记录每个请求的 system / user /
-  ``response_format``，并按 schema 返回 ``{"artifact": ..., "content": ...}``。
-  断言 (a) 七张规划票各自带非空 system 与 ``{artifact: string,
-  content: string}`` schema；(b) 七份 ``content`` 落到 ``artifacts/<artifact>``
-  且 frontmatter 齐全。
+  ``uv run se run`` 跑一次规划流程。按 #38/#39a 的讨论协议，P-DISCUSSION
+  不再是一次文档调用：编排器按 pm -> architect -> planner 派发 3 张真实
+  ``discussion`` 票，每张回答一条发言 payload（schema 含 claim / evidence /
+  risk / response_to / stop），随后由 runner 自己写 ``artifacts/discussion.md``；
+  剩余六张文档票仍按 ``{artifact, content}`` 契约各请求一次。断言
+  (a) 3 次讨论请求的 schema 与 6 次文档请求的非空 system +
+  ``{artifact: string, content: string}`` schema；(b) 六份 ``content`` 落到
+  ``artifacts/<artifact>``（带 provider 标记）、``discussion.md`` 由 runner
+  生成且七份 frontmatter 齐全。
 - **live 段（``SE_LIVE=1`` 才跑，标 ``pytest.mark.live``）**：用真实
   DeepSeek provider 跑一次，断言 (c) 七份 md 齐全、(d) run 完成（doc_verify
   接受真模型产物）、(e) ``depends_on`` 版本互相一致。不进 CI / 全量 pytest。
-
-当前 main 的缺陷：规划票没有 system / prompt / schema，``_ticket_request``
-把 ticket JSON 当 prompt；假服务第一次请求就返回 ``{artifact, content}``，
-``_write_payload`` 找不到 ``document``，run 在 P-DISCUSSION 即失败。因此本脚本
-在 main 上必须先报 ``(a) ... 只收到 1 次请求`` 这类 AssertionError。
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,6 +34,10 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+if str(REPO / "src") not in sys.path:
+    sys.path.insert(0, str(REPO / "src"))
+
+from se.evaluation import canonical_hash, content_hash, default_evaluation_plan  # noqa: E402
 
 #: task id, artifact, doc_id/type, role, dependency refs (version rewritten later).
 PLANNING = (
@@ -51,6 +55,21 @@ PLANNING = (
     ("P-TEST", "test.md", "test", "tester", ["spec@00000000"]),
     ("P-TASK", "task.md", "task", "planner", ["design@00000000", "test@00000000"]),
 )
+
+#: The six document planning tasks.  P-DISCUSSION stays in ``PLANNING`` because
+#: the runner still writes ``discussion.md`` as a planning artifact, but it is
+#: answered by three discussion-speech calls instead of one document call.
+DOC_PLANNING = tuple(item for item in PLANNING if item[0] != "P-DISCUSSION")
+DISCUSSION_ROLES = ("pm", "architect", "planner")
+#: Valid single speech payload returned for every discussion request (risk ""
+#: and stop false lets three speeches converge after exactly one round).
+DISCUSSION_PAYLOAD: dict[str, object] = {
+    "claim": "离线假发言：规划流程可走通。",
+    "evidence": [{"ref": "D-090", "quote": "verify 必须覆盖 acceptance"}],
+    "risk": "",
+    "response_to": None,
+    "stop": False,
+}
 
 #: Fixed headings follow spec-doc-contracts §3 so the existing doc gate accepts
 #: the offline documents; the live segment proves real model output passes too.
@@ -184,11 +203,292 @@ Path(request["result_path"]).write_text(json.dumps(envelope), encoding="utf-8")
 raise SystemExit(0)
 """
 
+#: The six document planning requests that may be answered with
+#: ``{artifact, content}``.  Discussion speech requests are recorded separately
+#: in ``DISCUSSION_REQUESTS`` so counters in scripts reusing this Handler stay
+#: stable (one discussion ticket expands into three speech requests).
 REQUESTS: list[dict[str, object]] = []
 #: Reviewer model calls are recorded separately so the planning assertions above
-#: keep seeing exactly the seven planning requests after the review loop lands.
+#: keep seeing exactly the planning requests after the review loop lands.
 REVIEW_REQUESTS: list[dict[str, object]] = []
+#: The three discussion-speech requests (pm -> architect -> planner) per round.
+DISCUSSION_REQUESTS: list[dict[str, object]] = []
+#: #45: P-GOAL / evaluator / author-revision requests are recorded separately so
+#: the original six-doc and three-discussion counters keep their meaning.
+GOAL_REQUESTS: list[dict[str, object]] = []
+EVALUATION_REQUESTS: list[dict[str, object]] = []
+AUTHOR_REQUESTS: list[dict[str, object]] = []
+PROPOSAL_HASHES: dict[str, str] = {}
 _LOCK = threading.Lock()
+SEATS = ("requirement", "feasibility", "delivery")
+SEAT_MARKERS = {
+    "requirement": "需求与范围",
+    "feasibility": "技术可行性与风险",
+    "delivery": "交付与验证",
+}
+
+
+def _goal_payload(idea: str = "offline goal") -> dict[str, object]:
+    return {
+        "schema_version": "se.evaluation.goal.v1",
+        "goal_id": "goal-0001",
+        "idea": idea,
+        "confirmed_goals": [{"id": "G-01", "statement": "离线验收目标"}],
+        "scope": {"in": ["规划与评价链"], "out": ["真实模型联调"]},
+        "constraints": [{"id": "CON-01", "statement": "离线确定性验证"}],
+        "decision_criteria": [{"id": "DC-01", "statement": "记录可追溯且哈希一致"}],
+        "acceptance_expectations": [{"id": "AE-01", "statement": "接受记录门控需求"}],
+        "clarifications": [],
+        "open_questions": [],
+    }
+
+
+def _json_objects(text: str) -> list[dict[str, object]]:
+    decoder = json.JSONDecoder()
+    found: list[dict[str, object]] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, dict):
+            found.append(value)
+            for item in value.values():
+                collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                return
+            collect(parsed)
+
+    index = 0
+    while (pos := text.find("{", index)) != -1:
+        try:
+            value, end = decoder.raw_decode(text[pos:])
+        except ValueError:
+            index = pos + 1
+            continue
+        collect(value)
+        index = pos + max(end, 1)
+    return found
+
+
+def _seat_from_prompt(system: str, user: str) -> str:
+    match = re.search(r"seat\s*[:：]\s*(requirement|feasibility|delivery)", system)
+    if match:
+        return match.group(1)
+    for seat, label in SEAT_MARKERS.items():
+        if label in system:
+            return seat
+    match = re.search(
+        r'"(?:evaluation_seat|seat)"\s*:\s*"(requirement|feasibility|delivery)"', user
+    )
+    if match:
+        return match.group(1)
+    for seat, label in SEAT_MARKERS.items():
+        if label in user:
+            return seat
+    return "requirement"
+
+
+def _closest_hash(text: str, needle: str) -> str | None:
+    position = text.rfind(needle)
+    hashes = [(m.start(), m.group(0)) for m in re.finditer(r"sha256:[0-9a-f]{64}", text)]
+    if not hashes:
+        return None
+    if position == -1:
+        return hashes[-1][1]
+    return min(hashes, key=lambda item: abs(item[0] - position))[1]
+
+
+def _evaluation_context(
+    system: str, user: str, revision_hashes: dict[str, str] | None = None
+) -> dict[str, object]:
+    text = f"{system}\n{user}"
+    hashes = revision_hashes if revision_hashes is not None else PROPOSAL_HASHES
+    objects = _json_objects(text)
+    request_obj = next(
+        (
+            obj
+            for obj in objects
+            if isinstance(obj.get("proposal"), dict)
+            and "plan_ref" in obj
+            and isinstance(obj.get("evaluation_id"), str)
+            and isinstance(obj.get("round_no"), int)
+        ),
+        None,
+    )
+    revisions = [int(m.group(1)) for m in re.finditer(r"proposal-\d{4}-r(\d+)", text)]
+    markers = [int(m.group(1)) for m in re.finditer(r"PROPOSAL-R(\d+)-BODY-MARKER", text)]
+    rev_no = max(revisions + markers + [1])
+    revision_id = f"proposal-0001-r{rev_no}"
+    if request_obj is not None and isinstance(request_obj.get("proposal"), dict):
+        revision_id = str(request_obj["proposal"].get("revision_id") or revision_id)
+        rev_no = int(request_obj["proposal"].get("revision_no") or rev_no)
+    eval_ids = sorted({m.group(0) for m in re.finditer(r"eval-\d{4}", text)})
+    evaluation_id = (
+        str(request_obj["evaluation_id"])
+        if request_obj is not None
+        else (eval_ids[-1] if eval_ids else "eval-0001")
+    )
+    cycle_id = (
+        str(request_obj.get("cycle_id"))
+        if request_obj is not None
+        else ("ecycle-0001" if "ecycle-" not in text else re.search(r"ecycle-\d{4}", text).group(0))
+    )
+    round_no = int(request_obj["round_no"]) if request_obj is not None else rev_no
+    plan_ref: dict[str, object] = {}
+    if request_obj is not None and isinstance(request_obj.get("plan_ref"), dict):
+        plan_ref = dict(request_obj["plan_ref"])
+    if not plan_ref:
+        for obj in objects:
+            if isinstance(obj.get("plan_id"), str) and isinstance(obj.get("content_hash"), str):
+                plan_ref = {"plan_id": obj["plan_id"], "content_hash": obj["content_hash"]}
+                break
+    if not plan_ref:
+        plan_ref = {
+            "plan_id": "evalplan-0001",
+            "content_hash": canonical_hash(default_evaluation_plan(2)),
+        }
+    target_hash = hashes.get(revision_id) or _closest_hash(text, revision_id)
+    for obj in objects:
+        if isinstance(obj.get("content_hash"), str) and obj.get("revision_id") == revision_id:
+            target_hash = str(obj["content_hash"])
+            break
+        target = obj.get("target")
+        if (
+            isinstance(target, dict)
+            and target.get("proposal_revision_id") == revision_id
+            and isinstance(target.get("content_hash"), str)
+        ):
+            target_hash = target["content_hash"]
+            break
+    if target_hash is None:
+        # Default planning flow always uses r1; the hash is remembered when the
+        # proposal document reply is produced.
+        target_hash = hashes.get("proposal-0001-r1")
+    if target_hash is None:
+        raise AssertionError("ticket_15e: cannot determine proposal content hash")
+    return {
+        "seat": _seat_from_prompt(system, user),
+        "evaluation_id": evaluation_id,
+        "cycle_id": cycle_id,
+        "round_no": round_no,
+        "revision_id": revision_id,
+        "target_hash": target_hash,
+        "plan_ref": {
+            "plan_id": str(plan_ref.get("plan_id") or "evalplan-0001"),
+            "content_hash": str(
+                plan_ref.get("content_hash") or canonical_hash(default_evaluation_plan(2))
+            ),
+        },
+    }
+
+
+def review_payload(
+    system: str,
+    user: str,
+    *,
+    revision_hashes: dict[str, str] | None = None,
+    findings: list[dict[str, object]] | None = None,
+    prior_reviews: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    ctx = _evaluation_context(system, user, revision_hashes)
+    return {
+        "schema_version": "se.evaluation.review.v1",
+        "review_id": f"{ctx['evaluation_id']}/{ctx['seat']}/R{ctx['round_no']}",
+        "evaluation_id": ctx["evaluation_id"],
+        "cycle_id": ctx["cycle_id"],
+        "round_no": ctx["round_no"],
+        "seat": ctx["seat"],
+        "target": {
+            "proposal_revision_id": ctx["revision_id"],
+            "content_hash": ctx["target_hash"],
+        },
+        "plan_ref": ctx["plan_ref"],
+        "status": "complete",
+        "findings": list(findings or []),
+        "prior_finding_reviews": list(prior_reviews or []),
+        "notes": [],
+    }
+
+
+def remember_proposal(artifact: str, content: str) -> None:
+    if artifact == "proposal.md":
+        PROPOSAL_HASHES["proposal-0001-r1"] = content_hash(content)
+
+
+def author_payload(system: str, user: str) -> dict[str, object]:
+    text = f"{system}\n{user}"
+    revisions = [int(m.group(1)) for m in re.finditer(r"proposal-\d{4}-r(\d+)", text)]
+    markers = [int(m.group(1)) for m in re.finditer(r"PROPOSAL-R(\d+)-BODY-MARKER", text)]
+    if markers:
+        new_no = max(markers) + 1
+    elif revisions:
+        new_no = max(revisions)
+    else:
+        new_no = 1
+    new_id = f"proposal-0001-r{new_no}"
+    finding_ids = sorted(set(re.findall(r"eval-\d{4}/[a-z]+/F\d{2,}", text)))
+    objects = _json_objects(text)
+    for obj in objects:
+        if obj.get("schema_version") == "se.evaluation.revision_request.v1":
+            items = obj.get("items") or []
+            ids = [
+                str(item["finding_id"])
+                for item in items
+                if isinstance(item, dict) and isinstance(item.get("finding_id"), str)
+            ]
+            if ids:
+                finding_ids = ids
+            break
+    proposal_content = _document("proposal.md", "proposal", "pm", ["discussion@00000000"])
+    author_response = {
+        "schema_version": "se.evaluation.author_response.v1",
+        "evaluation_id": "eval-0001",
+        "cycle_id": "ecycle-0001",
+        "round_no": 1,
+        "proposal_revision_id": new_id,
+        "human_decision_id": None,
+        "items": [
+            {
+                "finding_id": finding_id,
+                "action": "fixed",
+                "statement": f"已修复 {finding_id}",
+                "evidence": [
+                    {
+                        "source": "proposal",
+                        "ref": f"{new_id}#Proposed Solution",
+                        "quote": "已补充",
+                    }
+                ],
+                "change_location": "## Proposed Solution",
+            }
+            for finding_id in finding_ids
+        ],
+    }
+    return {"proposal_content": proposal_content, "author_response": author_response}
+
+
+def _is_goal_schema(schema: dict[str, object] | None) -> bool:
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    keys = set(props) if isinstance(props, dict) else set()
+    return {"confirmed_goals", "decision_criteria"} <= keys or (
+        {"goal_id", "confirmed_goals"} <= keys
+    )
+
+
+def _is_evaluation_schema(schema: dict[str, object] | None) -> bool:
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    keys = set(props) if isinstance(props, dict) else set()
+    return {"review_id", "seat", "findings", "prior_finding_reviews"} <= keys
+
+
+def _is_author_schema(schema: dict[str, object] | None) -> bool:
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    keys = set(props) if isinstance(props, dict) else set()
+    return {"proposal_content", "author_response"} <= keys
 
 
 def _document(artifact: str, doc_id: str, role: str, deps: list[str]) -> str:
@@ -225,11 +525,44 @@ def _extract_schema(text: str) -> dict[str, object] | None:
 
 
 def _infer_artifact(text: str, index: int) -> str:
-    """Pick the artifact the request asks for, falling back to dispatch order."""
-    matches = [artifact for _, artifact, *_ in PLANNING if artifact in text]
+    """Pick the document artifact the request asks for, falling back to order."""
+    matches = [artifact for _, artifact, *_ in DOC_PLANNING if artifact in text]
     if len(matches) == 1:
         return matches[0]
-    return PLANNING[min(index, len(PLANNING) - 1)][1]
+    return DOC_PLANNING[index % len(DOC_PLANNING)][1]
+
+
+def _is_discussion_request(system: str, user: str) -> bool:
+    """Detect a discussion-speech request (schema or role discussion block).
+
+    The schema is appended to ``system`` by the provider adapter and contains
+    quoted ``"claim"`` / ``"response_to"``.  The user prompt may include the
+    upstream ``discussion.md`` text of old documents, so raw ``claim:`` in the
+    combined text is *not* used for detection.
+    """
+    if '"claim"' in system or '"response_to"' in system:
+        return True
+    if "讨论" in system and "发言要求" in system:
+        return True
+    return "discussion_transcript" in user
+
+
+def _discussion_role(system: str) -> str | None:
+    """Infer which discussion role is speaking from its role prompt block."""
+    for role in DISCUSSION_ROLES:
+        if f"【角色视角】{role}" in system:
+            return role
+    return None
+
+
+def _discussion_schema_ok(schema: dict[str, object]) -> bool:
+    """True when *schema* is the strict single-speech schema."""
+    properties = schema.get("properties")
+    expected = {"claim", "evidence", "risk", "response_to", "stop"}
+    if not isinstance(properties, dict) or set(properties) != expected:
+        return False
+    required = schema.get("required")
+    return isinstance(required, list) and set(required) == expected
 
 
 def _is_review_request(system: str, user: str) -> bool:
@@ -250,6 +583,74 @@ class Handler(BaseHTTPRequestHandler):
         system = messages[0].get("content", "") if messages else ""
         user = messages[1].get("content", "") if len(messages) > 1 else ""
         combined = f"{system}\n{user}"
+        schema = _extract_schema(system)
+        new_payload: dict[str, object] | None = None
+        new_reply_id: str | None = None
+        if _is_goal_schema(schema):
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            payload_goal = _goal_payload(
+                idea_match.group(1).strip() if idea_match else "offline goal"
+            )
+            with _LOCK:
+                GOAL_REQUESTS.append(
+                    {
+                        "model": body.get("model"),
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                    }
+                )
+            new_payload, new_reply_id = payload_goal, "chatcmpl-15e-goal"
+        elif _is_evaluation_schema(schema):
+            payload_review = review_payload(system, user)
+            with _LOCK:
+                EVALUATION_REQUESTS.append(
+                    {
+                        "model": body.get("model"),
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                        "response": payload_review,
+                    }
+                )
+            new_payload, new_reply_id = payload_review, "chatcmpl-15e-eval"
+        elif _is_author_schema(schema):
+            payload_author = author_payload(system, user)
+            with _LOCK:
+                AUTHOR_REQUESTS.append(
+                    {
+                        "model": body.get("model"),
+                        "system": system,
+                        "user": user,
+                        "schema": schema,
+                    }
+                )
+            new_payload, new_reply_id = payload_author, "chatcmpl-15e-author"
+        if new_payload is not None:
+            reply = {
+                "id": new_reply_id,
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": body.get("model") or "offline-doc-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(new_payload, ensure_ascii=False),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+            data = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if _is_review_request(system, user):
             # Reviewer flow (ticket #30) reuses this fake provider from #15e;
             # answer with a valid PASSED payload without disturbing REQUESTS.
@@ -296,25 +697,46 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        with _LOCK:
-            index = len(REQUESTS)
-            artifact = _infer_artifact(combined, index)
-            REQUESTS.append(
-                {
-                    "system": system,
-                    "user": user,
-                    "response_format": body.get("response_format"),
-                    "artifact": artifact,
-                    "schema": _extract_schema(system),
-                }
-            )
-        entry = next(item for item in PLANNING if item[1] == artifact)
-        payload = {
-            "artifact": artifact,
-            "content": _document(artifact, entry[2], entry[3], list(entry[4])),
-        }
+        if _is_discussion_request(system, user):
+            # Discussion protocol (#38/#39a): every speech request is answered
+            # with a single valid speech payload; the runner writes
+            # artifacts/discussion.md after the three speeches.
+            with _LOCK:
+                DISCUSSION_REQUESTS.append(
+                    {
+                        "system": system,
+                        "user": user,
+                        "response_format": body.get("response_format"),
+                        "artifact": "discussion.md",
+                        "role": _discussion_role(system),
+                        "schema": _extract_schema(system),
+                    }
+                )
+            payload: dict[str, object] = dict(DISCUSSION_PAYLOAD)
+            reply_id = "chatcmpl-15e-discussion"
+        else:
+            with _LOCK:
+                index = len(REQUESTS)
+                artifact = _infer_artifact(combined, index)
+                REQUESTS.append(
+                    {
+                        "system": system,
+                        "user": user,
+                        "response_format": body.get("response_format"),
+                        "artifact": artifact,
+                        "schema": _extract_schema(system),
+                    }
+                )
+            entry = next(item for item in DOC_PLANNING if item[1] == artifact)
+            content = _document(artifact, entry[2], entry[3], list(entry[4]))
+            remember_proposal(artifact, content)
+            payload = {
+                "artifact": artifact,
+                "content": content,
+            }
+            reply_id = "chatcmpl-15e"
         reply = {
-            "id": "chatcmpl-15e",
+            "id": reply_id,
             "object": "chat.completion",
             "created": int(time.time()),
             "model": "offline-doc-model",
@@ -417,6 +839,14 @@ def _schema_ok(schema: dict[str, object]) -> bool:
 
 
 def offline_segment() -> None:
+    with _LOCK:
+        REQUESTS.clear()
+        DISCUSSION_REQUESTS.clear()
+        REVIEW_REQUESTS.clear()
+        GOAL_REQUESTS.clear()
+        EVALUATION_REQUESTS.clear()
+        AUTHOR_REQUESTS.clear()
+        PROPOSAL_HASHES.clear()
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}/v1"
@@ -437,28 +867,74 @@ def offline_segment() -> None:
 
             with _LOCK:
                 requests = list(REQUESTS)
-            assert len(requests) == len(PLANNING), (
-                f"(a) 期望 {len(PLANNING)} 次规划请求，只收到 {len(requests)} 次；"
+                discussion_requests = list(DISCUSSION_REQUESTS)
+                goal_requests = list(GOAL_REQUESTS)
+                evaluation_requests = list(EVALUATION_REQUESTS)
+                author_requests = list(AUTHOR_REQUESTS)
+            assert len(goal_requests) == 1, (
+                f"(a) 期望 1 次 P-GOAL 目标请求，只收到 {len(goal_requests)} 次；"
+                f"se run 退出码 {proc.returncode}；stderr 末尾：{proc.stderr.strip()[-400:]}"
+            )
+            assert len(evaluation_requests) == 3, (
+                f"(a) 期望 3 次评审席位请求，只收到 {len(evaluation_requests)} 次；"
+                f"se run 退出码 {proc.returncode}；stderr 末尾：{proc.stderr.strip()[-400:]}"
+            )
+            assert not author_requests, (
+                f"(a) 首轮通过不应调用作者修订，实际 {len(author_requests)} 次"
+            )
+            assert len(discussion_requests) == len(DISCUSSION_ROLES), (
+                f"(a) 期望 {len(DISCUSSION_ROLES)} 次讨论发言请求（pm -> architect -> planner），"
+                f"只收到 {len(discussion_requests)} 次；se run 退出码 {proc.returncode}；"
+                f"stderr 末尾：{proc.stderr.strip()[-400:]}"
+            )
+            assert len(requests) == len(DOC_PLANNING), (
+                f"(a) 期望 {len(DOC_PLANNING)} 次文档请求（讨论外），只收到 {len(requests)} 次；"
                 f"se run 退出码 {proc.returncode}；stderr 末尾：{proc.stderr.strip()[-400:]}"
             )
 
-            for index, (task_id, artifact, _doc_id, _role, _deps_) in enumerate(PLANNING):
+            for index, (task_id, artifact, _doc_id, _role, _deps_) in enumerate(DOC_PLANNING):
                 request = requests[index]
                 system = str(request["system"])
                 user = str(request["user"])
                 combined = f"{system}\n{user}"
-                assert system.strip(), f"(a) 第 {index + 1} 张票（{task_id}）system 为空"
+                assert system.strip(), f"(a) 第 {index + 1} 张文档票（{task_id}）system 为空"
                 assert request["response_format"] == {"type": "json_object"}, (
-                    f"(a) 第 {index + 1} 张票（{task_id}）没有 json_object 输出约束："
+                    f"(a) 第 {index + 1} 张文档票（{task_id}）没有 json_object 输出约束："
                     f"{request['response_format']!r}"
                 )
                 schema = request["schema"]
                 assert isinstance(schema, dict) and _schema_ok(schema), (
-                    f"(a) 第 {index + 1} 张票（{task_id}）的输出 schema 不是 "
+                    f"(a) 第 {index + 1} 张文档票（{task_id}）的输出 schema 不是 "
                     f"{{artifact: string, content: string}}：{schema!r}"
                 )
                 assert artifact in combined, (
-                    f"(a) 第 {index + 1} 张票（{task_id}）的 prompt 没有指明 artifact {artifact}"
+                    f"(a) 第 {index + 1} 张文档票（{task_id}）的 prompt 没有指明 artifact {artifact}"
+                )
+
+            for index, expected_role in enumerate(DISCUSSION_ROLES):
+                request = discussion_requests[index]
+                system = str(request["system"])
+                assert system.strip(), (
+                    f"(a) 第 {index + 1} 次讨论请求（{expected_role}）system 为空"
+                )
+                assert request["response_format"] == {"type": "json_object"}, (
+                    f"(a) 第 {index + 1} 次讨论请求（{expected_role}）没有 json_object 输出约束："
+                    f"{request['response_format']!r}"
+                )
+                schema = request["schema"]
+                assert isinstance(schema, dict) and _discussion_schema_ok(schema), (
+                    f"(a) 第 {index + 1} 次讨论请求（{expected_role}）的输出 schema 不是 "
+                    f"含 claim/evidence/risk/response_to/stop 的发言 schema：{schema!r}"
+                )
+                assert '"claim"' in system and '"response_to"' in system, (
+                    f"(a) 第 {index + 1} 次讨论请求（{expected_role}）的 system 未附加发言 schema"
+                )
+                assert "讨论" in system and "发言要求" in system, (
+                    f"(a) 第 {index + 1} 次讨论请求（{expected_role}）缺少讨论角色提示块"
+                )
+                assert f"【角色视角】{expected_role}" in system, (
+                    f"(a) 第 {index + 1} 次讨论请求的发言角色不是 {expected_role}（应按 "
+                    f"pm -> architect -> planner 顺序）：{system[:120]!r}"
                 )
 
             run_id = _run_id(proc)
@@ -474,9 +950,15 @@ def offline_segment() -> None:
                 path = artifacts / artifact
                 assert path.is_file(), f"(b) 缺少产物 {artifact}"
                 text = path.read_text(encoding="utf-8")
-                assert f"<!-- offline-fake: {artifact} -->" in text, (
-                    f"(b) {artifact} 的内容不是 provider 返回的 content"
-                )
+                if artifact != "discussion.md":
+                    assert f"<!-- offline-fake: {artifact} -->" in text, (
+                        f"(b) {artifact} 的内容不是 provider 返回的 content"
+                    )
+                else:
+                    # discussion.md is written by the runner from the three
+                    # speech payloads, so it must not rely on a provider marker.
+                    body = text[text.find("\n---", 4) + 4 :].strip()
+                    assert body, f"(b) discussion.md 只有 frontmatter、正文为空：{text!r}"
                 fields = _frontmatter(text)
                 for key in ("doc_id", "type", "doc_status", "version", "depends_on"):
                     assert key in fields, f"(b) {artifact} 的 frontmatter 缺少 {key}"
@@ -484,7 +966,8 @@ def offline_segment() -> None:
             print(
                 "OK offline",
                 run_id,
-                f"requests={len(requests)}",
+                f"discussion_requests={len(discussion_requests)}",
+                f"doc_requests={len(requests)}",
                 f"artifacts={len(list(artifacts.glob('*.md')))}",
             )
     finally:

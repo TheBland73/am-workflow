@@ -11,12 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from se.runtime import PLANNING_OUTPUT_SCHEMA, planning_request
+from se.runtime import PLANNING_OUTPUT_SCHEMA, PlanningExecutor, planning_request
 
 pytestmark = pytest.mark.unit
 
 TASKS = {
-    "P-DISCUSSION": "discussion.md",
     "P-PROPOSAL": "proposal.md",
     "P-REQUIREMENT": "requirement.md",
     "P-SPEC": "spec.md",
@@ -27,13 +26,6 @@ TASKS = {
 
 #: The fixed headings PlanningExecutor.verify (the C-domain doc gate) requires.
 GATE_HEADINGS = {
-    "P-DISCUSSION": (
-        "## R1",
-        "### pm-R1",
-        "### architect-R1",
-        "### planner-R1",
-        "## open_questions",
-    ),
     "P-PROPOSAL": ("## Context", "## Proposed Solution", "## ROI", "## 决策依据"),
     "P-REQUIREMENT": (
         "## 背景与目标",
@@ -87,27 +79,82 @@ def test_each_planning_ticket_has_a_complete_request(
     assert "【你是谁】" in system and "【你要产出什么】" in system and "【输出形状】" in system
 
 
-def test_task_skeleton_is_parseable(tmp_path: Path) -> None:
-    """The exact task-item line must survive into the prompt verbatim."""
+def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
+    """#69: the task prompt keeps the exact line shape without a baked-in sample."""
     system = planning_request("P-TASK", idea="x", run_dir=tmp_path)["system"]
-    line = (
-        "- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; "
-        "design-section: 1; test-cases: TC-01; allowed-files: src/app.py; "
-        "retry-limit: 3; scope: app -->"
-    )
-    assert line in system
-    assert "allowed-files 不能为空" in system
-    assert "test.md 中\n   真实存在的 TC 编号" in system
+    assert "- [ ] <任务ID> <一句话任务描述> <!-- id:" in system
+    assert "design-section:" in system
+    assert "不含标题末尾句点" in system
+    assert "test-cases:" in system
+    assert "allowed-files:" in system
+    assert "allowed-files 必须非空" in system
+    assert "不得保留 <...> 占位符" in system
+    assert "coding.v1" in system and "test-code.v1" in system
+    assert "src/app.py" not in system
+    assert "只写一个任务项" not in system
+    assert "必须原样保留" not in system
+    assert "逐个核对每个 TC 的 deploy_cmd/probe_cmd 实际调用的入口与功能" in system
+    assert "需要后续任务才实现的功能的 TC 不得分配给前置任务" in system
+    assert "若某个基础层任务没有仅依赖其产出即可通过的 TC" in system
+    assert "allowed-files 必须包含该任务分配到 TC" in system
+    assert "逐个 TC 说明分配到哪个任务及依据" in system
+    assert "`### ` 子节标题不是合法 design-section 锚点" in system
+    assert "即使其中有 `### 3.1` 子节也不得写 `3.1`" in system
+    assert "恰好匹配一个 `## ` 标题" in system
 
 
-def test_test_skeleton_has_executable_commands(tmp_path: Path) -> None:
-    """The TC block must be parseable and the probe must not rely on state.json."""
+def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> None:
+    """#69: TCs are real behavioral probes tied to spec/REQ, not a file-exists stub."""
     system = planning_request("P-TEST", idea="x", run_dir=tmp_path)["system"]
     assert "### TC-01" in system
-    assert "deploy_cmd: python -c" in system
-    assert "probe_cmd: python -c" in system
-    assert "src/app.py" in system
-    assert "不许依赖 state.json" in system
+    assert "requirement:" in system
+    assert "deploy_cmd:" in system
+    assert "probe_cmd:" in system
+    assert "禁止空转、占位、永真断言或只检查文件是否存在" in system
+    assert "spec.md 中对应接口/规则标注的 REQ 编号" in system
+    assert "不得编造 spec.md 未出现的 requirement 编号" in system
+    assert "无缩进、无列表符号、无加粗、无代码围栏" in system
+    assert "不依赖 state.json" in system
+    assert "Python 代码必须语法合法" in system
+    assert "统一写 `python`（不要写 `python3`" in system
+    assert "禁止在 assert 逗号后写赋值或另一条语句" in system
+    assert "assert cond, x=y" in system
+    assert "分号后禁止直接接 `def`" in system
+    assert "复杂逻辑改用合法多行续行或辅助脚本" in system
+    assert "在同一 TC 块内用续行写 Python 代码" in system
+    assert "语法错误、未定义变量或未捕获异常都会使探针失败" in system
+    assert "subprocess.Popen" in system
+    assert "multiprocessing.Process" in system
+    assert "asyncio.create_subprocess_exec" in system
+    assert "asyncio.create_subprocess_shell" in system
+    assert "禁止留下任何后台进程" in system
+    assert "服务只能在 probe_cmd 内启动" in system
+    assert "finally" in system and "atexit" in system
+    assert "禁止写死任何本地端口" in system
+    assert "('127.0.0.1', 0)" in system
+    assert "--port 8171" in system and "port=8171" in system
+    assert "只能导入 Python 标准库顶层模块" in system
+    assert "sys.stdlib_module_names" in system
+    assert "sys.builtin_module_names" in system
+    assert "__future__" in system
+    assert "禁止相对导入" in system
+    assert "from http import cookiejar" in system
+    assert "import http.cookiejar" in system
+    assert "不得写 `import cookiejar`" in system
+    assert "requirement.md" not in system
+    assert "src/app.py" not in system
+    assert "必须原样保留" not in system
+    assert "最稳妥是直接照抄" not in system
+
+
+def test_spec_and_design_prompts_require_runnable_interface(tmp_path: Path) -> None:
+    """#69: spec defines a concrete entrypoint and design maps it to real files."""
+    spec = planning_request("P-SPEC", idea="x", run_dir=tmp_path)["system"]
+    design = planning_request("P-DESIGN", idea="x", run_dir=tmp_path)["system"]
+    assert "启动命令" in spec
+    assert "标注其对应的 REQ 编号" in spec
+    assert "spec.md" in design and "allowed-files" in design
+    assert "src/app.py" not in design
 
 
 def test_dependent_ticket_receives_upstream_context(tmp_path: Path) -> None:
@@ -125,6 +172,135 @@ def test_dependent_ticket_receives_upstream_context(tmp_path: Path) -> None:
     assert "requirement.md" in prompt
 
 
+def test_task_verify_rejects_subsection_anchor(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    design = (
+        "## 1. 架构总览\n\n### 1.1 分层\n\n## 2. 模块划分与依赖\n\n"
+        "## 3. 核心数据结构\n\n### 3.1 数据库表结构\n"
+    )
+    task = (
+        "---\ndoc_id: task\ntype: task\ndoc_status: draft\nversion: 00000000\n"
+        "depends_on: [design@00000000, test@00000000]\nauthor_role: planner\n"
+        "created_at: 2026-12-20T00:00:00Z\n---\n\n## Phase 1\n\n"
+        "- [ ] T2.1 实现模块 <!-- id: T2.1; kind: coding; deps: -; "
+        "design-section: 3.1; test-cases: TC-01; allowed-files: app.py; "
+        "retry-limit: 3; scope: core -->\n"
+    )
+    (artifacts / "design.md").write_text(design, encoding="utf-8")
+    (artifacts / "task.md").write_text(task, encoding="utf-8")
+
+    assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 1
+
+    (artifacts / "task.md").write_text(
+        task.replace("design-section: 3.1;", "design-section: 3;"), encoding="utf-8"
+    )
+    assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 0
+
+
+def test_p_test_verify_rejects_inline_python_syntax_errors(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    valid = 'python -c "import sys; sys.exit(0)"'
+    multiline = 'python -c "\ntry:\n    value = 1\nexcept Exception:\n    value = 0\n"'
+
+    def document(deploy: str, probe: str) -> str:
+        return (
+            "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+            "depends_on: [spec@00000000]\nauthor_role: tester\n"
+            "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+            "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: ok\ndeploy_cmd: {deploy}\nprobe_cmd: {probe}\n"
+        )
+
+    for deploy, probe in (
+        ('python -c "x=1; def deploy(): return 1"', valid),
+        ('python -c "print(1"', valid),
+        (valid, 'python -c "x=1; def post(): return 1"'),
+        ('python -c "\nif True:\n    x = 1\n  y = 2\n"', valid),
+    ):
+        path.write_text(document(deploy, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    path.write_text(document(valid, multiline), encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
+
+
+def test_p_test_verify_rejects_background_deploy_and_fixed_ports(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    valid = 'python -c "import sys; sys.exit(0)"'
+    dynamic_probe = (
+        'python -c "\n'
+        "import socket,subprocess,sys\n"
+        "s=socket.socket(); s.bind(('127.0.0.1',0)); port=s.getsockname()[1]; s.close()\n"
+        "p=subprocess.Popen([sys.executable,'app.py','--port',str(port)])\n"
+        "try:\n"
+        "    url=f'http://127.0.0.1:{port}/health'\n"
+        "finally:\n"
+        "    p.terminate(); p.wait()\n"
+        '"'
+    )
+
+    def document(deploy: str, probe: str) -> str:
+        return (
+            "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+            "depends_on: [spec@00000000]\nauthor_role: tester\n"
+            "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+            "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: ok\ndeploy_cmd: {deploy}\nprobe_cmd: {probe}\n"
+        )
+
+    deploy_bad = (
+        'python -c "import subprocess,sys; '
+        "subprocess.Popen([sys.executable,'app.py','--port','8171'])\""
+    )
+    for deploy, probe in (
+        (deploy_bad, "python -c \"base='http://127.0.0.1:8171'\""),
+        (valid, "python -c \"base='http://127.0.0.1:8172'\""),
+    ):
+        path.write_text(document(deploy, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    path.write_text(document(valid, dynamic_probe), encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
+
+
+def test_p_test_verify_rejects_non_stdlib_inline_imports(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    valid = 'python -c "import sys; sys.exit(0)"'
+
+    def document(deploy: str, probe: str) -> str:
+        return (
+            "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+            "depends_on: [spec@00000000]\nauthor_role: tester\n"
+            "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+            "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: ok\ndeploy_cmd: {deploy}\nprobe_cmd: {probe}\n"
+        )
+
+    for deploy, probe in (
+        (valid, 'python -c "import cookiejar"'),
+        ('python -c "from cookiejar import CookieJar"', valid),
+        (valid, 'python -c "import json,os,myproject"'),
+    ):
+        path.write_text(document(deploy, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    for probe in (
+        'python -c "from http import cookiejar; assert cookiejar.CookieJar()"',
+        'python -c "import http.cookiejar; assert http.cookiejar.CookieJar()"',
+    ):
+        path.write_text(document(valid, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
+
+
 def test_unknown_task_id_fails_loudly(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match="不是规划票"):
         planning_request("T1.1", idea="x", run_dir=tmp_path)
+    with pytest.raises(KeyError, match="不是规划票"):
+        planning_request("P-DISCUSSION", idea="x", run_dir=tmp_path)

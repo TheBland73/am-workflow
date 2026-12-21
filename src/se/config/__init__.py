@@ -31,6 +31,8 @@ class _TimeoutsConfig:
 @dataclasses.dataclass(frozen=True, slots=True)
 class _ModelConfig:
     request_timeout_s: int = 120
+    #: Max completion tokens for one model request (e.g. long proposal revisions).
+    max_tokens: int = 8192
     #: Model provider protocol (15d): ``anthropic`` or ``openai``.
     provider: str = "anthropic"
     #: Optional endpoint override; ``None`` leaves the SDK default / env.
@@ -44,6 +46,15 @@ class _ModelConfig:
 @dataclasses.dataclass(frozen=True, slots=True)
 class _DiscussionConfig:
     max_rounds: int = 3
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _EvaluationConfig:
+    #: Business revision budget; non-negative (0 = one evaluation round, no rewrite).
+    max_revisions: int = 2
+    checklist_version: str = "se-evaluation-checks-v1"
+    #: Long author revisions are split into bounded output fragments at this size.
+    author_revision_chunk_chars: int = 8000
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -91,6 +102,7 @@ class Config:
     timeouts: _TimeoutsConfig = dataclasses.field(default_factory=_TimeoutsConfig)
     model: _ModelConfig = dataclasses.field(default_factory=_ModelConfig)
     discussion: _DiscussionConfig = dataclasses.field(default_factory=_DiscussionConfig)
+    evaluation: _EvaluationConfig = dataclasses.field(default_factory=_EvaluationConfig)
     ui: _UiConfig = dataclasses.field(default_factory=_UiConfig)
     paths: _PathsConfig = dataclasses.field(default_factory=_PathsConfig)
     harness: _HarnessConfig = dataclasses.field(default_factory=_HarnessConfig)
@@ -103,6 +115,7 @@ _SECTIONS: dict[str, type[Any]] = {
     "timeouts": _TimeoutsConfig,
     "model": _ModelConfig,
     "discussion": _DiscussionConfig,
+    "evaluation": _EvaluationConfig,
     "ui": _UiConfig,
     "paths": _PathsConfig,
     "harness": _HarnessConfig,
@@ -149,6 +162,7 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         timeouts=_TimeoutsConfig(**data["timeouts"]),
         model=_ModelConfig(**data["model"]),
         discussion=_DiscussionConfig(**data["discussion"]),
+        evaluation=_EvaluationConfig(**data["evaluation"]),
         ui=_UiConfig(**data["ui"]),
         paths=_PathsConfig(**data["paths"]),
         harness=_HarnessConfig(**harness_data),
@@ -179,13 +193,20 @@ def _validate_values(config: Config) -> None:
             _validate_value(section, field.name, getattr(values, field.name), field.default)
 
 
+#: Integer fields that allow zero (spec-evaluation §1.4/§4.4: 0 = single round).
+_NON_NEGATIVE_INT_FIELDS = frozenset({("evaluation", "max_revisions")})
+
+
 def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
-    """校验单个配置项：整数必须为正，字符串必须非空（§1.3）。"""
+    """校验单个配置项：整数必须为正（evaluation.max_revisions 可为 0），字符串必须非空（§1.3）。"""
     name = f"{section}.{key}"
     if type(template) is int:
         if type(value) is not int:
             raise TypeError(f"配置项 {name} 必须是整数，当前为 {value!r}")
-        if value <= 0:
+        if (section, key) in _NON_NEGATIVE_INT_FIELDS:
+            if value < 0:
+                raise ValueError(f"配置项 {name} 必须是非负整数，当前为 {value!r}")
+        elif value <= 0:
             raise ValueError(f"配置项 {name} 必须是正整数，当前为 {value!r}")
     elif type(template) is str:
         if type(value) is not str:
