@@ -1562,7 +1562,7 @@
     "deps": [],
     "estimate": 200,
     "src_files": 1,
-    "status": "doing",
+    "status": "done",
     "verify": "uv run python tools/verify/ticket_79.py",
     "acceptance": [
       "roles/tester/prompt.md（P-TEST 块）明确：deploy_cmd 只做轻量准备并快速退出，禁止通过 subprocess.Popen / multiprocessing.Process / asyncio.create_subprocess_exec/shell 启动常驻或后台服务、禁止留下后台进程；若 spec 定义 HTTP 服务，服务只能在 probe_cmd 内启动、等待就绪、断言，并在 finally/atexit 中关闭，即使断言失败也先清理子进程；禁止写死本地端口（含 8171–8177），必须在运行时用 socket 绑定 ('127.0.0.1', 0) 获取空闲回环端口并传给应用与客户端；附简洁正确的动态端口 + 服务启停示例；保持原骨架与既有规则 token",
