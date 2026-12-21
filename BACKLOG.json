@@ -1654,8 +1654,8 @@
     "deps": ["81", "82", "83"],
     "estimate": 0,
     "src_files": 0,
-    "status": "doing",
-    "verify_placeholder": true,
+    "status": "done",
+    "verify_placeholder": false,
     "verify": "uv run python tools/verify/ticket_84.py",
     "acceptance": [
       "仅新增 tools/verify/ticket_84.py 与必要 BACKLOG/PROGRESS/DEVLOG 记录，不改 src/、既有测试或断言；verify 由未实现被验收生产改动的独立 verify-author 编写，预估 0 个生产文件/0 行；不读取密钥、不调用真实 provider、不启动真实 se run、不触碰旧 run/runs 或执行 se gc",
