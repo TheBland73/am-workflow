@@ -254,6 +254,23 @@ def test_fragments_without_trailing_newlines_keep_headings_separate(tmp_path: Pa
     assert not (run_dir / "evaluations" / "eval-0001" / "author-draft.json").exists()
 
 
+def test_same_heading_fragments_without_trailing_newlines_keep_boundaries(
+    tmp_path: Path,
+) -> None:
+    state, calls, run_dir = _run(tmp_path, {}, long_chars=3500, chunk=1200, rstrip_parts=True)
+    assert state["status"] == "completed"
+    assert state["evaluation"]["status"] == "accepted"
+    parts = [call for call in calls if call[0] == "part"]
+    assert len(parts) >= 3
+    assert all(call[2] == "ok" for call in parts)
+    proposal = (run_dir / "targets" / "proposal-0001-r2.md").read_text(encoding="utf-8")
+    marker = "（修订片段：已按要求更新）"
+    assert proposal.count(marker) == len(parts)
+    assert sum(line.endswith(marker) for line in proposal.splitlines()) == len(parts)
+    assert f"{marker}长方案段落" not in proposal
+    assert not (run_dir / "evaluations" / "eval-0001" / "author-draft.json").exists()
+
+
 @pytest.mark.parametrize(
     "case",
     [

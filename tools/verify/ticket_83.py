@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping
@@ -46,6 +47,7 @@ QUOTE = "预算校验与失败恢复"
 REQ1 = "补齐预算校验与失败恢复说明，并覆盖首轮 finding"
 REASON1 = "#83 verify：首轮要求修订"
 LIMIT = 1400
+SAME_HEADING_LIMIT = 1200
 MAX_TOKENS = 777
 HEADINGS = ("## Context", "## Proposed Solution", "## ROI", "## 决策依据")
 MARKER = f"\n修订标记：{QUOTE}。"
@@ -180,6 +182,26 @@ def long_proposal() -> str:
     return "".join(parts)
 
 
+def same_heading_proposal() -> str:
+    """A long proposal whose Proposed Solution body spans multiple budget fragments."""
+
+    parts = [frontmatter()]
+    counts = (1, 7, 1, 1)
+    subjects = ("背景", "方案", "收益", "依据")
+    sequence = 0
+    filler = (
+        "同标题的相邻片段必须在修订后的标记段落之后保留换行边界，不能把下一段正文直接粘到上一段结尾；"
+        "同时每一片都要保持完整可读并遵守预算。"
+    ) * 12
+    for heading, count, subject in zip(HEADINGS, counts, subjects):
+        parts.append(f"{heading}\n\n")
+        for _ in range(count):
+            sequence += 1
+            lead = f"同章节夹具{sequence:02d}·{subject}："
+            parts.append(lead + filler[: 348 - len(lead)] + "\n\n")
+    return "".join(parts)
+
+
 def finding(ticket: Mapping[str, Any], kind: str) -> dict[str, Any]:
     eid, seat = str(ticket["evaluation_id"]), str(ticket["evaluation_seat"])
     rid = str(ticket["target"]["proposal_revision_id"])
@@ -270,9 +292,12 @@ def between(text: str, start: str, end: str, label: str) -> str:
 
 
 class FakeClient:
-    def __init__(self, *, always_extra: bool = False, fragment_faults: bool = True) -> None:
+    def __init__(
+        self, *, always_extra: bool = False, fragment_faults: bool = True, limit: int = LIMIT
+    ) -> None:
         self.always_extra = always_extra
         self.fragment_faults = fragment_faults
+        self.limit = limit
         self.messages = self
         self.calls: list[dict[str, Any]] = []
         self.occurrence: dict[int, int] = {}
@@ -356,7 +381,7 @@ class FakeClient:
         record.update(heading=heading, part_no=part_no, total=total, original_len=len(original))
         record["snapshot"] = self._snapshot("part", part_no)
         check(
-            len(original) <= LIMIT and bool(original.strip()),
+            len(original) <= self.limit and bool(original.strip()),
             f"待修订片段 p{part_no} 长度/内容异常: {len(original)}",
         )
         check(
@@ -382,13 +407,13 @@ class FakeClient:
         # boundaries are part of the document contract when fragments reassemble.
         core_end = len(original.rstrip())
         core, trail = original[:core_end], original[core_end:]
-        cap = LIMIT - len(trail)
+        cap = self.limit - len(trail)
         check(cap > len(MARKER) + 1, f"片段预算不足以保留边界空白: p{part_no} trail={len(trail)}")
         if len(core) + len(MARKER) > cap:
             core = core[: max(1, cap - len(MARKER))]
         revised = core + MARKER + trail
         check(
-            len(revised) <= LIMIT and bool(revised.strip()),
+            len(revised) <= self.limit and bool(revised.strip()),
             f"fake 修订片段超出预算: {len(revised)}",
         )
         record.update(outcome="success", revised_len=len(revised))
@@ -584,6 +609,31 @@ class GatedLongProposalPlanner(LongProposalPlanner):
         if ticket.get("response_kind") == "evaluation_review" and not self.gate.wait(20):
             raise RuntimeError("verify fixture gate was not released")
         return super().run(ticket, run_dir, on_start=on_start)
+
+
+class SameHeadingProposalPlanner(LongProposalPlanner):
+    """Use a proposal long enough to split one heading into several fragments."""
+
+    def __init__(self) -> None:
+        super().__init__("fixable")
+
+    def run(
+        self,
+        ticket: Mapping[str, Any],
+        run_dir: Path,
+        *,
+        on_start: Callable[[int], None] | None = None,
+    ) -> Mapping[str, Any]:
+        out = super().run(ticket, run_dir, on_start=on_start)
+        if ticket.get("task_id") == "P-PROPOSAL":
+            base = copy.deepcopy(dict(out))
+            result = dict(base["result"])
+            payload = dict(result["payload"])
+            payload["document"] = same_heading_proposal()
+            result["payload"] = payload
+            base["result"] = result
+            out = base
+        return out
 
 
 def check_artifact_matches(artifacts_text: str, r2_text: str) -> None:
@@ -1102,10 +1152,15 @@ def _launch_pending_revision(
     *,
     planner: PlanningExecutor | None = None,
     doc_verify: Callable[[Mapping[str, Any], Path], int] | None = None,
+    chunk_limit: int | None = None,
 ) -> tuple[Path, dict[str, Any], threading.Thread]:
     """Run a fresh offline fixture with a deterministic fixable finding (auto-request revision)."""
     cfg = root / "manual.toml"
-    write_config(cfg, attempt_limit=attempt_limit)
+    write_config(
+        cfg,
+        limit=LIMIT if chunk_limit is None else chunk_limit,
+        attempt_limit=attempt_limit,
+    )
     gate: threading.Event | None = None
     if planner is None:
         gate = threading.Event()
@@ -1605,8 +1660,8 @@ def _overlong_part_scenario(root: Path) -> str:
 
 
 class TrimTrailingClient(FakeClient):
-    def __init__(self) -> None:
-        super().__init__(fragment_faults=False)
+    def __init__(self, *, limit: int = LIMIT) -> None:
+        super().__init__(fragment_faults=False, limit=limit)
 
     def _part(self, record: dict[str, Any], prompt: str) -> Any:
         response = super()._part(record, prompt)
@@ -1617,6 +1672,7 @@ class TrimTrailingClient(FakeClient):
             record["outcome"] = "trimmed_success"
             record["revised_len"] = len(trimmed)
             record["rstrip_changed"] = len(trimmed) < len(payload["part_content"])
+            record["revised_text"] = trimmed
             return self._response(
                 json.dumps({"part_content": trimmed}, ensure_ascii=False), "end_turn"
             )
@@ -1653,6 +1709,102 @@ def _trimmed_boundary_scenario(root: Path) -> str:
         "最后一篇未经过 rstrip 路径",
     )
     return f"trimmed-fragments: len(part_content.rstrip()) accepted for all {total} fragments, assembler placed every heading on standalone new line, eval-0002 accepted"
+
+
+def _same_heading_trimmed_scenario(root: Path) -> str:
+    """Every fragment loses its trailing newline, including several pieces of one heading."""
+
+    client = TrimTrailingClient(limit=SAME_HEADING_LIMIT)
+    run_dir, box, thread = _launch_pending_revision(
+        root,
+        client,
+        attempt_limit=2,
+        planner=SameHeadingProposalPlanner(),
+        chunk_limit=SAME_HEADING_LIMIT,
+    )
+    _request_revision(run_dir, box, thread)
+    state = read_state(run_dir)
+    task = _evaluation_task(state)
+    check(
+        [a.get("outcome") for a in _post_control_attempts(task)] == ["PASS"],
+        f"同标题多片 rstrip 场景应一次修订成功: {task.get('attempts')}; calls={[(c.get('heading'), c.get('part_no'), c.get('outcome')) for c in client.calls]}",
+    )
+    part_calls = [c for c in client.calls if c.get("kind") == "part"]
+    meta_calls = [c for c in client.calls if c.get("kind") == "meta"]
+    check(
+        bool(part_calls) and all(c.get("outcome") == "trimmed_success" for c in part_calls),
+        f"同标题多片 trim fake 调用异常: {[(c.get('kind'), c.get('outcome')) for c in client.calls]}",
+    )
+    total = int(part_calls[0]["total"])
+    check(
+        len(part_calls) == total
+        and [c.get("part_no") for c in part_calls] == list(range(1, total + 1)),
+        f"同标题多片调用数/序号异常: {[(c.get('part_no'), c.get('total')) for c in part_calls]} vs total={total}",
+    )
+    by_heading = Counter(str(c.get("heading")) for c in part_calls)
+    check(
+        by_heading.get("## Proposed Solution", 0) >= 2,
+        f"夹具未把同一章节拆为多个同标题片段: {dict(by_heading)}",
+    )
+    same_heading_boundaries = [
+        i
+        for i in range(total - 1)
+        if part_calls[i].get("heading") == part_calls[i + 1].get("heading")
+    ]
+    check(
+        bool(same_heading_boundaries),
+        f"夹具没有同标题相邻片段边界: {[c.get('heading') for c in part_calls]}",
+    )
+    for call in part_calls:
+        text = call.get("revised_text")
+        check(
+            isinstance(text, str) and bool(text.strip()),
+            f"片段 p{call.get('part_no')} 的修订响应为空",
+        )
+        check(
+            text == text.rstrip(),
+            f"片段 p{call.get('part_no')} 的 fake 响应未被 rstrip 去掉尾部空白",
+        )
+        check(
+            call.get("rstrip_changed") is True,
+            f"片段 p{call.get('part_no')} 未实际去掉原始尾部换行: {call.get('outcome')}",
+        )
+        check(
+            len(text) <= SAME_HEADING_LIMIT,
+            f"片段 p{call.get('part_no')} 超出预算 {SAME_HEADING_LIMIT}: {len(text)}",
+        )
+    check(
+        len(meta_calls) == 1 and meta_calls[0].get("outcome") == "success",
+        f"同标题多片成功路径应恰有一次成功 meta: {[(c.get('kind'), c.get('outcome')) for c in client.calls]}",
+    )
+    _check_successful_revision(run_dir, state, client, total)
+    r2_text = (run_dir / "targets" / f"{R2}.md").read_text(encoding="utf-8")
+    check(r2_text == meta_calls[0].get("proposal_text"), "同标题多片 r2 与 meta prompt 正文不一致")
+    for index, call in enumerate(part_calls):
+        revised = str(call["revised_text"])
+        check(
+            r2_text.count(revised) == 1,
+            f"片段 p{index + 1} 的修订响应未原样且唯一地出现在最终 r2",
+        )
+        if index == total - 1:
+            continue
+        end = r2_text.find(revised) + len(revised)
+        following = r2_text[end : end + 1]
+        check(
+            following == "\n",
+            f"片段 p{index + 1}->p{index + 2}（{call.get('heading')}）边界粘连：修订标记段落结束后紧接 {r2_text[end : end + 32]!r}",
+        )
+    glued = re.search(r"修订标记：[^\n]*。(?=\S)", r2_text)
+    check(
+        glued is None,
+        f"最终提案出现修订标记段落与下一片段正文粘连: {glued.group(0)[-56:] if glued else ''}",
+    )
+    same_pairs = total - len(by_heading)
+    return (
+        f"same-heading-rstrip: long_chars={len(same_heading_proposal())}, chunk={SAME_HEADING_LIMIT}, "
+        f"total={total}, per-heading={dict(by_heading)}, {same_pairs} same-heading boundaries, "
+        f"all {total} fragments rstrip-changed and newline-separated before next fragment, headings standalone, eval-0002 accepted"
+    )
 
 
 class MissingHeadingLegacyClient(FakeClient):
@@ -1904,6 +2056,7 @@ def main() -> int:
         extended_cases: tuple[tuple[str, Callable[[Path], str]], ...] = (
             ("overlong", _overlong_part_scenario),
             ("trim-boundary", _trimmed_boundary_scenario),
+            ("same-heading-rstrip", _same_heading_trimmed_scenario),
             ("source-missing-heading", _source_missing_heading_scenario),
             ("final-missing-heading", _heading_contract_scenario),
             ("meta-retry", _meta_retry_scenario),

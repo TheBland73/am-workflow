@@ -155,6 +155,8 @@ def _assemble_author_draft(prefix, fragments, parts):
                 out.append("\n")
             out.append(f"{heading}\n")
             previous = heading
+        if not out[-1].endswith("\n"):
+            out.append("\n")
         out.append(saved["content"])
     return "".join(out)
 
