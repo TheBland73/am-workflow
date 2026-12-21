@@ -1646,5 +1646,24 @@
       "独立 verify-author 仅通过包根公开入口与离线 fake provider 编写 tools/verify/ticket_83.py：以约 36.9KB 长方案和较小可配置阈值触发真实分段，验证初始红、实现绿、D-098 变异红与恢复哈希一致后绿原文；同步规格/术语/配置示例、tests/unit 回归、reviewer 无 blocking、QA 通过、全量门禁与 CI 四 job 全绿；不调用真实 provider、不读取打印密钥、不修改旧 run"
     ],
     "note": "阶段 7 旧 run 的 proposal-0001-r6.md 约 36.9KB，单次作者修订需同时输出完整 proposal_content 与 author_response，配置 model.max_tokens=16384；这是待验证的预算风险线索，不能据此宣称旧 run 根因已证实。本票以分段输出与显式可恢复预算失败补齐可靠性，不修改旧 run，不替换 #81 的错误保真与 #82 的恢复语义"
+  },
+  {
+    "no": "84",
+    "slug": "linked-recovery-e2e",
+    "title": "三票联动端到端回归：作者失败后 retry_evaluation 恢复长方案修订（verify-only）",
+    "deps": ["81", "82", "83"],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "todo",
+    "verify_placeholder": true,
+    "verify": "uv run python tools/verify/ticket_84.py",
+    "acceptance": [
+      "仅新增 tools/verify/ticket_84.py 与必要 BACKLOG/PROGRESS/DEVLOG 记录，不改 src/、既有测试或断言；verify 由未实现被验收生产改动的独立 verify-author 编写，预估 0 个生产文件/0 行；不读取密钥、不调用真实 provider、不启动真实 se run、不触碰旧 run/runs 或执行 se gc",
+      "离线端到端经包根公开入口与 fake provider/executor，从约 36.9KB 长方案和较小 evaluation.author_revision_chunk_chars 开始：首轮评价产生 blocking finding 后 needs_human → request_revision → 分段作者修订连续三次技术失败耗尽 → retry_evaluation → 恢复同一未完成 request_revision 并续用草稿完成剩余片段 → 正式 author-response 与完整 proposal r2 → 后续评价 accepted → run completed；不得用单元测试直调内部函数替代该真实状态机流程",
+      "#81 保真断言：作者修订失败（至少含片段输出 finish_reason=length/max_tokens 截断，以及 JSON/契约失败）在 state tickets、ticket_finished 与 outcome_derived 中保留正确失败分类、provider_error（kind/status_code/message/attempts/finish_reason）与可读错误详情；非 provider 契约失败不得伪造 provider_error；history/attempts 不被清空或抹去",
+      "#82/#83 联动断言：request_revision 为 hd-0001（extra_revisions=1），retry_evaluation 为 hd-0002（extra_revisions=0）；retry 后不得立即产出空 ticket NEEDS_HUMAN；作者部分成功片段落盘 author-draft.json，失败重试与 retry 恢复复用已完成片段且只重试未完成片段（以调用序列验证），最终 author-response.json 绑定 hd-0001、proposal-0001-r2/artifacts/proposal.md/事件与重载 state.json/events.jsonl 一致、草稿清理、后续评价接受记录及最终完成正确",
+      "若联动发现实现缺口，记录复现证据并在对应票（#81/#82/#83 或按规则新票）修复，不以改弱 #84 或既有验收断言绕过；独立 verify 记录初始红（缺脚本/实际缺口）→ 修正后绿、D-098 变异红→恢复哈希一致后绿原文；reviewer 无 blocking、QA 通过、全量离线门禁与 CI 四 job 全绿；旧失败 run、runs/ 保持原样"
+    ],
+    "note": "verify-only 联动回归票，依赖 #81 的错误详情保真、#82 的待处理 request_revision 恢复语义与 #83 的长方案分段草稿恢复。独立 verify-author 编写 tools/verify/ticket_84.py；若发现生产缺口，不在本票改 src/，记录后在对应票修复。"
   }
 ]
