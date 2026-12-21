@@ -388,3 +388,147 @@ def test_dynamic_or_ephemeral_port_passes_contract_gate(
     _set_test_commands(root, deploy, probe)
 
     assert check_schema(root) == []
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe"),
+    (
+        (_VALID_EMPTY, 'python -c "from http import cookiejar; assert cookiejar.CookieJar()"'),
+        (_VALID_EMPTY, 'python -c "import http.cookiejar; assert http.cookiejar.CookieJar()"'),
+        (
+            _VALID_EMPTY,
+            'python -c "import json,os,socket,subprocess,sys,urllib.request; assert True"',
+        ),
+        (
+            _VALID_EMPTY,
+            'python -c "from __future__ import annotations; from pathlib import Path"',
+        ),
+        (
+            _VALID_EMPTY,
+            'python -c "\nfrom http import cookiejar\nimport http.cookiejar\nassert True\n"',
+        ),
+        (_VALID_EMPTY, "python -c \"print('import cookiejar')\""),
+        (_VALID_EMPTY, "node -e \"console.log('import cookiejar')\""),
+        (_VALID_EMPTY, "python script.py --check"),
+    ),
+)
+def test_stdlib_inline_imports_and_non_python_commands_pass_w7(
+    tmp_path: Path, deploy: str, probe: str
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    assert check_schema(root) == []
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe", "expected_field", "token"),
+    (
+        (_VALID_EMPTY, 'python -c "import cookiejar"', "probe_cmd", "cookiejar"),
+        (
+            _VALID_EMPTY,
+            'python -c "import json,os,socket,subprocess,sys,time,urllib.request,'
+            'urllib.error,cookiejar"',
+            "probe_cmd",
+            "cookiejar",
+        ),
+        (
+            _VALID_EMPTY,
+            'python -c "from cookiejar import CookieJar"',
+            "probe_cmd",
+            "cookiejar",
+        ),
+        (_VALID_EMPTY, 'python -c "import cookiejar as cj"', "probe_cmd", "cookiejar"),
+        (_VALID_EMPTY, 'python -c "import json,os,myproject"', "probe_cmd", "myproject"),
+        (_VALID_EMPTY, 'python -c "import pytest"', "probe_cmd", "pytest"),
+        (_VALID_EMPTY, 'python -c "from .foo import bar"', "probe_cmd", ".foo"),
+        (_VALID_EMPTY, 'python -c "from . import foo"', "probe_cmd", "relative"),
+        (
+            _VALID_EMPTY,
+            'python -c "\ndef lazy():\n    import cookiejar\n"',
+            "probe_cmd",
+            "cookiejar",
+        ),
+        (_VALID_EMPTY, 'python3 -c "import cookiejar"', "probe_cmd", "cookiejar"),
+        (
+            _VALID_EMPTY,
+            'python -c "\nimport json,os\nimport cookiejar\nassert True\n"',
+            "probe_cmd",
+            "cookiejar",
+        ),
+        (
+            _VALID_EMPTY,
+            'python -c "\nimport json, \\\n    cookiejar\n"',
+            "probe_cmd",
+            "cookiejar",
+        ),
+        (
+            _VALID_EMPTY,
+            'python -c "import json,os; \\\nimport cookiejar"',
+            "probe_cmd",
+            "cookiejar",
+        ),
+        ('python -c "import cookiejar"', _VALID_EMPTY, "deploy_cmd", "cookiejar"),
+        (
+            'python -c "from cookiejar import CookieJar"',
+            _VALID_EMPTY,
+            "deploy_cmd",
+            "cookiejar",
+        ),
+    ),
+)
+def test_non_stdlib_or_relative_inline_imports_are_w7(
+    tmp_path: Path,
+    deploy: str,
+    probe: str,
+    expected_field: str,
+    token: str,
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    findings = check_schema(root)
+
+    assert {finding["path"] for finding in findings} == {f"tc.TC-01.{expected_field}"}
+    assert {finding["rule"] for finding in findings} == {"W7"}
+    issue = findings[0]
+    assert issue["file"] == "artifacts/test.md"
+    assert token in issue["message"]
+    assert "standard library" in issue["message"] or "stdlib" in issue["message"]
+
+
+@pytest.mark.parametrize(
+    ("deploy", "probe", "expected_field"),
+    (
+        (_VALID_EMPTY, 'python -c "import json,cookiejar,"', "probe_cmd"),
+        ('python -c "from cookiejar import ("', _VALID_EMPTY, "deploy_cmd"),
+    ),
+)
+def test_w7_is_skipped_when_syntax_error_already_w2(
+    tmp_path: Path,
+    deploy: str,
+    probe: str,
+    expected_field: str,
+) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, deploy, probe)
+
+    findings = check_schema(root)
+
+    assert {finding["rule"] for finding in findings} == {"W2"}
+    assert {finding["path"] for finding in findings} == {f"tc.TC-01.{expected_field}"}
+
+
+def test_w7_check_is_static_only(tmp_path: Path) -> None:
+    root = _write_run(tmp_path / "run")
+    marker = tmp_path / "w7-probe-ran.txt"
+    code = (
+        'python -c "import cookiejar; from pathlib import Path; '
+        f"Path('{marker.as_posix()}').write_text('ran')\""
+    )
+    _set_test_commands(root, _VALID_EMPTY, code)
+
+    findings = check_schema(root)
+
+    assert [finding["rule"] for finding in findings] == ["W7"]
+    assert not marker.exists()

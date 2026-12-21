@@ -208,3 +208,31 @@ def test_cli_check_reports_inline_python_syntax_error(
     ]
     assert matching
     assert "syntax" in matching[0]["message"].lower()
+
+
+def test_cli_check_reports_w7_non_stdlib_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    run = _write_run(tmp_path)
+    test_md = run / "artifacts" / "test.md"
+    text = test_md.read_text(encoding="utf-8").replace(
+        "probe_cmd: y",
+        'probe_cmd: python -c "import cookiejar"',
+    )
+    assert 'probe_cmd: python -c "import cookiejar"' in text
+    test_md.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["check", "run-60"]) == 1
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    findings = [json.loads(line) for line in lines]
+    matching = [
+        finding
+        for finding in findings
+        if finding["file"] == "artifacts/test.md"
+        and finding["rule"] == "W7"
+        and finding["path"] == "tc.TC-01.probe_cmd"
+    ]
+    assert matching
+    assert "cookiejar" in matching[0]["message"]
+    assert "stdlib" in matching[0]["message"] or "standard library" in matching[0]["message"]

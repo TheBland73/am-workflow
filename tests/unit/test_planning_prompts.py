@@ -133,6 +133,14 @@ def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> Non
     assert "禁止写死任何本地端口" in system
     assert "('127.0.0.1', 0)" in system
     assert "--port 8171" in system and "port=8171" in system
+    assert "只能导入 Python 标准库顶层模块" in system
+    assert "sys.stdlib_module_names" in system
+    assert "sys.builtin_module_names" in system
+    assert "__future__" in system
+    assert "禁止相对导入" in system
+    assert "from http import cookiejar" in system
+    assert "import http.cookiejar" in system
+    assert "不得写 `import cookiejar`" in system
     assert "requirement.md" not in system
     assert "src/app.py" not in system
     assert "必须原样保留" not in system
@@ -258,6 +266,37 @@ def test_p_test_verify_rejects_background_deploy_and_fixed_ports(tmp_path: Path)
 
     path.write_text(document(valid, dynamic_probe), encoding="utf-8")
     assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
+
+
+def test_p_test_verify_rejects_non_stdlib_inline_imports(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    valid = 'python -c "import sys; sys.exit(0)"'
+
+    def document(deploy: str, probe: str) -> str:
+        return (
+            "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+            "depends_on: [spec@00000000]\nauthor_role: tester\n"
+            "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+            "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: ok\ndeploy_cmd: {deploy}\nprobe_cmd: {probe}\n"
+        )
+
+    for deploy, probe in (
+        (valid, 'python -c "import cookiejar"'),
+        ('python -c "from cookiejar import CookieJar"', valid),
+        (valid, 'python -c "import json,os,myproject"'),
+    ):
+        path.write_text(document(deploy, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    for probe in (
+        'python -c "from http import cookiejar; assert cookiejar.CookieJar()"',
+        'python -c "import http.cookiejar; assert http.cookiejar.CookieJar()"',
+    ):
+        path.write_text(document(valid, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
 
 
 def test_unknown_task_id_fails_loudly(tmp_path: Path) -> None:

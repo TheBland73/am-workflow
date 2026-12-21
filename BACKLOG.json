@@ -1572,5 +1572,24 @@
       "独立 verify-author 编写 tools/verify/ticket_79.py：经公开包根入口/CLI/Orchestrator 验证嵌入失败 run 样本的反例（Popen 启服务 + 8171–8177 固定端口）、正例（deploy_cmd 快速退出 + probe_cmd 动态端口 + 启动/就绪/断言/finally 清理）、规划门禁与 CLI、提示词规则、W1/W2/续行/分号回归；记录初始红、修复后绿、D-098 变异（删 W5 或 W6 分支红、恢复哈希一致后绿）、独立 reviewer 无 blocking、全量门禁与 4 个 CI 全绿；不改 ProbeRunner 语义"
     ],
     "note": "阶段 7 run 20261220T191904348492Z-acf8c5dc 根因：test.md 将 HTTP 服务放进 deploy_cmd（subprocess.Popen 常驻）且写死端口 8171–8177（Windows 动态端口排除段 8159–8258 → WinError 10013；后台服务又使 deploy_cmd 在 ProbeRunner 进程树等待下超时）。本票只强化 tester P-TEST 契约并新增 W5/W6 静态门禁，不改 ProbeRunner 语义，不启动真实 se run"
+  },
+  {
+    "no": "80",
+    "slug": "ptest-import-gate",
+    "title": "P-TEST 内联 Python 探针标准库导入静态门禁（W7）",
+    "deps": [],
+    "estimate": 220,
+    "src_files": 1,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_80.py",
+    "acceptance": [
+      "新增确定性静态规则 W7：校验 deploy_cmd / probe_cmd 内联 python -c 代码中的导入；用 AST 解析，仅允许顶层导入根名属于 sys.stdlib_module_names、sys.builtin_module_names 或 __future__ 的模块，相对导入与其他非标准库顶层名报 W7；通用拦截 import cookiejar、import json,os,...,cookiejar、from cookiejar import CookieJar，放行 from http import cookiejar、import http.cookiejar、正常标准库导入；语法错误继续由 W2 报且不重复报 W7；非 Python 内联命令不误报；检查纯静态，不 exec/不 import/不启动子进程/不联网/不依赖密钥",
+      "W7 接入 src/se/contracts 的 check_schema 与 check_test_syntax，从而接入 P-TEST 规划门禁：含非法导入的 test.md 在 P-TEST 阶段被拒绝并在冻结前拦截，不得生成/派发 coding 任务；结构化 issue 为 file=artifacts/test.md、rule=W7、path=tc.TC-xx.deploy_cmd 或 tc.TC-xx.probe_cmd、message 指出非标准库导入及改用 HTTP/子进程/脚本",
+      "roles/tester/prompt.md 同步：明确内联探针只能使用 Python 标准库顶层模块，不得 import 项目模块或非标准库顶层名，给出 from http import cookiejar / import http.cookiejar 正确示例；提示词不替代 W7 门禁",
+      "同步 docs/spec-doc-contracts.md W 规则表/§3.6/§6/§7 与必要的 docs/CONTEXT.md 说明；tests/unit 覆盖 W7 正例、反例、多行探针、续行拼接、deploy_cmd/probe_cmd、语法错误不重复、非 Python 命令、se check 非 0 与 P-TEST 规划门禁拒绝且不派发 coding",
+      "独立 verify-author 编写 tools/verify/ticket_80.py：经公开检查入口/CLI/P-TEST 规划门禁覆盖失败 run 同构 9 TC 非法 import 全部 W7、合法 import、prompt、ticket_77/78/79 与相关 pytest 回归；记录初始红、实现绿、D-098 变异红/恢复绿与 sha256；全量门禁与 CI 四个 job 全绿"
+    ],
+    "note": "阶段 7 run 20261221T051240278199Z-65d12aca 根因：P-TEST 冻结 artifacts/test.md 第 20/62/112/172/227/283/333/380/431 行 9 个 probe_cmd 均写顶层 import cookiejar（Python 3 正确写法 from http import cookiejar / import http.cookiejar），W2 compile 语法通过但 T1.1 三次 FAIL_GATE probe exit 1 才暴露 ModuleNotFoundError。本票仅补 W7 静态导入门禁与提示词/文档，不改失败 run，不改 ProbeRunner 归因语义"
   }
 ]
