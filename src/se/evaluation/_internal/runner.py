@@ -258,12 +258,19 @@ class EvaluationRunner:
     def _pending_hd(self, d):
         hd = d / "human-decisions"
         it = hd.iterdir() if hd.is_dir() else []
-        files = [(int(m.group(1)), p) for p in it if (m := _HD_RE.fullmatch(p.name))]
+        files = sorted(
+            ((int(m.group(1)), p) for p in it if (m := _HD_RE.fullmatch(p.name))),
+            reverse=True,
+        )
         if not files:
             return None
-        rec = _read(max(files)[1], "human_decision")
-        _req(rec["evaluation_id"] == d.name, "人工决定 evaluation_id 不符")
-        return rec if rec["decision"] == "request_revision" else None
+        for _no, path in files:
+            rec = _read(path, "human_decision")
+            _req(rec["evaluation_id"] == d.name, "人工决定 evaluation_id 不符")
+            if rec["decision"] == "retry_evaluation":
+                continue
+            return rec if rec["decision"] == "request_revision" else None
+        return None
 
     def _all_hd(self):
         evals = self.run_dir / "evaluations"
