@@ -100,6 +100,41 @@ def _author_error(ticket: Mapping[str, Any], payload: Mapping[str, Any], run_dir
     return None
 
 
+def _author_part_error(ticket: Mapping[str, Any], payload: Mapping[str, Any]) -> str | None:
+    content = payload.get("part_content")
+    if set(payload) != {"part_content"} or type(content) is not str or not content.strip():
+        return "author revision fragment fields invalid"
+    chunk = ticket.get("evaluation_part_chars")
+    if type(chunk) is not int or chunk < 1 or len(content) > chunk:
+        return "author revision fragment exceeds chunk budget"
+    part_no, total = ticket.get("evaluation_part_no"), ticket.get("evaluation_part_total")
+    if (
+        type(part_no) is not int
+        or type(total) is not int
+        or part_no < 1
+        or total < 1
+        or part_no > total
+    ):
+        return "author revision fragment position invalid"
+    return None
+
+
+def _author_meta_error(ticket: Mapping[str, Any], payload: Mapping[str, Any]) -> str | None:
+    if set(payload) != {"author_response"} or not isinstance(payload["author_response"], Mapping):
+        return "author revision metadata fields invalid"
+    response = payload["author_response"]
+    _ev.validate_record("author_response", response)
+    rr = ticket.get("revision_request") or {}
+    required = {item["finding_id"] for item in rr.get("items", []) if isinstance(item, Mapping)}
+    keys = "evaluation_id cycle_id round_no proposal_revision_id human_decision_id".split()
+    if (
+        tuple(response[key] for key in keys) != tuple(ticket.get(key) for key in keys)
+        or {item["finding_id"] for item in response["items"]} != required
+    ):
+        return "author_response binding mismatch"
+    return None
+
+
 def _trailing_contract_failures(task: Mapping[str, Any], window: int) -> int:
     """Count trailing consecutive ``FAIL_CONTRACT`` attempts in the budget window."""
     if window <= 0:
@@ -1183,10 +1218,17 @@ class Orchestrator:
                     if not isinstance(payload, Mapping):
                         return "evaluation payload must be an object"
                     try:
-                        if ticket.get("response_kind") == "evaluation_review":
+                        response_kind = ticket.get("response_kind")
+                        if response_kind == "evaluation_review":
                             _ev.validate_review_against_request(payload, ticket["request"], ())
                             if payload.get("seat") != ticket.get("evaluation_seat"):
                                 return "evaluation review seat mismatch"
+                        elif response_kind == "evaluation_author_part":
+                            if (error := _author_part_error(ticket, payload)) is not None:
+                                return error
+                        elif response_kind == "evaluation_author_meta":
+                            if (error := _author_meta_error(ticket, payload)) is not None:
+                                return error
                         elif (error := _author_error(ticket, payload, run_dir)) is not None:
                             return error
                     except ValueError as exc:
@@ -1209,6 +1251,9 @@ class Orchestrator:
 
             kw = dict(run_dir=run_dir, idea=idea, dispatch=dispatch, gate=gate)
             kw.update(max_revisions=int(state["evaluation"]["max_revisions"]))
+            kw.update(
+                author_revision_chunk_chars=self._config.evaluation.author_revision_chunk_chars
+            )
             kw.update(run_id=state.get("run_id"), task_id=task_id, attempt_no=attempt_no)
             outcome = _ev.EvaluationRunner(**kw).run_attempt()
             ticket_ids = [t["id"] for t in state["tickets"][first_ticket:]]

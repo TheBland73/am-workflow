@@ -1627,5 +1627,24 @@
       "独立 verify-author 编写 tools/verify/ticket_82.py（实现方只读），仅通过包根公开入口与离线 fake provider/executor 产生上述场景；记录初始红、实现后绿与 D-098 变异（临时破坏恢复选择逻辑→verify 红、恢复哈希一致→verify 绿）原文；独立 reviewer 无 blocking、QA 审计通过、全量门禁与 CI 四个 job 全绿；不启动真实 run、不调用真实 provider、不读取/打印密钥、不修改旧 run"
     ],
     "note": "阶段 7 run 20261221T090908646757Z-07142bfb 证据：eval-0006 先有 hd-0006 request_revision，作者 r7 三次 FAIL_CONTRACT 后记录 hd-0007 retry_evaluation；runner._pending_hd 只取最大编号 hd 且仅识别 request_revision，_resume 读到 None 直接返回 NEEDS_HUMAN，事件 seq=105 outcome_derived attempt=11 ticket=null。本票只修重新进入评价时的待处理人工决定选择与恢复语义，不改变 run 目录记录、不改 #83 长方案预算/截断、不新增验收豁免"
+  },
+  {
+    "no": "83",
+    "slug": "author-revision-budget",
+    "title": "长方案作者修订按章节分段并保留可恢复的输出预算失败语义",
+    "deps": ["81", "82"],
+    "estimate": 380,
+    "src_files": 5,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_83.py",
+    "acceptance": [
+      "评价配置新增可校验的正整数 evaluation.author_revision_chunk_chars（默认显著低于旧长方案单次输出预算；0/负数/非整数在配置加载期拒绝），模型单次 completion 预算仍由 model.max_tokens 控制；短方案保留既有单次 author revision 语义与响应格式，不改变旧 run 或既有断言",
+      "上一修订文本超过分段阈值时，作者修订使用独立章节/段落片段请求（每片非空且不超过阈值），通过离线 provider 多次调用生成各片并由装配器拼回完整 proposal；frontmatter 与必需四个二级标题契约不削弱；最终 author-response.json、完整 proposal 快照、artifacts/proposal.md、后续评价与接受流程与单次成功语义一致",
+      "分段草稿仅持久化在对应评价目录的受校验中间文件 author-draft.json（进入 schema 白名单并有严格结构/绑定检查）；每完成一片原子落盘；同一次或后续 attempt 复用已成功片段、只重试未完成片段；成功后删除中间文件且不产生未知文件；身份/绑定/损坏草稿必须显式 FAIL_CONTRACT，不静默丢错",
+      "离线覆盖 provider 在片段输出上 finish_reason=length（或 stop_reason=max_tokens）：保留 ticket.provider_error/truncated 分类与已有历史，下一次 attempt 从失败片段恢复；片段 JSON/schema 非法、装配后契约/必需标题缺失显式失败且不会写入正式 author-response 或方案快照；预算耗尽仍按既有重试上限转 NEEDS_HUMAN",
+      "独立 verify-author 仅通过包根公开入口与离线 fake provider 编写 tools/verify/ticket_83.py：以约 36.9KB 长方案和较小可配置阈值触发真实分段，验证初始红、实现绿、D-098 变异红与恢复哈希一致后绿原文；同步规格/术语/配置示例、tests/unit 回归、reviewer 无 blocking、QA 通过、全量门禁与 CI 四 job 全绿；不调用真实 provider、不读取打印密钥、不修改旧 run"
+    ],
+    "note": "阶段 7 旧 run 的 proposal-0001-r6.md 约 36.9KB，单次作者修订需同时输出完整 proposal_content 与 author_response，配置 model.max_tokens=16384；这是待验证的预算风险线索，不能据此宣称旧 run 根因已证实。本票以分段输出与显式可恢复预算失败补齐可靠性，不修改旧 run，不替换 #81 的错误保真与 #82 的恢复语义"
   }
 ]
