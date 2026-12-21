@@ -123,6 +123,16 @@ def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> Non
     assert "复杂逻辑改用合法多行续行或辅助脚本" in system
     assert "在同一 TC 块内用续行写 Python 代码" in system
     assert "语法错误、未定义变量或未捕获异常都会使探针失败" in system
+    assert "subprocess.Popen" in system
+    assert "multiprocessing.Process" in system
+    assert "asyncio.create_subprocess_exec" in system
+    assert "asyncio.create_subprocess_shell" in system
+    assert "禁止留下任何后台进程" in system
+    assert "服务只能在 probe_cmd 内启动" in system
+    assert "finally" in system and "atexit" in system
+    assert "禁止写死任何本地端口" in system
+    assert "('127.0.0.1', 0)" in system
+    assert "--port 8171" in system and "port=8171" in system
     assert "requirement.md" not in system
     assert "src/app.py" not in system
     assert "必须原样保留" not in system
@@ -206,6 +216,47 @@ def test_p_test_verify_rejects_inline_python_syntax_errors(tmp_path: Path) -> No
         assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
 
     path.write_text(document(valid, multiline), encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
+
+
+def test_p_test_verify_rejects_background_deploy_and_fixed_ports(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    valid = 'python -c "import sys; sys.exit(0)"'
+    dynamic_probe = (
+        'python -c "\n'
+        "import socket,subprocess,sys\n"
+        "s=socket.socket(); s.bind(('127.0.0.1',0)); port=s.getsockname()[1]; s.close()\n"
+        "p=subprocess.Popen([sys.executable,'app.py','--port',str(port)])\n"
+        "try:\n"
+        "    url=f'http://127.0.0.1:{port}/health'\n"
+        "finally:\n"
+        "    p.terminate(); p.wait()\n"
+        '"'
+    )
+
+    def document(deploy: str, probe: str) -> str:
+        return (
+            "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+            "depends_on: [spec@00000000]\nauthor_role: tester\n"
+            "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+            "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+            f"expected: ok\ndeploy_cmd: {deploy}\nprobe_cmd: {probe}\n"
+        )
+
+    deploy_bad = (
+        'python -c "import subprocess,sys; '
+        "subprocess.Popen([sys.executable,'app.py','--port','8171'])\""
+    )
+    for deploy, probe in (
+        (deploy_bad, "python -c \"base='http://127.0.0.1:8171'\""),
+        (valid, "python -c \"base='http://127.0.0.1:8172'\""),
+    ):
+        path.write_text(document(deploy, probe), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    path.write_text(document(valid, dynamic_probe), encoding="utf-8")
     assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
 
 

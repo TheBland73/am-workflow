@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
 from typing import Any
 
-from ...probe._internal import parse_blocks, python_syntax_error
+from ...probe._internal import inline_python_code, parse_blocks, python_syntax_error
 from . import common as c
 from .eval_schema import check_evaluation
 
@@ -114,16 +115,128 @@ def _check_test(rel: str, body: str, result: list[dict[str, Any]]) -> None:
         result.extend(_syntax_findings(rel, tc_id, fields))
 
 
+_PORT_FLAG_RE = re.compile(r"(?i)--port\b['\"]?\s*(?:[=,]\s*)?['\"]?\s*(\d+)")
+_PORT_KEYWORD_RE = re.compile(r"(?i)\bport\s*=\s*['\"]?(\d+)")
+_PORT_URL_RE = re.compile(r"(?i)(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\]):(\d+)")
+_BACKGROUND_CALLS = frozenset(
+    {
+        "subprocess.Popen",
+        "multiprocessing.Process",
+        "asyncio.create_subprocess_exec",
+        "asyncio.create_subprocess_shell",
+    }
+)
+
+
+def _qualified_name(node: ast.AST, aliases: dict[str, str]) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return ""
+    parts.append(aliases.get(node.id, node.id))
+    return ".".join(reversed(parts))
+
+
+def _background_calls(code: str) -> list[str]:
+    """Return banned service-launch calls used by inline ``deploy_cmd`` Python."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    aliases[alias.asname] = alias.name
+                else:
+                    root = alias.name.split(".", 1)[0]
+                    aliases[root] = root
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    calls: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        qualified = _qualified_name(node.func, aliases)
+        if not qualified:
+            continue
+        root, _, leaf = qualified.rpartition(".")
+        banned = (
+            qualified in _BACKGROUND_CALLS
+            or (
+                leaf in {"Popen", "Process"}
+                and root.split(".", 1)[0] in {"subprocess", "multiprocessing"}
+            )
+            or (
+                leaf in {"create_subprocess_exec", "create_subprocess_shell"}
+                and root.split(".", 1)[0] == "asyncio"
+            )
+        )
+        if banned and qualified not in calls:
+            calls.append(qualified)
+    return calls
+
+
+def _fixed_ports(command: str) -> list[str]:
+    """Return fixed non-zero port literals mentioned by a deploy/probe command."""
+    found: list[str] = []
+    for label, pattern in (
+        ("--port flag", _PORT_FLAG_RE),
+        ("port assignment", _PORT_KEYWORD_RE),
+        ("URL", _PORT_URL_RE),
+    ):
+        for match in pattern.finditer(command):
+            try:
+                port = int(match.group(1))
+            except ValueError:
+                continue
+            if port <= 0:
+                continue
+            text = f"{label} {match.group(0).strip()}"
+            if text not in found:
+                found.append(text)
+    return found
+
+
 def _syntax_findings(rel: str, tc_id: str, fields: dict[str, str]) -> list[dict[str, Any]]:
-    """Statically compile inline ``python -c`` code in deploy/probe commands."""
+    """Run static syntax and HTTP-probe contract checks over deploy/probe commands."""
     findings: list[dict[str, Any]] = []
     for field in ("deploy_cmd", "probe_cmd"):
         command = fields.get(field)
         if not command:
             continue
+        path = f"tc.{tc_id}.{field}"
         message = python_syntax_error(command)
         if message is not None:
-            findings.append(c.issue(rel, "W2", f"tc.{tc_id}.{field}", message))
+            findings.append(c.issue(rel, "W2", path, message))
+        code = inline_python_code(command)
+        if field == "deploy_cmd" and code is not None:
+            for call in _background_calls(code):
+                findings.append(
+                    c.issue(
+                        rel,
+                        "W5",
+                        path,
+                        f"deploy_cmd must not start a background/long-running service via "
+                        f"{call}; keep deploy_cmd lightweight and fast-exiting, and start/"
+                        f"stop HTTP services only inside probe_cmd (close them in finally/atexit)",
+                    )
+                )
+        for port in _fixed_ports(command):
+            findings.append(
+                c.issue(
+                    rel,
+                    "W6",
+                    path,
+                    f"fixed local port literal is forbidden in {field} ({port}); "
+                    f"bind a free loopback port at runtime (e.g. socket ('127.0.0.1', 0)) "
+                    f"and pass the resulting variable to the service and client",
+                )
+            )
     return findings
 
 
