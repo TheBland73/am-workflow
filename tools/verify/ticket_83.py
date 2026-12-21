@@ -1157,9 +1157,7 @@ def _eval_dir(run_dir: Path, eid: str = EID1) -> Path:
     return run_dir / "evaluations" / eid
 
 
-def _check_no_formal_revision(
-    run_dir: Path, state: Mapping[str, Any], original: str = ""
-) -> None:
+def _check_no_formal_revision(run_dir: Path, state: Mapping[str, Any], original: str = "") -> None:
     original = original or long_proposal()
     ev1 = _eval_dir(run_dir)
     check(not (ev1 / "author-response.json").exists(), "失败路径不应写 formal author-response.json")
@@ -1200,7 +1198,11 @@ def _check_successful_revision(
     )
     check(
         [i.get("finding_id") for i in response.get("items", [])] == [FINDING_ID]
-        and any(e.get("quote") == QUOTE for i in response.get("items", []) for e in i.get("evidence", [])),
+        and any(
+            e.get("quote") == QUOTE
+            for i in response.get("items", [])
+            for e in i.get("evidence", [])
+        ),
         f"最终 author-response 未覆盖 finding/引用: {response}",
     )
     r2_text = (run_dir / "targets" / f"{R2}.md").read_text(encoding="utf-8")
@@ -1210,9 +1212,17 @@ def _check_successful_revision(
             sum(1 for line in lines if line == heading) == 1,
             f"最终提案缺少唯一独立行的必需标题 {heading}: {lines[:12]}",
         )
-    check(re.search(r"[^\n]## (?:Context|Proposed Solution|ROI|决策依据)", r2_text) is None, "必需标题与正文粘连")
-    check(r2_text.count("修订标记") == total, f"最终提案修订标记数异常: {r2_text.count('修订标记')} vs {total}")
-    check_artifact_matches((run_dir / "artifacts" / "proposal.md").read_text(encoding="utf-8"), r2_text)
+    check(
+        re.search(r"[^\n]## (?:Context|Proposed Solution|ROI|决策依据)", r2_text) is None,
+        "必需标题与正文粘连",
+    )
+    check(
+        r2_text.count("修订标记") == total,
+        f"最终提案修订标记数异常: {r2_text.count('修订标记')} vs {total}",
+    )
+    check_artifact_matches(
+        (run_dir / "artifacts" / "proposal.md").read_text(encoding="utf-8"), r2_text
+    )
     dec2 = read_json(_eval_dir(run_dir, EID2) / "decision.json")
     evstate = state.get("evaluation") or {}
     check(
@@ -1243,7 +1253,10 @@ class TamperClient(FakeClient):
             check(self.run_dir is not None, "TamperClient 未注入 run_dir")
             draft = _eval_dir(self.run_dir) / "author-draft.json"
             data = read_json(draft)
-            check(isinstance(data, dict) and len(data.get("parts") or []) == 1, f"篡改前草稿非 p1: {data}")
+            check(
+                isinstance(data, dict) and len(data.get("parts") or []) == 1,
+                f"篡改前草稿非 p1: {data}",
+            )
             self.tamper(data)
             raw = _serialize_draft(data)
             draft.write_bytes(raw)
@@ -1260,9 +1273,7 @@ def _static_corrupt_draft_scenario(root: Path, raw: bytes) -> str:
     fake = FakeClient(fragment_faults=False)
     gate = threading.Event()
     planner = GatedLongProposalPlanner(gate)
-    run_dir, box, thread = _launch_pending_revision(
-        root, fake, attempt_limit=2, planner=planner
-    )
+    run_dir, box, thread = _launch_pending_revision(root, fake, attempt_limit=2, planner=planner)
     draft = _eval_dir(run_dir) / "author-draft.json"
     wait_until("eval-0001 目录建立", lambda: draft.parent.is_dir(), box, 10.0)
     check(not fake.calls, f"等待修订时环境异常: {fake.calls}")
@@ -1270,7 +1281,9 @@ def _static_corrupt_draft_scenario(root: Path, raw: bytes) -> str:
     gate.set()
     _request_revision(run_dir, box, thread)
     state = read_state(run_dir)
-    check(state.get("status") == "needs_human", f"静态损坏草稿未 needs_human: {state.get('status')}")
+    check(
+        state.get("status") == "needs_human", f"静态损坏草稿未 needs_human: {state.get('status')}"
+    )
     task = _evaluation_task(state)
     attempts = _post_control_attempts(task)
     check(
@@ -1278,10 +1291,14 @@ def _static_corrupt_draft_scenario(root: Path, raw: bytes) -> str:
         f"静态损坏草稿两次 attempt 应显式 FAIL_CONTRACT: {attempts}",
     )
     check(
-        task.get("status") == "NEEDS_HUMAN" and task.get("evaluation_waiting") == "execution_failed",
+        task.get("status") == "NEEDS_HUMAN"
+        and task.get("evaluation_waiting") == "execution_failed",
         f"静态损坏草稿 task 状态异常: {task}",
     )
-    check(not fake.calls, f"损坏草稿不应调用 provider 重建: {[(c.get('kind'), c.get('outcome')) for c in fake.calls]}")
+    check(
+        not fake.calls,
+        f"损坏草稿不应调用 provider 重建: {[(c.get('kind'), c.get('outcome')) for c in fake.calls]}",
+    )
     check(draft.read_bytes() == raw, "损坏草稿被静默重建或覆盖，原字节未保留")
     author_tickets = [
         t
@@ -1289,7 +1306,9 @@ def _static_corrupt_draft_scenario(root: Path, raw: bytes) -> str:
         if str(t.get("response_kind") or "").startswith("evaluation_author")
     ]
     check(not author_tickets, f"损坏草稿不应生成已完成的作者片段 ticket: {author_tickets}")
-    issues = [i for i in check_schema(run_dir) if "author-draft.json" in json.dumps(i, ensure_ascii=False)]
+    issues = [
+        i for i in check_schema(run_dir) if "author-draft.json" in json.dumps(i, ensure_ascii=False)
+    ]
     check(bool(issues), f"静态损坏草稿未被 eval schema 报告: {raw[:40]!r}")
     _check_no_formal_revision(run_dir, state)
     return f"static-corrupt-draft: raw={raw[:32]!r}, zero provider calls, 2 FAIL_CONTRACT, bytes preserved, schema issues={len(issues)}"
@@ -1387,7 +1406,8 @@ def _tampered_draft_scenario(
         f"{label}: 两次 attempt 应 FAIL_CONTRACT: {attempts}",
     )
     check(
-        task.get("status") == "NEEDS_HUMAN" and task.get("evaluation_waiting") == "execution_failed",
+        task.get("status") == "NEEDS_HUMAN"
+        and task.get("evaluation_waiting") == "execution_failed",
         f"{label}: task 状态异常: {task}",
     )
     calls = fake.calls
@@ -1402,7 +1422,11 @@ def _tampered_draft_scenario(
     check(draft.read_bytes() == fake.tampered, f"{label}: 错误草稿被覆盖/重建，原字节未保留")
     issues: list[Any] = []
     if schema_issue:
-        issues = [i for i in check_schema(run_dir) if "author-draft.json" in json.dumps(i, ensure_ascii=False)]
+        issues = [
+            i
+            for i in check_schema(run_dir)
+            if "author-draft.json" in json.dumps(i, ensure_ascii=False)
+        ]
         check(bool(issues), f"{label}: 错误草稿未被 eval schema 报告")
     _check_no_formal_revision(run_dir, state)
     return f"{label}: FAIL_CONTRACT x2, bad draft bytes preserved, provider calls=2, schema issues={len(issues)}"
@@ -1460,7 +1484,10 @@ def _bad_part_scenario(root: Path, label: str, raw_text: str) -> str:
         f"{label}: 非截断 contract provider_error 异常: status={failed.get('status')}, provider_error={pe}",
     )
     err = str(failed.get("error") or "")
-    check(bool(err) and "end_turn" in err and "length" not in pe.get("finish_reason", ""), f"{label}: ticket.error 未显式记录非截断契约失败: {err!r}")
+    check(
+        bool(err) and "end_turn" in err and "length" not in pe.get("finish_reason", ""),
+        f"{label}: ticket.error 未显式记录非截断契约失败: {err!r}",
+    )
     draft = read_json(_eval_dir(run_dir) / "author-draft.json")
     check(
         [p.get("part_no") for p in draft.get("parts", [])] == [1],
@@ -1503,10 +1530,14 @@ def _overlong_part_scenario(root: Path) -> str:
     calls = client.calls
     part_calls = [c for c in calls if c.get("kind") == "part"]
     meta_calls = [c for c in calls if c.get("kind") == "meta"]
-    check(part_calls and meta_calls, f"超预算场景 provider 调用不完整: {[(c.get('kind'), c.get('outcome')) for c in calls]}")
+    check(
+        part_calls and meta_calls,
+        f"超预算场景 provider 调用不完整: {[(c.get('kind'), c.get('outcome')) for c in calls]}",
+    )
     total = int(part_calls[0]["total"])
     check(
-        part_calls[1].get("outcome") == "overlong" and part_calls[1].get("overlong_len") == LIMIT + 1,
+        part_calls[1].get("outcome") == "overlong"
+        and part_calls[1].get("overlong_len") == LIMIT + 1,
         f"超预算片段未按合法 JSON 发出: {part_calls[1].get('outcome')} len={part_calls[1].get('overlong_len')}",
     )
     check(
@@ -1534,7 +1565,10 @@ def _overlong_part_scenario(root: Path) -> str:
         ),
         None,
     )
-    check(failed_part is not None, f"超预算片段失败 ticket 未保留: {[(t.get('id'), t.get('status')) for t in ticket_rows]}")
+    check(
+        failed_part is not None,
+        f"超预算片段失败 ticket 未保留: {[(t.get('id'), t.get('status')) for t in ticket_rows]}",
+    )
     err = str(failed_part.get("error") or "")
     lowered = err.lower()
     check(
@@ -1543,13 +1577,26 @@ def _overlong_part_scenario(root: Path) -> str:
             str(LIMIT) in err
             or any(
                 word in lowered
-                for word in ("length", "budget", "limit", "chunk", "long", "exceed", "overflow", "max", "size")
+                for word in (
+                    "length",
+                    "budget",
+                    "limit",
+                    "chunk",
+                    "long",
+                    "exceed",
+                    "overflow",
+                    "max",
+                    "size",
+                )
             )
             or any(word in err for word in ("超", "预算", "过长", "长度"))
         ),
         f"超预算 ticket.error 未显式说明片段契约原因: {err!r}",
     )
-    check(len(meta_calls) == 1 and meta_calls[0].get("outcome") == "success", "超预算恢复后应仅正常 meta 一次")
+    check(
+        len(meta_calls) == 1 and meta_calls[0].get("outcome") == "success",
+        "超预算恢复后应仅正常 meta 一次",
+    )
     response = _check_successful_revision(run_dir, state, client, total)
     check(response.get("items"), "最终 author-response 缺 items")
     r2_text = (run_dir / "targets" / f"{R2}.md").read_text(encoding="utf-8")
@@ -1600,7 +1647,9 @@ def _trimmed_boundary_scenario(root: Path) -> str:
     r2_text = (run_dir / "targets" / f"{R2}.md").read_text(encoding="utf-8")
     check(r2_text == meta_calls[0].get("proposal_text"), "trim 场景装配正文与 meta prompt 不一致")
     check(
-        any(c.get("outcome") == "trimmed_success" and c.get("part_no") == total for c in part_calls),
+        any(
+            c.get("outcome") == "trimmed_success" and c.get("part_no") == total for c in part_calls
+        ),
         "最后一篇未经过 rstrip 路径",
     )
     return f"trimmed-fragments: len(part_content.rstrip()) accepted for all {total} fragments, assembler placed every heading on standalone new line, eval-0002 accepted"
@@ -1628,7 +1677,10 @@ def _heading_contract_scenario(root: Path) -> str:
     run_dir = orch.run_to_completion("#83 verify 缺必需标题不写正式产物", wait_for_control=False)
     check(isinstance(run_dir, Path), f"缺标题 run 未返回 run_dir: {run_dir!r}")
     state = read_state(run_dir)
-    check(state.get("status") == "needs_human", f"缺必需标题最终文档未 needs_human: {state.get('status')}")
+    check(
+        state.get("status") == "needs_human",
+        f"缺必需标题最终文档未 needs_human: {state.get('status')}",
+    )
     check(
         bool(fake.calls)
         and all(
@@ -1685,7 +1737,9 @@ def _source_missing_heading_scenario(root: Path) -> str:
     )
     _request_revision(run_dir, box, thread)
     state = read_state(run_dir)
-    check(state.get("status") == "needs_human", f"原方案缺标题未 needs_human: {state.get('status')}")
+    check(
+        state.get("status") == "needs_human", f"原方案缺标题未 needs_human: {state.get('status')}"
+    )
     task = _evaluation_task(state)
     attempts = _post_control_attempts(task)
     check(
@@ -1693,10 +1747,14 @@ def _source_missing_heading_scenario(root: Path) -> str:
         f"原方案缺必需标题应在分段前 FAIL_CONTRACT: {attempts}",
     )
     check(
-        task.get("status") == "NEEDS_HUMAN" and task.get("evaluation_waiting") == "execution_failed",
+        task.get("status") == "NEEDS_HUMAN"
+        and task.get("evaluation_waiting") == "execution_failed",
         f"原方案缺标题 task 状态异常: {task}",
     )
-    check(not fake.calls, f"原始方案缺必需标题不应发出片段/meta provider 调用: {[(c.get('kind'), c.get('outcome')) for c in fake.calls]}")
+    check(
+        not fake.calls,
+        f"原始方案缺必需标题不应发出片段/meta provider 调用: {[(c.get('kind'), c.get('outcome')) for c in fake.calls]}",
+    )
     check(
         not (_eval_dir(run_dir) / "author-draft.json").exists(),
         "原始方案缺必需标题不应开始持久化作者草稿",
@@ -1714,9 +1772,15 @@ def _source_missing_heading_scenario(root: Path) -> str:
     check_artifact_matches(art, r1_before)
     snapshots = sorted(p.name for p in (run_dir / "targets").glob("proposal-*.md"))
     check(snapshots == [f"{R1}.md"], f"原方案缺标题失败却产生新快照: {snapshots}")
-    check(not (_eval_dir(run_dir) / "author-response.json").exists(), "原方案缺标题失败却写 author-response.json")
+    check(
+        not (_eval_dir(run_dir) / "author-response.json").exists(),
+        "原方案缺标题失败却写 author-response.json",
+    )
     check(not _eval_dir(run_dir, EID2).exists(), "原方案缺标题失败却开始 eval-0002")
-    check((state.get("evaluation") or {}).get("status") != "accepted", f"原方案缺标题失败却 accepted: {state.get('evaluation')}")
+    check(
+        (state.get("evaluation") or {}).get("status") != "accepted",
+        f"原方案缺标题失败却 accepted: {state.get('evaluation')}",
+    )
     return f"source-missing-heading: original r1 lacks ## ROI -> e.g. {next((p.name for p in (_eval_dir(run_dir)).glob('tickets/*.json')), 'ticket log')} kept, {len(attempts)} FAIL_CONTRACT pre-segment, zero provider calls, no draft/r2/response/acceptance"
 
 
@@ -1843,28 +1907,123 @@ def main() -> int:
             ("source-missing-heading", _source_missing_heading_scenario),
             ("final-missing-heading", _heading_contract_scenario),
             ("meta-retry", _meta_retry_scenario),
-            ("part-bad-json", lambda p: _bad_part_scenario(p, "bad-json", '{"part_content": "未闭合')),
-            ("part-schema-type", lambda p: _bad_part_scenario(p, "schema-type", '{"part_content": 123}')),
-            ("part-extra-field", lambda p: _bad_part_scenario(p, "extra-field", '{"part_content": "合法正文但多字段", "extra": 1}')),
+            (
+                "part-bad-json",
+                lambda p: _bad_part_scenario(p, "bad-json", '{"part_content": "未闭合'),
+            ),
+            (
+                "part-schema-type",
+                lambda p: _bad_part_scenario(p, "schema-type", '{"part_content": 123}'),
+            ),
+            (
+                "part-extra-field",
+                lambda p: _bad_part_scenario(
+                    p, "extra-field", '{"part_content": "合法正文但多字段", "extra": 1}'
+                ),
+            ),
             ("draft-static-nonjson", lambda p: _static_corrupt_draft_scenario(p, b"{not-json\n")),
             ("draft-static-nonmapping", lambda p: _static_corrupt_draft_scenario(p, b"[]\n")),
-            ("draft-parts-empty", lambda p: _tampered_draft_scenario(p, "parts=[]", _tamper_parts_empty, schema_issue=True)),
-            ("draft-parts-overflow", lambda p: _tampered_draft_scenario(p, "parts-overflow", _tamper_parts_overflow, schema_issue=True)),
-            ("draft-evaluation-id", lambda p: _tampered_draft_scenario(p, "evaluation_id", _tamper_set("evaluation_id", "eval-9999"))),
-            ("draft-cycle-id", lambda p: _tampered_draft_scenario(p, "evaluation cycle", _tamper_set("cycle_id", "ecycle-9999"))),
-            ("draft-round-new", lambda p: _tampered_draft_scenario(p, "round_no 2", _tamper_set("round_no", 2))),
-            ("draft-round-float", lambda p: _tampered_draft_scenario(p, "round_no=1.0", _tamper_round_float, schema_issue=True)),
-            ("draft-new-revision", lambda p: _tampered_draft_scenario(p, "new_revision_id", _tamper_set("new_revision_id", "r3-01234567"))),
-            ("draft-parent-revision", lambda p: _tampered_draft_scenario(p, "parent_revision_id", _tamper_set("parent_revision_id", "r9-01234567"))),
-            ("draft-parent-hash-altered", lambda p: _tampered_draft_scenario(p, "parent hash altered", _tamper_parent_hash_flip)),
-            ("draft-parent-hash-type", lambda p: _tampered_draft_scenario(p, "parent hash int", _tamper_set("parent_content_hash", 123), schema_issue=True)),
-            ("draft-parent-hash-length", lambda p: _tampered_draft_scenario(p, "parent hash short", _tamper_parent_hash_truncated, schema_issue=True)),
-            ("draft-human-decision", lambda p: _tampered_draft_scenario(p, "human_decision_id", _tamper_human_decision)),
-            ("draft-chunk-limit", lambda p: _tampered_draft_scenario(p, "chunk limit", _tamper_set("author_revision_chunk_chars", LIMIT + 1))),
-            ("draft-part-no-float", lambda p: _tampered_draft_scenario(p, "part_no=1.0", _tamper_part_no_float, schema_issue=True)),
-            ("draft-part-total-float", lambda p: _tampered_draft_scenario(p, "part_total float", _tamper_part_total_float, schema_issue=True)),
-            ("draft-original-hash-type", lambda p: _tampered_draft_scenario(p, "original_hash int", _tamper_part_field_set("original_hash", 123), schema_issue=True)),
-            ("draft-original-hash-length", lambda p: _tampered_draft_scenario(p, "original_hash short", _tamper_part_hash_truncated, schema_issue=True)),
+            (
+                "draft-parts-empty",
+                lambda p: _tampered_draft_scenario(
+                    p, "parts=[]", _tamper_parts_empty, schema_issue=True
+                ),
+            ),
+            (
+                "draft-parts-overflow",
+                lambda p: _tampered_draft_scenario(
+                    p, "parts-overflow", _tamper_parts_overflow, schema_issue=True
+                ),
+            ),
+            (
+                "draft-evaluation-id",
+                lambda p: _tampered_draft_scenario(
+                    p, "evaluation_id", _tamper_set("evaluation_id", "eval-9999")
+                ),
+            ),
+            (
+                "draft-cycle-id",
+                lambda p: _tampered_draft_scenario(
+                    p, "evaluation cycle", _tamper_set("cycle_id", "ecycle-9999")
+                ),
+            ),
+            (
+                "draft-round-new",
+                lambda p: _tampered_draft_scenario(p, "round_no 2", _tamper_set("round_no", 2)),
+            ),
+            (
+                "draft-round-float",
+                lambda p: _tampered_draft_scenario(
+                    p, "round_no=1.0", _tamper_round_float, schema_issue=True
+                ),
+            ),
+            (
+                "draft-new-revision",
+                lambda p: _tampered_draft_scenario(
+                    p, "new_revision_id", _tamper_set("new_revision_id", "r3-01234567")
+                ),
+            ),
+            (
+                "draft-parent-revision",
+                lambda p: _tampered_draft_scenario(
+                    p, "parent_revision_id", _tamper_set("parent_revision_id", "r9-01234567")
+                ),
+            ),
+            (
+                "draft-parent-hash-altered",
+                lambda p: _tampered_draft_scenario(
+                    p, "parent hash altered", _tamper_parent_hash_flip
+                ),
+            ),
+            (
+                "draft-parent-hash-type",
+                lambda p: _tampered_draft_scenario(
+                    p, "parent hash int", _tamper_set("parent_content_hash", 123), schema_issue=True
+                ),
+            ),
+            (
+                "draft-parent-hash-length",
+                lambda p: _tampered_draft_scenario(
+                    p, "parent hash short", _tamper_parent_hash_truncated, schema_issue=True
+                ),
+            ),
+            (
+                "draft-human-decision",
+                lambda p: _tampered_draft_scenario(p, "human_decision_id", _tamper_human_decision),
+            ),
+            (
+                "draft-chunk-limit",
+                lambda p: _tampered_draft_scenario(
+                    p, "chunk limit", _tamper_set("author_revision_chunk_chars", LIMIT + 1)
+                ),
+            ),
+            (
+                "draft-part-no-float",
+                lambda p: _tampered_draft_scenario(
+                    p, "part_no=1.0", _tamper_part_no_float, schema_issue=True
+                ),
+            ),
+            (
+                "draft-part-total-float",
+                lambda p: _tampered_draft_scenario(
+                    p, "part_total float", _tamper_part_total_float, schema_issue=True
+                ),
+            ),
+            (
+                "draft-original-hash-type",
+                lambda p: _tampered_draft_scenario(
+                    p,
+                    "original_hash int",
+                    _tamper_part_field_set("original_hash", 123),
+                    schema_issue=True,
+                ),
+            ),
+            (
+                "draft-original-hash-length",
+                lambda p: _tampered_draft_scenario(
+                    p, "original_hash short", _tamper_part_hash_truncated, schema_issue=True
+                ),
+            ),
         )
         for label, fn in extended_cases:
             sub = root / label
