@@ -1609,5 +1609,23 @@
       "独立 verify-author 编写 tools/verify/ticket_81.py：覆盖 OpenAI/Direct 执行器 finish_reason、Orchestrator 错误分类/记录、成功评价回归；记录初始红、修复后绿、D-098 变异（破坏错误分类或 finish_reason 传递后红、恢复哈希一致后绿）、reviewer 无 blocking、全量门禁与 CI 四个 job 全绿；不改任何旧 run"
     ],
     "note": "阶段 7 run 20261221T090908646757Z-07142bfb 根因线索：OpenAI adapter 把 ProviderError 放在 outcome.error 且丢弃 finish_reason；orchestrator 校验见 result 非 Mapping 即返回 evaluation envelope invalid，掩盖 provider/JSON/截断真实原因。本票只修错误保真与分类，不改 retry_evaluation 恢复语义，不启动真实 run，不修改旧 run"
+  },
+  {
+    "no": "82",
+    "slug": "retry-evaluation-resume",
+    "title": "retry_evaluation 写入后恢复未完成的 request_revision 作者修订",
+    "deps": ["81"],
+    "estimate": 160,
+    "src_files": 1,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_82.py",
+    "acceptance": [
+      "评价目录同时存在 request_revision 与其后的 retry_evaluation 人工决定时，评价运行器恢复待处理的 request_revision（不把最新 retry_evaluation 当作替代或遮蔽），重新派发作者修订任务并使用该 request_revision 的 human_decision_id 绑定 author_response；不存在待处理 request_revision 时仍返回 NEEDS_HUMAN，既有自动 revise 与 pass 流程不变",
+      "离线公开入口端到端覆盖：首轮评价 needs_human → 人工 request_revision → 作者修订连续三次技术失败耗尽 → 人工 retry_evaluation → 作者修订恢复成功 → 后续评价通过并产生接受记录；retry 后不得立即重新产出无 ticket 的 NEEDS_HUMAN",
+      "断言人工决定编号与预算：请求修订为 hd-0001（extra_revisions=1）、重试为 hd-0002（extra_revisions=0），author-response.json 与下一轮 request/author_response 绑定 hd-0001 且目标为 proposal-0001-r2；断言 task attempt 计数与历史：retry_evaluation 保留旧 attempts/tickets、attempt 清零后下一技术尝试编号为历史长度+1（a5），成功后进入 eval-0002 且最终完成；事件持久化包含两次 evaluation_human_decision_recorded、作者失败/恢复的 ticket 与 outcome_derived、无遮蔽导致的空 ticket NEEDS_HUMAN；重载 state.json/events.jsonl 一致",
+      "独立 verify-author 编写 tools/verify/ticket_82.py（实现方只读），仅通过包根公开入口与离线 fake provider/executor 产生上述场景；记录初始红、实现后绿与 D-098 变异（临时破坏恢复选择逻辑→verify 红、恢复哈希一致→verify 绿）原文；独立 reviewer 无 blocking、QA 审计通过、全量门禁与 CI 四个 job 全绿；不启动真实 run、不调用真实 provider、不读取/打印密钥、不修改旧 run"
+    ],
+    "note": "阶段 7 run 20261221T090908646757Z-07142bfb 证据：eval-0006 先有 hd-0006 request_revision，作者 r7 三次 FAIL_CONTRACT 后记录 hd-0007 retry_evaluation；runner._pending_hd 只取最大编号 hd 且仅识别 request_revision，_resume 读到 None 直接返回 NEEDS_HUMAN，事件 seq=105 outcome_derived attempt=11 ticket=null。本票只修重新进入评价时的待处理人工决定选择与恢复语义，不改变 run 目录记录、不改 #83 长方案预算/截断、不新增验收豁免"
   }
 ]
