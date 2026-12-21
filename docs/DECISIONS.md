@@ -1058,6 +1058,15 @@
 - 影响：`spec-orchestrator.md`（9 任务、playbooks、`evaluation` 节点、P-EVALUATION、state.evaluation、事件、门控）、`spec-runtime.md`（目录、控制命令、8 角色）、`spec-ui.md`（读取白名单、事件表 20→28、命令表、拒绝码、展示数据要求）、`spec-infra.md`（目录树、`[evaluation]` 配置、角色数 8、`se.evaluation` 公开 API、gc）；`src/se/evaluation`、`roles/evaluator/*`、编排器与控制命令实现。
 - 状态：accepted
 
+## D-110 基准评测协议、只读评分器与稳定对比
+- 日期：2026-12-21
+- 域：G 工程基建 / F 可观测与 UI（Issue #138，v1 之后的度量层）
+- 决策：新增独立包 `src/se/benchmark/`（公开 API 只在包根）与 `se benchmark run --tasks <path> --configs <path> --out <dir>`；固定协议 `se-benchmark-protocol.v1` 与报告模板 `se-benchmark-report.v1`。输入是任务清单 + 配置清单（每个配置记录 `config_hash`、模型、harness 与配置版本）+ `repeats` + `budget`（`max_runs` / `max_seconds_per_run` / `max_tokens_per_run` / `max_cost_per_run`）+ `retry` + `pricing`（`input_per_million` / `output_per_million`）+ `export`。`score_run` 只读 `manifest.json`、`state.json`、`artifacts/`、`logs/**/*.json` 旁路 usage 与人工介入证据（`control/done/`、`evaluations/*/human-decisions/`、`state.evaluation`），计算硬结果（G-103）、任务完成率、质量门通过率、返工率、人工介入率、总耗时、token、成本与封闭失败分类；每条结果以 `run_id` 关联回 `runs/<run-id>/` 的 manifest、artifacts、changelog 与 git log（只读，不改写）。`run_benchmark` 只向 `--out/runs` 写新 run、向 `--out` 写 `report.json` / `report.md`；执行前后对已有 run 文件做 SHA-256 + `mtime_ns` 比对，变化即抛 `BenchmarkReadonlyError`。报告 `stable` 投影去掉 run-id/路径/时间戳/耗时并给出稳定签名（G-104），供同配置重复运行稳定对比；缺失 usage 时 token/成本记为 0，不得编造。
+- 背景：v1 端到端验收是交付门槛，不是可比较指标；需要可复现、可对照地评估不同 harness、模型、角色配置、提示词与上下文策略，同时不破坏已封存 run 的只读契约。Issue #138 明确它是 v1 之后的度量层，不替代验收。
+- 放弃方案：① 把指标埋进编排器状态机或改写既有 `runs/`——破坏封存与只读契约，增加单 run 回归风险；② 复用 `src/se/evaluation` 的 proposal 评价门——那是文档质量门，不是跨 run 度量；③ 只做内部函数级单元测试——无法证明 CLI 一条命令与“已有 run 不变”的外部可观察结果；④ 缺失 token/成本时填一个估算值——会把不可观测伪装成真实成本。
+- 影响：`src/se/benchmark/__init__.py`、`src/se/cli/__init__.py`、`docs/benchmark-protocol.md`、`docs/glossary.md`（G-101 ~ G-105）、`docs/CONTEXT.md`、`docs/README.md`、`docs/spec-infra.md`、`tests/unit/test_benchmark_protocol.py`、`tests/e2e/test_benchmark_protocol.py`；不改已有 run 格式、编排器状态机与 `src/se/evaluation`。与 `docs/spec-scope.md` 的成功判据和 `docs/spec-runtime.md` 的 run 目录契约兼容。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1135,3 +1144,4 @@
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |
+| 2026-12-21 | Issue #138：新增 D-110（基准评测协议、只读评分器与稳定对比）；产出 `docs/benchmark-protocol.md`；glossary 登记 G-101 ~ G-105；新增 `src/se/benchmark/` 与 `se benchmark run` |

@@ -22,6 +22,8 @@
 
 **阶段 3.2 评价 v1 规格**：[spec-evaluation.md](spec-evaluation.md)（多智能体评价 proposal → requirement 质量门：第 8 个角色 `evaluator` 与三席、`targets/`/`evaluations/`/`acceptances/` 记录、确定性规则与报告模板 `se.evaluation.report.v1`、E01–E20）；上游设计稿 `.se/ctx/evaluation/DESIGN.md`。
 
+**基准评测协议（Issue #138）**：[benchmark-protocol.md](benchmark-protocol.md)（固定任务/配置清单、只读指标汇总、离线 runner、JSON + Markdown 报告与稳定签名）。
+
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。

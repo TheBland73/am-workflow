@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import se
+from se.benchmark import run_benchmark
 from se.cli._internal.gc import duration_arg, run_gc
 from se.config import load_config
 from se.contracts import check_refs, check_schema, check_vocab
@@ -35,6 +36,12 @@ def _build_parser() -> argparse.ArgumentParser:
     gc_command.add_argument("--dry-run", action="store_true")
     gc_command.add_argument("--yes", action="store_true")
     gc_command.add_argument("--json", action="store_true")
+    benchmark_command = commands.add_parser("benchmark", help="离线基准评测（Issue #138）")
+    benchmark_sub = benchmark_command.add_subparsers(dest="benchmark_command", required=True)
+    benchmark_run = benchmark_sub.add_parser("run", help="按固定协议执行任务集并导出报告")
+    benchmark_run.add_argument("--tasks", required=True, metavar="PATH", help="任务清单 JSON")
+    benchmark_run.add_argument("--configs", required=True, metavar="PATH", help="配置清单 JSON")
+    benchmark_run.add_argument("--out", required=True, metavar="DIR", help="输出目录")
     return parser
 
 
@@ -100,6 +107,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_gc(args)
         except (OSError, ValueError) as exc:
             return _fail("gc", exc)
+    if args.command == "benchmark":
+        try:
+            report = run_benchmark(args.tasks, args.configs, args.out)
+            name = "report.json" if "json" in report["protocol"]["export"] else "report.md"
+            print(Path(args.out) / name)
+            return 0
+        except (OSError, ValueError, RuntimeError) as exc:
+            return _fail("benchmark", exc)
     return 2
 
 
