@@ -140,11 +140,14 @@ def test_retry_evaluation_recovers_pending_request_revision(tmp_path: Path) -> N
         run_dir = found[0]
 
         def evaluation() -> dict[str, Any]:
-            ev = _state(run_dir)["evaluation"]
+            ev = _state(run_dir).get("evaluation")
             return ev if isinstance(ev, dict) else {}
 
         def task() -> dict[str, Any]:
-            return next(t for t in _state(run_dir)["tasks"] if t["id"] == "P-EVALUATION")
+            return next(
+                (t for t in _state(run_dir).get("tasks", []) if t.get("id") == "P-EVALUATION"),
+                {},
+            )
 
         _wait("initial needs_human", lambda: evaluation().get("status") == "waiting_human", box)
         wait = evaluation()["waiting_human"]
