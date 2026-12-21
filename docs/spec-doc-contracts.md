@@ -171,10 +171,11 @@ runs/<run-id>/artifacts/
 | `preconditions` | 是 | 前置条件 |
 | `input` | 是 | 输入参数 |
 | `expected` | 是 | 可观察断言 |
-| `deploy_cmd` | 是 | 真实可执行命令 |
-| `probe_cmd` | 是 | 真实可执行命令；退出码即判据 |
+| `deploy_cmd` | 是 | 真实可执行命令；内联 `python -c <code>` 代码须通过静态语法检查（W2） |
+| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2） |
 
 - `test.md` 必须先于 `task.md` 产出稳定 TC ID（D-049）。
+- `deploy_cmd` / `probe_cmd` 中形如 `python -c <code>` / `python3 -c <code>`（含可执行文件路径与 `-c` 前选项）的内联 Python 代码，由与探针执行相同的命令拆分规则提取，仅用 `compile(code, "<test-probe>", "exec")` 做静态编译检查（不执行、不启动命令、不联网、不调用模型）；语法不合法时 `check-schema` 报 W2，`file=artifacts/test.md`、`path=tc.TC-xx.deploy_cmd` / `tc.TC-xx.probe_cmd`、`message` 指出 Python 语法错误。规划阶段 P-TEST 文档门禁复用同一校验，在冻结与派发 coding 任务前拒绝非法 `test.md`。合法单行分号语句、合法多行续行、无 `-c` 的 Python 命令与非 Python 命令不受影响。
 - 任务 → TC 映射的唯一真源是 `task.md` 的 `test-cases`；`test.md` 不写 `task` 字段，避免在 `task.md` 尚未生成时引用不存在的 ID。
 - 可见范围：`coding` 任务项的 Coder **不拿到** `test.md`；`test-code` 任务项的 Coder 拿到只读输入（D-038）。权限矩阵见 §5。
 
@@ -308,6 +309,7 @@ runs/<run-id>/artifacts/
 - `kind` ∈ `coding|test-code`；`playbook` ∈ `coding.v1|test-code.v1`。
 - `review` 结论 ∈ `PASSED|NOT_CONFIRMED`；`files_modified.change` ∈ `created|modified|deleted`。
 - `changelog.status` ∈ `SUCCESS|FAILED|FIXED|ROLLBACK|HUMAN_ACCEPT`；`source` 固定 `code`。
+- `test.md` 的 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码存在 Python `SyntaxError`（静态 `compile`，不执行）；规划阶段 P-TEST 门禁复用同一校验。
 
 ### W3 出现未知字段 → 拒写
 
@@ -337,7 +339,7 @@ runs/<run-id>/artifacts/
 - Markdown frontmatter：W1 必填、W2 枚举、W3 未知字段、`version` 格式。
 - `changelog.ndjson`：逐行 JSON 可解析；W1/W2/W3；`seq` 连续。
 - `task.md`：行内元数据可解析；W1/W2/W3。
-- `test.md`：TC 块字段完整；W1/W2。
+- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）。
 - `discussion.md`：`## R<n>` / `### <role>-R<n>` 结构；W1。
 
 ### `check-vocab`
