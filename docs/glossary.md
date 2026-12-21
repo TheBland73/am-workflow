@@ -125,6 +125,11 @@
 | G-99 | 评价请求 | `EvaluationRequest` | 一轮评价的冻结输入包 `evaluations/<eval-id>/request.json`：绑定运行/轮次身份、GoalSnapshot、EvaluationPlan、方案修订全文与哈希、三席、prior blocking findings、作者回应与讨论未决问题；`schema_version = se.evaluation.request.v1` | 输入快照（≠，G-100）、评审请求（口语） | D-105 ~ D-107、spec-evaluation §4.5 | 已定 |
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
 | G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
+| G-102 | 技能 | skill | 全局共享的纯文本操作手册，位于 `skills/<name>/SKILL.md`，由技能清单（G-103）约束；只提供指令，不携带可执行代码，不授予工具或能力（D-029 / ADR-150） | 工具（≠）、插件（≠） | ADR-150 | 已定 |
+| G-103 | 技能清单 | skill manifest | 每个技能目录下的 `skill.json`：声明 schema_version、kind（仅 `text`）、name、version、source、capabilities、roles、compatibility、SKILL.md 的 SHA-256 与可选 description；未知字段拒绝 | 技能元数据（口语） | ADR-150 | 已定 |
+| G-104 | 技能锁 | skill lock | 技能根目录下 `skill-lock.json`：锁定已安装技能的 name/version/source/capabilities/roles/compatibility/sha256，并与目录清单逐字段交叉校验；引用技能前必须已锁定 | 版本锁（口语）、lockfile（别名） | ADR-150 | 已定 |
+| G-105 | 技能审计日志 | skill audit log | 技能根目录下只追加的 `skill-audit.jsonl`：每次 install / upgrade / remove 记一条含 ts、event、name、version、source、sha256 的事件，upgrade 另带 previous_version | 审计事件（口语） | ADR-150 | 已定 |
+| G-106 | 技能来源清单 | skill catalog | 本地离线 `catalog.json`：`schema_version: 1` 与条目数组，每条恰含 name/path/version/sha256 四个必填 pin；path 相对清单文件解析，安装前必须与来源清单和 SKILL.md 字节一致 | 本地清单源（口语）、source manifest（别名） | ADR-150 | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

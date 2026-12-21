@@ -1,0 +1,2 @@
+# Skill bytes are SHA-256 pinned: never normalize line endings on checkout.
+skills/** -text

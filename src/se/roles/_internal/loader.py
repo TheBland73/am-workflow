@@ -17,6 +17,7 @@ from typing import Any
 import yaml
 
 from ...config import load_config
+from ...skills import SkillError, resolve_skill
 
 #: The eight role codes are fixed and lower-case (D-041 / D-105); sorted like the dirs.
 ROLE_CODES: tuple[str, ...] = (
@@ -222,16 +223,23 @@ def _parse_outputs(role: str, value: Any) -> tuple[str, ...]:
     return tuple(parsed)
 
 
-def _parse_skills(role: str, value: Any, root: Path) -> tuple[str, ...]:
+def _parse_skills(
+    role: str, value: Any, root: Path, capabilities: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     items = _require_list(role, "skills", value)
-    names: list[str] = []
-    for item in items:
-        name = _require_str(role, "skills[]", item)
-        skill_file = root.parent / "skills" / name / "SKILL.md"
-        if not skill_file.is_file():
-            raise _fail(role, f"skills 引用了不存在的技能 {name!r}（缺 {skill_file}）")
-        names.append(name)
-    return tuple(names)
+    names = [_require_str(role, "skills[]", item) for item in items]
+    if len(set(names)) != len(names):
+        raise _fail(role, "skills 不得重复引用同名技能")
+    texts: list[str] = []
+    for name in names:
+        try:
+            skill = resolve_skill(
+                name, role=role, capabilities=capabilities, root=root.parent / "skills"
+            )
+        except SkillError as exc:
+            raise _fail(role, f"skills 校验失败：{exc}") from exc
+        texts.append(skill.text)
+    return tuple(names), tuple(texts)
 
 
 def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
@@ -256,9 +264,11 @@ def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
     capabilities = _parse_capabilities(code, executor, data.get("capabilities", []))
     inputs = _parse_inputs(code, data.get("inputs"))
     outputs = _parse_outputs(code, data.get("outputs"))
-    skills = _parse_skills(code, data.get("skills", []), root)
+    skills, skill_texts = _parse_skills(code, data.get("skills", []), root, capabilities)
 
     prompt = (directory / "prompt.md").read_text(encoding="utf-8-sig")
+    if skill_texts:
+        prompt = prompt.rstrip() + "\n\n" + "\n\n".join(skill_texts).rstrip() + "\n"
     try:
         schema = json.loads((directory / "output.schema.json").read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
