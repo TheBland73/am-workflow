@@ -66,4 +66,10 @@ def finished_event(
     # Probe failures are attempt-level (FAIL_GATE); the ticket itself stays DONE.
     if error is not None and status != "DONE":
         event["error"] = error
+    raw_error = outcome.get("error")
+    if isinstance(raw_error, Mapping):
+        event["provider_error"] = {
+            key: raw_error.get(key)
+            for key in ("kind", "status_code", "message", "attempts", "finish_reason")
+        }
     return event
