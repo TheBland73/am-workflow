@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +127,37 @@ _BACKGROUND_CALLS = frozenset(
         "asyncio.create_subprocess_shell",
     }
 )
+_STDLIB_MODULE_ROOTS = (
+    frozenset(sys.stdlib_module_names) | frozenset(sys.builtin_module_names) | {"__future__"}
+)
+
+
+def _inline_import_violations(code: str) -> list[str]:
+    """Return forbidden inline imports (non-stdlib roots or relative imports)."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return []
+    imports = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
+    imports.sort(key=lambda node: (node.lineno, node.col_offset))
+    violations: list[str] = []
+    for node in imports:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".", 1)[0]
+                if root not in _STDLIB_MODULE_ROOTS and alias.name not in violations:
+                    violations.append(alias.name)
+            continue
+        if node.level:
+            relative = "." * node.level + (node.module or "")
+            if relative not in violations:
+                violations.append(relative)
+            continue
+        module = node.module or ""
+        root = module.split(".", 1)[0]
+        if root not in _STDLIB_MODULE_ROOTS and (module or "<missing module>") not in violations:
+            violations.append(module or "<missing module>")
+    return violations
 
 
 def _qualified_name(node: ast.AST, aliases: dict[str, str]) -> str:
@@ -210,9 +242,9 @@ def _syntax_findings(rel: str, tc_id: str, fields: dict[str, str]) -> list[dict[
         if not command:
             continue
         path = f"tc.{tc_id}.{field}"
-        message = python_syntax_error(command)
-        if message is not None:
-            findings.append(c.issue(rel, "W2", path, message))
+        syntax_error = python_syntax_error(command)
+        if syntax_error is not None:
+            findings.append(c.issue(rel, "W2", path, syntax_error))
         code = inline_python_code(command)
         if field == "deploy_cmd" and code is not None:
             for call in _background_calls(code):
@@ -226,6 +258,23 @@ def _syntax_findings(rel: str, tc_id: str, fields: dict[str, str]) -> list[dict[
                         f"stop HTTP services only inside probe_cmd (close them in finally/atexit)",
                     )
                 )
+        if code is not None and syntax_error is None:
+            for imported in _inline_import_violations(code):
+                if imported.startswith("."):
+                    detail = (
+                        f"inline {field} contains forbidden relative import {imported!r}; "
+                        f"only Python standard library top-level modules are allowed; "
+                        f"use HTTP, subprocess, or a script file for project code"
+                    )
+                else:
+                    detail = (
+                        f"inline {field} imports non-stdlib module {imported!r}; only Python "
+                        f"standard library top-level modules (sys.stdlib_module_names / "
+                        f"sys.builtin_module_names / __future__) are allowed; use HTTP, "
+                        f"subprocess, or a script file for project code (for cookies use "
+                        f"'from http import cookiejar' or 'import http.cookiejar')"
+                    )
+                findings.append(c.issue(rel, "W7", path, detail))
         for port in _fixed_ports(command):
             findings.append(
                 c.issue(
