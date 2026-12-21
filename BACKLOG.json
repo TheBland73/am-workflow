@@ -1591,5 +1591,23 @@
       "独立 verify-author 编写 tools/verify/ticket_80.py：经公开检查入口/CLI/P-TEST 规划门禁覆盖失败 run 同构 9 TC 非法 import 全部 W7、合法 import、prompt、ticket_77/78/79 与相关 pytest 回归；记录初始红、实现绿、D-098 变异红/恢复绿与 sha256；全量门禁与 CI 四个 job 全绿"
     ],
     "note": "阶段 7 run 20261221T051240278199Z-65d12aca 根因：P-TEST 冻结 artifacts/test.md 第 20/62/112/172/227/283/333/380/431 行 9 个 probe_cmd 均写顶层 import cookiejar（Python 3 正确写法 from http import cookiejar / import http.cookiejar），W2 compile 语法通过但 T1.1 三次 FAIL_GATE probe exit 1 才暴露 ModuleNotFoundError。本票仅补 W7 静态导入门禁与提示词/文档，不改失败 run，不改 ProbeRunner 归因语义"
+  },
+  {
+    "no": "81",
+    "slug": "evaluation-error-detail",
+    "title": "评价调用失败保留底层错误并区分契约失败原因",
+    "deps": [],
+    "estimate": 220,
+    "src_files": 4,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_81.py",
+    "acceptance": [
+      "ProviderError 支持可选 finish_reason；OpenAICompatibleExecutor 从 choices[0].finish_reason、DirectModelExecutor 从 stop_reason 取值（max_tokens 归一为 length）并在失败 outcome.error 中保留 kind/status_code/message/attempts/finish_reason；finish_reason=length 显式按截断契约失败处理（即使正文碰巧可解析），普通成功响应与既有失败分类不变",
+      "Orchestrator 评价校验不再把底层失败统一折叠为 evaluation envelope invalid：provider 失败输出 e.g. evaluation provider failed: kind=... attempts=... status_code=... finish_reason=... message=...（截断明确标出 truncated/finish_reason=length）；结果不是 Mapping、files_modified 非空、payload 非对象/校验失败分别输出可区分的确定消息；详细错误写入 ticket.error、ticket_finished.error 与 outcome_derived.reason，结构化 provider_error 写入 ticket 与 ticket_finished 事件",
+      "离线 fake provider/executor 经公开包根入口与 Orchestrator 复现 provider 失败（含 finish_reason=length 与非截断 fatal/status_code）、result 缺失/非 Mapping、文件修改列表非法、payload 字段/作者回应校验失败等场景，断言 ticket 状态、事件与 task attempts 的 FAIL_CONTRACT 结果；既有正常评价流程回归为绿；不联网、不调用真实模型、不读取或打印密钥",
+      "独立 verify-author 编写 tools/verify/ticket_81.py：覆盖 OpenAI/Direct 执行器 finish_reason、Orchestrator 错误分类/记录、成功评价回归；记录初始红、修复后绿、D-098 变异（破坏错误分类或 finish_reason 传递后红、恢复哈希一致后绿）、reviewer 无 blocking、全量门禁与 CI 四个 job 全绿；不改任何旧 run"
+    ],
+    "note": "阶段 7 run 20261221T090908646757Z-07142bfb 根因线索：OpenAI adapter 把 ProviderError 放在 outcome.error 且丢弃 finish_reason；orchestrator 校验见 result 非 Mapping 即返回 evaluation envelope invalid，掩盖 provider/JSON/截断真实原因。本票只修错误保真与分类，不改 retry_evaluation 恢复语义，不启动真实 run，不修改旧 run"
   }
 ]

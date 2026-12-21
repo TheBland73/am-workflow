@@ -220,7 +220,8 @@ skills: [...]               # 可选；缺省为空集
 
 - 信封**不含** `status`，也**不含** `next`。
 - 文档票（`doc` / `discussion`）仍返回完整信封，但 `files_modified` 必须为空数组；非空即契约违约。
-- `payload` 由 `roles/<role>/output.schema.json` 校验；文档票在 payload 校验通过后还要过 C 域写入层校验。
+- `payload` 由 `roles/<role>/output.schema.json` 校验；文档票在 payload 校验通过后还要过 C 域写入校验。
+- 直调模型失败以 `ProviderError` 保留 `kind`、`status_code`、`message`、`attempts`、`finish_reason`；`finish_reason = "length"`（Anthropic `stop_reason = "max_tokens"` 归一为 `length`）表示输出被 `max_tokens` 截断，按 `contract` 失败处理。评价校验将该结构化 `provider_error` 写入票与 `ticket_finished`，并将可区分原因写入 `ticket.error` / `outcome_derived.reason`，不得统一折叠为 `evaluation envelope invalid`。
 - 校验顺序固定：信封 schema → payload schema →（文档票）C 域写入校验 → 落盘。任一步失败即本次尝试失败；**不做“尽力解析”**。
 - `evidence` 分层：信封的 `evidence` 只放客观产物引用；讨论发言的论证证据放在 `payload.evidence`。讨论票的信封 `evidence` 固定为空数组，校验器按层级分别校验，不合并。
 - agent 返回的任何状态/结论字段一律落入 `self_report`，不参与判定。

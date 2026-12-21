@@ -1148,9 +1148,37 @@ class Orchestrator:
                 state["queue"] = [t["id"] for t in state["tickets"] if t["status"] == "QUEUED"]
 
                 def validate(outcome: Mapping[str, Any]) -> str | None:
+                    raw_error = outcome.get("error")
+                    if isinstance(raw_error, Mapping):
+                        provider_error = {
+                            key: raw_error.get(key)
+                            for key in (
+                                "kind",
+                                "status_code",
+                                "message",
+                                "attempts",
+                                "finish_reason",
+                            )
+                        }
+                        ticket["provider_error"] = provider_error
+                        suffix = (
+                            f"kind={provider_error['kind']} "
+                            f"attempts={provider_error['attempts']} "
+                            f"status_code={provider_error['status_code']} "
+                            f"finish_reason={provider_error['finish_reason']} "
+                            f"message={provider_error['message']}"
+                        )
+                        if provider_error["finish_reason"] == "length":
+                            return (
+                                "evaluation provider failed "
+                                f"(truncated, finish_reason=length): {suffix}"
+                            )
+                        return f"evaluation provider failed: {suffix}"
                     result = outcome.get("result")
-                    if not isinstance(result, Mapping) or result.get("files_modified") != []:
-                        return "evaluation envelope invalid"
+                    if not isinstance(result, Mapping):
+                        return f"evaluation result is not a mapping: {type(result).__name__}"
+                    if result.get("files_modified") != []:
+                        return "evaluation envelope files_modified must be an empty list"
                     payload = result.get("payload")
                     if not isinstance(payload, Mapping):
                         return "evaluation payload must be an object"

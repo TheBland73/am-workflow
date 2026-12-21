@@ -39,7 +39,7 @@
 | 3 | `task_created` | 任务项被创建（规划期或 `task.md` 校验后追加） | `task_id`、`phase`、`kind`、`deps[]`、`playbook` | 左树插入任务项；更新 phase 进度分母；追加时间线 |
 | 4 | `ticket_selected` | 调度器从 ready 集选出下一张票 | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`reason` | 高亮“已选待派发”；展示确定性选票理由 |
 | 5 | `ticket_dispatched` | 子进程启动（`direct` 票 pid 为 null，D-092） | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`attempt`、`pid`、`input_hash`、`worktree?` | 票进入 `RUNNING`；任务进入 `RUNNING`；日志面板绑定 `logs/<ticket>/` |
-| 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误 |
+| 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?`、`provider_error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误（provider_error 保留 kind/status_code/message/attempts/finish_reason） |
 | 7 | `outcome_derived` | 本次尝试的 `outcome` 算出后 | `task_id`、`attempt`、`outcome`（9 值，含阶段 3.2 新增的 `NEEDS_HUMAN`）、`ticket?`、`reason?` | 任务状态刷新；尝试历史写入一条；显示门 / 审查 / 契约结论 |
 | 8 | `retry_scheduled` | 还有预算、安排下一次尝试 | `task_id`、`attempt`（下一次）、`reason`、`retry_limit` | 左树显示 attempt `n/N`；时间线标记“将重试” |
 | 9 | `quarantine_created` | 尝试耗尽，最后一次失败 worktree 转入隔离区 | `task_id`、`attempt`、`quarantine_path`、`outcome` | 任务进入 `NEEDS_HUMAN`；隔离区面板出现条目 |
