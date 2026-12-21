@@ -1654,7 +1654,7 @@
     "deps": ["81", "82", "83"],
     "estimate": 0,
     "src_files": 0,
-    "status": "todo",
+    "status": "doing",
     "verify_placeholder": true,
     "verify": "uv run python tools/verify/ticket_84.py",
     "acceptance": [
