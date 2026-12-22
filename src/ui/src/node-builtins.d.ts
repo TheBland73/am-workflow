@@ -13,6 +13,8 @@ interface NodeDirent {
 interface NodeStat {
   isFile(): boolean;
   isDirectory(): boolean;
+  isSymbolicLink(): boolean;
+  size: number;
 }
 
 interface NodeReadStream extends AsyncIterable<Uint8Array> {
@@ -35,6 +37,7 @@ interface NodeIncomingMessage extends AsyncIterable<Uint8Array> {
   headers: Record<string, string | undefined>;
   on(event: string, listener: (...args: any[]) => void): this;
   destroy(error?: Error): this;
+  resume(): void;
 }
 
 interface NodeServerResponse {
@@ -53,6 +56,8 @@ interface NodeServer {
   on(event: string, listener: (...args: any[]) => void): this;
   off(event: string, listener: (...args: any[]) => void): this;
   once(event: string, listener: (...args: any[]) => void): this;
+  readonly listening: boolean;
+  closeAllConnections(): void;
 }
 
 interface NodeHash {
@@ -77,11 +82,14 @@ declare namespace NodeJS {
   interface ErrnoException extends Error {
     code?: string;
   }
+  type Timeout = any;
 }
 
 declare module "node:crypto" {
   export function randomUUID(): string;
   export function createHash(algorithm: string): NodeHash;
+  export function randomBytes(size: number): { toString(encoding: string): string };
+  export function timingSafeEqual(left: Uint8Array, right: Uint8Array): boolean;
 }
 
 declare module "node:fs" {
@@ -102,7 +110,12 @@ declare module "node:fs" {
 declare module "node:fs/promises" {
   export function mkdir(path: string, options?: object): Promise<string | undefined>;
   export function open(path: string, flags: string): Promise<NodeFileHandle>;
-  export function readFile(path: string, encoding: string): Promise<string>;
+  export function readFile(path: string, encoding?: string): Promise<string>;
+  export function writeFile(path: string, data: string | Uint8Array, options?: string | object): Promise<void>;
+  export function appendFile(path: string, data: string | Uint8Array, options?: string | object): Promise<void>;
+  export function mkdtemp(prefix: string): Promise<string>;
+  export function rm(path: string, options?: object): Promise<void>;
+  export function lstat(path: string): Promise<NodeStat>;
   export function readdir(path: string, options: { withFileTypes: true }): Promise<NodeDirent[]>;
   export function realpath(path: string): Promise<string>;
   export function rename(oldPath: string, newPath: string): Promise<void>;
