@@ -48,6 +48,8 @@ describe("HttpRunDataPort against the real controlled app service", () => {
       "logs/run-01/result.json": "{坏的 JSON",
     };
     for (const [relative, content] of Object.entries(files)) await writeFile(join(runDir, relative), content, "utf8");
+    await writeFile(join(runDir, "private.txt"), "must not be listed", "utf8");
+    await writeFile(join(runDir, ".hidden"), "must not be listed", "utf8");
     const first = { seq: 1, event: "run_started", run_id: runId, at: "t1" };
     const second = { seq: 2, event: "ticket_selected", run_id: runId, at: "t2" };
     const third = { seq: 3, event: "run_completed", run_id: runId, at: "t3" };
@@ -80,6 +82,11 @@ describe("HttpRunDataPort against the real controlled app service", () => {
     expect(await port.readJson(runId, "logs/run-01/result.json")).toMatchObject({ ok: false, error: { kind: "malformed" } });
     expect(await port.readJson(runId, "acceptances/acceptance-9999.json")).toMatchObject({ ok: false, error: { kind: "missing" } });
     expect(await port.listDirectory(runId, "targets")).toMatchObject({ ok: true, data: { entries: [{ name: "goal.json", type: "file" }] } });
+    expect(await port.listDirectory(runId, "")).toEqual({ ok: true, data: { path: "", entries: [
+      { name: "acceptances", type: "dir" }, { name: "evaluations", type: "dir" }, { name: "events.jsonl", type: "file" },
+      { name: "graph.json", type: "file" }, { name: "layout.json", type: "file" }, { name: "logs", type: "dir" },
+      { name: "manifest.json", type: "file" }, { name: "state.json", type: "file" }, { name: "targets", type: "dir" },
+    ] } });
     expect(await port.getCapabilities(runId)).toEqual({ ok: true, data: { flags: {} } });
     const beforeInvalid = calls;
     expect(await port.readText(runId, "../manifest.json")).toMatchObject({ ok: false, error: { kind: "forbidden" } });
