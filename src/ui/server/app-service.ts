@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import * as fsp from 'node:fs/promises';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { TextDecoder } from 'node:util';
 import {
   APP_API_PREFIX,
   APP_API_VERSION,
@@ -19,8 +20,13 @@ import {
   APP_SESSION_COOKIE,
   APP_SESSION_TTL_MS,
   APP_WRITE_BODY_LIMIT_BYTES,
+  RUN_EVENT_PAGE_DEFAULT_BYTES,
+  RUN_EVENT_PAGE_MAX_BYTES,
+  RUN_PREVIEW_MAX_BYTES,
   appErrorStatus,
   isAppInfo,
+  isRunDataPreview,
+  isRunEventPage,
   isPlainObject,
   isRunDataResult,
   isRunDetail,
@@ -35,8 +41,10 @@ import {
   type AppInfo,
   type AppPlatform,
   type RunDataDirectoryEntry,
+  type RunDataPreview,
   type RunDataResult,
   type RunDetail,
+  type RunEventPage,
   type RunEvaluationMetadata,
   type RunManifestMetadata,
   type RunStateMetadata,
@@ -481,6 +489,124 @@ async function readRunData(runsDir: string, runId: string, rel: string): Promise
   }
 }
 
+async function readSlice(real: string, position: number, length: number): Promise<Buffer> {
+  const handle = await fsp.open(real, 'r');
+  try {
+    const buffer = Buffer.alloc(length);
+    let done = 0;
+    while (done < length) {
+      const { bytesRead } = await handle.read(buffer, done, length - done, position + done);
+      if (bytesRead === 0) break;
+      done += bytesRead;
+    }
+    return buffer.subarray(0, done);
+  } finally {
+    await handle.close();
+  }
+}
+
+function parseBoundedInteger(raw: string | null, fallback: number, maximum: number): number | null {
+  if (raw === null) return fallback;
+  if (!/^\d{1,12}$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 1 && value <= maximum ? value : null;
+}
+
+/** Byte-bounded preview: never reads a large run file in full just to show a prefix. */
+async function readRunPreview(runsDir: string, runId: string, rel: string, limit: number): Promise<{ result: RunDataPreview } | { error: AppErrorCode }> {
+  const target = await resolvePublishedTarget(runsDir, runId, rel);
+  if (typeof target === 'string') return { error: target };
+  if (target.isDirectory) return { error: 'BAD_REQUEST' };
+  try {
+    const stat = await fsp.stat(target.real);
+    const byteLength = stat.size;
+    let bytesRead = Math.min(byteLength, limit);
+    let bytes = await readSlice(target.real, 0, bytesRead);
+    const contentType = MIME[extname(target.real).toLowerCase()] ?? 'application/octet-stream';
+    const base = { path: target.realRel, kind: 'preview' as const, contentType, byteLength, limitBytes: limit, truncated: bytesRead < byteLength };
+    const binary = bytes.some((byte) => (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d) || byte === 0x7f);
+    if (binary) return { result: { ...base, bytesRead, state: 'binary', text: null } };
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    try {
+      let text = decoder.decode(bytes);
+      return { result: { ...base, bytesRead, state: 'text', text } };
+    } catch {
+      // A prefix can end in the middle of a UTF-8 code point. Only in that
+      // truncated case, drop the incomplete trailing sequence and report the
+      // smaller byte count; invalid bytes anywhere else remain undecodable.
+      if (base.truncated) {
+        for (let drop = 1; drop <= 3 && bytes.length > drop; drop += 1) {
+          const candidate = bytes.subarray(0, bytes.length - drop);
+          try {
+            const text = decoder.decode(candidate);
+            bytesRead -= drop;
+            return { result: { ...base, bytesRead, state: 'text', text } };
+          } catch {
+            // Try a shorter tail or classify as undecodable.
+          }
+        }
+      }
+      return { result: { ...base, bytesRead, state: 'undecodable', text: null } };
+    }
+  } catch (error) {
+    const code = errorCode(error);
+    return { error: code === 'ENOENT' || code === 'ENOTDIR' ? 'NOT_FOUND' : 'FORBIDDEN' };
+  }
+}
+
+/** Byte-addressed complete-line page of the append-only event log. */
+async function readRunEventPage(runsDir: string, runId: string, beforeRaw: string | null, limit: number): Promise<{ result: RunEventPage } | { error: AppErrorCode }> {
+  const target = await resolvePublishedTarget(runsDir, runId, 'events.jsonl');
+  if (typeof target === 'string') return { error: target };
+  if (target.isDirectory || target.realRel !== 'events.jsonl') return { error: 'BAD_REQUEST' };
+  try {
+    const size = (await fsp.stat(target.real)).size;
+    let before = size;
+    let reset = true;
+    if (beforeRaw !== null) {
+      if (!/^\d{1,16}$/.test(beforeRaw)) return { error: 'BAD_REQUEST' };
+      const parsed = Number(beforeRaw);
+      if (!Number.isSafeInteger(parsed)) return { error: 'BAD_REQUEST' };
+      if (parsed <= size) {
+        before = parsed;
+        reset = false;
+      }
+    }
+    const make = (text: string, startOffset: number, endOffset: number): { result: RunEventPage } => ({
+      result: { path: 'events.jsonl', kind: 'event-page', text, byteLength: size, startOffset, endOffset, nextBefore: startOffset > 0 ? startOffset : null, reset },
+    });
+    if (before === 0 || size === 0) return make('', 0, 0);
+    const windowStart = Math.max(0, before - limit);
+    const bytes = await readSlice(target.real, windowStart, before - windowStart);
+    // Only newline-terminated lines are visible. A newest line that is still
+    // being appended (or a cursor in the middle of a line) stays for the next
+    // poll instead of being returned as half an event.
+    let startInPage = 0;
+    if (windowStart > 0) {
+      const previous = (await readSlice(target.real, windowStart - 1, 1))[0];
+      if (previous !== 0x0a) {
+        const firstNewline = bytes.indexOf(0x0a);
+        if (firstNewline < 0) return make('', windowStart, windowStart);
+        startInPage = firstNewline + 1;
+      }
+    }
+    const lastNewline = bytes.lastIndexOf(0x0a);
+    // No complete line in this window. Point at its start so a caller can
+    // continue scanning backwards even across a single very long line.
+    if (lastNewline < startInPage) return make('', windowStart, windowStart);
+    const endInPage = lastNewline + 1;
+    // Newlines cannot be UTF-8 continuation bytes, so these boundaries never
+    // split a code point. Reading at most `limit` bytes keeps huge files cheap.
+    const startOffset = windowStart + startInPage;
+    const endOffset = windowStart + endInPage;
+    const text = Buffer.from(bytes.subarray(startInPage, endInPage)).toString('utf8');
+    return make(text, startOffset, endOffset);
+  } catch (error) {
+    const code = errorCode(error);
+    return { error: code === 'ENOENT' || code === 'ENOTDIR' ? 'NOT_FOUND' : 'FORBIDDEN' };
+  }
+}
+
 function readBounded(req: IncomingMessage, limit: number): Promise<{ ok: true; body: Buffer } | { ok: false; code: 'BAD_REQUEST' | 'PAYLOAD_TOO_LARGE' }> {
   const declared = req.headers['content-length'];
   if (declared !== undefined) {
@@ -859,6 +985,41 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       }
       if (segments[2] === 'data' && segments.length >= 3) {
         const rel = segments.slice(3).join('/');
+        const query = new URL(req.url ?? '/', 'http://local').searchParams;
+        const view = query.get('view');
+        if (view === 'preview' || view === 'event-page') {
+          const defaultLimit = view === 'preview' ? RUN_PREVIEW_MAX_BYTES : RUN_EVENT_PAGE_DEFAULT_BYTES;
+          const maximum = view === 'preview' ? RUN_PREVIEW_MAX_BYTES : RUN_EVENT_PAGE_MAX_BYTES;
+          const limit = parseBoundedInteger(query.get('limitBytes'), defaultLimit, maximum);
+          if (limit === null) {
+            sendError(res, 'BAD_REQUEST', 'invalid byte limit');
+            return;
+          }
+          if (view === 'preview') {
+            const preview = await readRunPreview(runsDir, runId, rel, limit);
+            if ('error' in preview) {
+              sendError(res, preview.error, preview.error === 'BAD_REQUEST' ? 'preview requires a published file' : 'run data unavailable');
+              return;
+            }
+            sendJson(res, 200, makeApiSuccess(assertContract(preview.result, isRunDataPreview, 'run data preview')));
+            return;
+          }
+          if (rel !== 'events.jsonl' || query.has('before') && !/^\d{1,16}$/.test(query.get('before') ?? '')) {
+            if (rel === 'events.jsonl') {
+              sendError(res, 'BAD_REQUEST', 'invalid event byte cursor');
+              return;
+            }
+            sendError(res, 'BAD_REQUEST', 'event pages require events.jsonl');
+            return;
+          }
+          const page = await readRunEventPage(runsDir, runId, query.get('before'), limit);
+          if ('error' in page) {
+            sendError(res, page.error, page.error === 'BAD_REQUEST' ? 'event page requires a byte cursor' : 'run data unavailable');
+            return;
+          }
+          sendJson(res, 200, makeApiSuccess(assertContract(page.result, isRunEventPage, 'run event page')));
+          return;
+        }
         const data = await readRunData(runsDir, runId, rel);
         if ('error' in data) {
           sendError(res, data.error, data.error === 'FORBIDDEN' ? 'path outside the published read whitelist' : 'run or data not found');

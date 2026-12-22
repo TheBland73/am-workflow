@@ -133,6 +133,51 @@ export interface RunDataDirectory {
 
 export type RunDataResult = RunDataFile | RunDataDirectory;
 
+/** Bounded, read-only views used by the timeline and evidence workspace. */
+export const RUN_PREVIEW_MAX_BYTES = 65_536 as const;
+export const RUN_EVENT_PAGE_MAX_BYTES = 32_768 as const;
+export const RUN_EVENT_PAGE_DEFAULT_BYTES = 16_384 as const;
+export type RunPreviewState = 'text' | 'binary' | 'undecodable';
+export interface RunDataPreview {
+  readonly path: string;
+  readonly kind: 'preview';
+  readonly contentType: string;
+  readonly byteLength: number;
+  readonly bytesRead: number;
+  readonly limitBytes: number;
+  readonly state: RunPreviewState;
+  readonly text: string | null;
+  readonly truncated: boolean;
+}
+export interface RunEventPage {
+  readonly path: 'events.jsonl';
+  readonly kind: 'event-page';
+  readonly text: string;
+  readonly byteLength: number;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly nextBefore: number | null;
+  readonly reset: boolean;
+}
+const isByteCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+export function isRunDataPreview(value: unknown): value is RunDataPreview {
+  if (!isPlainObject(value) || !hasOnlyKeys(value, ['path', 'kind', 'contentType', 'byteLength', 'bytesRead', 'limitBytes', 'state', 'text', 'truncated'])) return false;
+  if (typeof value.path !== 'string' || value.kind !== 'preview' || typeof value.contentType !== 'string') return false;
+  if (!isByteCount(value.byteLength) || !isByteCount(value.bytesRead) || !isByteCount(value.limitBytes) || value.limitBytes < 1 || value.limitBytes > RUN_PREVIEW_MAX_BYTES) return false;
+  if (value.bytesRead > value.byteLength || value.bytesRead > value.limitBytes || typeof value.truncated !== 'boolean' || value.truncated !== (value.bytesRead < value.byteLength)) return false;
+  if (!['text', 'binary', 'undecodable'].includes(value.state as string)) return false;
+  return value.state === 'text' ? typeof value.text === 'string' : value.text === null;
+}
+export function isRunEventPage(value: unknown): value is RunEventPage {
+  if (!isPlainObject(value) || !hasOnlyKeys(value, ['path', 'kind', 'text', 'byteLength', 'startOffset', 'endOffset', 'nextBefore', 'reset'])) return false;
+  if (value.path !== 'events.jsonl' || value.kind !== 'event-page' || typeof value.text !== 'string' || typeof value.reset !== 'boolean') return false;
+  if (!isByteCount(value.byteLength) || !isByteCount(value.startOffset) || !isByteCount(value.endOffset)) return false;
+  if (value.startOffset > value.endOffset || value.endOffset > value.byteLength) return false;
+  if (value.nextBefore !== null && (!isByteCount(value.nextBefore) || value.nextBefore !== value.startOffset)) return false;
+  return value.startOffset > 0 ? value.nextBefore === value.startOffset : value.nextBefore === null;
+}
+
 /** Frozen P-TEST/preflight request for the later preflight route (not executed here). */
 export interface PreflightRequest {
   readonly projectPath: string;

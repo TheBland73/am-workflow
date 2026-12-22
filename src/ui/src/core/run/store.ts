@@ -17,6 +17,10 @@ export interface EventsSlice {
   readonly status: RunSliceStatus; readonly confirmed: readonly RunEvent[]; readonly pending: readonly RunEvent[];
   readonly rejectedCount: number; readonly duplicateCount: number; readonly parseErrorCount: number;
   readonly outOfOrderCount: number; readonly resetCount: number; readonly lastCursor: EventCursor | null; readonly error: RunDataError | null;
+  /** Well-formed lines whose event name is not in the published vocabulary. */
+  readonly unknownConfirmed?: readonly RunEvent[]; readonly unknownPending?: readonly RunEvent[];
+  readonly unknownEventCount?: number;
+  readonly foreignRunCount?: number;
 }
 export interface EvaluationSlice {
   readonly status: RunSliceStatus; readonly evaluationId: string | null; readonly goal: Readonly<Record<string, unknown>> | null;
@@ -50,7 +54,9 @@ function capabilitiesSlice(status: RunSliceStatus): RunCapabilitiesSlice { retur
 function eventsSlice(status: RunSliceStatus, ledger: EventLedger, error: RunDataError | null = null): EventsSlice {
   return { status, confirmed: ledger.confirmed, pending: ledger.pending, rejectedCount: ledger.rejectedCount,
     duplicateCount: ledger.duplicateCount, parseErrorCount: ledger.parseErrorCount, outOfOrderCount: ledger.outOfOrderCount,
-    resetCount: ledger.resetCount, lastCursor: ledger.lastCursor, error };
+    resetCount: ledger.resetCount, lastCursor: ledger.lastCursor, error,
+    unknownConfirmed: ledger.confirmedUnknown, unknownPending: ledger.pendingUnknown, unknownEventCount: ledger.unknownEvents.length,
+    foreignRunCount: ledger.foreignRunCount };
 }
 function evaluationSlice(status: RunSliceStatus): EvaluationSlice {
   return { status, evaluationId: null, goal: null, goalSource: null, request: null, decision: null,
@@ -495,5 +501,5 @@ export class RunStore {
     this.update({ acceptance: { status: "ready", acceptanceId, record, error: null, warnings: [] } });
   }
 }
-function hasLedger(ledger: EventLedger): boolean { return ledger.lastCursor !== null || ledger.events.length > 0; }
+function hasLedger(ledger: EventLedger): boolean { return ledger.lastCursor !== null || ledger.events.length > 0 || ledger.unknownEvents.length > 0; }
 export type { RunEvent };

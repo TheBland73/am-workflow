@@ -74,10 +74,13 @@ describe("#97 run-scoped workbench host", () => {
     expect(runModules.map((module) => [module.id, module.scope, module.order, module.nav?.group, module.requires])).toEqual([
       ["run-overview", "run", 0, "run", ["run:read"]],
       ["evaluation", "run", 10, "run", ["run:read"]],
+      ["evidence", "run", 30, "run", ["run:read"]],
     ]);
+    expect(runModules.map((module) => module.views.length)).toEqual([1, 1, 2]);
     for (const module of runModules) {
-      expect(module.views).toHaveLength(1);
-      expect((module.views[0]!.component as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.lazy"));
+      for (const view of module.views) {
+        expect((view.component as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.lazy"));
+      }
     }
   });
 

@@ -1,8 +1,11 @@
-import { isRunDataResult, isRunDetail, isRunSummary } from "../../../../shared/app-contract.ts";
+import {
+  RUN_EVENT_PAGE_DEFAULT_BYTES, RUN_EVENT_PAGE_MAX_BYTES, RUN_PREVIEW_MAX_BYTES,
+  isRunDataPreview, isRunDataResult, isRunDetail, isRunEventPage, isRunSummary,
+} from "../../../../shared/app-contract.ts";
 import { isAllowedRunDataPath, isPlainRecord, isValidRunId, parseRunJson } from "./paths.ts";
 import type {
   DirectoryListing, EventBatch, EventCursor, RunCapabilities, RunDataError, RunDataPort, RunDataRequestOptions,
-  RunDataResult, RunDetail, RunSummary,
+  RunDataPreview, RunDataResult, RunDetail, RunEventPage, RunEventPageOptions, RunPreviewOptions, RunSummary,
 } from "./types.ts";
 
 export interface HttpRunDataPortOptions {
@@ -161,5 +164,27 @@ export class HttpRunDataPort implements RunDataPort {
       return ok({ text, nextCursor, reset: true });
     }
     return ok({ text: text.slice(offset), nextCursor, reset: false });
+  }
+
+  async readEventPage(runId: string, options?: RunEventPageOptions): Promise<RunDataResult<RunEventPage>> {
+    const before = options?.before ?? null;
+    const limit = options?.limitBytes ?? RUN_EVENT_PAGE_DEFAULT_BYTES;
+    if (!isValidRunId(runId) || (before !== null && (!Number.isSafeInteger(before) || before < 0))
+      || !Number.isSafeInteger(limit) || limit < 1 || limit > RUN_EVENT_PAGE_MAX_BYTES) {
+      return fail({ kind: "forbidden", message: "无效的事件页参数" });
+    }
+    const cursor = before === null ? "" : `&before=${before}`;
+    const result = await this.getEnvelope(`${this.dataUrl(runId, "events.jsonl")}?view=event-page&limitBytes=${limit}${cursor}`, options);
+    if (!result.ok) return result;
+    return isRunEventPage(result.data) ? ok(result.data) : invalid("事件分页响应形状无效");
+  }
+
+  async readFilePreview(runId: string, path: string, options?: RunPreviewOptions): Promise<RunDataResult<RunDataPreview>> {
+    const limit = options?.limitBytes ?? RUN_PREVIEW_MAX_BYTES;
+    if (!isValidRunId(runId) || !isAllowedRunDataPath(path)) return fail({ kind: "forbidden", message: "路径不在运行数据白名单内" });
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > RUN_PREVIEW_MAX_BYTES) return fail({ kind: "forbidden", message: "无效的预览字节上限" });
+    const result = await this.getEnvelope(`${this.dataUrl(runId, path)}?view=preview&limitBytes=${limit}`, options);
+    if (!result.ok) return result;
+    return isRunDataPreview(result.data) ? ok(result.data) : invalid("文件预览响应形状无效");
   }
 }

@@ -107,10 +107,11 @@ function drag(node: Element, fromX = 20, toX = 70): void {
 describe("#100 flow registration and pure URL/selection contract", () => {
   it("keeps the historical aggregates exact and adds flow only to the production run workbench", () => {
     expect(builtInModules.map((module) => module.id)).toEqual(["sample-alpha", "sample-beta"]);
-    expect(runModules.map((module) => module.id)).toEqual(["run-overview", "evaluation"]);
+    expect(runModules.map((module) => module.id)).toEqual(["run-overview", "evaluation", "evidence"]);
     expect(workbenchRunModules.map((module) => [module.id, module.scope, module.nav?.group])).toEqual([
       ["run-overview", "run", "run"],
       ["evaluation", "run", "run"],
+      ["evidence", "run", "run"],
       ["flow", "run", "run"],
     ]);
   });
