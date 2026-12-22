@@ -254,7 +254,9 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
         "src/ui/vite.config.ts",
         "src/ui/vitest.config.ts",
     ]
-    changed = [p for p in changed_tracked() if any(p == q or p.startswith(q + "/") for q in protected)]
+    # A new ticket-owned test is expected (and required) work; only files that
+    # already existed at the baseline can weaken existing coverage.
+    changed = [p for p in changed_tracked() if p in baseline and any(p == q or p.startswith(q + "/") for q in protected)]
     type_only_ticket_49 = False
     if changed == ["src/ui/src/__tests__/ticket_49.test.tsx"]:
         diff_lines = git_text("diff", "--unified=0", BASE_COMMIT, "--", changed[0]).splitlines()
@@ -1834,7 +1836,14 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
     valid_spaces = {n: v for n, v in spaces.items() if re.search(r"\d", v) and v not in ("0", "0px")}
     report.add("tokens.scale.spacing", len(set(valid_spaces.values())) >= 2, f"spacing variables={valid_spaces}", f"{len(valid_spaces)} spacing variables, {len(set(valid_spaces.values()))} distinct values")
     font_sizes = raw_matching(r"font|type|fs-|(^|[-_])(text|display|heading|title|caption|label|body)[-_](xs|sm|md|lg|xl|[0-9]+)", ("family", "weight", "line-height", "leading", "letter", "tracking", "style", "gap", "space", "radius", "shadow"))
-    valid_font_sizes = {n: v for n, v in font_sizes.items() if re.fullmatch(r"\d*\.?\d+(px|rem|em)", v) and float(re.match(r"[\d.]+", v).group()) >= 8}  # type: ignore[union-attr]
+    valid_font_sizes = {}
+    for name, value in font_sizes.items():
+        match = re.fullmatch(r"(\d*\.?\d+)(px|rem|em)", value)
+        if not match:
+            continue
+        size_px = float(match.group(1)) * (16.0 if match.group(2) in ("rem", "em") else 1.0)
+        if size_px >= 8:
+            valid_font_sizes[name] = value
     report.add("tokens.scale.font_sizes", len(set(valid_font_sizes.values())) >= 3, f"font-size variables={valid_font_sizes}", f"{len(valid_font_sizes)} font-size variables, {len(set(valid_font_sizes.values()))} distinct values: {sorted(valid_font_sizes.items())}")
     shadows = raw_matching(r"shadow|elevation")
     valid_shadows = {n: v for n, v in shadows.items() if v.lower() not in ("none", "0", "0px") and re.search(r"\d", v)}
@@ -2306,6 +2315,8 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
     httpd = None
     node = shutil.which("node") or "node"
     browser_profile_tag = ""
+    preview_out = ui / ".preview-build"
+    preview_out_preexisting = preview_out.exists()
     try:
         with tempfile.TemporaryDirectory(prefix="se87-browser-") as tmp_name:
             tmp = Path(tmp_name)
@@ -2458,6 +2469,8 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                     subprocess.run(["powershell.exe", "-NoProfile", "-Command", cleanup_ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
                     shutil.rmtree(profile, ignore_errors=True)
                 shutil.rmtree(work, ignore_errors=True)
+                if not preview_out_preexisting:
+                    shutil.rmtree(preview_out, ignore_errors=True)
     except Exception as exc:
         report.add("verify.browser.orchestration", False, f"browser orchestration error: {type(exc).__name__}: {exc}\n{traceback.format_exc()}")
     return runtime
