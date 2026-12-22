@@ -16,8 +16,8 @@
 | 模块 | 路径 | 一句话职责 | 公开入口 |
 |---|---|---|---|
 | 文档体系 | `docs/` | 决策域、术语、决策账本、活地图 | `README.md` |
-| CLI | `src/se/cli/` | 子命令入口：run / seal / check / gc | `main()` |
-| 编排器 | `src/se/orchestrator/` | 读图、算依赖、派票、收结果、写状态、封存 | `Orchestrator` |
+| CLI | `src/se/cli/` | 子命令入口：run / replay / seal / check / gc | `main()` |
+| 编排器 | `src/se/orchestrator/` | 读图、算依赖、派票、收结果、写状态、封存、精确重放（`_internal/replay.py`） | `Orchestrator`、`replay_ticket` |
 | 执行层 | `src/se/agents/` | 角色、切片、契约校验、讨论、派生票状态 | `RoleRegistry` |
 | 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现 | `ExecutorAdapter` |
 | 票源 | `src/se/tracker/` | 从 `task.md` 解析任务项 | `TrackerAdapter` |
@@ -50,3 +50,4 @@ Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
 |---|---|
 | 2026-12-11 | 建立；先填文档体系与运行产物，代码模块留 TBD |
 | 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
+| 2026-12-22 | Issue #145 编排器新增精确重放 `_internal/replay.py` 与 `se replay`（[ADR-145](adr/ADR-145-targeted-replay.md)） |

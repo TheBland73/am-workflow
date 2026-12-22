@@ -105,6 +105,9 @@
 | G-79 | 失败分类 | failure kind | 真 provider 调用失败的可判定分类，封闭四值 `retryable` / `fatal` / `timeout` / `contract`；只有 `retryable` 重试到 `max_attempts`，其余不重试 | 错误原因（太泛）、HTTP 状态码（≠） | D-097、spec-execution §4.5 | 已定 |
 | G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
+| G-82 | 精确重放 | targeted replay | 以单张终态票（G-50）及指定尝试（G-53）为单位，先校验输入哈希 / 上游文档版本 / 配置快照 / git base，再在全新 run 目录重跑并在新结果上保留来源链的受控重放；公开入口 `se.replay_ticket`（`se.orchestrator.replay_ticket`），CLI `se replay` | event sourcing 回放（≠，D-013）、`rerun-ticket`（≠，按任务项自动算轮次） | Issue #145、ADR-145 | 已定 |
+| G-83 | 重放派生 run | replay run | 精确重放新建的 `runs/<replay_id>/` 目录：含 `replay.json` 派生记录、来源链（`source_run_id` / `source_attempt` / `replay_id`）、复制后的 artifacts / project 与封存 manifest；源 run 字节级只读 | 原地重跑源 run（≠） | ADR-145 §3 | 已定 |
+| G-84 | 下游失效标记 | downstream stale | 重放后把依赖目标任务项的全部传递下游任务项在新 run 派生 state 中标记 `stale: true` 并置 `status: TODO`（待重派）的机器标记；只写新 run，不改源 run 与冻结 graph；不等于文档状态 `stale`（D-061 已删除） | 文档状态（≠）、自动重派下游（≠） | ADR-145 §5 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 

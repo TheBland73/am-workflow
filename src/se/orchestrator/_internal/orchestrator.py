@@ -992,6 +992,9 @@ class Orchestrator:
         }
         if attempt_no > 1:
             ticket["prior_evidence"] = list(task.get("attempts", []))
+        head = getattr(repo, "main_head", None)
+        if callable(head):
+            ticket["git_base"] = str(head())
         ticket["input_hash"] = hashlib.sha256(
             json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
         ).hexdigest()
@@ -1292,6 +1295,12 @@ class Orchestrator:
         manifest_path = run_dir / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["sealed_at"] = sealed_at
+        try:
+            manifest["git_base"] = CliGit(
+                run_dir / "project", git_bin=self._config.git.bin
+            ).main_head()
+        except Exception:
+            manifest["git_base"] = None
         self._store._write(manifest_path, manifest)
 
     def _fail(

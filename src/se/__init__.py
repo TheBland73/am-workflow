@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .config import Config, load_config
-from .orchestrator import Orchestrator
+from .orchestrator import Orchestrator, ReplayError, replay_ticket
 from .probe import ProbeRunner
 from .roles import load_roles
 from .runtime import (
@@ -175,4 +175,4 @@ def run(
     return orchestrator.run_to_completion(idea)
 
 
-__all__ = ["__version__", "run"]
+__all__ = ["ReplayError", "__version__", "replay_ticket", "run"]
