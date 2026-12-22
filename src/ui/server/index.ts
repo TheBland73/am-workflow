@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import * as fsp from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
@@ -29,7 +30,23 @@ const DATA_DIRS = [
   "acceptances",
 ];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MIME = {
+type Headers = Record<string, string>;
+type Position = { x: number; y: number };
+type SealState = { kind: "missing" | "invalid" | "sealed" | "open" };
+
+/** 把 unknown 异常收窄为可记录的文本，同时不把非 Error 抛出物变成空消息。 */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 读取 Node 系统错误的 code；非对象异常一律视为无 code。 */
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
+const MIME: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -43,37 +60,37 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 
-function send(res, status, body, headers = {}) {
+function send(res: ServerResponse, status: number, body: string | Uint8Array, headers: Headers = {}): void {
   res.writeHead(status, { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers });
   res.end(body);
 }
 
-function sendJson(res, status, payload) {
+function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   send(res, status, JSON.stringify(payload), { "Content-Type": "application/json; charset=utf-8" });
 }
 
-function fail(res, status, code, message) {
+function fail(res: ServerResponse, status: number, code: string, message: string): void {
   sendJson(res, status, { ok: false, error: { code, message } });
 }
 
-function logReject(req, message) {
+function logReject(req: IncomingMessage, message: string): void {
   console.error(`page server: ${req.method} ${req.url}: ${message}`);
 }
 
-function hasHiddenSegment(rel) {
+function hasHiddenSegment(rel: string): boolean {
   return rel.split("/").some((segment) => segment.startsWith("."));
 }
 
 /** F-observability §2.1：点文件（含 .env / .git）明确拒绝，读与列举都不得放行。 */
-function isAllowedData(rel) {
+function isAllowedData(rel: string): boolean {
   if (hasHiddenSegment(rel)) return false;
   return DATA_FILES.has(rel) || DATA_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`));
 }
 
 /** 把 /data/<rel> 转成 run 目录内的相对路径；不允许 . / .. / 反斜杠 / 空段。 */
-function dataRelative(pathname) {
+function dataRelative(pathname: string): { rel: string; segments: string[] } | null | undefined {
   if (pathname !== "/data" && !pathname.startsWith("/data/")) return undefined;
-  let raw;
+  let raw: string;
   try {
     raw = decodeURIComponent(pathname.slice("/data/".length));
   } catch {
@@ -87,33 +104,34 @@ function dataRelative(pathname) {
   return { rel, segments };
 }
 
-function dataRealRelative(runReal, real) {
+function dataRealRelative(runReal: string, real: string): string | null {
   const rel = relative(runReal, real);
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
   return rel.split(sep).join("/");
 }
 
-function stripBom(text) {
+function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-async function readJsonFile(path) {
-  return JSON.parse(stripBom(await fsp.readFile(path, "utf8")));
+async function readJsonFile<T>(path: string): Promise<T> {
+  return JSON.parse(stripBom(await fsp.readFile(path, "utf8"))) as T;
 }
 
 /**
  * 封存门只读 manifest（G-69 / spec-infra §1.2）。读不到 / JSON 损坏一律按
  * 不可写处理，绝不吞成“未封存”；UTF-8 BOM 视为合法编码先剥掉再解析。
  */
-async function readSealState(runDir) {
+async function readSealState(runDir: string): Promise<SealState> {
   let raw;
   try {
     raw = await fsp.readFile(join(runDir, "manifest.json"), "utf8");
   } catch (error) {
-    if (error.code === "ENOENT" || error.code === "ENOTDIR") return { kind: "missing" };
+    const code = errorCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") return { kind: "missing" };
     throw error;
   }
-  let manifest;
+  let manifest: unknown;
   try {
     manifest = JSON.parse(stripBom(raw));
   } catch {
@@ -127,12 +145,12 @@ async function readSealState(runDir) {
 }
 
 /** 写端点前置门：run 缺失 404、manifest 损坏 500、已封存 409；返回 false 表示已响应。 */
-async function guardWritableRun(req, res, runDir) {
+async function guardWritableRun(req: IncomingMessage, res: ServerResponse, runDir: string): Promise<boolean> {
   let seal;
   try {
     seal = await readSealState(runDir);
   } catch (error) {
-    logReject(req, `manifest read failed: ${error.message}`);
+    logReject(req, `manifest read failed: ${errorMessage(error)}`);
     fail(res, 500, "MANIFEST_UNREADABLE", "could not read manifest.json");
     return false;
   }
@@ -152,28 +170,29 @@ async function guardWritableRun(req, res, runDir) {
   return true;
 }
 
-function originAllowed(req, port) {
+function originAllowed(req: IncomingMessage, port: number): boolean {
   const origin = req.headers.origin;
   return origin === undefined || origin === `http://${HOST}:${port}`;
 }
 
-function validPosition(value) {
+function validPosition(value: unknown): value is Position {
   return plainObject(value) && Object.keys(value).every((key) => key === "x" || key === "y")
     && typeof value.x === "number" && Number.isFinite(value.x)
     && typeof value.y === "number" && Number.isFinite(value.y);
 }
 
 /** spec-ui §6：只允许 viewport + nodes；未知节点丢弃，未知顶层键 / 非法坐标拒绝。 */
-function validateLayout(body, nodeIds) {
+function validateLayout(body: unknown, nodeIds: Set<string>): { viewport: { x: number; y: number; zoom: number }; nodes: Record<string, Position> } | null {
   if (!plainObject(body)) return null;
   const keys = Object.keys(body);
   if (keys.length !== 2 || !("viewport" in body) || !("nodes" in body)) return null;
   const viewport = body.viewport;
   if (!plainObject(viewport) || Object.keys(viewport).some((key) => !["x", "y", "zoom"].includes(key))) return null;
   const { x, y, zoom } = viewport;
-  if (![x, y, zoom].every((value) => typeof value === "number" && Number.isFinite(value))) return null;
+  if (typeof x !== "number" || typeof y !== "number" || typeof zoom !== "number") return null;
+  if (![x, y, zoom].every(Number.isFinite)) return null;
   if (zoom < 0.1 || zoom > 4 || !plainObject(body.nodes)) return null;
-  const nodes = {};
+  const nodes: Record<string, Position> = {};
   for (const [id, position] of Object.entries(body.nodes)) {
     if (!nodeIds.has(id)) continue;
     if (!validPosition(position)) return null;
@@ -183,9 +202,9 @@ function validateLayout(body, nodeIds) {
 }
 
 /** 同一目标路径的读-判-写串行化，避免同 key 并发请求都通过 pending 检查。 */
-const writeLocks = new Map();
+const writeLocks = new Map<string, Promise<unknown>>();
 
-function withWriteLock(key, task) {
+function withWriteLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = writeLocks.get(key) ?? Promise.resolve();
   const run = previous.then(task, task);
   writeLocks.set(key, run);
@@ -194,7 +213,7 @@ function withWriteLock(key, task) {
   });
 }
 
-async function writeAtomic(target, text) {
+async function writeAtomic(target: string, text: string): Promise<void> {
   // 每次写入独立临时名：并发写同一目标不会撞同一临时路径，rename 互相覆盖的是完整文件。
   const temp = join(dirname(target), `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`);
   for (let attempt = 0; ; attempt += 1) {
@@ -210,17 +229,17 @@ async function writeAtomic(target, text) {
       return;
     } catch (error) {
       await fsp.unlink(temp).catch(() => {});
-      const transient = ["EPERM", "EACCES", "EBUSY"].includes(error.code);
+      const transient = ["EPERM", "EACCES", "EBUSY"].includes(errorCode(error) ?? "");
       if (!transient || attempt >= 5) throw error;
-      await new Promise((done) => setTimeout(done, 10 * 2 ** attempt));
+      await new Promise<void>((done) => setTimeout(done, 10 * 2 ** attempt));
     }
   }
 }
 
-async function readBody(req, res) {
-  const chunks = [];
+async function readBody(req: IncomingMessage, res: ServerResponse): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
     if (size > MAX_BODY) {
       fail(res, 400, "INVALID_BODY", "request body too large");
@@ -236,9 +255,9 @@ async function readBody(req, res) {
  * 发送文件流：open 失败时回错误响应而不是抛未处理 'error' 杀进程；
  * 客户端中断时由 pipeline 销毁源流，避免 fd 泄漏。调用方负责先 stat。
  */
-function streamFile(res, filePath, headers) {
+function streamFile(res: ServerResponse, filePath: string, headers: Headers): void {
   const source = createReadStream(filePath);
-  const onOpen = () => {
+  const onOpen = (): void => {
     source.off("error", onOpenError);
     if (res.destroyed) {
       source.destroy();
@@ -249,14 +268,15 @@ function streamFile(res, filePath, headers) {
       if (error && !res.destroyed) res.destroy();
     });
   };
-  const onOpenError = (error) => {
+  const onOpenError = (error: NodeJS.ErrnoException): void => {
     source.off("open", onOpen);
     if (res.destroyed) return;
     if (res.headersSent) {
       res.destroy();
       return;
     }
-    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+    const code = errorCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
       fail(res, 404, "NOT_FOUND", "not found");
     } else {
       console.error(`page server: read ${filePath} failed: ${error.message}`);
@@ -271,16 +291,16 @@ function streamFile(res, filePath, headers) {
 }
 
 /** stat 只把 ENOENT 视为「不存在」；EPERM/EACCES/EBUSY 等一律上抛，不得静默当成缺失。 */
-async function statOrMissing(target) {
+async function statOrMissing(target: string) {
   try {
     return await fsp.stat(target);
   } catch (error) {
-    if (error.code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
 }
 
-async function handleControl(req, res, runDir) {
+async function handleControl(req: IncomingMessage, res: ServerResponse, runDir: string): Promise<void> {
   if (req.method !== "POST") {
     send(res, 405, "method not allowed", { Allow: "POST" });
     return;
@@ -299,7 +319,7 @@ async function handleControl(req, res, runDir) {
   }
   const raw = await readBody(req, res);
   if (raw === null) return;
-  let body;
+  let body: unknown;
   try {
     body = JSON.parse(raw.toString("utf8"));
   } catch {
@@ -321,7 +341,7 @@ async function handleControl(req, res, runDir) {
     try {
       processed = await statOrMissing(done);
     } catch (error) {
-      logReject(req, `stat failed: ${error.message}`);
+      logReject(req, `stat failed: ${errorMessage(error)}`);
       fail(res, 500, "WRITE_FAILED", "could not stat control state");
       return;
     }
@@ -340,12 +360,12 @@ async function handleControl(req, res, runDir) {
         await handle.close();
       }
     } catch (error) {
-      if (error.code === "EEXIST") {
+      if (errorCode(error) === "EEXIST") {
         let processedNow;
         try {
           processedNow = await statOrMissing(done);
         } catch (statError) {
-          logReject(req, `stat failed: ${statError.message}`);
+          logReject(req, `stat failed: ${errorMessage(statError)}`);
           fail(res, 500, "WRITE_FAILED", "could not stat control state");
           return;
         }
@@ -357,7 +377,7 @@ async function handleControl(req, res, runDir) {
         return;
       }
       await fsp.unlink(pending).catch(() => {});
-      logReject(req, `write failed: ${error.message}`);
+      logReject(req, `write failed: ${errorMessage(error)}`);
       fail(res, 500, "WRITE_FAILED", "could not write control command");
       return;
     }
@@ -365,7 +385,7 @@ async function handleControl(req, res, runDir) {
   });
 }
 
-async function handleLayout(req, res, runDir) {
+async function handleLayout(req: IncomingMessage, res: ServerResponse, runDir: string): Promise<void> {
   if (req.method !== "PUT") {
     send(res, 405, "method not allowed", { Allow: "PUT" });
     return;
@@ -378,7 +398,7 @@ async function handleLayout(req, res, runDir) {
   }
   const raw = await readBody(req, res);
   if (raw === null) return;
-  let body;
+  let body: unknown;
   try {
     body = JSON.parse(raw.toString("utf8"));
   } catch {
@@ -386,9 +406,9 @@ async function handleLayout(req, res, runDir) {
     fail(res, 400, "INVALID_BODY", "body must be valid JSON");
     return;
   }
-  let nodeIds;
+  let nodeIds: Set<string>;
   try {
-    const graph = await readJsonFile(join(runDir, "graph.json"));
+    const graph = await readJsonFile<{ workflow?: { nodes?: Array<{ id: string }> } }>(join(runDir, "graph.json"));
     nodeIds = new Set((graph.workflow?.nodes ?? []).map((node) => node.id));
   } catch {
     fail(res, 500, "WRITE_FAILED", "graph.json unavailable");
@@ -403,7 +423,7 @@ async function handleLayout(req, res, runDir) {
   try {
     await writeAtomic(join(runDir, "layout.json"), `${JSON.stringify(layout, null, 2)}\n`);
   } catch (error) {
-    logReject(req, `write failed: ${error.message}`);
+    logReject(req, `write failed: ${errorMessage(error)}`);
     fail(res, 500, "WRITE_FAILED", "could not write layout.json");
     return;
   }
@@ -411,7 +431,7 @@ async function handleLayout(req, res, runDir) {
   res.end();
 }
 
-async function handleData(req, res, runDir, pathname) {
+async function handleData(req: IncomingMessage, res: ServerResponse, runDir: string, pathname: string): Promise<boolean> {
   const parsed = dataRelative(pathname);
   if (parsed === undefined) return false;
   if (req.method !== "GET") {
@@ -472,8 +492,8 @@ async function handleData(req, res, runDir, pathname) {
   return true;
 }
 
-function resolveStatic(assetsDir, pathname) {
-  let decoded;
+function resolveStatic(assetsDir: string, pathname: string): string | null {
+  let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
@@ -488,7 +508,7 @@ function resolveStatic(assetsDir, pathname) {
   return target;
 }
 
-async function handleStatic(req, res, assetsDir, pathname) {
+async function handleStatic(req: IncomingMessage, res: ServerResponse, assetsDir: string, pathname: string): Promise<void> {
   if (req.method !== "GET" && req.method !== "HEAD") {
     send(res, 405, "method not allowed", { Allow: "GET, HEAD" });
     return;
@@ -521,11 +541,22 @@ async function handleStatic(req, res, assetsDir, pathname) {
   streamFile(res, target, headers);
 }
 
-/**
- * 页面服务公开入口（spec-infra §2.1）。
- * @returns {{server: import("node:http").Server, start: () => Promise<any>, close: () => Promise<void>}}
- */
-export function createPageServer(options) {
+interface PageServerOptions {
+  runId: string;
+  runsDir?: string;
+  port?: number;
+  assetsDir?: string;
+}
+
+interface PageServerInstance {
+  server: Server;
+  runDir: string;
+  start: () => Promise<Server>;
+  close: () => Promise<void>;
+}
+
+/** 页面服务公开入口（spec-infra §2.1）。 */
+export function createPageServer(options: PageServerOptions): PageServerInstance {
   const runId = options.runId;
   // 默认 / 相对 --runs-dir 都以仓库根为基准，而不是 npm 脚本的 cwd（src/ui）。
   const runsDir = options.runsDir === undefined
@@ -537,13 +568,14 @@ export function createPageServer(options) {
 
   const server = createServer((req, res) => {
     (async () => {
-      const actualPort = server.address()?.port ?? port;
+      const address = server.address();
+      const actualPort = address !== null && typeof address !== "string" ? address.port : port;
       if (!originAllowed(req, actualPort)) {
         logReject(req, `origin not allowed: ${req.headers.origin}`);
         fail(res, 403, "FORBIDDEN", "origin not allowed");
         return;
       }
-      let pathname;
+      let pathname: string;
       try {
         pathname = new URL(req.url ?? "/", `http://${HOST}`).pathname;
       } catch {
@@ -561,7 +593,7 @@ export function createPageServer(options) {
       }
       await handleStatic(req, res, assetsDir, pathname);
     })().catch((error) => {
-      logReject(req, `unhandled: ${error.message}`);
+      logReject(req, `unhandled: ${errorMessage(error)}`);
       if (!res.headersSent) fail(res, 500, "WRITE_FAILED", "internal page server error");
       else res.destroy();
     });
@@ -571,22 +603,28 @@ export function createPageServer(options) {
     server,
     runDir,
     start: () =>
-      new Promise((done, reject) => {
-        const onError = (error) => reject(error);
+      new Promise<Server>((done, reject) => {
+        const onError = (error: Error): void => reject(error);
         server.once("error", onError);
         server.listen(port, HOST, () => {
           server.off("error", onError);
-          server.on("error", (error) => console.error(`page server error: ${error.message}`));
-          console.log(`page server listening on http://${HOST}:${server.address().port}`);
+          server.on("error", (error: Error) => console.error(`page server error: ${error.message}`));
+          const address = server.address();
+          const actualPort = address !== null && typeof address !== "string" ? address.port : port;
+          console.log(`page server listening on http://${HOST}:${actualPort}`);
           done(server);
         });
       }),
-    close: () => new Promise((done) => server.close(() => done())),
+    close: () => new Promise<void>((done) => server.close(() => done())),
   };
 }
 
-function parseArgs(argv) {
-  const options = { runId: null, runsDir: "runs", port: DEFAULT_PORT, assetsDir: undefined };
+function parseArgs(argv: readonly string[]): PageServerOptions {
+  const options: { runId: string | null; runsDir: string; port: number; assetsDir?: string } = {
+    runId: null,
+    runsDir: "runs",
+    port: DEFAULT_PORT,
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--run") options.runId = argv[++index];
@@ -595,13 +633,14 @@ function parseArgs(argv) {
     else if (arg === "--assets-dir") options.assetsDir = argv[++index];
     else throw new Error(`unknown argument: ${arg}`);
   }
-  if (!/^[A-Za-z0-9._-]+$/.test(options.runId ?? "") || options.runId === "." || options.runId === "..") {
+  const runId = options.runId;
+  if (typeof runId !== "string" || !/^[A-Za-z0-9._-]+$/.test(runId) || runId === "." || runId === "..") {
     throw new Error("--run <run-id> is required and must be a single path segment");
   }
   if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) {
     throw new Error("--port must be an integer in 0..65535");
   }
-  return options;
+  return { ...options, runId };
 }
 
 const entry = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : "";
@@ -610,7 +649,7 @@ if (entry === import.meta.url) {
     const app = createPageServer(parseArgs(process.argv.slice(2)));
     await app.start();
   } catch (error) {
-    console.error(`page server: ${error.message}`);
+    console.error(`page server: ${errorMessage(error)}`);
     process.exit(1);
   }
 }

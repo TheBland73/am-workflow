@@ -1,14 +1,202 @@
+/* SE design tokens. Raw palette values live here; components consume semantics only. */
 :root {
-  --se-bg: #f5f6f8; --se-surface: #fff; --se-border: #d8dce3; --se-text: #1d232e;
-  --se-muted: #5b6472; --se-accent: #2f6fed; --se-ok: #1e8e5a; --se-warn: #b26a00;
-  --se-danger: #c23b3b; --se-mono: ui-monospace, Consolas, "Liberation Mono", monospace;
-  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-  color: var(--se-text); background: var(--se-bg);
+  color-scheme: light;
+
+  /* Typography */
+  --se-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --se-font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --se-font-mono: "Cascadia Code", Consolas, "Liberation Mono", ui-monospace, monospace;
+  --se-text-xs: 0.75rem;
+  --se-text-sm: 0.8125rem;
+  --se-text-md: 0.875rem;
+  --se-text-lg: 1rem;
+  --se-text-xl: 1.125rem;
+  --se-text-2xl: 1.5rem;
+  --se-text-3xl: 1.875rem;
+  --se-text-4xl: 2.5rem;
+  --se-leading-tight: 1.15;
+  --se-leading-snug: 1.35;
+  --se-leading-normal: 1.55;
+  --se-leading-relaxed: 1.7;
+  --se-weight-regular: 400;
+  --se-weight-medium: 500;
+  --se-weight-semibold: 600;
+  --se-weight-bold: 700;
+  --se-tracking-caps: 0.11em;
+
+  /* Space and shape */
+  --se-space-0: 0;
+  --se-space-0-5: 0.125rem;
+  --se-space-1: 0.25rem;
+  --se-space-1-5: 0.375rem;
+  --se-space-2: 0.5rem;
+  --se-space-2-5: 0.625rem;
+  --se-space-3: 0.75rem;
+  --se-space-4: 1rem;
+  --se-space-5: 1.25rem;
+  --se-space-6: 1.5rem;
+  --se-space-7: 1.75rem;
+  --se-space-8: 2rem;
+  --se-space-10: 2.5rem;
+  --se-space-12: 3rem;
+  --se-space-16: 4rem;
+  --se-radius-xs: 0.25rem;
+  --se-radius-sm: 0.5rem;
+  --se-radius-md: 0.75rem;
+  --se-radius-lg: 1rem;
+  --se-radius-xl: 1.375rem;
+  --se-radius-full: 999px;
+  --se-border-width: 1px;
+  --se-control-height-sm: 2rem;
+  --se-control-height-md: 2.5rem;
+  --se-control-height-lg: 3rem;
+
+  /* Light palette */
+  --se-color-canvas: #f3f1eb;
+  --se-color-canvas-accent: #e8e6df;
+  --se-color-surface: #fffefb;
+  --se-color-surface-raised: #ffffff;
+  --se-color-surface-subtle: #f0eee8;
+  --se-color-surface-inset: #ebe8df;
+  --se-color-surface-hover: #f4f2ec;
+  --se-color-surface-active: #ebe7dc;
+  --se-color-surface-translucent: rgb(255 254 251 / 0.78);
+  --se-color-text: #18222c;
+  --se-color-text-secondary: #56616f;
+  --se-color-text-tertiary: #6c7580;
+  --se-color-text-inverse: #fffefb;
+  --se-color-border: #d9d5cb;
+  --se-color-border-subtle: #e8e4db;
+  --se-color-border-strong: #b7b1a5;
+  --se-color-border-focus: #1f4fc7;
+  --se-color-accent: #2450c8;
+  --se-color-accent-hover: #1b40ad;
+  --se-color-accent-soft: #e8edfb;
+  --se-color-accent-soft-hover: #dce6fb;
+  --se-color-accent-border: #aebfea;
+  --se-color-accent-solid: #2853c8;
+  --se-color-accent-solid-hover: #2147b8;
+  --se-color-accent-solid-active: #1a3b9e;
+  --se-color-on-accent: #ffffff;
+  --se-color-success: #196b4a;
+  --se-color-success-soft: #e4f2e9;
+  --se-color-success-border: #a7d1bb;
+  --se-color-warning: #8a560d;
+  --se-color-warning-soft: #fff1d5;
+  --se-color-warning-border: #e7c788;
+  --se-color-danger: #b02b45;
+  --se-color-danger-soft: #fce8ec;
+  --se-color-danger-border: #e4a8b2;
+  --se-color-danger-solid: #b3263f;
+  --se-color-danger-solid-hover: #9f2037;
+  --se-color-danger-solid-active: #861a2e;
+  --se-color-on-danger: #ffffff;
+  --se-color-neutral-soft: #eeebe4;
+  --se-color-neutral-border: #cec9bd;
+  --se-color-focus-ring: #1f4fc7;
+  --se-color-focus-halo: rgb(31 79 199 / 0.18);
+  --se-color-scrim: rgb(16 24 34 / 0.42);
+  --se-color-transparent: rgb(0 0 0 / 0);
+  --se-shadow-color: 24 34 44;
+  --se-shadow-xs: 0 1px 2px rgb(var(--se-shadow-color) / 0.06);
+  --se-shadow-sm: 0 1px 2px rgb(var(--se-shadow-color) / 0.06), 0 4px 12px rgb(var(--se-shadow-color) / 0.05);
+  --se-shadow-md: 0 2px 4px rgb(var(--se-shadow-color) / 0.05), 0 12px 28px rgb(var(--se-shadow-color) / 0.09);
+  --se-shadow-lg: 0 4px 8px rgb(var(--se-shadow-color) / 0.06), 0 24px 56px rgb(var(--se-shadow-color) / 0.13);
+  --se-shadow-inset: inset 0 1px 2px rgb(var(--se-shadow-color) / 0.06);
+  --se-focus-ring-width: 3px;
+  --se-focus-ring-offset: 2px;
+  --se-focus-ring: 0 0 0 var(--se-focus-ring-width) var(--se-color-focus-halo);
+  --se-duration-instant: 0ms;
+  --se-duration-fast: 140ms;
+  --se-duration-normal: 220ms;
+  --se-duration-slow: 360ms;
+  --se-duration-spin: 720ms;
+  --se-ease-standard: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --se-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --se-blur-glass: 18px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --se-color-canvas: #10151c;
+  --se-color-canvas-accent: #0b1016;
+  --se-color-surface: #171e28;
+  --se-color-surface-raised: #1d2633;
+  --se-color-surface-subtle: #1b2430;
+  --se-color-surface-inset: #0d1219;
+  --se-color-surface-hover: #212c3a;
+  --se-color-surface-active: #283547;
+  --se-color-surface-translucent: rgb(23 30 40 / 0.78);
+  --se-color-text: #eff3f8;
+  --se-color-text-secondary: #a8b4c4;
+  --se-color-text-tertiary: #8d9aac;
+  --se-color-text-inverse: #10151c;
+  --se-color-border: #303c4c;
+  --se-color-border-subtle: #263140;
+  --se-color-border-strong: #485970;
+  --se-color-border-focus: #b7ceff;
+  --se-color-accent: #a8c2ff;
+  --se-color-accent-hover: #c2d3ff;
+  --se-color-accent-soft: #1f3259;
+  --se-color-accent-soft-hover: #263e6e;
+  --se-color-accent-border: #405f9f;
+  --se-color-accent-solid: #a8c2ff;
+  --se-color-accent-solid-hover: #bdcfff;
+  --se-color-accent-solid-active: #91aeec;
+  --se-color-on-accent: #10151c;
+  --se-color-success: #78d6ad;
+  --se-color-success-soft: #173c32;
+  --se-color-success-border: #2b6553;
+  --se-color-warning: #f2c46d;
+  --se-color-warning-soft: #42321b;
+  --se-color-warning-border: #765b2d;
+  --se-color-danger: #ff98ac;
+  --se-color-danger-soft: #44212b;
+  --se-color-danger-border: #79394a;
+  --se-color-danger-solid: #b8324c;
+  --se-color-danger-solid-hover: #c63c57;
+  --se-color-danger-solid-active: #a72b45;
+  --se-color-on-danger: #ffffff;
+  --se-color-neutral-soft: #263140;
+  --se-color-neutral-border: #43546a;
+  --se-color-focus-ring: #b7ceff;
+  --se-color-focus-halo: rgb(183 206 255 / 0.2);
+  --se-color-scrim: rgb(3 7 12 / 0.64);
+  --se-color-transparent: rgb(0 0 0 / 0);
+  --se-shadow-color: 0 0 0;
+  --se-shadow-xs: 0 1px 2px rgb(var(--se-shadow-color) / 0.25);
+  --se-shadow-sm: 0 1px 2px rgb(var(--se-shadow-color) / 0.28), 0 5px 14px rgb(var(--se-shadow-color) / 0.22);
+  --se-shadow-md: 0 2px 5px rgb(var(--se-shadow-color) / 0.3), 0 14px 32px rgb(var(--se-shadow-color) / 0.3);
+  --se-shadow-lg: 0 6px 12px rgb(var(--se-shadow-color) / 0.32), 0 28px 64px rgb(var(--se-shadow-color) / 0.42);
+  --se-shadow-inset: inset 0 1px 2px rgb(var(--se-shadow-color) / 0.32);
+  --se-ease-standard: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --se-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Compatibility bridge: old pages keep working without migration. */
+:root {
+  --se-bg: var(--se-color-canvas);
+  --se-surface: var(--se-color-surface);
+  --se-border: var(--se-color-border);
+  --se-text: var(--se-color-text);
+  --se-muted: var(--se-color-text-secondary);
+  --se-accent: var(--se-color-accent);
+  --se-ok: var(--se-color-success);
+  --se-warn: var(--se-color-warning);
+  --se-danger: var(--se-color-danger);
+  --se-mono: var(--se-font-mono);
+  font-family: var(--se-font-sans);
+  font-size: 16px;
+  line-height: var(--se-leading-normal);
+  color: var(--se-color-text);
+  background: var(--se-color-canvas);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 .se-app { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 100vh; }
-.se-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--se-border); border-radius: 6px; background: var(--se-surface); }
+.se-banner { display: flex; gap: 12px; padding: 10px 14px; border: 1px solid var(--se-border); border-radius: 6px; background: var(--se-surface); }
 .se-banner-title { font-weight: 700; }
 .se-main { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 10px; min-height: 240px; }
 .se-graph-panel { border: 1px solid var(--se-border); border-radius: 6px; background: var(--se-surface); padding: 10px; overflow: auto; }
@@ -18,3 +206,15 @@ body { margin: 0; }
 .se-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--se-border); font-size: 12px; line-height: 18px; }
 .se-warning { color: var(--se-warn); font-size: 12px; }
 .se-pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--se-mono); font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --se-duration-fast: 0ms; --se-duration-normal: 0ms; --se-duration-slow: 0ms; --se-duration-spin: 0ms; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root[data-theme="dark"] {
+    --se-color-surface-translucent: var(--se-color-surface);
+    --se-blur-glass: 0px;
+  }
+}
