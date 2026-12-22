@@ -19,10 +19,17 @@ interface NodeStat {
 
 interface NodeReadStream extends AsyncIterable<Uint8Array> {
   destroyed: boolean;
+  setEncoding(encoding: string): this;
+  resume(): this;
   on(event: string, listener: (...args: any[]) => void): this;
   once(event: string, listener: (...args: any[]) => void): this;
   off(event: string, listener: (...args: any[]) => void): this;
   destroy(error?: Error): this;
+}
+
+interface NodeWritable {
+  write(data: string): boolean;
+  end(): void;
 }
 
 interface NodeFileHandle {
@@ -68,13 +75,17 @@ interface NodeHash {
 declare class Buffer extends Uint8Array {
   static concat(chunks: readonly Uint8Array[], totalLength?: number): Buffer;
   static byteLength(data: string | Uint8Array, encoding?: string): number;
+  static from(value: string, encoding?: string): Buffer;
   toString(encoding?: string, start?: number, end?: number): string;
 }
 
 declare var process: {
   readonly pid: number;
   readonly argv: string[];
-  readonly env: Record<string, string | undefined>;
+  readonly env: NodeJS.ProcessEnv;
+  readonly platform: NodeJS.Platform;
+  cwd(): string;
+  kill(pid: number, signal?: NodeJS.Signals | number): boolean;
   exit(code?: number): never;
 };
 
@@ -82,6 +93,9 @@ declare namespace NodeJS {
   interface ErrnoException extends Error {
     code?: string;
   }
+  type ProcessEnv = Record<string, string | undefined>;
+  type Platform = 'aix' | 'android' | 'darwin' | 'freebsd' | 'haiku' | 'linux' | 'openbsd' | 'sunos' | 'win32' | 'cygwin' | 'netbsd';
+  type Signals = 'SIGABRT' | 'SIGALRM' | 'SIGBUS' | 'SIGCHLD' | 'SIGCONT' | 'SIGFPE' | 'SIGHUP' | 'SIGILL' | 'SIGINT' | 'SIGKILL' | 'SIGPIPE' | 'SIGPOLL' | 'SIGPROF' | 'SIGPWR' | 'SIGQUIT' | 'SIGSEGV' | 'SIGSTKFLT' | 'SIGSTOP' | 'SIGSYS' | 'SIGTERM' | 'SIGTRAP' | 'SIGTSTP' | 'SIGTTIN' | 'SIGTTOU' | 'SIGURG' | 'SIGUSR1' | 'SIGUSR2' | 'SIGVTALRM' | 'SIGWINCH' | 'SIGXCPU' | 'SIGXFSZ';
   type Timeout = any;
 }
 
@@ -94,7 +108,8 @@ declare module "node:crypto" {
 
 declare module "node:fs" {
   export function existsSync(path: string): boolean;
-  export function readFileSync(path: string, encoding?: string): any;
+  export function readFileSync(path: string, encoding: string): string;
+  export function readFileSync(path: string): any;
   export function readdirSync(path: string, options: { withFileTypes: true }): NodeDirent[];
   export function readdirSync(path: string, options?: string | { withFileTypes?: false }): string[];
   export function writeFileSync(path: string, data: string | Uint8Array, options?: string | object): void;
@@ -108,8 +123,9 @@ declare module "node:fs" {
 }
 
 declare module "node:fs/promises" {
+  export type FileHandle = NodeFileHandle;
   export function mkdir(path: string, options?: object): Promise<string | undefined>;
-  export function open(path: string, flags: string): Promise<NodeFileHandle>;
+  export function open(path: string, flags: string, mode?: number): Promise<NodeFileHandle>;
   export function readFile(path: string, encoding?: string): Promise<string>;
   export function writeFile(path: string, data: string | Uint8Array, options?: string | object): Promise<void>;
   export function appendFile(path: string, data: string | Uint8Array, options?: string | object): Promise<void>;
@@ -121,6 +137,45 @@ declare module "node:fs/promises" {
   export function rename(oldPath: string, newPath: string): Promise<void>;
   export function stat(path: string): Promise<NodeStat>;
   export function unlink(path: string): Promise<void>;
+}
+
+declare module "node:child_process" {
+  export interface ChildProcess {
+    readonly pid?: number;
+    readonly stdin: NodeWritable | null;
+    readonly stdout: NodeReadStream | null;
+    readonly stderr: NodeReadStream | null;
+    readonly exitCode: number | null;
+    kill(signal?: NodeJS.Signals | number): boolean;
+    once(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+    once(event: 'error', listener: (error: Error) => void): this;
+  }
+  export interface ExecFileOptions {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    timeout?: number;
+    windowsHide?: boolean;
+    maxBuffer?: number;
+    encoding?: string;
+  }
+  export interface ExecFileException extends Error {
+    code?: number | string | null;
+  }
+  export function execFile(
+    executable: string,
+    args: readonly string[],
+    options: ExecFileOptions,
+    callback: (error: ExecFileException | null, stdout: string, stderr: string) => void,
+  ): unknown;
+  export interface SpawnOptions {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    shell?: boolean;
+    windowsHide?: boolean;
+    detached?: boolean;
+    stdio?: readonly ('ignore' | 'pipe' | 'inherit')[];
+  }
+  export function spawn(command: string, args: readonly string[], options: SpawnOptions): ChildProcess;
 }
 
 declare module "node:http" {
