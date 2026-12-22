@@ -1,0 +1,20 @@
+:root {
+  --se-bg: #f5f6f8; --se-surface: #fff; --se-border: #d8dce3; --se-text: #1d232e;
+  --se-muted: #5b6472; --se-accent: #2f6fed; --se-ok: #1e8e5a; --se-warn: #b26a00;
+  --se-danger: #c23b3b; --se-mono: ui-monospace, Consolas, "Liberation Mono", monospace;
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--se-text); background: var(--se-bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.se-app { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 100vh; }
+.se-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--se-border); border-radius: 6px; background: var(--se-surface); }
+.se-banner-title { font-weight: 700; }
+.se-main { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 10px; min-height: 240px; }
+.se-graph-panel { border: 1px solid var(--se-border); border-radius: 6px; background: var(--se-surface); padding: 10px; overflow: auto; }
+.se-panel { border: 1px solid var(--se-border); border-radius: 6px; background: var(--se-surface); padding: 10px; }
+.se-panel-title { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+.se-muted { color: var(--se-muted); }
+.se-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--se-border); font-size: 12px; line-height: 18px; }
+.se-warning { color: var(--se-warn); font-size: 12px; }
+.se-pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--se-mono); font-size: 12px; }

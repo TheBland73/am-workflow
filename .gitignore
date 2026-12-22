@@ -1,68 +1,27 @@
+# 运行层产物（spec-infra §2）
+runs/
+.se/
+
 # Python
-.venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
+.venv/
+.venv-*/
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
-.pytest-tmp/
+.coverage
+htmlcov/
+build/
 
-# 运行数据
-data/
-/runs/
-/logs/
-!/runs/.gitkeep
-
-# 前端
-frontend/node_modules/
-frontend/dist/
-frontend/.tmp/
-frontend/.vite/
-frontend/test-results/
-frontend/playwright-report/
-frontend/blob-report/
-.tmp/
+# JS / UI
+node_modules/
+src/ui/dist/
+src/ui/node_modules/
 
 # 编辑器 / 系统
-.vscode/
 .idea/
-*.log
+.vscode/
 .DS_Store
 Thumbs.db
-frontend/.tmp-build/
-
-# 本地工作流（脚本/状态/报告；顶层目录预算已满，不入库）
-.claude/
-
-# 插件状态（video2code / video-agent-kit / 渲染输出）
-.v2c/
-.video_agent/
-out/
-
-# 临时工作区（测试/冒烟脚本 mkdtemp 留下的目录、归档草稿）
-.work/
-am-smoke-*
-am-type-*
-/tmp*/
-*.db-shm
-*.db-wal
-
-# pytest 在仓库根留下的 tmpdir 残留
-pytest-of-*/
-pytest-of-*
-pytest-tmp/
-
-# packages/ 新增后的构建产物
-packages/**/dist/
-packages/**/build/
-packages/**/.venv/
-*.egg-info/
-**/*.egg-info/
-
-# 结构审计输出
-structure-audit.txt
-structure-audit.json
-
-# 清理备份（本地可回滚，不入库）
-_bak/
-.mypy_cache/
-.import_linter_cache/

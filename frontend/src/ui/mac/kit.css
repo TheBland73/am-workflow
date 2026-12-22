@@ -1,6 +1,0 @@
-/* 设计系统基础件：按区块拆在 kit/ 下，@import 顺序即 cascade 顺序。 */
-@import "./kit/01-shell.css";
-@import "./kit/02-controls.css";
-@import "./kit/03-panels.css";
-@import "./kit/04-shell-v2.css";
-@import "./kit/05-tabs.css";

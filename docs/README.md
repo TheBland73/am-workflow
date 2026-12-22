@@ -1,106 +1,77 @@
-# 文档体系（唯一索引）
+# SE · 多智能体软件工程系统 — 设计文档索引
 
-状态：现行 ｜ 校准基线：`8d6334e`
+> 本目录是把 `design.md`（桌面原件，未修改）重组为 7 个决策域的产物。
+> 目的：让每个会话只加载一个域，避免上下文暴涨；让结论落到共享底座，避免术语漂移。
+> **行号约定**：文中所有 `L###` 都指 [`_source/design.snapshot-2026-12-11.md`](_source/design.snapshot-2026-12-11.md) 的行号（SHA256 `20FBA66C…B771CF609`，与桌面原件逐字节一致）。
 
-本仓文档只做一件事：**让下一个人在改这块代码之前，不用重新读一遍代码。** 这份 README 是唯一索引：
-新增/删除活文档必须同时改第 1 节；`tools/docs_check.py --index` 断言“未入索引 0 篇”，并要求索引 ≤120 行。
+## 目录
 
-## 1. 索引
+| 文件 | 域 | 要回答什么 | 是否 grill |
+|---|---|---|---|
+| [A-scope.md](A-scope.md) | 范围与验收 | v1 交付什么、不做什么、怎么算成功 | 否（自己拍 30 分钟） |
+| [B-runtime.md](B-runtime.md) | 运行时骨架 | **B0 执行器选型**（自研 / 调现成 agent / 混合）、单机 vs 分布式、进程模型、状态存哪、模块边界 | 已定稿 → [spec-runtime.md](spec-runtime.md) |
+| [C-doc-contracts.md](C-doc-contracts.md) | 文档契约层 | 运行层产物的字段 / 状态 / 读写权限 / 写入校验 / 怎么被消费 | 已定稿 → [spec-doc-contracts.md](spec-doc-contracts.md) |
+| [D-orchestrator.md](D-orchestrator.md) | 编排器 | Twin Graph schema、DAG 调度、返工 loop、熔断、防漂移 | 已定稿 → [spec-orchestrator.md](spec-orchestrator.md) |
+| [E-execution.md](E-execution.md) | 执行层 | 角色、模型绑定、tool/skill/mcp、上下文打包、结构化输出 | 已定稿 → [spec-execution.md](spec-execution.md)（独立 E spec；B+E 合并视图见 [spec-runtime.md](spec-runtime.md)） |
+| [F-observability.md](F-observability.md) | 可观测与 UI | 观测什么、怎么画、人能干预到哪一步 | 已定稿 → [spec-ui.md](spec-ui.md) |
+| [G-infra.md](G-infra.md) | 工程基建 | 语言、框架、存储、git、CI、测试、模块深度 | 已定稿 → [spec-infra.md](spec-infra.md) |
+| [glossary.md](glossary.md) | 共享底座 | 一个词只能有一个意思 | 持续维护 |
+| [DECISIONS.md](DECISIONS.md) | 共享底座 | 已拍板 + 放弃了什么 | 持续维护 |
 
-| 层 | 文档 | 回答什么 |
-| --- | --- | --- |
-| L1 | [AGENTS.md](../AGENTS.md) | 注入层：红线、门禁、指针 |
-| L1 | [CONSTRAINTS.md](CONSTRAINTS.md) | 负面红线（只减不增） |
-| L1 | [CONTEXT.md](CONTEXT.md) | 模块地图：要改 X 去哪 |
-| L2 | [architecture/01-系统总览.md](architecture/01-系统总览.md) | 四个交付面、后端分层、一次请求的路径 |
-| L2 | [architecture/02-运行模型.md](architecture/02-运行模型.md) | run 状态机、调度、节点契约、门、恢复 |
-| L2 | [architecture/03-会议式流程.md](architecture/03-会议式流程.md) | discussion / review / confirm 三种协议 |
-| L2 | [architecture/04-节点与角色体系.md](architecture/04-节点与角色体系.md) | 节点类型、角色契约、处理器分派 |
-| L2 | [guides/01-本地开发与运维.md](guides/01-本地开发与运维.md) | 启动、配置、运维、故障排查 |
-| L2 | [guides/02-测试与质量门.md](guides/02-测试与质量门.md) | 测试分层、命令、CI、结构审计 |
-| L2 | [guides/03-工程约定.md](guides/03-工程约定.md) | 六组工程约定与守卫命令 |
-| L4 | [refs/naming.md](refs/naming.md) | 命名、体量、禁名表 |
-| L4 | [refs/test-antipatterns.md](refs/test-antipatterns.md) | 测试反模式 |
-| L4 | [refs/migration.md](refs/migration.md) | 三件套、契约四处同改、迁移顺序 |
-| L4 | [refs/frontend-routing.md](refs/frontend-routing.md) | 页面注册、令牌、SSE、状态文案 |
-| L4 | [refs/footguns.md](refs/footguns.md) | 已经付出过代价的坑 |
-| L4 | ADR 0001–0006：[0001](adr/0001-以本地代码为唯一基线.md)、[0002](adr/0002-执行内核边界.md)、[0003](adr/0003-文档即事实源.md)、[0004](adr/0004-交付到-github.md)、[0005](adr/0005-组会抗断裂.md)、[0006](adr/0006-组会输出修复与收敛.md) | 为什么是这个方案，否掉了什么 |
-| L4 | ADR 0007–0016：[0007](adr/0007-存储与迁移.md)、[0008](adr/0008-事件契约版本化.md)、[0009](adr/0009-测试策略.md)、[0010](adr/0010-前端架构.md)、[0011](adr/0011-可观测性.md)、[0012](adr/0012-依赖升级.md)、[0013](adr/0013-数据保留.md)、[0014](adr/0014-认证与安全边界.md)、[0015](adr/0015-性能预算.md)、[0016](adr/0016-灰度开关默认值切换.md) | 长期取舍：存储、事件、测试、前端、观测、依赖、数据、安全、性能、灰度默认值 |
-| L3 | [../evidence/README.md](../evidence/README.md) | 过程资产：证据记录规范、三闸与顶层索引 |
-| L3 | 变更包：[说明](changes/README.md)、[模板](changes/_template/proposal.md)（[spec](changes/_template/spec.md)、[tasks](changes/_template/tasks.md)、[test](changes/_template/test.md)、[evidence](changes/_template/evidence.md)）、[CHG-0001](changes/CHG-0001-spec-snapshots/proposal.md)（[spec](changes/CHG-0001-spec-snapshots/spec.md)、[tasks](changes/CHG-0001-spec-snapshots/tasks.md)、[test](changes/CHG-0001-spec-snapshots/test.md)、[evidence](changes/CHG-0001-spec-snapshots/evidence.md)） | frozen/stale 口径、五件套、change_lock 与首个真实包 |
-| L4 | refactor：[README](refactor/README.md)、[01](refactor/01-目录映射.md)、[02](refactor/02-执行方案.md)、[W4D 评估](refactor/w4d-step3-task-copy-assessment.md) | 重构总纲、目录映射、排期 |
-| L4 | 分册：[README](refactor/plans/README.md)、[AGENT-BRIEF](refactor/plans/AGENT-BRIEF.md)、[01](refactor/plans/01-规范文档体系.md)、[02](refactor/plans/02-运行规范控制.md)、[03](refactor/plans/03-Agent运行环境.md)、[04](refactor/plans/04-过程资产.md)、[05](refactor/plans/05-目录文件命名.md) | 20 批次整改的五份方案 |
-| L5 | [归档层](archive/README.md) | 只读归档规则：何时归档、命名、与 `changes/` 的区别、谁批准 |
+**已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
 
-L3 过程资产层 `evidence/` 已建立（S10，规范见 `../evidence/README.md`）；S11 落首批 3 条
-真实记录（e2e、文档漂移、结构例外收紧），`tools/evidence_check.py --all` 三闸绿。变更包层
-`docs/changes/` 已建立（S12：五件套模板 + `tools/change_lock.py`，CHG-0001 走到 frozen），
-01/04/05 收口标签见 `changes/README.md`；L5 归档层 `docs/archive/` 已建立（2026-12-10，
-规则见 `archive/README.md`）。
+**阶段 3.2 评价 v1 规格**：[spec-evaluation.md](spec-evaluation.md)（多智能体评价 proposal → requirement 质量门：第 8 个角色 `evaluator` 与三席、`targets/`/`evaluations/`/`acceptances/` 记录、确定性规则与报告模板 `se.evaluation.report.v1`、E01–E20）；上游设计稿 `.se/ctx/evaluation/DESIGN.md`。
 
-## 2. 写作规范
+**F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 
-1. **每份文档在第一个二级标题之前写状态与校准点**，格式固定：
-   `状态：现行 ｜ 校准基线：<短 sha>`。状态只有 `现行`、`草稿`、`已废弃` 三种；`已废弃` 必须在首段
-   指出现行替代品。缺这行 `tools/docs_check.py` 会报错。
-2. **论断必须可核对**：涉及行为、字段、默认值的句子后面给 `相对路径:行号` 或
-   `相对路径:行号~符号`。给不出依据的段落删掉，不要用“通常”“一般来说”补空。
-3. **禁止营销词**：赋能、闭环、抓手、生态、一站式、全面提升、深度打通。动词优先，名词其次。
-4. **命令必须真能跑**：写进文档的命令，作者要在写的时候跑过一次；Windows 下仓库根的虚拟环境是
-   `.venv`，解释器写全路径 `.venv\Scripts\python.exe`。
-5. **不写目录**：GitHub 与编辑器都会生成大纲，手写目录只会和标题打架。
-6. **表格只在三个以上同类项时使用**；两个字段的对照直接写成句子或冒号列表。
-7. **待确认要显式写**：读代码也判断不了的地方，集中放到文末 `## 待确认`，写清缺什么信息才能确认。
-8. **一张图就够**：每份 architecture 文档最多一张 mermaid 图，节点名必须是真实的模块/类名。
+**G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。
 
-## 3. 引用是机械校验的
+## 每个会话怎么开
 
-```
-python tools/docs_check.py --strict --all --anchor --cross naming --index --budget
-```
+1. 先读 [glossary.md](glossary.md) 和 [DECISIONS.md](DECISIONS.md)。这两个必读，别的按需。
+2. 再读你负责的那**一个**域文件。
+3. 只在这个域里讨论。跨域的话题记一行 `→ 转 X 域`，不要在这个会话里顺手解决。
+4. 收尾两件事：新术语写进 glossary；新结论写进 decisions，并回域文件把那条"未决"划掉、写上决策编号。
 
-它把 `docs/**/*.md` 里所有 `路径:行号` 抽出来，按前缀表与文件名兜底解析到真实文件，再比对行号是否越界。
-`--anchor` 接受可选的 `路径:行号~符号`：目标行 ±2 行内必须出现该符号（`Class.method` 只看 `method`），
-先只对 `tools/` 与 `backend/app/engine/` 生效。`--all` 纳入 `specs/README.md` 并要求每篇至少 1 条引用；
-`--cross naming` 断言禁名表与 `pyproject.toml:85` 同源；`--index` 断言本文覆盖全部活文档；
-`--budget` 断言 `AGENTS.md` ≤80、`CONSTRAINTS.md` ≤20、`CONTEXT.md` ≤40 行，活文档 ≤40 篇。
+## 主线
 
-**同名文件必须带父目录**：仓库里 `store.py`、`base.py`、`__init__.py` 都有多份，只写文件名时解析器
-只能挑一个，挑错也不报错，所以这种情况会直接报“裸文件名有歧义”。
+7 个域 → **只 grill B / D / E** → 每个域聊完**立刻**出该域的 spec → 第一批工单走一条竖线打通 → 每 5 张工单插一次集成会话。
 
-## 4. 什么时候必须改文档
+> 注意用词：**工单**是我们现在的活（开发层），**票**是系统跑起来之后的活（运行层）。两层别混，详见 [glossary.md](glossary.md) 开头那张表。
 
-以下改动，**同一个 PR 内**必须同步对应文档，否则视为未完成：
+## 覆盖对照（design.md 的 49 条分别去哪了）
 
-| 代码改动 | 必须更新 |
-| --- | --- |
-| 新增/删除 API 路由 | `architecture/01-系统总览.md` 的路由清单 |
-| 改 run 状态机、重试/超时/预算参数 | `architecture/02-运行模型.md` |
-| 改会议协议回合结构或判定字段 | `architecture/03-会议式流程.md` |
-| 新增节点类型、角色、gate handler | `architecture/04-节点与角色体系.md` |
-| 新增/改运维脚本、启动方式、端口 | `guides/01-本地开发与运维.md` |
-| 改测试组织、CI、质量门阈值 | `guides/02-测试与质量门.md` |
-| 做出难以回退的技术选型 | 新增一份 `adr/` |
-| 改门禁口径、仓库规则、设计系统、一等公民边界 | 仓库根的 `AGENTS.md` |
+用来核对"拆的时候没丢东西"。完整原文仍在 `_source/`。
 
-反过来也成立：**文档里写的东西如果代码里已经不存在，改代码的那个人负责删掉它**，不需要开会讨论。
+| 条目 | 行号 | 落在 | | 条目 | 行号 | 落在 |
+|---|---|---|---|---|---|---|
+| 1 定位 / 流程链 / 文档流水线 | L1-7 | A、C、D | | 26 上云（GitHub 分布式） | L346-435 | B（+D/G） |
+| 3 角色体系与多模型 | L13-15 | E | | 27 GitHub Actions | L437-460 | G |
+| 4 细颗粒度 | L17-19 | D | | 28 27 与 26 的配合 | L447-460 | G、D |
+| 5 严格规范文档 | L21-23 | C | | 29 返工 loop / 熔断 | L462-482 | D |
+| 6 Agent Infra | L25-27 | B | | 30 可观测 / 不黑箱 | L484-485 | F |
+| 7 五类节点 | L29-31 | D | | 31 语言选型 | L487-489 | G |
+| 8 Changelog 双层 | L33-101 | C（+D/E） | | 32 web / 桌面 | L491-493 | F |
+| 9 坐标 TEAM/PROCESS/LEVEL/CATEGORY | L103-109 | E、D | | 33 Controller 防漂移 | L495-543 | D |
+| 10 tools / mcp / 多模型 | L111-113 | E | | 34 harness 接不接 | L546-548 | B（B0） |
+| 11 test.md | L115-154 | C | | 35 多智能体本质 | L550-552 | A、E |
+| 12 review.md | L156-178 | C | | 36 协作模式四选 | L554-605 | B、D |
+| 13 requirement.md | L180-201 | C | | 37 节点 / 边 / 状态 | L607-609 | D |
+| 14 spec.md | L203-221 | C | | 38 ui 设计 | L611-613 | F |
+| 15 design.md | L223-243 | C | | 39 flow 设计（1）Twin Graph | L615-702 | D、F |
+| 16 task.md | L245-280 | C、D | | 40 flow 设计（2）Agent 藏在节点后 | L704-792 | D、E、F |
+| 17 proposal.md | L282-302 | C | | 41 流程与资源分离 | L794-802 | D、E |
+| 18 闭环串联 | L304-318 | C | | 42 三件套 Tools/Skills/MCP | L804-826 | E |
+| 19 AGENTS.md 规范 | L320-322 | C | | 43 开发顺序 | L828-830 | A |
+| 20 观测数据与交互 | L324-325 | F | | 44 自动化测试 | L832-834 | G |
+| 21 布局可调、流程不可变 | L327-328 | F | | 45 术语表 | L836-838 | C（本体即 glossary.md） |
+| 22 颗粒度（重申） | L330-332 | D | | 46 易改的代码库 | L840-842 | G |
+| 23 每角色配 tool/skill/mcp | L334-336 | E | | 47 测试只看窄入口 | L844-848 | G |
+| 24 参考 LangGraph/Autogen/DSH | L338-340 | B | | 48 深模块 | L850-854 | G |
+| 25 git 管理 | L342-344 | G | | 49 约束文档体系 A1-A7 / B1-B5 | L858-876 | C |
 
-## 5. ADR 的格式
+## 别做的事
 
-编号 `000N-短标题.md`，标题用中文短句，文件名用连字符连接。新写 ADR 正文六节，缺一节就不要写：
-
-- `## 背景` —— 当前状况与触发这次决定的具体问题（带代码/数据依据）
-- `## 决策` —— 一句话结论，然后是可执行的约束条目
-- `## 为什么` —— 这条路成立的理由；和下一节分开写，避免"因为别的更差"倒推出决策
-- `## 被否掉的方案` —— 至少一个，写清否掉的原因，否则下次还会被提出来
-- `## 后果` —— 变好的地方、变差的地方（要诚实写代价）、什么条件下应该重新审视
-- `## 判据` —— 可执行的命令或断言，不接受"人工看一眼"
-
-`0001`–`0006` 是历史格式（四/五节，`## 决定` 与 `## 决策` 同义），正文不追溯改写；新增 ADR
-与后续修订一律按六节。ADR 一经批准不再改写正文；要推翻就新写一份，并在旧的正文顶部加一行
-`> 已被 adr/000N 取代`。
-
-## 6. 谁维护
-
-当前仓库只有一名维护者（`TheBland73`），因此不存在“文档 owner”分工，规则是：**改哪块代码，就顺手校准哪份文档**。
-当出现第二个人长期维护某个子系统时，在索引表里给该行补一列 owner，再谈评审流程。
+- 别改 `_source/` 里的快照。那是原矿。
+- 别在域文件里写结论。结论只有一个家：[DECISIONS.md](DECISIONS.md)。
+- 别把 `design.md` 当规格用。它是素材合集，里面混着问句、设想和别人的转述。

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "tester output payload",
+  "type": "object",
+  "properties": {
+    "document": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

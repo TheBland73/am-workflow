@@ -1,23 +1,52 @@
-# 模块地图：要改 X 去哪
+# CONTEXT · 模块活地图
 
-状态：现行 ｜ 校准基线：`8d6334e`
+> **这份文件只干一件事**：告诉 agent "哪个模块在哪个路径"，省掉它满地 grep。
+> **不存代码、不存解释**——只存指针。双份真相必然漂移。
 
-| 模块 | 路径 | 改它先读 |
-| --- | --- | --- |
-| API 层 | `backend/app/api/` | `docs/architecture/01-系统总览.md`、`docs/guides/03-工程约定.md` |
-| 引擎与编排 | `backend/app/engine/orchestrator/` | `docs/architecture/02-运行模型.md` |
-| 角色与节点 | `backend/app/engine/roles/`、`backend/app/engine/node_types/` | `docs/architecture/04-节点与角色体系.md` |
-| 会议 | `backend/app/meeting/` | `docs/architecture/03-会议式流程.md` |
-| 数据与迁移 | `backend/app/db/models/` | `docs/architecture/02-运行模型.md`、`docs/guides/03-工程约定.md` §1-2 |
-| 模型与供应商 | `backend/app/llm/` | `docs/guides/01-本地开发与运维.md` |
-| 前端 | `frontend/src/` | `docs/guides/03-工程约定.md` §3、`frontend/src/ui/mac/tokens.css` |
-| 工具与守卫 | `tools/` | `docs/guides/02-测试与质量门.md`、`docs/refs/naming.md` |
+## 规则
 
-两条最常用的命令：
+1. 全篇 ≤ 30 行（不含本说明段）。超了就是该拆模块了，不是该加行。
+2. 只写"模块 → 路径 → 一句话职责 → 公开入口"。**不写实现细节、不贴代码、不写设计理由**（理由去 `DECISIONS.md`）。
+3. 新增 / 删除 / 重命名模块，同一次提交里必须改这里。忘了改 = 这份文件开始烂。
+4. **与代码不一致时，以代码为准。** 这份文件是索引，不是权威。
+5. 每次会话开场读它，读完就能定位，不该再去 grep 目录树。
+
+## 模块表
+
+| 模块 | 路径 | 一句话职责 | 公开入口 |
+|---|---|---|---|
+| 文档体系 | `docs/` | 决策域、术语、决策账本、活地图 | `README.md` |
+| CLI | `src/se/cli/` | 子命令入口：run / seal / check / gc | `main()` |
+| 编排器 | `src/se/orchestrator/` | 读图、算依赖、派票、收结果、写状态、封存 | `Orchestrator` |
+| 执行层 | `src/se/agents/` | 角色、切片、契约校验、讨论、派生票状态 | `RoleRegistry` |
+| 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现 | `ExecutorAdapter` |
+| 票源 | `src/se/tracker/` | 从 `task.md` 解析任务项 | `TrackerAdapter` |
+| git 适配 | `src/se/vcs/` | worktree / diff / rebase / merge / reset | `GitAdapter` |
+| 探针 | `src/se/probe/` | 跑测试、看退出码，只认客观结果 | `ProbeRunner` |
+| 变更日志 | `src/se/changelog/` | 从 git diff 生成 changelog | `ChangelogWriter` |
+| 契约 | `src/se/contracts/` | pydantic / JSON Schema / C 检查器（含 W1–W7 校验） | `check_schema` |
+| 配置 | `src/se/config/` | `se.toml` 加载与默认值 | `load_config()` |
+| 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |
+| 角色配置 | `roles/` | 八个固定角色（含第 8 个角色 `evaluator`）`role.yaml` + prompt + payload schema | `roles/<role>/role.yaml` |
+| 技能 | `skills/` | 全局共享 skill | `skills/<name>/SKILL.md` |
+| 运行产物 | `runs/<run-id>/` | `artifacts/`、`targets/`、`evaluations/`、`acceptances/`、`logs/`、`control/`、`quarantine/`、`project/` | 整个目录 |
+
+## 防漂移校验
+
+每周或每次集成会话跑一遍，检查表里列的路径是否都还存在：
 
 ```powershell
-am.cmd start
-backend\scripts\e2e_demo.py --auto --demo-reject
+Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
+  ForEach-Object { ($_.Matches[0].Value -replace '`','') } |
+  Sort-Object -Unique |
+  ForEach-Object { "{0}  {1}" -f (Test-Path $_), $_ }
 ```
 
-完整事实源索引见 `docs/README.md`。
+出现 `False` 那一行，就是这份文件已经和代码对不上了。
+
+## 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-11 | 建立；先填文档体系与运行产物，代码模块留 TBD |
+| 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
