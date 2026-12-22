@@ -2123,5 +2123,124 @@
       "关于/导出/脱敏/失败路径由公开边界测试覆盖；真实 Electron 导出落盘 JSON 的顶层键、大小、内容禁词与回读校验通过，含成功和失败截图或观察记录；独立 verify-author 脚本覆盖验收与 D-098 变异红/恢复绿，记录同步。"
     ],
     "note": "步骤 16 / V2-16c；集成分支 feat/97-settings-preferences。关于与脱敏诊断导出按任务书可独立验收；真实导出白名单 JSON（最终冒烟 5274 字节，随运行路径长度/时间戳变化），取消与失败均不落盘，禁止读取/打印密钥。最终独立验收 46/46 PASS，真实 IPC 导出与脱敏探针通过；提交与合并见 DEVLOG 与交付报告。"
+  },
+  {
+    "no": "101a",
+    "slug": "evaluation-readonly-ledger",
+    "title": "V2-13a 评价只读账本的冻结证据契约与白名单装载",
+    "deps": [],
+    "estimate": 345,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "评价模块通过运行模块注册表进入工作台；数据只经 RunStore 的 RunDataPort 白名单端口读取，模块内没有旧页面 hook、直接网络请求、规则重算、模型调用或写接口。",
+      "每轮从自身冻结的 request/input-snapshot/plan/reviews/decision/evaluation.md 与对应 targets 路径装载；历史轮不读取当前最新文件替换，目标路径只由该轮请求中的方案修订推导。",
+      "缺失、损坏和未知命名资源逐项保留错误或提示，不补造意见、不伪装成空成功；真实 app-service HTTP 与临时运行目录验证白名单和只读边界。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 1/7；与 101b–101g 共用集成分支 feat/13-evaluation-center 一次交付（共享前端文件按功能块归属）。新增 loader.ts（213 行）、manifest.ts、index.ts；同一 HttpRunDataPort 实例同时驱动 RunStore/评价切片选择器与冻结档案白名单装载；旧 src/**/*.py 修改 0（D-102）。"
+  },
+  {
+    "no": "101b",
+    "slug": "evaluation-status-budget-acceptance",
+    "title": "V2-13b 评价状态、修订预算与接受依据有效性投影",
+    "deps": ["101a"],
+    "estimate": 420,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "概览与各轮基于正式评价状态、质量决定和人工接受记录解释已接受、待处理、等待人工等结果；执行失败且无质量决定不显示为通过或等待人工质量决定。",
+      "修订预算同时读冻结计划上限、预算余额与人工追加，显示来源；没有评分、支持率或共识百分比。",
+      "接受记录只在方案版本与哈希匹配当轮被接受依据、且为最新有效接受时作为有效依据；自动接受、人工接受、人工豁免分别显示，版本/哈希不符或不可读标为失效且不消费。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 2/7；model.ts 的状态/预算/接受判定区段，让确定性结论和禁止覆盖的边界由纯函数投影而非卡片自行推断。"
+  },
+  {
+    "no": "101c",
+    "slug": "evaluation-reviews-and-retrospective",
+    "title": "V2-13c 三席评审、规则决定与上轮问题复盘",
+    "deps": ["101a", "101b"],
+    "estimate": 420,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "三张评审卡固定按需求 requirement、可行性 feasibility、交付 delivery 排序，逐席显示记录状态、意见、阻断项/建议项、材料缺失项；缺文件显示 —/未产出，不补造内容。",
+      "规则决定独立显示正式 outcome、rule_id、reason_codes、未关闭阻断项与计数，人工决定不能覆盖或改写自动结论。",
+      "复盘显示 prior_finding_results/reviews 的已解决、撤回、未解决、新增及原来源，区分评审建议与规则决定。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 3/7；DossierCards.tsx 的 RoundFacts/ReviewGrid/DecisionAndRetro 与 model.ts 对应投影，不另写与旧领域矛盾的展示规则。"
+  },
+  {
+    "no": "101d",
+    "slug": "evaluation-human-report",
+    "title": "V2-13d 人工决定、接受记录与安全只读评价报告",
+    "deps": ["101a", "101b"],
+    "estimate": 405,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "已有 HumanDecision 按只读卡片显示决定类型、理由、必须修改项、豁免项/风险/条件、时间及对应自动评价，四类决定均可辨认；无正式记录明确是尚未处理，等待或按钮动作不被当成通过。",
+      "AcceptanceRecord 显示类型、被接受方案版本与哈希、豁免、建议项、下游条件与校验依据，失败既不掩盖原始记录也不作为已接受依据。",
+      "评价报告按原文安全 Markdown 只读渲染，嵌入 HTML/脚本作为文本且不执行；报告模板版本与运行冻结版本不一致时原文仍可读但明确报错，不改写报告。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 4/7；DossierCards.tsx 的人工/接受区段与 MarkdownReport.tsx（158 行），只展示证据，不提供提交入口。"
+  },
+  {
+    "no": "101e",
+    "slug": "evaluation-overview-cycle-navigation",
+    "title": "V2-13e 评价总览、周期轨道与当前/历史定位",
+    "deps": ["101a", "101b"],
+    "estimate": 430,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "顶部总览显示当前方案修订、评价轮次、周期、正式状态和一句结果原因，并以建议/警告区分；修订进度来自预算投影。",
+      "评价周期轨道按顺序呈现方案修订、历次评价轮、修改要求、作者回应、人工决定与接受记录；旧轮可点击打开该轮独立快照。",
+      "支持按 evaluation_id/轮次定位、回评价首页和明确当前/历史标识；阅读历史时始终提示当前指针且不改写当前状态，定位不存在时给出明确错误及返回入口。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 5/7；EvaluationView.tsx 的总览/轮次轨道/选择解析区段和 evaluation.css 对应样式；实时容器经 RunStore/useRunStore 选择当前运行与评价状态，再用同一白名单端口补读冻结历史；与步骤 14 深链共享 evaluation_id 口径。"
+  },
+  {
+    "no": "101f",
+    "slug": "evaluation-detail-degradation",
+    "title": "V2-13f 单轮证据详情、原始档案与模块故障隔离",
+    "deps": ["101a", "101b", "101c", "101d", "101e"],
+    "estimate": 400,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "每轮详情可在概览下逐章阅读目标版本/哈希、冻结方案原文、输入快照、三席评审、规则决定/复盘、人工决定与接受记录、报告及原始档案；所有链接和原文为只读。",
+      "缺 state.evaluation、坏 JSON、HTTP 503 或未知枚举只影响对应投影/卡片，保留可诊断说明，不拖垮其余有效卡片或运行其他视图，并提供回评价首页。",
+      "恶意 HTML/脚本只作文本；页面不出现评分、支持率、共识百分比、隐藏思维链或写入控件，真实浏览器断言无脚本执行与零写入。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 6/7；EvaluationView.tsx 的单轮详情/原始档案区段及各卡片错误边界，原档案可追溯但不暴露任意路径读取。"
+  },
+  {
+    "no": "101g",
+    "slug": "evaluation-visual-evidence",
+    "title": "V2-13g 评价档案视觉语言、响应式与独立真实验收",
+    "deps": ["101e", "101f"],
+    "estimate": 440,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_101.py",
+    "acceptance": [
+      "评价档案采用暖纸/编辑档案层级但语义色适配浅色、深色与跟随系统；状态不是仅靠颜色表达，三席卡与周期轨道在宽屏和窄屏可读、无整页横向溢出，键盘焦点可见且减少动态有效。",
+      "真实 Chromium 经受控 app-service/HTTP 加载临时评价目录与运行工作台，有当前轮、历史轮、等待人工、人工决定、接受依据、故障降级、浅/深色及窄屏的真实截图；不以单元测试桩冒充集成证据。",
+      "UI build/test/tsc、desktop build/test/typecheck、ruff、mypy、全量 pytest 与独立 verify-author 脚本全绿；独立脚本有 D-098 临时改坏打红、原字节恢复哈希一致再绿的记录，工单/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤 13 / V2-13 的子票 7/7；evaluation.css（376 行）和 docs/evidence/ticket-101 的真实截图。独立脚本由 verify-author-101 编写，实现方只读；旧 UI 测试仅把新模块注册纳入已有工作台契约，不改弱任何断言。最终全量独立验收 253 断言、9 截图、726 条真实 HTTP 请求；网关记录含 RunStore 的摘要/状态/图/布局消费，详见 DEVLOG。"
   }
 ]

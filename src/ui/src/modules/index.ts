@@ -3,6 +3,7 @@ import { sampleAlphaModule } from "./sample-alpha/manifest";
 import { sampleBetaModule } from "./sample-beta/manifest";
 import { runOverviewModule } from "./run-overview/manifest";
 import { evidenceModule } from "./evidence/manifest";
+import { evaluationModule } from "./evaluation/manifest";
 import { settingsModule } from "./settings/manifest";
 
 /**
@@ -17,7 +18,7 @@ export const builtInModules: readonly ModuleManifest[] = [sampleAlphaModule, sam
  * timeline or evaluation manifest here adds it to every run's sub-navigation.
  * The standalone demonstration modules above remain unchanged.
  */
-export const runModules: readonly ModuleManifest[] = [runOverviewModule, evidenceModule];
+export const runModules: readonly ModuleManifest[] = [runOverviewModule, evaluationModule, evidenceModule];
 
 /**
  * Complete module set mounted by the production workbench. Kept separate from
