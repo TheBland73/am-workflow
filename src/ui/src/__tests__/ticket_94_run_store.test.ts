@@ -172,8 +172,25 @@ describe("#94 RunStore truth loading", () => {
     expect(snap.evaluation).toMatchObject({ status: "ready", evaluationId: null, goal: null });
     expect(snap.evaluation.warnings.some((w) => w.includes("无效"))).toBe(true);
     expect(snap.acceptance.status).toBe("missing");
+    expect(snap.acceptance.warnings.some((w) => w.includes("无效"))).toBe(true);
     expect(port.readJson).toHaveBeenCalledTimes(3);
     expect(port.readJson.mock.calls.some(([, path]) => path.includes("escape"))).toBe(false);
+  });
+
+  it("warns instead of coercing non-string evaluation pointers", async () => {
+    const port = makePort({
+      readJson: async (_id, path) => {
+        if (path === "state.json") return ok(state("run-1", 1, { current_evaluation_id: 42, current_acceptance_id: ["acceptance-0001"] }));
+        if (path === "graph.json") return ok({ workflow: { nodes: [], edges: [] }, tasks: [] });
+        if (path === "layout.json") return ok({ nodes: {} });
+        return fail({ kind: "missing", message: "no" });
+      },
+    });
+    const snap = (await readyStore(port)).getSnapshot();
+    expect(snap.evaluation).toMatchObject({ status: "ready", evaluationId: null, request: null, warnings: [expect.stringContaining("42")] });
+    expect(snap.acceptance).toMatchObject({ status: "missing", acceptanceId: null, record: null });
+    expect(snap.acceptance.warnings).toHaveLength(1);
+    expect(port.readJson).toHaveBeenCalledTimes(3);
   });
 
   it.each([

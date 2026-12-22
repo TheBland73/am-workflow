@@ -366,15 +366,13 @@ export class RunStore {
       const error = failure("missing", "state.seq unavailable");
       this.update({ events: eventsSlice("missing", this.ledger, error) });
     }
-    const pointer = state.data.evaluation;
-    const evalRaw = pointer?.currentEvaluationId ?? null;
-    const accRaw = pointer?.currentAcceptanceId ?? null;
-    const evalValid = evalRaw !== null && /^eval-\d{4}$/.test(evalRaw);
-    const accValid = accRaw !== null && /^acceptance-\d{4}$/.test(accRaw);
+    const pointer = state.data.evaluation?.raw;
+    const evalRaw: unknown = isPlainRecord(pointer) ? pointer.current_evaluation_id : undefined;
+    const accRaw: unknown = isPlainRecord(pointer) ? pointer.current_acceptance_id : undefined;
     await Promise.all([
       seq === null ? Promise.resolve() : this.loadEvents(runId, seq, signal, allowed),
-      this.loadEvaluation(runId, evalRaw, evalValid, signal, context, allowed),
-      this.loadAcceptance(runId, accRaw, accValid, signal, context, allowed),
+      this.loadEvaluation(runId, evalRaw, signal, context, allowed),
+      this.loadAcceptance(runId, accRaw, signal, context, allowed),
     ]);
   }
   private async loadEvents(runId: string, seq: number, signal: AbortSignal, allowed: () => boolean): Promise<void> {
@@ -406,18 +404,19 @@ export class RunStore {
     this.update({ events: eventsSlice("ready", this.ledger, null) });
   }
   private async loadEvaluation(
-    runId: string, evaluationId: string | null, valid: boolean, signal: AbortSignal, context: CycleContext, allowed: () => boolean,
+    runId: string, rawId: unknown, signal: AbortSignal, context: CycleContext, allowed: () => boolean,
   ): Promise<void> {
     if (!allowed()) return;
     const old = this.snapshot.evaluation;
-    if (evaluationId === null) {
+    if (rawId === undefined || rawId === null) {
       this.update({ evaluation: evaluationSlice("missing") });
       return;
     }
-    if (!valid) {
-      this.update({ evaluation: { ...evaluationSlice("ready"), warnings: [`current_evaluation_id 无效，跳过读取：${evaluationId}`] } });
+    if (typeof rawId !== "string" || !/^eval-\d{4}$/.test(rawId)) {
+      this.update({ evaluation: { ...evaluationSlice("ready"), warnings: [`current_evaluation_id 无效，跳过读取：${String(rawId)}`] } });
       return;
     }
+    const evaluationId = rawId;
     const base = `evaluations/${evaluationId}`;
     const definitions = [
       ["goal", "targets/goal.json"], ["request", `${base}/request.json`], ["decision", `${base}/decision.json`],
@@ -464,15 +463,16 @@ export class RunStore {
     });
   }
   private async loadAcceptance(
-    runId: string, acceptanceId: string | null, valid: boolean, signal: AbortSignal, context: CycleContext, allowed: () => boolean,
+    runId: string, rawId: unknown, signal: AbortSignal, context: CycleContext, allowed: () => boolean,
   ): Promise<void> {
     if (!allowed()) return;
     const old = this.snapshot.acceptance;
-    if (acceptanceId === null) { this.update({ acceptance: acceptanceSlice("missing") }); return; }
-    if (!valid) {
-      this.update({ acceptance: { ...acceptanceSlice("missing"), warnings: [`current_acceptance_id 无效，跳过读取：${acceptanceId}`] } });
+    if (rawId === undefined || rawId === null) { this.update({ acceptance: acceptanceSlice("missing") }); return; }
+    if (typeof rawId !== "string" || !/^acceptance-\d{4}$/.test(rawId)) {
+      this.update({ acceptance: { ...acceptanceSlice("missing"), warnings: [`current_acceptance_id 无效，跳过读取：${String(rawId)}`] } });
       return;
     }
+    const acceptanceId = rawId;
     const result = await this.getJson(runId, `acceptances/${acceptanceId}.json`, signal);
     if (!allowed()) return;
     if (!result.ok) {
