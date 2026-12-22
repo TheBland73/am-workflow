@@ -73,9 +73,12 @@ describe("#97 run-scoped workbench host", () => {
     expect(builtInModules.map((module) => module.id)).toEqual(["sample-alpha", "sample-beta"]);
     expect(runModules.map((module) => [module.id, module.scope, module.order, module.nav?.group, module.requires])).toEqual([
       ["run-overview", "run", 0, "run", ["run:read"]],
+      ["evaluation", "run", 10, "run", ["run:read"]],
     ]);
-    expect(runModules[0]!.views).toHaveLength(1);
-    expect((runModules[0]!.views[0]!.component as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.lazy"));
+    for (const module of runModules) {
+      expect(module.views).toHaveLength(1);
+      expect((module.views[0]!.component as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.lazy"));
+    }
   });
 
   it("owns run identity across tabs, restores a requested tab and preserves run on navigation", async () => {
