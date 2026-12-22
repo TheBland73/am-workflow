@@ -1028,6 +1028,15 @@
 - 影响：`src/se/benchmark/` 校验/快照/初始化/评分实现、`benchmarks/internal/` 清单、`docs/spec-benchmark-tasks.md`。
 - 状态：accepted
 
+## D-107 全局多 run 调度器作为单机外围独立模块
+- 日期：2026-12-15
+- 域：G 工程基建 / v2 全局调度
+- 决策：以独立领域包 `src/se/scheduler/` 交付单机全局多 run 调度（模块边界、公平调度、配额与预算闸门、崩溃恢复语义见 `docs/adr/ADR-142-global-scheduler.md`）。它只读写自己的 `<state_dir>/queue.json` 与 `events.jsonl`，不修改 v1 单 run 编排器内部状态机（不改 D-021）；持久化只用本地 JSON 原子写，不引入外部数据库、消息队列或付费 API；分布式多机协调（#140）只保留存储/执行器/审计替换点，不在本模块实现。
+- 背景：Issue #142 要求全局多 run 调度与资源配额；v1 的 D-021 明确单进程只服务一个 run，B 域 spec-runtime §6 把全局调度器列为 v1 范围外。
+- 放弃方案：① 直接扩展 v1 编排器支持多 run——侵入单 run 状态机、回归面大；② 引入 SQLite / Redis / 消息队列——违反本地 JSON 离线约束与 D-007；③ 严格优先级无老化——会饿死低优先级 run；④ 只做全局并发不做 per-run / model / kind 配额——单 run 可占满槽且无法避免超卖。
+- 影响：新增 `src/se/scheduler/__init__.py`、`se schedule` CLI 子命令、`tests/unit/test_scheduler.py`、`tests/e2e/test_schedule_cli.py`、`docs/adr/ADR-142-global-scheduler.md`；glossary 登记 G-86 ~ G-90。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1105,3 +1114,4 @@
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-15 | 新增 D-105 / D-106（基准任务库与 v1 验收样本物理隔离、核心不硬编码外部套件名、版本化快照/污染标记/只读隔离规则）；glossary 登记 G-82 ~ G-85；产出 `spec-benchmark-tasks.md` |
+| 2026-12-15 | 新增 D-107（全局多 run 调度器作为单机外围独立模块：不改 D-021、本地 JSON 原子持久化、公平调度/配额/预算闸门/崩溃恢复语义，分布式 #140 只留替换点）；glossary 登记 G-86 ~ G-90；产出 `docs/adr/ADR-142-global-scheduler.md` |

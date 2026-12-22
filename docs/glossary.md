@@ -109,6 +109,11 @@
 | G-83 | 基准任务库 | benchmark library | 存放版本化基准任务定义与只读初始状态资产的独立目录（如 `benchmarks/internal/`）；初始化只复制到临时工作区，永不原地改写任务源 | 测试夹具（≠）、教务样本（≠） | D-105、D-106 | 已定 |
 | G-84 | 基准适配器 | benchmark adapter | 将外部或内部数据集格式规范化为统一基准任务 schema、准备干净工作区并执行评分探针的可替换接口（`BenchmarkAdapter`）；核心代码不硬编码具体外部套件名 | 核心解析器（≠）、硬编码套件分支（≠） | D-105 | 已定 |
 | G-85 | 数据污染风险 | contamination risk | 任务源公开于预训练语料或来源不可核验导致评测失真的风险等级（`none` / `low` / `medium` / `high` / `unknown` / `contaminated`）及溯源核验标记 | 任务可用性（≠，availability） | D-106 | 已定 |
+| G-86 | 全局调度器 | global scheduler | 单机外围独立模块 `src/se/scheduler/`：在多个 run 之间维护队列、执行公平与配额校验、施加预算闸门并持久化恢复；不修改 v1 单 run 编排器（D-021）内部状态机 | 多 run 编排器（≠，不改 D-021）、分布式调度（≠，#140） | D-107、ADR-142 | 已定 |
+| G-87 | 调度队列 | scheduler queue | 全局调度器持久化在 `<state_dir>/queue.json` 的 run/任务项状态真源（原子替换写），记录 `queued` / `running` / `done` / `failed` / `terminated` 任务状态与公平调度游标 | 队列服务（≠，无外部消息队列） | D-107、ADR-142 | 已定 |
+| G-88 | 资源配额 | resource quota | 全局并发上限、per-run 并发上限、按 model 与 kind（任务维度）的并发上限四类闸门；派发前同时校验，任一满额任务跳过，禁止超卖 | 限流（≠，限流是速率）、资源上限（别名） | D-107、ADR-142 | 已定 |
+| G-89 | 预算闸门 | budget gate | 对 token、金额、耗时、尝试次数四类累计阈值做校验的闸门；超限按 `pause` 或 `terminate` 策略停止调度并写 `budget_exceeded` 审计事件，返回约定退出码 | 费用告警（≠，只告警不阻断） | D-107、ADR-142 | 已定 |
+| G-90 | 公平调度 | fair scheduling | 有效优先级 = run priority + 等待老化加成（`(tick - last_served) // aging_steps`），同优先级按上次服务轮次轮转的调度规则；保证低优先级 run 在有限步内获得派发机会，避免饥饿 | 严格优先级（≠，无老化会饥饿） | D-107、ADR-142 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 
