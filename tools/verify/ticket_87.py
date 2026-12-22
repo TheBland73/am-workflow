@@ -8,6 +8,7 @@ npx/uv、已有 src/ui/node_modules，以及本机 Edge 或 Chrome。不安装�
 
 默认执行全部检查（含六道门禁）。调试脚本自身可用 --skip-gates；正式判绿必须无该参数。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -109,13 +110,15 @@ def run_command(
         args = list(args)
         args[0] = shutil.which(f"{args[0]}.cmd") or shutil.which(f"{args[0]}.exe") or args[0]
     env = os.environ.copy()
-    env.update({
-        "PYTHONUTF8": "1",
-        "PYTHONIOENCODING": "utf-8",
-        "NO_COLOR": "1",
-        "FORCE_COLOR": "0",
-        "CI": "1",
-    })
+    env.update(
+        {
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "NO_COLOR": "1",
+            "FORCE_COLOR": "0",
+            "CI": "1",
+        }
+    )
     if extra_env:
         env.update(extra_env)
     started = time.monotonic()
@@ -132,7 +135,9 @@ def run_command(
         )
         return {
             "code": proc.returncode,
-            "out": clean_output((proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")),
+            "out": clean_output(
+                (proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")
+            ),
             "elapsed": round(time.monotonic() - started, 2),
             "timeout": False,
             "launch_error": None,
@@ -197,7 +202,11 @@ def added_diff_lines(paths: list[str]) -> list[str]:
         capture_output=True,
     )
     text = proc.stdout.decode("utf-8", errors="replace")
-    return [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    return [
+        line[1:]
+        for line in text.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
 
 
 def describe_gate_result(res: dict[str, Any], label: str) -> tuple[bool, str]:
@@ -238,11 +247,14 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
         "src/ui/src/api",
         "src/ui/src/state",
     ]
-    changed = [p for p in changed_tracked() if any(p == q or p.startswith(q + "/") for q in page_paths)]
+    changed = [
+        p for p in changed_tracked() if any(p == q or p.startswith(q + "/") for q in page_paths)
+    ]
     rep.add(
         "preserve.default_page",
         not changed,
-        "默认页面、业务页面、状态与数据层均与基线逐字节一致" if not changed
+        "默认页面、业务页面、状态与数据层均与基线逐字节一致"
+        if not changed
         else "以下既有默认页面/业务文件相对 bc40d2d 有改动: " + ", ".join(sorted(changed)),
     )
 
@@ -256,12 +268,24 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
     ]
     # A new ticket-owned test is expected (and required) work; only files that
     # already existed at the baseline can weaken existing coverage.
-    changed = [p for p in changed_tracked() if p in baseline and any(p == q or p.startswith(q + "/") for q in protected)]
+    changed = [
+        p
+        for p in changed_tracked()
+        if p in baseline and any(p == q or p.startswith(q + "/") for q in protected)
+    ]
     type_only_ticket_49 = False
     if changed == ["src/ui/src/__tests__/ticket_49.test.tsx"]:
         diff_lines = git_text("diff", "--unified=0", BASE_COMMIT, "--", changed[0]).splitlines()
-        removed = [line[1:].strip() for line in diff_lines if line.startswith("-") and not line.startswith("---")]
-        added = [line[1:].strip() for line in diff_lines if line.startswith("+") and not line.startswith("+++")]
+        removed = [
+            line[1:].strip()
+            for line in diff_lines
+            if line.startswith("-") and not line.startswith("---")
+        ]
+        added = [
+            line[1:].strip()
+            for line in diff_lines
+            if line.startswith("+") and not line.startswith("+++")
+        ]
         expected_added = [
             "const previous = initial as {",
             "tasks: Array<Record<string, unknown>>;",
@@ -280,9 +304,12 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
     rep.add(
         "preserve.existing_tests_config",
         not changed,
-        ("既有 UI 测试与 tsconfig/vite/vitest 配置均未改动" if not changed and not type_only_ticket_49
-         else "仅允许 ticket_49.test.tsx 中 initial 的纯类型窄化别名；测试输入/断言/执行逻辑未改" if not changed
-         else "以下既有测试或配置被改动: " + ", ".join(sorted(changed))
+        (
+            "既有 UI 测试与 tsconfig/vite/vitest 配置均未改动"
+            if not changed and not type_only_ticket_49
+            else "仅允许 ticket_49.test.tsx 中 initial 的纯类型窄化别名；测试输入/断言/执行逻辑未改"
+            if not changed
+            else "以下既有测试或配置被改动: " + ", ".join(sorted(changed))
         ),
     )
 
@@ -292,7 +319,9 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
         if rel in baseline and git_bytes("diff", "--name-only", BASE_COMMIT, "--", rel).strip():
             dep_issues.append(f"{rel} 相对基线有改动")
     try:
-        old_pkg = json.loads(git_bytes("show", f"{BASE_COMMIT}:src/ui/package.json").decode("utf-8"))
+        old_pkg = json.loads(
+            git_bytes("show", f"{BASE_COMMIT}:src/ui/package.json").decode("utf-8")
+        )
         new_pkg = json.loads((UI / "package.json").read_text(encoding="utf-8"))
         for key, old_val in old_pkg.items():
             if key == "scripts":
@@ -329,7 +358,11 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
     issues: list[str] = []
     try:
         backlog = json.loads((ROOT / "BACKLOG.json").read_text(encoding="utf-8"))
-        rows = backlog if isinstance(backlog, list) else next(v for v in backlog.values() if isinstance(v, list))
+        rows = (
+            backlog
+            if isinstance(backlog, list)
+            else next(v for v in backlog.values() if isinstance(v, list))
+        )
         ticket = next((t for t in rows if str(t.get("no")) == "87"), None)
         if not ticket:
             issues.append("BACKLOG 找不到 #87")
@@ -349,12 +382,18 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
     rep.add(
         "record.backlog_87_done",
         not issues,
-        "#87 status=DONE；verify 指向 tools/verify/ticket_87.py；verify_placeholder 已关闭" if not issues else "\n".join(issues),
+        "#87 status=DONE；verify 指向 tools/verify/ticket_87.py；verify_placeholder 已关闭"
+        if not issues
+        else "\n".join(issues),
     )
 
     # 5) PROGRESS 必须新增/修改 #87 的完成记录。
     prog_added = added_diff_lines(["PROGRESS.md"])
-    prog_hits = [ln.strip() for ln in prog_added if re.search(r"(#?87\b|V2-01|设计基础|design-foundation)", ln, re.I)]
+    prog_hits = [
+        ln.strip()
+        for ln in prog_added
+        if re.search(r"(#?87\b|V2-01|设计基础|design-foundation)", ln, re.I)
+    ]
     prog_done = [ln for ln in prog_hits if re.search(r"\b(DONE|done|Completed|完成|✅)\b", ln)]
     # 中文“完成”没有单词边界，再补一次无边界匹配。
     if not prog_done:
@@ -362,32 +401,48 @@ def check_baseline_and_record(rep: Report, baseline: set[str]) -> None:
     rep.add(
         "record.progress_87_done",
         bool(prog_hits) and bool(prog_done),
-        (f"PROGRESS 新增 #87 完成记录: {prog_done[0][:240]}" if prog_hits and prog_done else
-         "PROGRESS.md 未相对 bc40d2d 新增/更新 #87 的 DONE 记录（added lines: "
-         + (str(prog_hits[:3]) if prog_hits else "无相关命中") + "）"),
+        (
+            f"PROGRESS 新增 #87 完成记录: {prog_done[0][:240]}"
+            if prog_hits and prog_done
+            else "PROGRESS.md 未相对 bc40d2d 新增/更新 #87 的 DONE 记录（added lines: "
+            + (str(prog_hits[:3]) if prog_hits else "无相关命中")
+            + "）"
+        ),
     )
 
     # 6) DEVLOG 必须记录本票验证与 D-098 变异红→恢复绿证据。
     dev_added = added_diff_lines(["DEVLOG.md"])
     dev_text = "\n".join(dev_added)
-    dev_ticket = bool(re.search(r"(#?87\b|V2-01|设计基础|design-foundation|ticket_87\.py)", dev_text, re.I))
+    dev_ticket = bool(
+        re.search(r"(#?87\b|V2-01|设计基础|design-foundation|ticket_87\.py)", dev_text, re.I)
+    )
     dev_script = "ticket_87.py" in dev_text
     dev_mutation = bool(re.search(r"(变异|mutation|mutat|改坏|故意破坏)", dev_text, re.I))
-    dev_red = bool(re.search(r"(\bFAIL\b|打红|变红|红了|失败|exit[ =:]+1|non-zero|nonzero)", dev_text, re.I))
-    dev_green = bool(re.search(r"(\bPASS\b|ALL_CHECKS_PASS|变绿|恢复绿|通过|exit[ =:]+0)", dev_text, re.I))
+    dev_red = bool(
+        re.search(r"(\bFAIL\b|打红|变红|红了|失败|exit[ =:]+1|non-zero|nonzero)", dev_text, re.I)
+    )
+    dev_green = bool(
+        re.search(r"(\bPASS\b|ALL_CHECKS_PASS|变绿|恢复绿|通过|exit[ =:]+0)", dev_text, re.I)
+    )
     dev_issues: list[str] = []
     if not dev_ticket:
-        dev_issues.append("DEVLOG.md 相对基线的新增内容未提及 #87/V2-01/design-foundation/ticket_87.py")
+        dev_issues.append(
+            "DEVLOG.md 相对基线的新增内容未提及 #87/V2-01/design-foundation/ticket_87.py"
+        )
     if not dev_script:
         dev_issues.append("DEVLOG 新增内容未记录 ticket_87.py 验证命令/证据")
     if not dev_mutation:
         dev_issues.append("DEVLOG 新增内容未见 D-098 的变异验证说明（改坏/恢复）")
     if not (dev_red and dev_green):
-        dev_issues.append("DEVLOG 新增内容需同时保留变异后的失败（FAIL/非零）与恢复后的通过（PASS/零码）原始输出")
+        dev_issues.append(
+            "DEVLOG 新增内容需同时保留变异后的失败（FAIL/非零）与恢复后的通过（PASS/零码）原始输出"
+        )
     rep.add(
         "record.devlog_d098_mutation",
         not dev_issues,
-        "DEVLOG 新增记录包含 #87、ticket_87.py、变异改坏→FAIL→恢复→PASS 证据" if not dev_issues else "\n".join(dev_issues),
+        "DEVLOG 新增记录包含 #87、ticket_87.py、变异改坏→FAIL→恢复→PASS 证据"
+        if not dev_issues
+        else "\n".join(dev_issues),
     )
 
 
@@ -451,16 +506,52 @@ def check_hardcoded_colors_and_tokens(rep: Report, baseline: set[str]) -> None:
                     if not v or re.search(r"var\(\s*--[\w-]+", v):
                         # 仍要单独抓 var 的硬编码 fallback。
                         for fb in re.findall(r"var\(\s*--[\w-]+\s*,\s*([^)]+)\)", v):
-                            if re.search(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(", fb):
-                                issues.append(f"{rel}: {selector} {{{prop}: {v}}} 在 var() fallback 中硬编码颜色")
+                            if re.search(
+                                r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(",
+                                fb,
+                            ):
+                                issues.append(
+                                    f"{rel}: {selector} {{{prop}: {v}}} 在 var() fallback 中硬编码颜色"
+                                )
                         continue
-                    colorish = bool(re.search(r"(^|-)color$|^background|^border|^outline|^fill$|^stroke$|^box-shadow$|^text-shadow$|^caret|^column-rule|^text-decoration", prop))
-                    if colorish and re.search(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(", v):
-                        issues.append(f"{rel}: {selector} {{{prop}: {v}}} 含硬编码颜色（应引用统一变量）")
+                    colorish = bool(
+                        re.search(
+                            r"(^|-)color$|^background|^border|^outline|^fill$|^stroke$|^box-shadow$|^text-shadow$|^caret|^column-rule|^text-decoration",
+                            prop,
+                        )
+                    )
+                    if colorish and re.search(
+                        r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(",
+                        v,
+                    ):
+                        issues.append(
+                            f"{rel}: {selector} {{{prop}: {v}}} 含硬编码颜色（应引用统一变量）"
+                        )
                         continue
                     if colorish:
                         low = v.lower()
-                        named = {"white", "black", "red", "green", "blue", "gray", "grey", "yellow", "orange", "purple", "pink", "brown", "silver", "navy", "teal", "maroon", "lime", "aqua", "fuchsia", "olive"}
+                        named = {
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "blue",
+                            "gray",
+                            "grey",
+                            "yellow",
+                            "orange",
+                            "purple",
+                            "pink",
+                            "brown",
+                            "silver",
+                            "navy",
+                            "teal",
+                            "maroon",
+                            "lime",
+                            "aqua",
+                            "fuchsia",
+                            "olive",
+                        }
                         # 仅当整值或颜色位置出现命名颜色；允许 currentColor/transparent/inherit/none/auto 与 var()。
                         without_vars = re.sub(r"var\([^)]*\)", "", low)
                         if any(re.search(rf"(?<![\w-]){c}(?![\w-])", without_vars) for c in named):
@@ -468,39 +559,80 @@ def check_hardcoded_colors_and_tokens(rep: Report, baseline: set[str]) -> None:
                             continue
                     # 颜色与时长必须全部来自 token；微观字距/图标字号允许局部光学常量。
                     # 圆角、阴影、字体族等结构值仍检查统一变量；主要间距/字号层级由语义 token 检查覆盖。
-                    grouped = bool(re.match(r"^(border(?:-[a-z]+)*-radius|border-radius|box-shadow|text-shadow|font-family)$", prop))
+                    grouped = bool(
+                        re.match(
+                            r"^(border(?:-[a-z]+)*-radius|border-radius|box-shadow|text-shadow|font-family)$",
+                            prop,
+                        )
+                    )
                     if grouped and not re.search(r"var\(--", v):
-                        allowed = {"0", "0px", "auto", "none", "inherit", "initial", "unset", "revert", "currentcolor", "transparent"}
+                        allowed = {
+                            "0",
+                            "0px",
+                            "auto",
+                            "none",
+                            "inherit",
+                            "initial",
+                            "unset",
+                            "revert",
+                            "currentcolor",
+                            "transparent",
+                        }
                         tokens = [x.strip().lower() for x in re.split(r"\s+", v) if x.strip()]
                         if not tokens or any(tok not in allowed for tok in tokens):
                             issues.append(f"{rel}: {selector} {{{prop}: {v}}} 未引用统一变量")
                             continue
-                    if prop in {"transition", "transition-duration", "animation", "animation-duration"}:
+                    if prop in {
+                        "transition",
+                        "transition-duration",
+                        "animation",
+                        "animation-duration",
+                    }:
                         # 时间字面量（0s 除外）应来自动效时长变量。
                         for tm in re.findall(r"(?<![\w-])(\d*\.?\d+)(ms|s)\b", v, flags=re.I):
                             if float(tm[0]) != 0.0:
-                                issues.append(f"{rel}: {selector} {{{prop}: {v}}} 含硬编码时长 {tm[0]}{tm[1]}")
+                                issues.append(
+                                    f"{rel}: {selector} {{{prop}: {v}}} 含硬编码时长 {tm[0]}{tm[1]}"
+                                )
                                 break
         else:
             # TSX/TS：组件里的内联颜色/阴影等字面量。
             raw_pattern = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\s*\(")
-            for m in re.finditer(r"(?P<key>\b(?:color|background|backgroundColor|borderColor|outlineColor|fill|stroke|boxShadow|border|backgroundImage)\s*[:=]\s*)(?P<q>[\"'`])(?P<val>[^\"'`\n]+)(?P=q)", text):
+            for m in re.finditer(
+                r"(?P<key>\b(?:color|background|backgroundColor|borderColor|outlineColor|fill|stroke|boxShadow|border|backgroundImage)\s*[:=]\s*)(?P<q>[\"'`])(?P<val>[^\"'`\n]+)(?P=q)",
+                text,
+            ):
                 val = m.group("val")
                 if raw_pattern.search(val):
                     line = text.count("\n", 0, m.start()) + 1
-                    issues.append(f"{rel}:{line} 内联属性 {m.group('key').strip()} 使用字面量颜色 {val!r}")
-            for m in re.finditer(r"\b(?:color|backgroundColor|borderColor|outlineColor|fill|stroke|boxShadow)\s*=\s*[\"']([^\"']+)[\"']", text):
+                    issues.append(
+                        f"{rel}:{line} 内联属性 {m.group('key').strip()} 使用字面量颜色 {val!r}"
+                    )
+            for m in re.finditer(
+                r"\b(?:color|backgroundColor|borderColor|outlineColor|fill|stroke|boxShadow)\s*=\s*[\"']([^\"']+)[\"']",
+                text,
+            ):
                 if raw_pattern.search(m.group(1)):
                     line = text.count("\n", 0, m.start()) + 1
                     issues.append(f"{rel}:{line} JSX 颜色属性硬编码 {m.group(1)!r}")
     # 去重保持顺序
     issues = list(dict.fromkeys(issues))
-    inspected = ", ".join(p.relative_to(ROOT).as_posix() for p in css_files + tsx_files) or "(无新组件/样式文件)"
+    inspected = (
+        ", ".join(p.relative_to(ROOT).as_posix() for p in css_files + tsx_files)
+        or "(无新组件/样式文件)"
+    )
     rep.add(
         "tokens.no_hardcoded_component_values",
         bool(css_files or tsx_files) and not issues,
-        (f"已检查 {len(css_files)} 个组件 CSS、{len(tsx_files)} 个新 TS/TSX；颜色/间距/字号/圆角/阴影/动效时长均来自变量" if not issues and (css_files or tsx_files) else
-         ("\n".join(issues[:80]) if issues else "未找到任何新组件/组件样式，无法验证硬编码约束；检查范围: " + inspected)),
+        (
+            f"已检查 {len(css_files)} 个组件 CSS、{len(tsx_files)} 个新 TS/TSX；颜色/间距/字号/圆角/阴影/动效时长均来自变量"
+            if not issues and (css_files or tsx_files)
+            else (
+                "\n".join(issues[:80])
+                if issues
+                else "未找到任何新组件/组件样式，无法验证硬编码约束；检查范围: " + inspected
+            )
+        ),
     )
 
     # 动效与降透明媒体查询需有实际声明（仅结构化 CSS 检查；真实浏览器生效见浏览器检查）。
@@ -513,19 +645,34 @@ def check_hardcoded_colors_and_tokens(rep: Report, baseline: set[str]) -> None:
             continue
         all_css_texts.append((rel, p.read_text(encoding="utf-8")))
     joined_css = "\n".join(text for _, text in all_css_texts)
-    motion_media = bool(re.search(r"@media[^{}]*prefers-reduced-motion\s*:\s*reduce", joined_css, flags=re.I | re.S))
-    trans_media = bool(re.search(r"@media[^{}]*prefers-reduced-transparency\s*:\s*reduce", joined_css, flags=re.I | re.S))
+    motion_media = bool(
+        re.search(r"@media[^{}]*prefers-reduced-motion\s*:\s*reduce", joined_css, flags=re.I | re.S)
+    )
+    trans_media = bool(
+        re.search(
+            r"@media[^{}]*prefers-reduced-transparency\s*:\s*reduce", joined_css, flags=re.I | re.S
+        )
+    )
     rep.add(
         "a11y.reduced_motion_css",
         motion_media,
-        "CSS 含 @media (prefers-reduced-motion: reduce) 降级规则" if motion_media else
-        "未在新增/修改的 CSS 中找到 @media (prefers-reduced-motion: reduce) 规则",
+        "CSS 含 @media (prefers-reduced-motion: reduce) 降级规则"
+        if motion_media
+        else "未在新增/修改的 CSS 中找到 @media (prefers-reduced-motion: reduce) 规则",
     )
     if not trans_media:
         # 条件性：没有使用透明材质时允许缺省；浏览器检查据实报告是否实际用到。
-        rep.add("a11y.reduced_transparency_css", True, "N/A：静态未声明 reduced-transparency 媒体规则；仅当实现使用透明材质时才要求（由真实浏览器检查判定）")
+        rep.add(
+            "a11y.reduced_transparency_css",
+            True,
+            "N/A：静态未声明 reduced-transparency 媒体规则；仅当实现使用透明材质时才要求（由真实浏览器检查判定）",
+        )
     else:
-        rep.add("a11y.reduced_transparency_css", True, "CSS 含 @media (prefers-reduced-transparency: reduce) 降级规则")
+        rep.add(
+            "a11y.reduced_transparency_css",
+            True,
+            "CSS 含 @media (prefers-reduced-transparency: reduce) 降级规则",
+        )
 
 
 def check_impl_ui_tests(rep: Report, baseline: set[str]) -> None:
@@ -544,7 +691,15 @@ def check_impl_ui_tests(rep: Report, baseline: set[str]) -> None:
         if test_count < 12:
             issues.append(f"新增测试仅有 {test_count} 个 it/test，无法覆盖七组件关键状态与主题")
         # 自然语言测试名会变化，不靠关键词代替行为验证；关键状态由下方独立公共入口探针和真实浏览器判定。
-        for component in ("Button", "IconButton", "ListRow", "Section", "Badge", "Callout", "EmptyState"):
+        for component in (
+            "Button",
+            "IconButton",
+            "ListRow",
+            "Section",
+            "Badge",
+            "Callout",
+            "EmptyState",
+        ):
             if not re.search(rf"\b{component}\b", all_text):
                 issues.append(f"实现方新增测试未覆盖公开组件 {component}")
         # 新增测试必须从公开入口导入组件，不允许绕过入口深导内部文件。
@@ -559,7 +714,10 @@ def check_impl_ui_tests(rep: Report, baseline: set[str]) -> None:
                 resolved = posixpath.normpath(posixpath.join(parent, spec))
                 if resolved.startswith("src/ui/src/shared/ui/"):
                     bad_imports.append(f"{rel} 深度导入 {spec} -> {resolved}")
-                if resolved in {"src/ui/src/shared/ui", "src/ui/src/shared/ui/index"} or resolved.startswith("src/ui/src/shared/ui/index."):
+                if resolved in {
+                    "src/ui/src/shared/ui",
+                    "src/ui/src/shared/ui/index",
+                } or resolved.startswith("src/ui/src/shared/ui/index."):
                     public_import = True
         if not public_import:
             issues.append("新增测试未发现从 src/ui/src/shared/ui 公开根入口导入")
@@ -568,7 +726,11 @@ def check_impl_ui_tests(rep: Report, baseline: set[str]) -> None:
     rep.add(
         "tests.implementation_key_states",
         not issues,
-        (f"实现方新增 {len(new_tests)} 个测试文件，覆盖七组件关键状态、主题/减少动效/降透明，并通过公开入口导入" if not issues else "\n".join(issues[:40])),
+        (
+            f"实现方新增 {len(new_tests)} 个测试文件，覆盖七组件关键状态、主题/减少动效/降透明，并通过公开入口导入"
+            if not issues
+            else "\n".join(issues[:40])
+        ),
     )
 
 
@@ -1593,11 +1755,16 @@ def parse_color(value: str | None) -> RGBA | None:
         if len(parts) not in (3, 4):
             return None
         try:
-            rgb = [float(part[:-1]) * 255 / 100 if part.endswith("%") else float(part) for part in parts[:3]]
+            rgb = [
+                float(part[:-1]) * 255 / 100 if part.endswith("%") else float(part)
+                for part in parts[:3]
+            ]
             alpha = 1.0
             if len(parts) == 4:
                 alpha = float(parts[3][:-1]) / 100 if parts[3].endswith("%") else float(parts[3])
-            return tuple(max(0.0, min(255.0, c)) / 255.0 for c in rgb) + (max(0.0, min(1.0, alpha)),)  # type: ignore[return-value]
+            return tuple(max(0.0, min(255.0, c)) / 255.0 for c in rgb) + (
+                max(0.0, min(1.0, alpha)),
+            )  # type: ignore[return-value]
         except ValueError:
             return None
     match = re.fullmatch(r"color\(srgb\s+([^)]+)\)", text)
@@ -1605,8 +1772,15 @@ def parse_color(value: str | None) -> RGBA | None:
         parts = match.group(1).replace("/", " ").split()
         if len(parts) in (3, 4):
             try:
-                rgb = [float(part[:-1]) / 100 if part.endswith("%") else float(part) for part in parts[:3]]
-                alpha = (float(parts[3][:-1]) / 100 if parts[3].endswith("%") else float(parts[3])) if len(parts) == 4 else 1.0
+                rgb = [
+                    float(part[:-1]) / 100 if part.endswith("%") else float(part)
+                    for part in parts[:3]
+                ]
+                alpha = (
+                    (float(parts[3][:-1]) / 100 if parts[3].endswith("%") else float(parts[3]))
+                    if len(parts) == 4
+                    else 1.0
+                )
                 return tuple(max(0.0, min(1.0, c)) for c in rgb) + (max(0.0, min(1.0, alpha)),)  # type: ignore[return-value]
             except ValueError:
                 return None
@@ -1640,7 +1814,10 @@ def contrast_ratio(fg: RGBA, bg: RGBA) -> float | None:
 def colors_in_shadow(value: str | None) -> list[RGBA]:
     if not value or value == "none":
         return []
-    found = [parse_color(match.group(0)) for match in re.finditer(r"rgba?\([^)]*\)|color\(srgb[^)]*\)", value)]
+    found = [
+        parse_color(match.group(0))
+        for match in re.finditer(r"rgba?\([^)]*\)|color\(srgb[^)]*\)", value)
+    ]
     return [color for color in found if color is not None]
 
 
@@ -1657,8 +1834,19 @@ def has_any(text: str, words: tuple[str, ...]) -> bool:
 
 
 DECORATIVE = (
-    "soft", "tint", "wash", "hover", "pressed", "selected", "disabled",
-    "focus", "ring", "shadow", "on-", "inverse", "border",
+    "soft",
+    "tint",
+    "wash",
+    "hover",
+    "pressed",
+    "selected",
+    "disabled",
+    "focus",
+    "ring",
+    "shadow",
+    "on-",
+    "inverse",
+    "border",
 )
 
 
@@ -1666,7 +1854,9 @@ def bg_candidates(colors: dict[str, RGBA]) -> list[str]:
     result = []
     for name in colors:
         text = color_key(name)
-        if has_any(text, DECORATIVE + ("accent", "success", "warning", "warn", "danger", "error", "ok")):
+        if has_any(
+            text, DECORATIVE + ("accent", "success", "warning", "warn", "danger", "error", "ok")
+        ):
             continue
         if any(word in text for word in ("bg", "background", "canvas", "window", "backdrop")):
             result.append(name)
@@ -1677,9 +1867,24 @@ def panel_candidates(colors: dict[str, RGBA]) -> list[str]:
     result = []
     for name in colors:
         text = color_key(name)
-        if has_any(text, DECORATIVE + ("accent", "success", "warning", "warn", "danger", "error", "ok")):
+        if has_any(
+            text, DECORATIVE + ("accent", "success", "warning", "warn", "danger", "error", "ok")
+        ):
             continue
-        if any(word in text for word in ("surface", "panel", "card", "raised", "elevated", "layer", "popover", "dialog", "sheet")):
+        if any(
+            word in text
+            for word in (
+                "surface",
+                "panel",
+                "card",
+                "raised",
+                "elevated",
+                "layer",
+                "popover",
+                "dialog",
+                "sheet",
+            )
+        ):
             result.append(name)
     return sorted(result)
 
@@ -1692,24 +1897,49 @@ def text_candidates(colors: dict[str, RGBA], secondary: bool) -> list[str]:
         text_word = has_any(text, ("text", "fg", "foreground", "ink", "content", "muted"))
         if secondary != secondary_word or not text_word:
             continue
-        if has_any(text, DECORATIVE + ("placeholder", "link", "accent", "success", "warning", "warn", "danger", "error", "ok", "bg", "background", "surface", "panel")):
+        if has_any(
+            text,
+            DECORATIVE
+            + (
+                "placeholder",
+                "link",
+                "accent",
+                "success",
+                "warning",
+                "warn",
+                "danger",
+                "error",
+                "ok",
+                "bg",
+                "background",
+                "surface",
+                "panel",
+            ),
+        ):
             continue
         result.append(name)
     return sorted(result)
 
 
-def role_candidates(colors: dict[str, RGBA], words: tuple[str, ...], exclude_decor: bool = True) -> list[str]:
+def role_candidates(
+    colors: dict[str, RGBA], words: tuple[str, ...], exclude_decor: bool = True
+) -> list[str]:
     result = []
     for name in colors:
         text = color_key(name)
-        if exclude_decor and has_any(text, DECORATIVE + ("background", "bg", "surface", "panel", "container", "fill", "subtle")):
+        if exclude_decor and has_any(
+            text,
+            DECORATIVE + ("background", "bg", "surface", "panel", "container", "fill", "subtle"),
+        ):
             continue
         if has_any(text, words):
             result.append(name)
     return sorted(result)
 
 
-def best_candidate(names: list[str], colors: dict[str, RGBA], bgs: list[RGBA], threshold: float) -> tuple[str | None, float]:
+def best_candidate(
+    names: list[str], colors: dict[str, RGBA], bgs: list[RGBA], threshold: float
+) -> tuple[str | None, float]:
     best_name, best_score = None, -1.0
     for name in names:
         color = colors[name]
@@ -1726,17 +1956,25 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
     """Verify semantic coverage, real contrast, and compatibility variables."""
     raw_light = theme.get("rawLight") or {}
     raw_dark = theme.get("rawDark") or {}
-    resolved_light = {name: parse_color(value) for name, value in (theme.get("resolvedLight") or {}).items()}
-    resolved_dark = {name: parse_color(value) for name, value in (theme.get("resolvedDark") or {}).items()}
+    resolved_light = {
+        name: parse_color(value) for name, value in (theme.get("resolvedLight") or {}).items()
+    }
+    resolved_dark = {
+        name: parse_color(value) for name, value in (theme.get("resolvedDark") or {}).items()
+    }
     colors = {"light": resolved_light, "dark": resolved_dark}
-    colors = {mode: {name: value for name, value in mapping.items() if value is not None} for mode, mapping in colors.items()}
+    colors = {
+        mode: {name: value for name, value in mapping.items() if value is not None}
+        for mode, mapping in colors.items()
+    }
     raw_union = {**raw_light, **raw_dark}
     evidence: dict[str, Any] = {"rawTokenCount": len(raw_union), "colors": {}}
 
     report.add(
         "tokens.roles.color",
         all(colors[mode] for mode in colors),
-        "some palette roles are absent in " + ", ".join(mode for mode in colors if not colors[mode]),
+        "some palette roles are absent in "
+        + ", ".join(mode for mode in colors if not colors[mode]),
         f"light={len(colors['light'])} dark={len(colors['dark'])} tokens={sorted(raw_union)[:12]}",
     )
 
@@ -1750,12 +1988,20 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
     found_roles: dict[str, dict[str, list[str]]] = {}
     for mode in ("light", "dark"):
         found_roles[mode] = {}
-        found_roles[mode]["border"] = role_candidates(colors[mode], role_words["border"], exclude_decor=False)
-        found_roles[mode]["border"] = [n for n in found_roles[mode]["border"] if "focus" not in color_key(n)]
+        found_roles[mode]["border"] = role_candidates(
+            colors[mode], role_words["border"], exclude_decor=False
+        )
+        found_roles[mode]["border"] = [
+            n for n in found_roles[mode]["border"] if "focus" not in color_key(n)
+        ]
         for role in ("accent", "success", "warning", "danger"):
             found_roles[mode][role] = role_candidates(colors[mode], role_words[role])
     missing_roles = {
-        mode: [role for role in ("border", "accent", "success", "warning", "danger") if not found_roles[mode][role]]
+        mode: [
+            role
+            for role in ("border", "accent", "success", "warning", "danger")
+            if not found_roles[mode][role]
+        ]
         for mode in ("light", "dark")
     }
     evidence["colourRoles"] = found_roles
@@ -1771,13 +2017,25 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
     for mode in ("light", "dark"):
         palette = colors[mode]
         bg_names, panel_names = bg_candidates(palette), panel_candidates(palette)
-        primary_names, secondary_names = text_candidates(palette, False), text_candidates(palette, True)
-        found = {"bg": bg_names, "panel": panel_names, "text": primary_names, "secondary": secondary_names}
+        primary_names, secondary_names = (
+            text_candidates(palette, False),
+            text_candidates(palette, True),
+        )
+        found = {
+            "bg": bg_names,
+            "panel": panel_names,
+            "text": primary_names,
+            "secondary": secondary_names,
+        }
         selections[mode] = {"candidates": found}
         if not all(found[key] for key in ("bg", "panel", "text", "secondary")):
             valid_contrast_domains = False
             continue
-        background = max(bg_names, key=lambda n: relative_luminance(palette[n])) if mode == "light" else min(bg_names, key=lambda n: relative_luminance(palette[n]))
+        background = (
+            max(bg_names, key=lambda n: relative_luminance(palette[n]))
+            if mode == "light"
+            else min(bg_names, key=lambda n: relative_luminance(palette[n]))
+        )
         bg_color = palette[background]
         panels = [background] + [n for n in panel_names if n != background]
         best_panel, best_panel_score = background, -1.0
@@ -1789,38 +2047,79 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
                     scores.append(ratio)
             if scores and min(scores) > best_panel_score:
                 best_panel, best_panel_score = name, min(scores)
-        selections[mode].update({"bg": background, "panel": best_panel, "bgColor": bg_color, "panelColor": palette[best_panel]})
-    evidence["contrastSelection"] = {mode: {k: v for k, v in val.items() if k != "candidates"} for mode, val in selections.items()}
+        selections[mode].update(
+            {
+                "bg": background,
+                "panel": best_panel,
+                "bgColor": bg_color,
+                "panelColor": palette[best_panel],
+            }
+        )
+    evidence["contrastSelection"] = {
+        mode: {k: v for k, v in val.items() if k != "candidates"}
+        for mode, val in selections.items()
+    }
     report.add(
         "tokens.roles.background_panel_text",
         valid_contrast_domains,
-        "base background/panel/text token roles missing: " + json.dumps({m: selections[m]["candidates"] for m in selections}, ensure_ascii=False),
+        "base background/panel/text token roles missing: "
+        + json.dumps({m: selections[m]["candidates"] for m in selections}, ensure_ascii=False),
         f"selected={evidence['contrastSelection']}",
     )
     if valid_contrast_domains:
         lum_light = relative_luminance(selections["light"]["bgColor"])
         lum_dark = relative_luminance(selections["dark"]["bgColor"])
-        report.add("tokens.theme.light_darker_than_dark", lum_light >= lum_dark + 0.25, f"light L={lum_light:.4f}, dark L={lum_dark:.4f}", f"canvas luminance delta={lum_light - lum_dark:.4f}")
+        report.add(
+            "tokens.theme.light_darker_than_dark",
+            lum_light >= lum_dark + 0.25,
+            f"light L={lum_light:.4f}, dark L={lum_dark:.4f}",
+            f"canvas luminance delta={lum_light - lum_dark:.4f}",
+        )
         for mode in ("light", "dark"):
             palette = colors[mode]
             bg, panel = selections[mode]["bgColor"], selections[mode]["panelColor"]
             checks = [
-                ("primary_text", 4.5, text_candidates(palette, False), "token.contrast.primary_text." + mode),
-                ("secondary_text", 4.5, text_candidates(palette, True), "token.contrast.secondary_text." + mode),
+                (
+                    "primary_text",
+                    4.5,
+                    text_candidates(palette, False),
+                    "token.contrast.primary_text." + mode,
+                ),
+                (
+                    "secondary_text",
+                    4.5,
+                    text_candidates(palette, True),
+                    "token.contrast.secondary_text." + mode,
+                ),
                 ("accent", 3.0, found_roles[mode]["accent"], "token.contrast.accent." + mode),
-                ("status", 3.0, sum((found_roles[mode][r] for r in ("success", "warning", "danger")), []), "token.contrast.status." + mode),
+                (
+                    "status",
+                    3.0,
+                    sum((found_roles[mode][r] for r in ("success", "warning", "danger")), []),
+                    "token.contrast.status." + mode,
+                ),
             ]
             evidence["colors"][mode] = {}
             for label, threshold, names, cid in checks:
                 name, score = best_candidate(names, palette, [bg, panel], threshold)
-                evidence["colors"][mode][label] = {"token": name, "minContrast": round(score, 3), "threshold": threshold, "backgrounds": [selections[mode]["bg"], selections[mode]["panel"]]}
+                evidence["colors"][mode][label] = {
+                    "token": name,
+                    "minContrast": round(score, 3),
+                    "threshold": threshold,
+                    "backgrounds": [selections[mode]["bg"], selections[mode]["panel"]],
+                }
                 if label == "status":
                     individual = {}
                     for status in ("success", "warning", "danger"):
-                        sname, sscore = best_candidate(found_roles[mode][status], palette, [bg, panel], threshold)
+                        sname, sscore = best_candidate(
+                            found_roles[mode][status], palette, [bg, panel], threshold
+                        )
                         individual[status] = {"token": sname, "minContrast": round(sscore, 3)}
                     evidence["colors"][mode][label]["statuses"] = individual
-                    passed = all(item["token"] is not None and item["minContrast"] >= threshold for item in individual.values())
+                    passed = all(
+                        item["token"] is not None and item["minContrast"] >= threshold
+                        for item in individual.values()
+                    )
                     detail = json.dumps(individual, ensure_ascii=False)
                 else:
                     passed = name is not None and score >= threshold
@@ -1828,14 +2127,47 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
                 report.add(cid, passed, detail, detail if passed else "")
 
     def raw_matching(pattern: str, exclude: tuple[str, ...] = ()) -> dict[str, str]:
-        return {name: str(value).strip() for name, value in raw_union.items() if re.search(pattern, color_key(name)) and not has_any(color_key(name), exclude) and str(value).strip()}
+        return {
+            name: str(value).strip()
+            for name, value in raw_union.items()
+            if re.search(pattern, color_key(name))
+            and not has_any(color_key(name), exclude)
+            and str(value).strip()
+        }
 
     radii = raw_matching(r"radius|rounding|corner")
-    report.add("tokens.scale.radius", len(set(radii.values())) >= 1, f"radius variables={radii}", f"{len(radii)} radius variables, {len(set(radii.values()))} distinct values")
+    report.add(
+        "tokens.scale.radius",
+        len(set(radii.values())) >= 1,
+        f"radius variables={radii}",
+        f"{len(radii)} radius variables, {len(set(radii.values()))} distinct values",
+    )
     spaces = raw_matching(r"(^|[-_])(space|spacing|gap|inset|pad)([-_]|$)")
-    valid_spaces = {n: v for n, v in spaces.items() if re.search(r"\d", v) and v not in ("0", "0px")}
-    report.add("tokens.scale.spacing", len(set(valid_spaces.values())) >= 2, f"spacing variables={valid_spaces}", f"{len(valid_spaces)} spacing variables, {len(set(valid_spaces.values()))} distinct values")
-    font_sizes = raw_matching(r"font|type|fs-|(^|[-_])(text|display|heading|title|caption|label|body)[-_](xs|sm|md|lg|xl|[0-9]+)", ("family", "weight", "line-height", "leading", "letter", "tracking", "style", "gap", "space", "radius", "shadow"))
+    valid_spaces = {
+        n: v for n, v in spaces.items() if re.search(r"\d", v) and v not in ("0", "0px")
+    }
+    report.add(
+        "tokens.scale.spacing",
+        len(set(valid_spaces.values())) >= 2,
+        f"spacing variables={valid_spaces}",
+        f"{len(valid_spaces)} spacing variables, {len(set(valid_spaces.values()))} distinct values",
+    )
+    font_sizes = raw_matching(
+        r"font|type|fs-|(^|[-_])(text|display|heading|title|caption|label|body)[-_](xs|sm|md|lg|xl|[0-9]+)",
+        (
+            "family",
+            "weight",
+            "line-height",
+            "leading",
+            "letter",
+            "tracking",
+            "style",
+            "gap",
+            "space",
+            "radius",
+            "shadow",
+        ),
+    )
     valid_font_sizes = {}
     for name, value in font_sizes.items():
         match = re.fullmatch(r"(\d*\.?\d+)(px|rem|em)", value)
@@ -1844,33 +2176,91 @@ def check_tokens(theme: dict[str, Any], report: Report) -> dict[str, Any]:
         size_px = float(match.group(1)) * (16.0 if match.group(2) in ("rem", "em") else 1.0)
         if size_px >= 8:
             valid_font_sizes[name] = value
-    report.add("tokens.scale.font_sizes", len(set(valid_font_sizes.values())) >= 3, f"font-size variables={valid_font_sizes}", f"{len(valid_font_sizes)} font-size variables, {len(set(valid_font_sizes.values()))} distinct values: {sorted(valid_font_sizes.items())}")
+    report.add(
+        "tokens.scale.font_sizes",
+        len(set(valid_font_sizes.values())) >= 3,
+        f"font-size variables={valid_font_sizes}",
+        f"{len(valid_font_sizes)} font-size variables, {len(set(valid_font_sizes.values()))} distinct values: {sorted(valid_font_sizes.items())}",
+    )
     shadows = raw_matching(r"shadow|elevation")
-    valid_shadows = {n: v for n, v in shadows.items() if v.lower() not in ("none", "0", "0px") and re.search(r"\d", v)}
-    report.add("tokens.roles.shadow", bool(valid_shadows), f"elevation variables={shadows}", f"{len(valid_shadows)} non-empty elevation variables")
-    focus_vars = raw_matching(r"focus|ring", ("border-radius", "radius", "offset", "width", "inset"))
+    valid_shadows = {
+        n: v
+        for n, v in shadows.items()
+        if v.lower() not in ("none", "0", "0px") and re.search(r"\d", v)
+    }
+    report.add(
+        "tokens.roles.shadow",
+        bool(valid_shadows),
+        f"elevation variables={shadows}",
+        f"{len(valid_shadows)} non-empty elevation variables",
+    )
+    focus_vars = raw_matching(
+        r"focus|ring", ("border-radius", "radius", "offset", "width", "inset")
+    )
     valid_focus = {n: v for n, v in focus_vars.items() if v.lower() not in ("none", "0", "0px")}
-    report.add("tokens.roles.focus", bool(valid_focus), f"focus variables={focus_vars}", f"{len(valid_focus)} focus variables: {sorted(valid_focus)}")
+    report.add(
+        "tokens.roles.focus",
+        bool(valid_focus),
+        f"focus variables={focus_vars}",
+        f"{len(valid_focus)} focus variables: {sorted(valid_focus)}",
+    )
     time_pattern = re.compile(r"(?<![\w-])(\d*\.?\d+)(ms|s)\b")
     positive_times = {
-        n: v for n, v in raw_matching(r"duration|motion|timing|speed|delay", ("shadow", "background", "color")).items()
-        if any(float(m.group(1)) * (0.001 if m.group(2) == "ms" else 1.0) > 0 for m in time_pattern.finditer(v))
+        n: v
+        for n, v in raw_matching(
+            r"duration|motion|timing|speed|delay", ("shadow", "background", "color")
+        ).items()
+        if any(
+            float(m.group(1)) * (0.001 if m.group(2) == "ms" else 1.0) > 0
+            for m in time_pattern.finditer(v)
+        )
     }
-    report.add("tokens.roles.motion_duration", bool(positive_times), f"motion variables with a positive duration={raw_matching(r'duration|motion|timing|speed|delay')}", f"{len(positive_times)} positive duration tokens: {sorted(positive_times.items())}")
-    evidence["scales"] = {"radii": radii, "spaces": valid_spaces, "fontSizes": valid_font_sizes, "shadows": valid_shadows, "focus": valid_focus, "motion": positive_times}
+    report.add(
+        "tokens.roles.motion_duration",
+        bool(positive_times),
+        f"motion variables with a positive duration={raw_matching(r'duration|motion|timing|speed|delay')}",
+        f"{len(positive_times)} positive duration tokens: {sorted(positive_times.items())}",
+    )
+    evidence["scales"] = {
+        "radii": radii,
+        "spaces": valid_spaces,
+        "fontSizes": valid_font_sizes,
+        "shadows": valid_shadows,
+        "focus": valid_focus,
+        "motion": positive_times,
+    }
 
-    legacy = ("--se-bg", "--se-surface", "--se-border", "--se-text", "--se-muted", "--se-accent", "--se-ok", "--se-warn", "--se-danger", "--se-mono")
+    legacy = (
+        "--se-bg",
+        "--se-surface",
+        "--se-border",
+        "--se-text",
+        "--se-muted",
+        "--se-accent",
+        "--se-ok",
+        "--se-warn",
+        "--se-danger",
+        "--se-mono",
+    )
     legacy_result: dict[str, Any] = {}
     for name in legacy:
         per_mode = {}
-        for mode, raw, resolved in (("light", raw_light, colors["light"]), ("dark", raw_dark, colors["dark"])):
+        for mode, raw, resolved in (
+            ("light", raw_light, colors["light"]),
+            ("dark", raw_dark, colors["dark"]),
+        ):
             if name == "--se-mono":
                 per_mode[mode] = bool(str(raw.get(name, "")).strip())
             else:
                 per_mode[mode] = name in resolved
         legacy_result[name] = per_mode
     missing_legacy = [name for name, modes in legacy_result.items() if not all(modes.values())]
-    report.add("tokens.compat.legacy_variables", not missing_legacy, f"legacy compatibility aliases not resolving in both themes: {missing_legacy}; observed={legacy_result}", "10 legacy --se-* variables remain available/resolved in both themes")
+    report.add(
+        "tokens.compat.legacy_variables",
+        not missing_legacy,
+        f"legacy compatibility aliases not resolving in both themes: {missing_legacy}; observed={legacy_result}",
+        "10 legacy --se-* variables remain available/resolved in both themes",
+    )
     evidence["legacy"] = legacy_result
     return evidence
 
@@ -1884,9 +2274,9 @@ def verify_png(path: Path, expected_theme: str | None = None) -> tuple[bool, str
         return False, f"not a PNG: {path}"
     pos, chunks, idat = 8, {}, bytearray()
     while pos + 12 <= len(data):
-        length = struct.unpack(">I", data[pos:pos + 4])[0]
-        kind = data[pos + 4:pos + 8]
-        payload = data[pos + 8:pos + 8 + length]
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        kind = data[pos + 4 : pos + 8]
+        payload = data[pos + 8 : pos + 8 + length]
         if pos + 12 + length > len(data):
             return False, "truncated PNG chunk"
         chunks[kind] = chunks.get(kind, 0) + 1
@@ -1904,7 +2294,10 @@ def verify_png(path: Path, expected_theme: str | None = None) -> tuple[bool, str
     if width < 800 or height < 450:
         return False, f"PNG dimensions too small: {width}x{height}"
     if depth != 8 or interlace != 0 or color_type not in (2, 6):
-        return True, f"valid PNG {width}x{height} depth={depth} colorType={color_type}; pixel sampler supports non-interlaced RGB/RGBA only"
+        return (
+            True,
+            f"valid PNG {width}x{height} depth={depth} colorType={color_type}; pixel sampler supports non-interlaced RGB/RGBA only",
+        )
     bpp = 3 if color_type == 2 else 4
     stride = width * bpp
     try:
@@ -1918,7 +2311,7 @@ def verify_png(path: Path, expected_theme: str | None = None) -> tuple[bool, str
     for y in range(height):
         base = y * (stride + 1)
         method = raw[base]
-        row = bytearray(raw[base + 1:base + 1 + stride])
+        row = bytearray(raw[base + 1 : base + 1 + stride])
         if method == 1:
             for i in range(bpp, stride):
                 row[i] = (row[i] + row[i - bpp]) & 255
@@ -1962,24 +2355,74 @@ def verify_png(path: Path, expected_theme: str | None = None) -> tuple[bool, str
     return not issues, desc + (("; " + "; ".join(issues)) if issues else "")
 
 
-def check_preview_and_evidence(root: Path, browser: dict[str, Any] | None, vitest: dict[str, Any] | None, report: Report, evidence: dict[str, Any]) -> None:
+def check_preview_and_evidence(
+    root: Path,
+    browser: dict[str, Any] | None,
+    vitest: dict[str, Any] | None,
+    report: Report,
+    evidence: dict[str, Any],
+) -> None:
     ui = root / "src" / "ui"
     package = json.loads((ui / "package.json").read_text(encoding="utf-8-sig"))
     preview_script = package.get("scripts", {}).get("preview:foundation", "")
     preview = ui / "preview.html"
-    report.add("preview.entry.script", bool(preview_script) and "preview" in preview_script and "vite" in preview_script.lower(), f"scripts.preview:foundation={preview_script!r}", preview_script)
+    report.add(
+        "preview.entry.script",
+        bool(preview_script) and "preview" in preview_script and "vite" in preview_script.lower(),
+        f"scripts.preview:foundation={preview_script!r}",
+        preview_script,
+    )
     has_entry = preview.is_file()
     preview_text = preview.read_text(encoding="utf-8-sig") if has_entry else ""
-    entry_has_render = has_entry and len(preview_text) > 120 and bool(re.search(r"<(script|main)\b", preview_text)) and 'id="root"' in preview_text
-    report.add("preview.entry.html", entry_has_render, f"independent preview page {preview} is missing or lacks a real UI mount; present={has_entry} bytes={len(preview_text)}", f"{preview.relative_to(root)} bytes={len(preview_text)}")
-    preview_sources = preview_text + "\n" + "\n".join(p.read_text(encoding="utf-8-sig", errors="ignore") for p in (ui / "src").glob("preview*.tsx") if p.is_file())
-    report.add("preview.uses_public_entry", bool(re.search(r"from\s+['\"][^'\"]*shared/ui(?:/index(?:\.tsx?)?)?['\"]|import\(['\"][^'\"]*shared/ui", preview_sources)), "preview does not import the root public component entry src/shared/ui/index.tsx", "preview imports the root UI entry")
-    report.add("preview.bundled.build", (ui / "dist" / "index.html").is_file(), "npm build did not produce src/ui/dist/index.html", str((ui / "dist" / "index.html").relative_to(root)))
+    entry_has_render = (
+        has_entry
+        and len(preview_text) > 120
+        and bool(re.search(r"<(script|main)\b", preview_text))
+        and 'id="root"' in preview_text
+    )
+    report.add(
+        "preview.entry.html",
+        entry_has_render,
+        f"independent preview page {preview} is missing or lacks a real UI mount; present={has_entry} bytes={len(preview_text)}",
+        f"{preview.relative_to(root)} bytes={len(preview_text)}",
+    )
+    preview_sources = (
+        preview_text
+        + "\n"
+        + "\n".join(
+            p.read_text(encoding="utf-8-sig", errors="ignore")
+            for p in (ui / "src").glob("preview*.tsx")
+            if p.is_file()
+        )
+    )
+    report.add(
+        "preview.uses_public_entry",
+        bool(
+            re.search(
+                r"from\s+['\"][^'\"]*shared/ui(?:/index(?:\.tsx?)?)?['\"]|import\(['\"][^'\"]*shared/ui",
+                preview_sources,
+            )
+        ),
+        "preview does not import the root public component entry src/shared/ui/index.tsx",
+        "preview imports the root UI entry",
+    )
+    report.add(
+        "preview.bundled.build",
+        (ui / "dist" / "index.html").is_file(),
+        "npm build did not produce src/ui/dist/index.html",
+        str((ui / "dist" / "index.html").relative_to(root)),
+    )
 
     runtime = browser.get("preview", {}) if browser else {}
     report.add(
         "preview.runtime.render",
-        runtime.get("rootChildren", 0) >= 20 and runtime.get("textLength", 0) >= 120 and runtime.get("interactive", 0) >= 3 and not runtime.get("overlay") and not runtime.get("error") and not runtime.get("exceptions") and not runtime.get("consoleErrors"),
+        runtime.get("rootChildren", 0) >= 20
+        and runtime.get("textLength", 0) >= 120
+        and runtime.get("interactive", 0) >= 3
+        and not runtime.get("overlay")
+        and not runtime.get("error")
+        and not runtime.get("exceptions")
+        and not runtime.get("consoleErrors"),
         f"independent preview runtime: {json.dumps(runtime, ensure_ascii=False)[:1100]}",
         f"rendered title={runtime.get('title')!r} rootChildren={runtime.get('rootChildren')} textLength={runtime.get('textLength')} interactive={runtime.get('interactive')} buttons={runtime.get('buttons')}",
     )
@@ -1991,33 +2434,58 @@ def check_preview_and_evidence(root: Path, browser: dict[str, Any] | None, vites
                 all_tags[tag] = True
     report.add(
         "preview.runtime.foundation",
-        sorted(all_tags) == sorted(["Button", "IconButton", "ListRow", "Section", "Badge", "Callout", "EmptyState"]),
+        sorted(all_tags)
+        == sorted(["Button", "IconButton", "ListRow", "Section", "Badge", "Callout", "EmptyState"]),
         f"preview source does not mount all seven public components: {sorted(all_tags)}",
         f"independent preview mounts all seven components: {sorted(all_tags)}",
     )
     report.add(
         "preview.runtime.themes",
-        runtime.get("themeSamples", {}).get("light") != runtime.get("themeSamples", {}).get("dark") and runtime.get("themeSamples", {}).get("darkAfterClick") == runtime.get("themeSamples", {}).get("dark"),
+        runtime.get("themeSamples", {}).get("light") != runtime.get("themeSamples", {}).get("dark")
+        and runtime.get("themeSamples", {}).get("darkAfterClick")
+        == runtime.get("themeSamples", {}).get("dark"),
         f"preview theme toggle samples={runtime.get('themeSamples')}",
         "preview light/dark computed styles differ and toggling back to dark reproduces the same appearance",
     )
     shots = ui / "screenshots"
-    shot_files = sorted(p for p in shots.glob("*") if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")) if shots.is_dir() else []
+    shot_files = (
+        sorted(p for p in shots.glob("*") if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg"))
+        if shots.is_dir()
+        else []
+    )
     theme_hits: dict[str, list[str]] = {"light": [], "dark": []}
     for shot in shot_files:
         low = shot.name.lower()
         for t in theme_hits:
             if t in low:
                 theme_hits[t].append(str(shot))
-    evidence["screenshots"] = {t: [str(Path(p).relative_to(root)) for p in hits] for t, hits in theme_hits.items()}
+    evidence["screenshots"] = {
+        t: [str(Path(p).relative_to(root)) for p in hits] for t, hits in theme_hits.items()
+    }
     for theme_name in ("light", "dark"):
         hits = theme_hits[theme_name]
         if hits:
             result = verify_png(Path(hits[0]), theme_name)
-            report.add(f"evidence.screenshot.{theme_name}", result[0], result[1], f"{Path(hits[0]).name}: {result[1]}")
+            report.add(
+                f"evidence.screenshot.{theme_name}",
+                result[0],
+                result[1],
+                f"{Path(hits[0]).name}: {result[1]}",
+            )
         else:
-            report.add(f"evidence.screenshot.{theme_name}", False, f"no light/dark screenshot artifact found under {shots}", "")
-    report.add("evidence.screenshot.contrast_pair", bool(theme_hits["light"] and theme_hits["dark"]) and theme_hits["light"] != theme_hits["dark"], f"need independent light and dark screenshot files; found {theme_hits}", f"light={theme_hits['light']} dark={theme_hits['dark']}")
+            report.add(
+                f"evidence.screenshot.{theme_name}",
+                False,
+                f"no light/dark screenshot artifact found under {shots}",
+                "",
+            )
+    report.add(
+        "evidence.screenshot.contrast_pair",
+        bool(theme_hits["light"] and theme_hits["dark"])
+        and theme_hits["light"] != theme_hits["dark"],
+        f"need independent light and dark screenshot files; found {theme_hits}",
+        f"light={theme_hits['light']} dark={theme_hits['dark']}",
+    )
 
     progress_path, devlog_path = root / "PROGRESS.md", root / "DEVLOG.md"
     progress = progress_path.read_text(encoding="utf-8-sig") if progress_path.is_file() else ""
@@ -2025,13 +2493,34 @@ def check_preview_and_evidence(root: Path, browser: dict[str, Any] | None, vites
     ticket_line_re = re.compile(r"#\s*87\b")
     progress_hit = next((line for line in progress.splitlines() if ticket_line_re.search(line)), "")
     devlog_recent = devlog[-22000:]
-    report.add("evidence.progress", bool(progress_hit), "no #87 row in PROGRESS.md", progress_hit[:300])
-    ticket_devlog = "\n".join(line for line in devlog_recent.splitlines() if ticket_line_re.search(line))
-    report.add("evidence.devlog.ticket", bool(ticket_devlog), "no #87 evidence in recent DEVLOG.md", ticket_devlog[:300])
+    report.add(
+        "evidence.progress", bool(progress_hit), "no #87 row in PROGRESS.md", progress_hit[:300]
+    )
+    ticket_devlog = "\n".join(
+        line for line in devlog_recent.splitlines() if ticket_line_re.search(line)
+    )
+    report.add(
+        "evidence.devlog.ticket",
+        bool(ticket_devlog),
+        "no #87 evidence in recent DEVLOG.md",
+        ticket_devlog[:300],
+    )
     mutation_terms = bool(re.search(r"变异验证|变异|mutation", ticket_devlog, flags=re.IGNORECASE))
-    red_and_green = bool(re.search(r"(?i)(红|red|FAIL|失败)", ticket_devlog)) and bool(re.search(r"(?i)(绿|green|PASS|通过)", ticket_devlog))
-    report.add("evidence.devlog.mutation_D098", mutation_terms and red_and_green, "DEVLOG lacks a recorded #87 mutation experiment (fault -> red, restore -> green) for this independently authored verify script", ticket_devlog[:800])
-    report.add("evidence.progress.status_done", bool(re.search(r"#\s*87\b.*\bDONE\b", progress_hit)), f"#87 is not marked DONE in PROGRESS: {progress_hit[:180]}", progress_hit[:300])
+    red_and_green = bool(re.search(r"(?i)(红|red|FAIL|失败)", ticket_devlog)) and bool(
+        re.search(r"(?i)(绿|green|PASS|通过)", ticket_devlog)
+    )
+    report.add(
+        "evidence.devlog.mutation_D098",
+        mutation_terms and red_and_green,
+        "DEVLOG lacks a recorded #87 mutation experiment (fault -> red, restore -> green) for this independently authored verify script",
+        ticket_devlog[:800],
+    )
+    report.add(
+        "evidence.progress.status_done",
+        bool(re.search(r"#\s*87\b.*\bDONE\b", progress_hit)),
+        f"#87 is not marked DONE in PROGRESS: {progress_hit[:180]}",
+        progress_hit[:300],
+    )
 
 
 def check_theme_runtime(runtime: dict[str, Any], report: Report) -> None:
@@ -2042,11 +2531,18 @@ def check_theme_runtime(runtime: dict[str, Any], report: Report) -> None:
         f"theme runtime contract failed: {json.dumps({k: v for k, v in theme.items() if k not in ('light', 'dark', 'rawLight', 'rawDark', 'resolvedLight', 'resolvedDark') and not isinstance(v, dict)}, ensure_ascii=False)}",
         "applyTheme independently resolves light/dark, flips immediately, system tracks live OS preference, disposer is idempotent",
     )
-    report.add("theme.runtime.both_modes_observed", bool(theme.get("light")) and bool(theme.get("dark")) and theme.get("light") != theme.get("dark"), "published applyTheme did not produce two distinct computed variable sets", f"{len(theme.get('light') or {})} live custom properties in both appearances")
+    report.add(
+        "theme.runtime.both_modes_observed",
+        bool(theme.get("light"))
+        and bool(theme.get("dark"))
+        and theme.get("light") != theme.get("dark"),
+        "published applyTheme did not produce two distinct computed variable sets",
+        f"{len(theme.get('light') or {})} live custom properties in both appearances",
+    )
 
 
 def check_motion(theme: dict[str, Any], report: Report) -> None:
-    motion = (theme.get("motion") or {})
+    motion = theme.get("motion") or {}
     normal = (motion.get("normalScan") or {}).get("count", 0)
     reduced = (motion.get("reducedScan") or {}).get("count", 0)
     css_has = bool(motion.get("cssHasReducedMotion"))
@@ -2057,22 +2553,52 @@ def check_motion(theme: dict[str, Any], report: Report) -> None:
         f"prefers-reduced-motion runtime failed: cssRule={css_has} mediaMatched={matched} activeNormal={normal} activeReduced={reduced} samples={json.dumps(motion.get('reducedScan'), ensure_ascii=False)[:600]}",
         f"reduce media matched={matched}; longer-than-0.5ms computed transitions/animations normal={normal} reduced={reduced}",
     )
-    normal_tokens = {n: v for n, v in (motion.get("varsNormal") or {}).items() if re.search(r"duration|motion|timing", n.lower()) and re.search(r"[1-9]\d*(?:\.\d+)?m?s\b", str(v))}
-    report.add("a11y.motion.normal_has_tokenized_time", bool(normal_tokens), f"no positive duration token on normal root: {json.dumps(motion.get('varsNormal'), ensure_ascii=False)[:500]}", f"normal duration tokens={normal_tokens}")
+    normal_tokens = {
+        n: v
+        for n, v in (motion.get("varsNormal") or {}).items()
+        if re.search(r"duration|motion|timing", n.lower())
+        and re.search(r"[1-9]\d*(?:\.\d+)?m?s\b", str(v))
+    }
+    report.add(
+        "a11y.motion.normal_has_tokenized_time",
+        bool(normal_tokens),
+        f"no positive duration token on normal root: {json.dumps(motion.get('varsNormal'), ensure_ascii=False)[:500]}",
+        f"normal duration tokens={normal_tokens}",
+    )
 
 
 def check_transparency(theme: dict[str, Any], report: Report) -> None:
     transparency = theme.get("transparency") or {}
     raw_l = theme.get("resolvedLight") or {}
     raw_d = theme.get("resolvedDark") or {}
-    material_words = ("material", "glass", "translucent", "sidebar", "toolbar", "surface", "panel", "raised", "elevated", "floating", "popover", "dialog", "bg", "background")
+    material_words = (
+        "material",
+        "glass",
+        "translucent",
+        "sidebar",
+        "toolbar",
+        "surface",
+        "panel",
+        "raised",
+        "elevated",
+        "floating",
+        "popover",
+        "dialog",
+        "bg",
+        "background",
+    )
     exclude = ("overlay", "shadow", "focus", "ring", "border", "scrim")
     translucent = []
     for mode, mapping in (("light", raw_l), ("dark", raw_d)):
         for name, value in mapping.items():
             low = name.lower()
             parsed = parse_color(value)
-            if parsed and 0 < parsed[3] < 0.999 and any(w in low for w in material_words) and not any(w in low for w in exclude):
+            if (
+                parsed
+                and 0 < parsed[3] < 0.999
+                and any(w in low for w in material_words)
+                and not any(w in low for w in exclude)
+            ):
                 translucent.append({"mode": mode, "token": name, "alpha": round(parsed[3], 3)})
     nl = transparency.get("normalLightScan") or {}
     nd = transparency.get("normalDarkScan") or {}
@@ -2080,23 +2606,40 @@ def check_transparency(theme: dict[str, Any], report: Report) -> None:
     rd = transparency.get("reducedDarkScan") or {}
     active_material = bool(translucent) or bool(nl.get("count")) or bool(nd.get("count"))
     if not active_material:
-        report.add("a11y.transparency.runtime_reduce", True, "N/A: no translucent material tokens or rendered translucent backgrounds/backdrop filters observed")
+        report.add(
+            "a11y.transparency.runtime_reduce",
+            True,
+            "N/A: no translucent material tokens or rendered translucent backgrounds/backdrop filters observed",
+        )
         return
     matched = bool(transparency.get("matchReduced"))
     issues = []
     if not matched:
         issues.append("prefers-reduced-transparency emulation did not match")
     for entry in translucent:
-        reduced = transparency.get("reducedLightColors" if entry["mode"] == "light" else "reducedDarkColors") or {}
+        reduced = (
+            transparency.get(
+                "reducedLightColors" if entry["mode"] == "light" else "reducedDarkColors"
+            )
+            or {}
+        )
         parsed = parse_color(reduced.get(entry["token"]))
         if parsed is None or parsed[3] < 0.999:
-            issues.append(f"{entry['mode']} material token {entry['token']} remains translucent/removed under reduced transparency: {reduced.get(entry['token'])!r}")
+            issues.append(
+                f"{entry['mode']} material token {entry['token']} remains translucent/removed under reduced transparency: {reduced.get(entry['token'])!r}"
+            )
     if not nl.get("count") or not nd.get("count"):
-        issues.append(f"normal appearance did not expose rendered translucent material in both themes: light={nl.get('count')} dark={nd.get('count')}")
+        issues.append(
+            f"normal appearance did not expose rendered translucent material in both themes: light={nl.get('count')} dark={nd.get('count')}"
+        )
     if rl.get("count"):
-        issues.append(f"light rendered translucent surfaces/backdrop remain under reduce: {json.dumps(rl, ensure_ascii=False)[:450]}")
+        issues.append(
+            f"light rendered translucent surfaces/backdrop remain under reduce: {json.dumps(rl, ensure_ascii=False)[:450]}"
+        )
     if rd.get("count"):
-        issues.append(f"dark rendered translucent surfaces/backdrop remain under reduce: {json.dumps(rd, ensure_ascii=False)[:450]}")
+        issues.append(
+            f"dark rendered translucent surfaces/backdrop remain under reduce: {json.dumps(rd, ensure_ascii=False)[:450]}"
+        )
     report.add(
         "a11y.transparency.runtime_reduce",
         not issues,
@@ -2108,16 +2651,28 @@ def check_transparency(theme: dict[str, Any], report: Report) -> None:
 def focus_measure(focus: dict[str, Any], report: Report, mode: str) -> None:
     canvas = parse_color(focus.get("canvas"))
     baseline = focus.get("baseline") or {}
-    results = {entry.get("wrap"): entry for entry in focus.get("results", []) if isinstance(entry, dict) and entry.get("wrap")}
+    results = {
+        entry.get("wrap"): entry
+        for entry in focus.get("results", [])
+        if isinstance(entry, dict) and entry.get("wrap")
+    }
     if canvas is None or canvas[3] < 0.999:
-        report.add(f"a11y.focus.ring.{mode}", False, f"focus canvas token did not resolve to an opaque colour: {focus.get('canvas')!r}")
+        report.add(
+            f"a11y.focus.ring.{mode}",
+            False,
+            f"focus canvas token did not resolve to an opaque colour: {focus.get('canvas')!r}",
+        )
         return
     details = []
     for wrap in FOCUS_REQUIRED_IDS:
         base = baseline.get(wrap)
         focused = results.get(wrap)
         if not base or not focused:
-            report.add(f"a11y.focus.ring.{mode}.{wrap}", False, f"{wrap} not reached by real Tab navigation; active sequence={[(x.get('active'), x.get('wrap')) for x in focus.get('results', [])]}")
+            report.add(
+                f"a11y.focus.ring.{mode}.{wrap}",
+                False,
+                f"{wrap} not reached by real Tab navigation; active sequence={[(x.get('active'), x.get('wrap')) for x in focus.get('results', [])]}",
+            )
             continue
         outline_ratio = 0.0
         outline_visible = False
@@ -2126,22 +2681,75 @@ def focus_measure(focus: dict[str, Any], report: Report, mode: str) -> None:
         except ValueError:
             width = 0.0
         outline_color = parse_color(focused.get("outlineColor"))
-        if focused.get("focus") and focused.get("outlineStyle") not in (None, "none") and width > 0 and outline_color is not None:
+        if (
+            focused.get("focus")
+            and focused.get("outlineStyle") not in (None, "none")
+            and width > 0
+            and outline_color is not None
+        ):
             ratio = contrast_ratio(outline_color, canvas)
             outline_ratio = ratio or 0.0
-            base_outline = (base.get("outlineStyle"), base.get("outlineWidth"), base.get("outlineColor"))
-            focus_outline = (focused.get("outlineStyle"), focused.get("outlineWidth"), focused.get("outlineColor"))
-            outline_visible = ratio is not None and ratio >= 3.0 and (focus_outline != base_outline or baseline.get("outlineStyle") == "none")
+            base_outline = (
+                base.get("outlineStyle"),
+                base.get("outlineWidth"),
+                base.get("outlineColor"),
+            )
+            focus_outline = (
+                focused.get("outlineStyle"),
+                focused.get("outlineWidth"),
+                focused.get("outlineColor"),
+            )
+            outline_visible = (
+                ratio is not None
+                and ratio >= 3.0
+                and (focus_outline != base_outline or baseline.get("outlineStyle") == "none")
+            )
         shadow_ratio = 0.0
-        shadow_changed = bool(focused.get("boxShadow")) and focused.get("boxShadow") not in ("none", "") and focused.get("boxShadow") != base.get("boxShadow")
+        shadow_changed = (
+            bool(focused.get("boxShadow"))
+            and focused.get("boxShadow") not in ("none", "")
+            and focused.get("boxShadow") != base.get("boxShadow")
+        )
         if shadow_changed:
-            ratios = [contrast_ratio(c, canvas) for c in colors_in_shadow(focused.get("boxShadow")) if c[3] > 0]
+            ratios = [
+                contrast_ratio(c, canvas)
+                for c in colors_in_shadow(focused.get("boxShadow"))
+                if c[3] > 0
+            ]
             shadow_ratio = max([r for r in ratios if r is not None] or [0.0])
-        visible = bool(focused.get("focus")) and (outline_visible or (shadow_changed and shadow_ratio >= 3.0))
-        details.append(f"{wrap}: outline {focused.get('outlineWidth')} {focused.get('outlineStyle')} {outline_ratio:.2f}:1; changed shadow={shadow_changed} {shadow_ratio:.2f}:1")
-        report.add(f"a11y.focus.ring.{mode}.{wrap}", visible, f"{wrap} keyboard focus not visibly indicated with >=3:1 indicator: {details[-1]}; base={base}; focused={focused}")
+        visible = bool(focused.get("focus")) and (
+            outline_visible or (shadow_changed and shadow_ratio >= 3.0)
+        )
+        details.append(
+            f"{wrap}: outline {focused.get('outlineWidth')} {focused.get('outlineStyle')} {outline_ratio:.2f}:1; changed shadow={shadow_changed} {shadow_ratio:.2f}:1"
+        )
+        report.add(
+            f"a11y.focus.ring.{mode}.{wrap}",
+            visible,
+            f"{wrap} keyboard focus not visibly indicated with >=3:1 indicator: {details[-1]}; base={base}; focused={focused}",
+        )
     if details:
-        report.add(f"a11y.focus.summary.{mode}", all(row.startswith("PASS") for row in [f"PASS {cid}" for cid, ok, _ in report.rows if cid.startswith(f'a11y.focus.ring.{mode}.') and ok]) and len([1 for cid, ok, _ in report.rows if cid.startswith(f'a11y.focus.ring.{mode}.') and ok]) == len(FOCUS_REQUIRED_IDS), f"not all focus targets passed: {details}", f"{len(details)} targets via real Tab: {details}")
+        report.add(
+            f"a11y.focus.summary.{mode}",
+            all(
+                row.startswith("PASS")
+                for row in [
+                    f"PASS {cid}"
+                    for cid, ok, _ in report.rows
+                    if cid.startswith(f"a11y.focus.ring.{mode}.") and ok
+                ]
+            )
+            and len(
+                [
+                    1
+                    for cid, ok, _ in report.rows
+                    if cid.startswith(f"a11y.focus.ring.{mode}.") and ok
+                ]
+            )
+            == len(FOCUS_REQUIRED_IDS),
+            f"not all focus targets passed: {details}",
+            f"{len(details)} targets via real Tab: {details}",
+        )
 
 
 def check_focus(theme: dict[str, Any], report: Report) -> None:
@@ -2156,7 +2764,8 @@ def check_visual(theme: dict[str, Any], api_map: dict[str, Any], report: Report)
         buttons = styles.get("buttons") or {}
         report.add(
             f"components.button.variant_styles.{mode}",
-            all(buttons.get(k) for k in ("primary", "secondary", "quiet", "danger")) and len(set(buttons.values())) == 4,
+            all(buttons.get(k) for k in ("primary", "secondary", "quiet", "danger"))
+            and len(set(buttons.values())) == 4,
             f"button variant computed signatures are missing/identical in {mode}: present={list(buttons)} unique={len(set(buttons.values()))}",
             f"4 button variants have four distinct computed signatures in {mode}",
         )
@@ -2180,7 +2789,9 @@ def check_visual(theme: dict[str, Any], api_map: dict[str, Any], report: Report)
         rows = styles.get("rows") or {}
         report.add(
             f"components.listrow.state_styles.{mode}",
-            bool(rows.get("default")) and rows.get("selected") not in (None, rows.get("default")) and rows.get("disabled") not in (None, rows.get("default")),
+            bool(rows.get("default"))
+            and rows.get("selected") not in (None, rows.get("default"))
+            and rows.get("disabled") not in (None, rows.get("default")),
             f"ListRow selected/disabled computed appearance missing or same as default in {mode}",
             f"ListRow selected and disabled differ from default in {mode}",
         )
@@ -2210,25 +2821,39 @@ def run_vitest(root: Path, report: Report) -> dict[str, Any]:
             map_file = tmp / "api-map.json"
             config = tmp / "vitest.probe.config.mjs"
             config.write_text(
-                "export default " + json.dumps({
-                    "root": ui.as_posix(),
-                    "esbuild": {"jsx": "automatic"},
-                    "test": {
-                        "environment": "jsdom", "globals": True,
-                        "setupFiles": [(ui / "src" / "test-utils" / "setup.ts").as_posix()],
-                        "include": ["src/__tests__/" + name],
-                        "testTimeout": 20000, "hookTimeout": 20000,
+                "export default "
+                + json.dumps(
+                    {
+                        "root": ui.as_posix(),
+                        "esbuild": {"jsx": "automatic"},
+                        "test": {
+                            "environment": "jsdom",
+                            "globals": True,
+                            "setupFiles": [(ui / "src" / "test-utils" / "setup.ts").as_posix()],
+                            "include": ["src/__tests__/" + name],
+                            "testTimeout": 20000,
+                            "hookTimeout": 20000,
+                        },
                     },
-                }, ensure_ascii=False) + ";\n",
+                    ensure_ascii=False,
+                )
+                + ";\n",
                 encoding="utf-8",
             )
             npx = shutil.which("npx.cmd") or shutil.which("npx") or "npx"
-            result = run_command([npx, "vitest", "run", "--config", str(config), "--reporter=verbose"], ui, timeout=180, extra_env={"SE87_API_MAP": str(map_file)})
+            result = run_command(
+                [npx, "vitest", "run", "--config", str(config), "--reporter=verbose"],
+                ui,
+                timeout=180,
+                extra_env={"SE87_API_MAP": str(map_file)},
+            )
             if map_file.is_file():
                 try:
                     api_map = json.loads(map_file.read_text(encoding="utf-8"))
                 except json.JSONDecodeError as exc:
-                    report.add("verify.vitest.api_map", False, f"probe api-map is invalid JSON: {exc}")
+                    report.add(
+                        "verify.vitest.api_map", False, f"probe api-map is invalid JSON: {exc}"
+                    )
             probe_ok = result["code"] == 0 and bool(api_map)
             report.add(
                 "verify.vitest.public_probe",
@@ -2302,14 +2927,27 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
     """Bundle an independent real-DOM harness, drive Edge through CDP, and test preview."""
     ui = root / "src" / "ui"
     runtime: dict[str, Any] = {}
-    exe = next((candidate for candidate in (
-        shutil.which("chrome"), shutil.which("msedge"), shutil.which("chromium"),
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    ) if candidate and Path(candidate).is_file()), None)
+    exe = next(
+        (
+            candidate
+            for candidate in (
+                shutil.which("chrome"),
+                shutil.which("msedge"),
+                shutil.which("chromium"),
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            )
+            if candidate and Path(candidate).is_file()
+        ),
+        None,
+    )
     if not exe:
-        report.add("verify.browser.launch", False, "no Edge/Chrome executable found for real DOM verification")
+        report.add(
+            "verify.browser.launch",
+            False,
+            "no Edge/Chrome executable found for real DOM verification",
+        )
         return runtime
     procs: list[subprocess.Popen[bytes]] = []
     httpd = None
@@ -2327,10 +2965,27 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                 bundle = work / "bundle.js"
                 entry.write_text(harness_entry(api_map), encoding="utf-8")
                 esbuild = ui / "node_modules" / "esbuild" / "bin" / "esbuild"
-                built = run_command([node, str(esbuild), str(entry), "--bundle", "--format=iife", f"--outfile={bundle}", "--jsx=automatic", "--log-level=warning"], ui, timeout=60)
+                built = run_command(
+                    [
+                        node,
+                        str(esbuild),
+                        str(entry),
+                        "--bundle",
+                        "--format=iife",
+                        f"--outfile={bundle}",
+                        "--jsx=automatic",
+                        "--log-level=warning",
+                    ],
+                    ui,
+                    timeout=60,
+                )
                 css_file = work / "bundle.css"
                 if built["code"] != 0 or not bundle.is_file() or not css_file.is_file():
-                    report.add("verify.browser.bundle", False, f"could not bundle real DOM harness exit={built['code']}\n{tail(built['out'], 40, 6000)}")
+                    report.add(
+                        "verify.browser.bundle",
+                        False,
+                        f"could not bundle real DOM harness exit={built['code']}\n{tail(built['out'], 40, 6000)}",
+                    )
                     return runtime
                 html = work / "harness.html"
                 html.write_text(
@@ -2346,7 +3001,9 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                     def log_message(self, format: str, *args: Any) -> None:
                         return
 
-                httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(work)))
+                httpd = http.server.ThreadingHTTPServer(
+                    ("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(work))
+                )
                 threading.Thread(target=httpd.serve_forever, daemon=True).start()
                 harness_url = f"http://127.0.0.1:{httpd.server_address[1]}/harness.html"
 
@@ -2356,17 +3013,43 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                     sock.bind(("127.0.0.1", 0))
                     preview_port = sock.getsockname()[1]
                 vite = ui / "node_modules" / "vite" / "bin" / "vite.js"
-                preview_build = run_command([node, str(vite), "build", "--config", "vite.preview.config.ts"], ui, timeout=120)
+                preview_build = run_command(
+                    [node, str(vite), "build", "--config", "vite.preview.config.ts"],
+                    ui,
+                    timeout=120,
+                )
                 if preview_build["code"] != 0:
-                    preview_ok, preview_err = False, "preview build failed: " + tail(preview_build["out"], 28, 5000)
+                    preview_ok, preview_err = (
+                        False,
+                        "preview build failed: " + tail(preview_build["out"], 28, 5000),
+                    )
                 else:
-                    vproc = subprocess.Popen([node, str(vite), "preview", "--config", "vite.preview.config.ts", "--host", "127.0.0.1", "--port", str(preview_port), "--strictPort"], cwd=str(ui), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    vproc = subprocess.Popen(
+                        [
+                            node,
+                            str(vite),
+                            "preview",
+                            "--config",
+                            "vite.preview.config.ts",
+                            "--host",
+                            "127.0.0.1",
+                            "--port",
+                            str(preview_port),
+                            "--strictPort",
+                        ],
+                        cwd=str(ui),
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
                     procs.append(vproc)
                     preview_url = f"http://127.0.0.1:{preview_port}/preview.html"
                     # Poll through Python rather than trusting process spawn as proof of serving.
                     for _ in range(60):
                         if vproc.poll() is not None:
-                            preview_ok, preview_err = False, f"preview server exited with {vproc.returncode}"
+                            preview_ok, preview_err = (
+                                False,
+                                f"preview server exited with {vproc.returncode}",
+                            )
                             break
                         try:
                             with urlopen(preview_url, timeout=1) as response:
@@ -2395,16 +3078,34 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                 profile.mkdir(parents=True, exist_ok=True)
                 browser_log = profile / "chrome-verify.log"
                 log_handle = browser_log.open("wb")
-                edge = subprocess.Popen([
-                    exe, "--headless=new", f"--remote-debugging-port={cdp_port}", "--remote-debugging-address=127.0.0.1", f"--user-data-dir={profile}",
-                    "--remote-allow-origins=*", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
-                    "--window-size=1280,1800", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-                    "--disable-component-update", "--disable-sync", "--no-sandbox", "about:blank",
-                ], stdout=log_handle, stderr=log_handle)
+                edge = subprocess.Popen(
+                    [
+                        exe,
+                        "--headless=new",
+                        f"--remote-debugging-port={cdp_port}",
+                        "--remote-debugging-address=127.0.0.1",
+                        f"--user-data-dir={profile}",
+                        "--remote-allow-origins=*",
+                        "--disable-gpu",
+                        "--hide-scrollbars",
+                        "--force-device-scale-factor=1",
+                        "--window-size=1280,1800",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "--disable-background-networking",
+                        "--disable-component-update",
+                        "--disable-sync",
+                        "--no-sandbox",
+                        "about:blank",
+                    ],
+                    stdout=log_handle,
+                    stderr=log_handle,
+                )
                 procs.append(edge)
                 ws_url = None
                 last_cdp_error = ""
                 import http.client
+
                 for _ in range(80):
                     try:
                         conn = http.client.HTTPConnection("127.0.0.1", cdp_port, timeout=1)
@@ -2414,7 +3115,14 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                             pages = json.loads(response.read().decode("utf-8"))
                         finally:
                             conn.close()
-                        found = next((p for p in pages if p.get("type") == "page" and p.get("webSocketDebuggerUrl")), None)
+                        found = next(
+                            (
+                                p
+                                for p in pages
+                                if p.get("type") == "page" and p.get("webSocketDebuggerUrl")
+                            ),
+                            None,
+                        )
                         if found:
                             ws_url = found["webSocketDebuggerUrl"]
                             break
@@ -2425,24 +3133,69 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                     log_handle.flush()
                     browser_diag = browser_log.read_text(encoding="utf-8", errors="replace")[-1500:]
                     log_handle.close()
-                    proc_diag = subprocess.run(["powershell.exe", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe'\" | Where-Object {{ $_.CommandLine -like '*{browser_profile_tag}*' }} | Measure-Object).Count"], capture_output=True, text=True, timeout=10).stdout.strip()
-                    report.add("verify.browser.cdp_ready", False, f"Chromium CDP endpoint did not become ready: exe={exe} port={cdp_port} profile={profile} launcherExit={edge.poll()} browserProcesses={proc_diag} lastError={last_cdp_error}; preview={preview_err}; browserLog={browser_diag}")
+                    proc_diag = subprocess.run(
+                        [
+                            "powershell.exe",
+                            "-NoProfile",
+                            "-Command",
+                            f"(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe'\" | Where-Object {{ $_.CommandLine -like '*{browser_profile_tag}*' }} | Measure-Object).Count",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    ).stdout.strip()
+                    report.add(
+                        "verify.browser.cdp_ready",
+                        False,
+                        f"Chromium CDP endpoint did not become ready: exe={exe} port={cdp_port} profile={profile} launcherExit={edge.poll()} browserProcesses={proc_diag} lastError={last_cdp_error}; preview={preview_err}; browserLog={browser_diag}",
+                    )
                     return runtime
                 log_handle.close()
                 cfg_file = tmp / "cdp-config.json"
-                cfg_file.write_text(json.dumps({"wsUrl": ws_url, "harnessUrl": harness_url, "previewUrl": preview_url if preview_ok else "", "apiMap": api_map}, ensure_ascii=False), encoding="utf-8")
+                cfg_file.write_text(
+                    json.dumps(
+                        {
+                            "wsUrl": ws_url,
+                            "harnessUrl": harness_url,
+                            "previewUrl": preview_url if preview_ok else "",
+                            "apiMap": api_map,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
                 driver = tmp / "driver.mjs"
                 driver.write_text(NODE_DRIVER, encoding="utf-8")
-                driven = run_command([node, str(driver)], ui, timeout=150, extra_env={"SE87_CDP_CONFIG": str(cfg_file)})
-                match = re.search(r"@@V87_JSON_BEGIN@@\s*(\{.*\})\s*@@V87_JSON_END@@", driven["out"], flags=re.DOTALL)
+                driven = run_command(
+                    [node, str(driver)],
+                    ui,
+                    timeout=150,
+                    extra_env={"SE87_CDP_CONFIG": str(cfg_file)},
+                )
+                match = re.search(
+                    r"@@V87_JSON_BEGIN@@\s*(\{.*\})\s*@@V87_JSON_END@@",
+                    driven["out"],
+                    flags=re.DOTALL,
+                )
                 if not match:
-                    report.add("verify.browser.driver", False, f"real browser driver exit={driven['code']} timeout={driven['timeout']} returned no result\nerr={driven['launch_error']}\n{tail(driven['out'], 60, 10000)}")
+                    report.add(
+                        "verify.browser.driver",
+                        False,
+                        f"real browser driver exit={driven['code']} timeout={driven['timeout']} returned no result\nerr={driven['launch_error']}\n{tail(driven['out'], 60, 10000)}",
+                    )
                     return runtime
                 runtime = json.loads(match.group(1))
                 runtime["previewTrustedServer"] = preview_ok
                 if not preview_ok and runtime.get("preview"):
                     runtime["preview"] = {**runtime["preview"], "error": preview_err}
-                report.add("verify.browser.cdp_probe", bool((runtime.get("harness") or {}).get("ready")) and not runtime.get("driverError") and not runtime.get("exceptions"), f"harness ready={bool((runtime.get('harness') or {}).get('ready'))} driverError={runtime.get('driverError')} exceptions={runtime.get('exceptions')} consoleErrors={runtime.get('consoleErrors')}", f"CDP driver completed; harness ready; exceptions={runtime.get('exceptions')} consoleErrors={runtime.get('consoleErrors')}")
+                report.add(
+                    "verify.browser.cdp_probe",
+                    bool((runtime.get("harness") or {}).get("ready"))
+                    and not runtime.get("driverError")
+                    and not runtime.get("exceptions"),
+                    f"harness ready={bool((runtime.get('harness') or {}).get('ready'))} driverError={runtime.get('driverError')} exceptions={runtime.get('exceptions')} consoleErrors={runtime.get('consoleErrors')}",
+                    f"CDP driver completed; harness ready; exceptions={runtime.get('exceptions')} consoleErrors={runtime.get('consoleErrors')}",
+                )
             finally:
                 for proc in procs:
                     try:
@@ -2466,23 +3219,39 @@ def run_browser(root: Path, api_map: dict[str, Any], report: Report) -> dict[str
                         f"Where-Object {{ $_.CommandLine -like '*{browser_profile_tag}*' }} | "
                         "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
                     )
-                    subprocess.run(["powershell.exe", "-NoProfile", "-Command", cleanup_ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
+                    subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-Command", cleanup_ps],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=20,
+                        check=False,
+                    )
                     shutil.rmtree(profile, ignore_errors=True)
                 shutil.rmtree(work, ignore_errors=True)
                 if not preview_out_preexisting:
                     shutil.rmtree(preview_out, ignore_errors=True)
     except Exception as exc:
-        report.add("verify.browser.orchestration", False, f"browser orchestration error: {type(exc).__name__}: {exc}\n{traceback.format_exc()}")
+        report.add(
+            "verify.browser.orchestration",
+            False,
+            f"browser orchestration error: {type(exc).__name__}: {exc}\n{traceback.format_exc()}",
+        )
     return runtime
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="#87 independent acceptance verifier")
-    parser.add_argument("--skip-gates", action="store_true", help="debug only: skip the six project gates")
+    parser.add_argument(
+        "--skip-gates", action="store_true", help="debug only: skip the six project gates"
+    )
     args = parser.parse_args()
     root = ROOT
     report = Report()
-    evidence: dict[str, Any] = {"worktree": str(root), "base": BASE_COMMIT, "started": time.strftime("%Y-%m-%d %H:%M:%S")}
+    evidence: dict[str, Any] = {
+        "worktree": str(root),
+        "base": BASE_COMMIT,
+        "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
     print(f"WORKTREE {root}\nBASE {BASE_COMMIT}", flush=True)
     # The helpers were authored with the worktree as implicit root/current directory.
     previous = Path.cwd()

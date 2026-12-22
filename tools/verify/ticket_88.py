@@ -252,24 +252,52 @@ def check_project_structure_and_scripts() -> dict[str, Any]:
     except ValueError as error:
         raise VerifyFailure(f"无法解析 {pkg_path}：{error}") from error
     check(isinstance(pkg, dict), "src/desktop/package.json 顶层不是对象")
-    check(pkg.get("name") == "se-desktop", f"package.name 应为 se-desktop，实际 {pkg.get('name')!r}")
-    check(pkg.get("productName") == "SE", f"package.productName 应为 SE，实际 {pkg.get('productName')!r}")
-    check(pkg.get("main") == "./out/main/index.js", f"package.main 应为 ./out/main/index.js，实际 {pkg.get('main')!r}")
+    check(
+        pkg.get("name") == "se-desktop", f"package.name 应为 se-desktop，实际 {pkg.get('name')!r}"
+    )
+    check(
+        pkg.get("productName") == "SE",
+        f"package.productName 应为 SE，实际 {pkg.get('productName')!r}",
+    )
+    check(
+        pkg.get("main") == "./out/main/index.js",
+        f"package.main 应为 ./out/main/index.js，实际 {pkg.get('main')!r}",
+    )
     version = pkg.get("version")
-    check(isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version) is not None,
-          f"package.version 非法：{version!r}")
+    check(
+        isinstance(version, str)
+        and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version) is not None,
+        f"package.version 非法：{version!r}",
+    )
 
     scripts = pkg.get("scripts")
     check(isinstance(scripts, dict), "package.json 缺少 scripts 对象")
     for name in ("dev", "build", "start", "test", "typecheck", "smoke"):
         value = scripts.get(name)
-        check(isinstance(value, str) and bool(value.strip()), f"package.json 缺少统一脚本 scripts.{name}")
-    check("electron-vite build" in scripts["build"], f"scripts.build 应调用 electron-vite build：{scripts['build']!r}")
-    check("scripts/launch-dev.mjs" in scripts["dev"], f"scripts.dev 应经 scripts/launch-dev.mjs 启动：{scripts['dev']!r}")
-    check("scripts/launch-start.mjs" in scripts["start"], f"scripts.start 应经 scripts/launch-start.mjs 启动：{scripts['start']!r}")
-    check("scripts/smoke.mjs" in scripts["smoke"], f"scripts.smoke 应经 scripts/smoke.mjs 运行：{scripts['smoke']!r}")
-    check("vitest run" in scripts["test"] and "watch" not in scripts["test"],
-          f"scripts.test 应为非 watch 的 vitest run：{scripts['test']!r}")
+        check(
+            isinstance(value, str) and bool(value.strip()),
+            f"package.json 缺少统一脚本 scripts.{name}",
+        )
+    check(
+        "electron-vite build" in scripts["build"],
+        f"scripts.build 应调用 electron-vite build：{scripts['build']!r}",
+    )
+    check(
+        "scripts/launch-dev.mjs" in scripts["dev"],
+        f"scripts.dev 应经 scripts/launch-dev.mjs 启动：{scripts['dev']!r}",
+    )
+    check(
+        "scripts/launch-start.mjs" in scripts["start"],
+        f"scripts.start 应经 scripts/launch-start.mjs 启动：{scripts['start']!r}",
+    )
+    check(
+        "scripts/smoke.mjs" in scripts["smoke"],
+        f"scripts.smoke 应经 scripts/smoke.mjs 运行：{scripts['smoke']!r}",
+    )
+    check(
+        "vitest run" in scripts["test"] and "watch" not in scripts["test"],
+        f"scripts.test 应为非 watch 的 vitest run：{scripts['test']!r}",
+    )
     typecheck = scripts["typecheck"]
     check(
         "tsc" in typecheck
@@ -281,10 +309,19 @@ def check_project_structure_and_scripts() -> dict[str, Any]:
 
     dev_deps = pkg.get("devDependencies")
     check(isinstance(dev_deps, dict), "package.json 缺少 devDependencies 对象")
-    for dep in ("electron", "electron-vite", "typescript", "vitest", "playwright-core", "@types/node", "vite"):
+    for dep in (
+        "electron",
+        "electron-vite",
+        "typescript",
+        "vitest",
+        "playwright-core",
+        "@types/node",
+        "vite",
+    ):
         ver = dev_deps.get(dep)
         check(
-            isinstance(ver, str) and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", ver.strip()) is not None,
+            isinstance(ver, str)
+            and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", ver.strip()) is not None,
             f"devDependencies.{dep} 必须精确锁定：{ver!r}",
         )
 
@@ -330,10 +367,15 @@ def check_project_structure_and_scripts() -> dict[str, Any]:
         f"tsconfig.node.json include 未覆盖 main/preload/tests：{node_include!r}",
     )
     web_include = " ".join(web_ts.get("include", []))
-    check("src/renderer/**/*.ts" in web_include and "src/renderer/**/*.d.ts" in web_include,
-          f"tsconfig.web.json include 未覆盖 renderer：{web_include!r}")
+    check(
+        "src/renderer/**/*.ts" in web_include and "src/renderer/**/*.d.ts" in web_include,
+        f"tsconfig.web.json include 未覆盖 renderer：{web_include!r}",
+    )
     refs = {item.get("path") for item in root_ts.get("references", []) if isinstance(item, dict)}
-    check({"./tsconfig.node.json", "./tsconfig.web.json"} <= refs, f"tsconfig.json references 不完整：{refs!r}")
+    check(
+        {"./tsconfig.node.json", "./tsconfig.web.json"} <= refs,
+        f"tsconfig.json references 不完整：{refs!r}",
+    )
 
     config_text = _read("src/desktop/electron.vite.config.ts")
     _assert_patterns(
@@ -349,7 +391,10 @@ def check_project_structure_and_scripts() -> dict[str, Any]:
             ("renderer root", r"root\s*:\s*resolve\(__dirname,\s*['\"]src/renderer['\"]\)"),
             ("CSP 占位符", r"__SE_DESKTOP_CSP__"),
             ("CSP 构建期注入", r"buildContentSecurityPolicy\(mode\)"),
-            ("serve=development / build=production 口径", r"command\s*===\s*['\"]serve['\"]\s*\?\s*['\"]development['\"]\s*:\s*['\"]production['\"]"),
+            (
+                "serve=development / build=production 口径",
+                r"command\s*===\s*['\"]serve['\"]\s*\?\s*['\"]development['\"]\s*:\s*['\"]production['\"]",
+            ),
             ("开发服务器仅绑定 loopback", r"host\s*:\s*['\"]127\.0\.0\.1['\"]"),
             ("开发服务器固定端口 5173", r"port\s*:\s*5173\b"),
             ("开发服务器 strictPort", r"strictPort\s*:\s*true"),
@@ -370,7 +415,8 @@ def check_project_structure_and_scripts() -> dict[str, Any]:
         "DesktopPlatform",
     ):
         check(
-            re.search(rf"\bexport\s+(?:const|function|interface|type)\s+{name}\b", shared_text) is not None,
+            re.search(rf"\bexport\s+(?:const|function|interface|type)\s+{name}\b", shared_text)
+            is not None,
             f"共享契约未导出 {name}",
         )
     contract_names = (
@@ -397,7 +443,10 @@ def check_project_structure_and_scripts() -> dict[str, Any]:
         "src/desktop/src/renderer/main.ts",
         "src/desktop/src/renderer/env.d.ts",
     ):
-        check("@shared/desktop-contract" in _read(rel), f"{rel} 未从共享契约 @shared/desktop-contract 导入")
+        check(
+            "@shared/desktop-contract" in _read(rel),
+            f"{rel} 未从共享契约 @shared/desktop-contract 导入",
+        )
 
     print(
         "structure OK: electron-vite main/preload/renderer, strict TS node+web, "
@@ -436,8 +485,10 @@ def check_static_security_contracts() -> None:
             re.search(rf"\b{key}\s*:\s*{re.escape(value)}\b", window_options) is not None,
             f"window-options.ts 缺少安全窗口选项 {key}: {value}",
         )
-    check(re.search(r"titleBarStyle\s*:\s*['\"]default['\"]", window_options) is not None,
-          "window-options.ts 未保留原生默认标题栏 titleBarStyle: 'default'")
+    check(
+        re.search(r"titleBarStyle\s*:\s*['\"]default['\"]", window_options) is not None,
+        "window-options.ts 未保留原生默认标题栏 titleBarStyle: 'default'",
+    )
     _assert_patterns(
         window_options,
         [("原生 frame 开启", r"\bframe\s*:\s*true")],
@@ -456,7 +507,10 @@ def check_static_security_contracts() -> None:
             ("生产入口拒绝 query", r"entry\.search\s*!==\s*['\"]['\"]"),
             ("生产入口拒绝 hash", r"entry\.hash\s*!==\s*['\"]['\"]"),
             ("生产入口转换本地文件路径", r"fileURLToPath\(entry\)"),
-            ("生产导航比较规范路径", r"comparePath\(fileURLToPath\(candidate\)\)\s*===\s*comparePath\(policy\.entryFilePath\)"),
+            (
+                "生产导航比较规范路径",
+                r"comparePath\(fileURLToPath\(candidate\)\)\s*===\s*comparePath\(policy\.entryFilePath\)",
+            ),
             ("导出 isAllowedNavigation", r"export\s+function\s+isAllowedNavigation"),
         ],
         "src/desktop/src/main/navigation-policy.ts",
@@ -470,7 +524,10 @@ def check_static_security_contracts() -> None:
             ("监听 will-redirect", r"contents\.on\(\s*['\"]will-redirect['\"]"),
             ("监听 will-frame-navigate", r"contents\.on\(\s*['\"]will-frame-navigate['\"]"),
             ("监听 will-attach-webview", r"contents\.on\(\s*['\"]will-attach-webview['\"]"),
-            ("拒绝 window.open", r"setWindowOpenHandler\(\(\)\s*=>\s*\(\{\s*action:\s*['\"]deny['\"]\s*\}\)\)"),
+            (
+                "拒绝 window.open",
+                r"setWindowOpenHandler\(\(\)\s*=>\s*\(\{\s*action:\s*['\"]deny['\"]\s*\}\)\)",
+            ),
             ("权限请求处理器", r"setPermissionRequestHandler\("),
             ("权限请求默认拒绝", r"callback\(false\)"),
             ("权限检查处理器默认拒绝", r"setPermissionCheckHandler\(\(\)\s*=>\s*false\)"),
@@ -498,16 +555,27 @@ def check_static_security_contracts() -> None:
             ("显示已有窗口", r"window\.show\(\)"),
             ("聚焦已有窗口", r"window\.focus\(\)"),
             ("关闭窗口清理安全监听", r"window\.on\(\s*['\"]closed['\"][\s\S]*?disposeSecurity\(\)"),
-            ("will-quit 清理安全监听", r"app\.on\(\s*['\"]will-quit['\"][\s\S]*?disposeSecurity\(\)"),
+            (
+                "will-quit 清理安全监听",
+                r"app\.on\(\s*['\"]will-quit['\"][\s\S]*?disposeSecurity\(\)",
+            ),
             ("will-quit 移除 IPC handler", r"ipcMain\.removeHandler\(DESKTOP_APP_INFO_CHANNEL\)"),
             ("IPC 固定 channel handler", r"ipcMain\.handle\(\s*DESKTOP_APP_INFO_CHANNEL\b"),
             ("IPC sender 校验", r"event\.sender\s*!==\s*mainWindow\.webContents"),
-            ("IPC 非预期 sender 抛错", r"throw new Error\(\s*['\"]Desktop app-info request came from an unexpected sender\.(['\"])\s*\)"),
-            ("全部窗口关闭后退出（非 darwin）", r"app\.on\(\s*['\"]window-all-closed['\"][\s\S]*?process\.platform\s*!==\s*['\"]darwin['\"][\s\S]*?app\.quit\(\)"),
+            (
+                "IPC 非预期 sender 抛错",
+                r"throw new Error\(\s*['\"]Desktop app-info request came from an unexpected sender\.(['\"])\s*\)",
+            ),
+            (
+                "全部窗口关闭后退出（非 darwin）",
+                r"app\.on\(\s*['\"]window-all-closed['\"][\s\S]*?process\.platform\s*!==\s*['\"]darwin['\"][\s\S]*?app\.quit\(\)",
+            ),
         ],
         "src/desktop/src/main/index.ts",
     )
-    check(len(re.findall(r"\bipcMain\.handle\(", main)) == 1, "主进程应且仅应注册一个 ipcMain.handle")
+    check(
+        len(re.findall(r"\bipcMain\.handle\(", main)) == 1, "主进程应且仅应注册一个 ipcMain.handle"
+    )
     _assert_forbidden(
         main,
         [
@@ -522,13 +590,25 @@ def check_static_security_contracts() -> None:
     _assert_patterns(
         preload,
         [
-            ("仅经 contextBridge 暴露 bridge", r"contextBridge\.exposeInMainWorld\(\s*DESKTOP_BRIDGE_KEY\s*,\s*bridge\s*\)"),
-            ("仅调用固定 app-info channel", r"ipcRenderer\.invoke\(\s*DESKTOP_APP_INFO_CHANNEL\s*\)"),
+            (
+                "仅经 contextBridge 暴露 bridge",
+                r"contextBridge\.exposeInMainWorld\(\s*DESKTOP_BRIDGE_KEY\s*,\s*bridge\s*\)",
+            ),
+            (
+                "仅调用固定 app-info channel",
+                r"ipcRenderer\.invoke\(\s*DESKTOP_APP_INFO_CHANNEL\s*\)",
+            ),
         ],
         "src/desktop/src/preload/index.ts",
     )
-    check(len(re.findall(r"\bexposeInMainWorld\(", preload)) == 1, "preload 应且仅应 exposeInMainWorld 一次")
-    check(len(re.findall(r"\bipcRenderer\.", preload)) == 1, "preload 应且仅应调用一次 ipcRenderer.invoke")
+    check(
+        len(re.findall(r"\bexposeInMainWorld\(", preload)) == 1,
+        "preload 应且仅应 exposeInMainWorld 一次",
+    )
+    check(
+        len(re.findall(r"\bipcRenderer\.", preload)) == 1,
+        "preload 应且仅应调用一次 ipcRenderer.invoke",
+    )
     _assert_forbidden(
         preload,
         [
@@ -546,7 +626,10 @@ def check_static_security_contracts() -> None:
     electron_import = re.search(r"import\s*\{([^}]*)\}\s*from\s*['\"]electron['\"]", preload, re.S)
     check(electron_import is not None, "preload/index.ts 缺少 electron 导入")
     imported = {item.strip() for item in electron_import.group(1).split(",") if item.strip()}
-    check(imported == {"contextBridge", "ipcRenderer"}, f"preload 仅应从 electron 导入 contextBridge/ipcRenderer：{imported!r}")
+    check(
+        imported == {"contextBridge", "ipcRenderer"},
+        f"preload 仅应从 electron 导入 contextBridge/ipcRenderer：{imported!r}",
+    )
 
     bridge = _read("src/desktop/src/preload/bridge.ts")
     _assert_patterns(
@@ -555,7 +638,10 @@ def check_static_security_contracts() -> None:
             ("bridge 冻结", r"return\s+Object\.freeze\(\s*\{"),
             ("只读 getAppInfo 方法", r"async\s+getAppInfo\(\)\s*:\s*Promise<DesktopAppInfo>"),
             ("返回值复制并冻结", r"return\s+Object\.freeze\(\s*\{"),
-            ("返回字段白名单", r"name:\s*info\.name[\s\S]*version:\s*info\.version[\s\S]*platform:\s*info\.platform[\s\S]*shellStatus:\s*info\.shellStatus"),
+            (
+                "返回字段白名单",
+                r"name:\s*info\.name[\s\S]*version:\s*info\.version[\s\S]*platform:\s*info\.platform[\s\S]*shellStatus:\s*info\.shellStatus",
+            ),
         ],
         "src/desktop/src/preload/bridge.ts",
     )
@@ -579,7 +665,10 @@ def check_static_security_contracts() -> None:
             ("调用只读 getAppInfo", r"bridge\.getAppInfo\(\)"),
             ("渲染应用名", r"setText\(\s*['\"]app-name['\"]\s*,\s*info\.name\s*\)"),
             ("渲染版本", r"setText\(\s*['\"]app-version['\"]\s*,\s*info\.version\s*\)"),
-            ("渲染平台", r"setText\(\s*['\"]app-platform['\"]\s*,\s*platformNames\[info\.platform\]\s*\)"),
+            (
+                "渲染平台",
+                r"setText\(\s*['\"]app-platform['\"]\s*,\s*platformNames\[info\.platform\]\s*\)",
+            ),
             ("渲染就绪状态", r"setText\(\s*['\"]shell-status-text['\"]\s*,\s*['\"]就绪['\"]\s*\)"),
         ],
         "src/desktop/src/renderer/main.ts",
@@ -601,11 +690,18 @@ def check_static_security_contracts() -> None:
 
     source_html = _read("src/desktop/src/renderer/index.html")
     check("__SE_DESKTOP_CSP__" in source_html, "renderer/index.html 缺少 CSP 占位符")
-    check(re.search(r"<script[^>]*\bsrc\s*=\s*['\"]\./main\.ts['\"]", source_html, re.I) is not None,
-          "renderer/index.html 未引用本地 ./main.ts 入口")
-    check(re.search(r"<link[^>]*\bhref\s*=\s*['\"]\./styles\.css['\"]", source_html, re.I) is not None,
-          "renderer/index.html 未引用本地 ./styles.css")
-    _check_html_is_local_and_strict(source_html, "src/desktop/src/renderer/index.html", allow_placeholder=True)
+    check(
+        re.search(r"<script[^>]*\bsrc\s*=\s*['\"]\./main\.ts['\"]", source_html, re.I) is not None,
+        "renderer/index.html 未引用本地 ./main.ts 入口",
+    )
+    check(
+        re.search(r"<link[^>]*\bhref\s*=\s*['\"]\./styles\.css['\"]", source_html, re.I)
+        is not None,
+        "renderer/index.html 未引用本地 ./styles.css",
+    )
+    _check_html_is_local_and_strict(
+        source_html, "src/desktop/src/renderer/index.html", allow_placeholder=True
+    )
 
     print(
         "static security contract OK: window options, navigation whitelist, permission deny, "
@@ -614,7 +710,9 @@ def check_static_security_contracts() -> None:
     )
 
 
-def _check_html_is_local_and_strict(html_text: str, source: str, *, allow_placeholder: bool = False) -> None:
+def _check_html_is_local_and_strict(
+    html_text: str, source: str, *, allow_placeholder: bool = False
+) -> None:
     if not allow_placeholder:
         check("__SE_DESKTOP_CSP__" not in html_text, f"{source} 仍残留 CSP 占位符")
     _assert_forbidden(
@@ -851,9 +949,15 @@ if (result.error) process.exitCode = 1;
 def run_build(pkg: dict[str, Any]) -> float:
     npm = _find_npm()
     if not (DESKTOP / "node_modules").is_dir():
-        _run([npm, "--prefix", "src/desktop", "ci"], label="npm --prefix src/desktop ci", timeout=600)
+        _run(
+            [npm, "--prefix", "src/desktop", "ci"], label="npm --prefix src/desktop ci", timeout=600
+        )
     started = time.time()
-    _run([npm, "--prefix", "src/desktop", "run", "build"], label="npm --prefix src/desktop run build", timeout=300)
+    _run(
+        [npm, "--prefix", "src/desktop", "run", "build"],
+        label="npm --prefix src/desktop run build",
+        timeout=300,
+    )
     for rel in (
         "src/desktop/out/main/index.js",
         "src/desktop/out/preload/index.js",
@@ -867,13 +971,21 @@ def run_build(pkg: dict[str, Any]) -> float:
 
 def run_typecheck() -> None:
     npm = _find_npm()
-    _run([npm, "--prefix", "src/desktop", "run", "typecheck"], label="npm --prefix src/desktop run typecheck", timeout=300)
+    _run(
+        [npm, "--prefix", "src/desktop", "run", "typecheck"],
+        label="npm --prefix src/desktop run typecheck",
+        timeout=300,
+    )
     print("typecheck OK: tsc --noEmit for tsconfig.node.json and tsconfig.web.json")
 
 
 def run_unit_tests() -> None:
     npm = _find_npm()
-    proc = _run([npm, "--prefix", "src/desktop", "run", "test"], label="npm --prefix src/desktop run test", timeout=300)
+    proc = _run(
+        [npm, "--prefix", "src/desktop", "run", "test"],
+        label="npm --prefix src/desktop run test",
+        timeout=300,
+    )
     stdout = proc.stdout or ""
     total_tests = 0
     for rel, minimum in REQUIRED_TEST_FILES.items():
@@ -884,13 +996,22 @@ def run_unit_tests() -> None:
         total_tests += count
     files_summary = re.search(r"Test Files\s+(\d+)\s+passed\s+\((\d+)\)", stdout)
     check(files_summary is not None, "vitest 输出缺少 Test Files passed 汇总")
-    check(int(files_summary.group(1)) == int(files_summary.group(2)) and int(files_summary.group(1)) >= len(REQUIRED_TEST_FILES),
-          f"vitest Test Files 汇总异常：{files_summary.group(0)!r}")
+    check(
+        int(files_summary.group(1)) == int(files_summary.group(2))
+        and int(files_summary.group(1)) >= len(REQUIRED_TEST_FILES),
+        f"vitest Test Files 汇总异常：{files_summary.group(0)!r}",
+    )
     tests_summary = re.search(r"Tests\s+(\d+)\s+passed\s+\((\d+)\)", stdout)
     check(tests_summary is not None, "vitest 输出缺少 Tests passed 汇总")
-    check(int(tests_summary.group(1)) == int(tests_summary.group(2)) and int(tests_summary.group(1)) >= total_tests,
-          f"vitest Tests 汇总异常：{tests_summary.group(0)!r}")
-    check(re.search(r"\b\d+\s+(?:failed|skipped|todo)\b", stdout) is None, "vitest 存在 failed/skipped/todo 测试")
+    check(
+        int(tests_summary.group(1)) == int(tests_summary.group(2))
+        and int(tests_summary.group(1)) >= total_tests,
+        f"vitest Tests 汇总异常：{tests_summary.group(0)!r}",
+    )
+    check(
+        re.search(r"\b\d+\s+(?:failed|skipped|todo)\b", stdout) is None,
+        "vitest 存在 failed/skipped/todo 测试",
+    )
     check(total_tests >= 16, f"单测总数不足 16：{total_tests}")
     print(
         f"unit tests OK: {len(REQUIRED_TEST_FILES)} required files passed, "
@@ -911,18 +1032,32 @@ def check_csp_and_built_artifacts() -> str:
     )
     data = _parse_marker(proc.stdout or "", "SE_VERIFY_CSP_RESULT=", "CSP probe")
     constants = data.get("constants", {})
-    check(constants.get("channel") == "se-desktop:app-info", f"共享契约 channel 非预期：{constants.get('channel')!r}")
-    check(constants.get("bridgeKey") == "seDesktop", f"共享契约 bridge key 非预期：{constants.get('bridgeKey')!r}")
-    check(constants.get("devServerUrl") == "http://127.0.0.1:5173/",
-          f"共享契约开发地址非预期：{constants.get('devServerUrl')!r}")
+    check(
+        constants.get("channel") == "se-desktop:app-info",
+        f"共享契约 channel 非预期：{constants.get('channel')!r}",
+    )
+    check(
+        constants.get("bridgeKey") == "seDesktop",
+        f"共享契约 bridge key 非预期：{constants.get('bridgeKey')!r}",
+    )
+    check(
+        constants.get("devServerUrl") == "http://127.0.0.1:5173/",
+        f"共享契约开发地址非预期：{constants.get('devServerUrl')!r}",
+    )
 
     prod = data["contract"]["production"]
     dev = data["contract"]["development"]
     check(isinstance(prod, str) and isinstance(dev, str), "CSP 契约返回值必须为字符串")
     expected_dev = prod.replace("connect-src 'none'", "connect-src 'self' ws://127.0.0.1:5173")
     check(prod != dev, "开发与生产 CSP 必须有且仅有 HMR websocket 的差异")
-    check(dev == expected_dev, f"开发 CSP 应只在 connect-src 增加本地 HMR websocket：\nprod={prod}\ndev={dev}")
-    check(prod.count("connect-src 'none'") == 1, f"生产 CSP 必须包含且仅包含一次 connect-src 'none'：{prod}")
+    check(
+        dev == expected_dev,
+        f"开发 CSP 应只在 connect-src 增加本地 HMR websocket：\nprod={prod}\ndev={dev}",
+    )
+    check(
+        prod.count("connect-src 'none'") == 1,
+        f"生产 CSP 必须包含且仅包含一次 connect-src 'none'：{prod}",
+    )
     check("ws://" not in prod and "wss://" not in prod, f"生产 CSP 不得允许 websocket：{prod}")
     check(dev.count("ws://127.0.0.1:5173") == 1, f"开发 CSP 必须且仅允许本地 HMR websocket：{dev}")
     for name, value in (("production", prod), ("development", dev)):
@@ -956,7 +1091,10 @@ def check_csp_and_built_artifacts() -> str:
     html_path = OUT / "renderer" / "index.html"
     html_text = html_path.read_text(encoding="utf-8")
     html_csp = _extract_csp_meta(html_text)
-    check(html_csp == prod, f"构建产物 index.html 的 CSP 与共享契约不一致：\nhtml={html_csp}\nprod={prod}")
+    check(
+        html_csp == prod,
+        f"构建产物 index.html 的 CSP 与共享契约不一致：\nhtml={html_csp}\nprod={prod}",
+    )
     _check_html_is_local_and_strict(html_text, "src/desktop/out/renderer/index.html")
 
     renderer_root = (OUT / "renderer").resolve()
@@ -974,7 +1112,10 @@ def check_csp_and_built_artifacts() -> str:
     for value in script_sources + link_sources:
         check(value.startswith("./assets/"), f"构建 HTML 资源必须指向本地 ./assets/：{value!r}")
         asset = (renderer_root / value).resolve()
-        check(asset.is_file() and asset.stat().st_size > 0, f"构建 HTML 引用的资源不存在或为空：{value}")
+        check(
+            asset.is_file() and asset.stat().st_size > 0,
+            f"构建 HTML 引用的资源不存在或为空：{value}",
+        )
         check(asset.is_relative_to(renderer_root), f"构建 HTML 资源越出 renderer 输出目录：{value}")
 
     for asset in sorted((renderer_root / "assets").glob("*")):
@@ -992,17 +1133,26 @@ def check_csp_and_built_artifacts() -> str:
             )
         if asset.suffix == ".css":
             css_text = asset.read_text(encoding="utf-8")
-            check(re.search(r"https?://|@import\b", css_text) is None, f"构建样式含远程资源：{asset.name}")
+            check(
+                re.search(r"https?://|@import\b", css_text) is None,
+                f"构建样式含远程资源：{asset.name}",
+            )
 
     preload_bundle = (OUT / "preload" / "index.js").read_text(encoding="utf-8")
-    check(preload_bundle.count("exposeInMainWorld(") == 1, "构建 preload 应且仅应 exposeInMainWorld 一次")
+    check(
+        preload_bundle.count("exposeInMainWorld(") == 1,
+        "构建 preload 应且仅应 exposeInMainWorld 一次",
+    )
     check(preload_bundle.count("ipcRenderer.invoke(") == 1, "构建 preload 应且仅应 invoke 一次")
     _assert_patterns(
         preload_bundle,
         [
             ("固定 bridge key", r"DESKTOP_BRIDGE_KEY\s*=\s*['\"]seDesktop['\"]"),
             ("固定 IPC channel", r"DESKTOP_APP_INFO_CHANNEL\s*=\s*['\"]se-desktop:app-info['\"]"),
-            ("仅暴露 bridge", r"contextBridge\.exposeInMainWorld\(\s*DESKTOP_BRIDGE_KEY\s*,\s*bridge\s*\)"),
+            (
+                "仅暴露 bridge",
+                r"contextBridge\.exposeInMainWorld\(\s*DESKTOP_BRIDGE_KEY\s*,\s*bridge\s*\)",
+            ),
             ("仅调用固定 channel", r"ipcRenderer\.invoke\(\s*DESKTOP_APP_INFO_CHANNEL\s*\)"),
         ],
         "src/desktop/out/preload/index.js",
@@ -1020,7 +1170,10 @@ def check_csp_and_built_artifacts() -> str:
     )
 
     main_bundle = (OUT / "main" / "index.js").read_text(encoding="utf-8")
-    check(len(re.findall(r"\bipcMain\.handle\(", main_bundle)) == 1, "构建 main 应且仅应注册一个 ipcMain.handle")
+    check(
+        len(re.findall(r"\bipcMain\.handle\(", main_bundle)) == 1,
+        "构建 main 应且仅应注册一个 ipcMain.handle",
+    )
     _assert_patterns(
         main_bundle,
         [
@@ -1031,7 +1184,10 @@ def check_csp_and_built_artifacts() -> str:
             ("权限请求处理器", r"setPermissionRequestHandler\("),
             ("权限检查处理器", r"setPermissionCheckHandler\("),
             ("屏幕媒体处理器", r"setDisplayMediaRequestHandler\("),
-            ("拒绝 window.open", r"setWindowOpenHandler\(\(\)\s*=>\s*\(\{\s*action:\s*['\"]deny['\"]\s*\}\)\)"),
+            (
+                "拒绝 window.open",
+                r"setWindowOpenHandler\(\(\)\s*=>\s*\(\{\s*action:\s*['\"]deny['\"]\s*\}\)\)",
+            ),
             ("单实例锁", r"requestSingleInstanceLock\(\)"),
         ],
         "src/desktop/out/main/index.js",
@@ -1056,9 +1212,15 @@ def check_csp_and_built_artifacts() -> str:
 def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
     npm = _find_npm()
     started = time.time()
-    proc = _run([npm, "--prefix", "src/desktop", "run", "smoke"], label="npm --prefix src/desktop run smoke", timeout=600)
-    check("Desktop smoke passed: 47 checks" in (proc.stdout or ""),
-          f"smoke 原始输出未声明 47 checks passed：{proc.stdout!r}")
+    proc = _run(
+        [npm, "--prefix", "src/desktop", "run", "smoke"],
+        label="npm --prefix src/desktop run smoke",
+        timeout=600,
+    )
+    check(
+        "Desktop smoke passed: 47 checks" in (proc.stdout or ""),
+        f"smoke 原始输出未声明 47 checks passed：{proc.stdout!r}",
+    )
 
     report_path = ARTIFACTS / "smoke-report.json"
     check(report_path.is_file(), f"smoke 后缺少 {report_path}")
@@ -1068,19 +1230,28 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
     except ValueError as error:
         raise VerifyFailure(f"smoke-report.json 无法解析：{error}") from error
 
-    check(report.get("status") == "passed", f"smoke 报告 status 应为 passed：{report.get('status')!r}")
+    check(
+        report.get("status") == "passed", f"smoke 报告 status 应为 passed：{report.get('status')!r}"
+    )
     check("error" not in report, f"smoke 报告包含 error：{report.get('error')!r}")
     report_started = _parse_iso_epoch(report.get("startedAt", ""))
     report_finished = _parse_iso_epoch(report.get("finishedAt", ""))
-    check(report_started >= started - 15, f"smoke 报告 startedAt 不是本次运行：{report.get('startedAt')!r}")
+    check(
+        report_started >= started - 15,
+        f"smoke 报告 startedAt 不是本次运行：{report.get('startedAt')!r}",
+    )
     check(report_finished >= report_started, "smoke 报告 finishedAt 早于 startedAt")
-    check(report.get("package") == {"name": pkg["productName"], "version": pkg["version"]},
-          f"smoke 报告 package 与 package.json 不一致：{report.get('package')!r}")
+    check(
+        report.get("package") == {"name": pkg["productName"], "version": pkg["version"]},
+        f"smoke 报告 package 与 package.json 不一致：{report.get('package')!r}",
+    )
 
     checks = report.get("checks")
     check(isinstance(checks, list), "smoke 报告缺少 checks 数组")
-    check(len(checks) == EXPECTED_SMOKE_CHECKS,
-          f"smoke 报告检查项应为 {EXPECTED_SMOKE_CHECKS}，实际 {len(checks)}")
+    check(
+        len(checks) == EXPECTED_SMOKE_CHECKS,
+        f"smoke 报告检查项应为 {EXPECTED_SMOKE_CHECKS}，实际 {len(checks)}",
+    )
     names: list[str] = []
     for item in checks:
         check(isinstance(item, dict), "smoke checks 条目不是对象")
@@ -1095,17 +1266,32 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
     runtime = report.get("runtime", {})
     native = runtime.get("native", {})
     check(native.get("count") == 1, f"原生窗口数量应为 1：{native.get('count')!r}")
-    check(native.get("visible") is True and native.get("destroyed") is False, "原生窗口必须可见且存活")
+    check(
+        native.get("visible") is True and native.get("destroyed") is False, "原生窗口必须可见且存活"
+    )
     check(native.get("resizable") is True, "原生窗口必须可调整大小")
     check(native.get("menuIsNull") is True, "原生菜单应已移除")
-    check(native.get("appName") == pkg["productName"], f"应用名应为 {pkg['productName']!r}：{native.get('appName')!r}")
-    check(native.get("version") == pkg["version"], f"应用版本应为 {pkg['version']!r}：{native.get('version')!r}")
-    check(native.get("platform") == sys.platform, f"原生平台应为 {sys.platform!r}：{native.get('platform')!r}")
-    check(isinstance(native.get("electron"), str) and bool(native["electron"]), "缺少 Electron 版本")
+    check(
+        native.get("appName") == pkg["productName"],
+        f"应用名应为 {pkg['productName']!r}：{native.get('appName')!r}",
+    )
+    check(
+        native.get("version") == pkg["version"],
+        f"应用版本应为 {pkg['version']!r}：{native.get('version')!r}",
+    )
+    check(
+        native.get("platform") == sys.platform,
+        f"原生平台应为 {sys.platform!r}：{native.get('platform')!r}",
+    )
+    check(
+        isinstance(native.get("electron"), str) and bool(native["electron"]), "缺少 Electron 版本"
+    )
     bounds = native.get("bounds", {})
     content = native.get("contentBounds", {})
-    check(bounds.get("width", 0) >= 1200 and bounds.get("height", 0) >= 800,
-          f"初始窗口尺寸不足 1200x800：{bounds}")
+    check(
+        bounds.get("width", 0) >= 1200 and bounds.get("height", 0) >= 800,
+        f"初始窗口尺寸不足 1200x800：{bounds}",
+    )
     check(
         bounds.get("width", 0) > content.get("width", 0)
         and bounds.get("height", 0) > content.get("height", 0),
@@ -1124,18 +1310,33 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
         "experimentalFeatures": False,
     }
     for key, value in expected_prefs.items():
-        check(prefs.get(key) is value, f"原生窗口 webPreferences.{key} 应为 {value}，实际 {prefs.get(key)!r}")
-    check(runtime.get("devToolsGuard") == {"before": False, "after": False},
-          f"生产窗口 DevTools 应保持关闭：{runtime.get('devToolsGuard')!r}")
+        check(
+            prefs.get(key) is value,
+            f"原生窗口 webPreferences.{key} 应为 {value}，实际 {prefs.get(key)!r}",
+        )
+    check(
+        runtime.get("devToolsGuard") == {"before": False, "after": False},
+        f"生产窗口 DevTools 应保持关闭：{runtime.get('devToolsGuard')!r}",
+    )
 
     renderer = runtime.get("renderer", {})
     entry_url = (OUT / "renderer" / "index.html").resolve().as_uri()
-    check(renderer.get("url") == entry_url, f"renderer 应只加载构建 file URL：{renderer.get('url')!r} != {entry_url!r}")
-    check(renderer.get("readyState") == "complete", f"renderer 未加载完成：{renderer.get('readyState')!r}")
-    check(renderer.get("shellState") == "ready" and renderer.get("shellError") is None,
-          f"renderer 未进入 ready：{renderer.get('shellState')!r} / {renderer.get('shellError')!r}")
+    check(
+        renderer.get("url") == entry_url,
+        f"renderer 应只加载构建 file URL：{renderer.get('url')!r} != {entry_url!r}",
+    )
+    check(
+        renderer.get("readyState") == "complete",
+        f"renderer 未加载完成：{renderer.get('readyState')!r}",
+    )
+    check(
+        renderer.get("shellState") == "ready" and renderer.get("shellError") is None,
+        f"renderer 未进入 ready：{renderer.get('shellState')!r} / {renderer.get('shellError')!r}",
+    )
     check(renderer.get("title") == "SE · 桌面壳", f"窗口标题非预期：{renderer.get('title')!r}")
-    platform_display = {"win32": "Windows", "darwin": "macOS", "linux": "Linux"}.get(sys.platform, "其他平台")
+    platform_display = {"win32": "Windows", "darwin": "macOS", "linux": "Linux"}.get(
+        sys.platform, "其他平台"
+    )
     expected_text = {
         "name": pkg["productName"],
         "version": pkg["version"],
@@ -1146,7 +1347,8 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
     for key, value in expected_text.items():
         check(text.get(key) == value, f"renderer 渲染 {key} 应为 {value!r}，实际 {text.get(key)!r}")
     check(
-        renderer.get("info") == {
+        renderer.get("info")
+        == {
             "name": pkg["productName"],
             "version": pkg["version"],
             "platform": sys.platform,
@@ -1154,57 +1356,108 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
         },
         f"preload bridge 返回 appInfo 非预期：{renderer.get('info')!r}",
     )
-    check(renderer.get("bridgeKeys") == ["getAppInfo"], f"preload 暴露面应仅 ['getAppInfo']：{renderer.get('bridgeKeys')!r}")
+    check(
+        renderer.get("bridgeKeys") == ["getAppInfo"],
+        f"preload 暴露面应仅 ['getAppInfo']：{renderer.get('bridgeKeys')!r}",
+    )
     check(renderer.get("bridgeFrozen") is True, "preload bridge 必须冻结")
     check(renderer.get("infoMutationIsolated") is True, "appInfo 返回值必须只读/与主进程状态隔离")
     unsafe = renderer.get("unsafeGlobals", {})
-    check(isinstance(unsafe, dict) and len(unsafe) >= 6 and all(value == "undefined" for value in unsafe.values()),
-          f"renderer 不得存在 Node/通用 IPC 全局：{unsafe!r}")
+    check(
+        isinstance(unsafe, dict)
+        and len(unsafe) >= 6
+        and all(value == "undefined" for value in unsafe.values()),
+        f"renderer 不得存在 Node/通用 IPC 全局：{unsafe!r}",
+    )
     check(renderer.get("csp") == prod_csp, "renderer 实际生效 CSP 与共享契约生产 CSP 不一致")
 
     csp_runtime = runtime.get("csp", {})
-    check(csp_runtime.get("inlineMarker") == "clear", f"内联脚本/事件处理器未被 CSP 拦截：{csp_runtime.get('inlineMarker')!r}")
-    check(csp_runtime.get("fetchProbe", {}).get("resolved") is False,
-          f"CSP 未拦截任意网络 fetch：{csp_runtime.get('fetchProbe')!r}")
-    check(csp_runtime.get("imageProbe") == "error", f"CSP 未拦截未授权远程图片：{csp_runtime.get('imageProbe')!r}")
+    check(
+        csp_runtime.get("inlineMarker") == "clear",
+        f"内联脚本/事件处理器未被 CSP 拦截：{csp_runtime.get('inlineMarker')!r}",
+    )
+    check(
+        csp_runtime.get("fetchProbe", {}).get("resolved") is False,
+        f"CSP 未拦截任意网络 fetch：{csp_runtime.get('fetchProbe')!r}",
+    )
+    check(
+        csp_runtime.get("imageProbe") == "error",
+        f"CSP 未拦截未授权远程图片：{csp_runtime.get('imageProbe')!r}",
+    )
     violations = csp_runtime.get("violations", [])
-    directives = [item.get("effectiveDirective", "") for item in violations if isinstance(item, dict)]
-    check(any(item.startswith("script-src") for item in directives), f"CSP 违规未覆盖 script-src：{directives!r}")
+    directives = [
+        item.get("effectiveDirective", "") for item in violations if isinstance(item, dict)
+    ]
+    check(
+        any(item.startswith("script-src") for item in directives),
+        f"CSP 违规未覆盖 script-src：{directives!r}",
+    )
     check("connect-src" in directives, f"CSP 违规未覆盖 connect-src：{directives!r}")
     check("img-src" in directives, f"CSP 违规未覆盖 img-src：{directives!r}")
-    check(all(item.get("disposition") == "enforce" for item in violations if isinstance(item, dict)),
-          f"CSP 违规必须为 enforce：{violations!r}")
+    check(
+        all(item.get("disposition") == "enforce" for item in violations if isinstance(item, dict)),
+        f"CSP 违规必须为 enforce：{violations!r}",
+    )
 
     navigation = runtime.get("navigation", {})
-    check(navigation.get("openedWindow") is None, f"window.open 应被拒绝：{navigation.get('openedWindow')!r}")
+    check(
+        navigation.get("openedWindow") is None,
+        f"window.open 应被拒绝：{navigation.get('openedWindow')!r}",
+    )
     check(navigation.get("afterNavigation", {}).get("count") == 1, "导航攻击后应仍只有一个窗口")
-    check(navigation.get("afterNavigation", {}).get("url") == entry_url, "导航攻击后 URL 应保持构建入口")
+    check(
+        navigation.get("afterNavigation", {}).get("url") == entry_url,
+        "导航攻击后 URL 应保持构建入口",
+    )
 
     permissions = runtime.get("permissions", {})
-    check(permissions.get("permissionStates") == {"notifications": "denied", "geolocation": "denied"},
-          f"权限检查应全部 denied：{permissions!r}")
-    check(permissions.get("notificationRequest") == "denied", f"Notification.requestPermission 应为 denied：{permissions!r}")
+    check(
+        permissions.get("permissionStates") == {"notifications": "denied", "geolocation": "denied"},
+        f"权限检查应全部 denied：{permissions!r}",
+    )
+    check(
+        permissions.get("notificationRequest") == "denied",
+        f"Notification.requestPermission 应为 denied：{permissions!r}",
+    )
 
     theme = runtime.get("theme", {})
     light_theme = theme.get("light", {})
     dark_theme = theme.get("dark", {})
-    check(light_theme.get("scheme") == "light" and dark_theme.get("scheme") == "dark", f"主题切换失败：{theme!r}")
-    check(light_theme.get("cardBackground") != dark_theme.get("cardBackground"), "浅色/深色卡片表面颜色应不同")
+    check(
+        light_theme.get("scheme") == "light" and dark_theme.get("scheme") == "dark",
+        f"主题切换失败：{theme!r}",
+    )
+    check(
+        light_theme.get("cardBackground") != dark_theme.get("cardBackground"),
+        "浅色/深色卡片表面颜色应不同",
+    )
     check(light_theme.get("bodyColor") != dark_theme.get("bodyColor"), "浅色/深色正文颜色应不同")
-    check(light_theme.get("cardRadius") == "24px" and dark_theme.get("cardRadius") == "24px",
-          f"renderer 样式未生效：{theme!r}")
+    check(
+        light_theme.get("cardRadius") == "24px" and dark_theme.get("cardRadius") == "24px",
+        f"renderer 样式未生效：{theme!r}",
+    )
 
     single = runtime.get("singleInstance", {})
     before = single.get("beforeSecond", {})
     second = single.get("second", {})
     restored = single.get("restored", {})
-    check(before.get("count") == 1 and before.get("minimized") is True and before.get("visible") is False,
-          f"单实例探针前主窗口未最小化：{before!r}")
-    check(second.get("code") == 0 and second.get("signal") is None,
-          f"第二实例应因拿不到锁而正常退出（exit 0）：{second!r}")
+    check(
+        before.get("count") == 1
+        and before.get("minimized") is True
+        and before.get("visible") is False,
+        f"单实例探针前主窗口未最小化：{before!r}",
+    )
+    check(
+        second.get("code") == 0 and second.get("signal") is None,
+        f"第二实例应因拿不到锁而正常退出（exit 0）：{second!r}",
+    )
     check(restored.get("count") == 1, f"第二实例不得创建额外窗口：{restored!r}")
-    check(restored.get("minimized") is False and restored.get("visible") is True and restored.get("focused") is True,
-          f"第二实例应恢复并聚焦原窗口：{restored!r}")
+    check(
+        restored.get("minimized") is False
+        and restored.get("visible") is True
+        and restored.get("focused") is True,
+        f"第二实例应恢复并聚焦原窗口：{restored!r}",
+    )
 
     network = report.get("network", {})
     for key in ("cspProbe", "navigationProbe", "allObserved"):
@@ -1215,13 +1468,21 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
                 continue
             url = str(entry.get("url", ""))
             if re.match(r"^(?:https?|wss?):", url, re.I):
-                check(entry.get("responseStatus") is None,
-                      f"smoke network.{key} 出现拿到响应的远程请求：{entry!r}")
+                check(
+                    entry.get("responseStatus") is None,
+                    f"smoke network.{key} 出现拿到响应的远程请求：{entry!r}",
+                )
             else:
                 check(url.startswith("file:"), f"smoke network.{key} 出现非本地请求：{entry!r}")
     observed = network.get("allObserved", [])
-    check(any(str(entry.get("url", "")).startswith("file:") for entry in observed if isinstance(entry, dict)),
-          "smoke 未观察到本地构建资源加载")
+    check(
+        any(
+            str(entry.get("url", "")).startswith("file:")
+            for entry in observed
+            if isinstance(entry, dict)
+        ),
+        "smoke 未观察到本地构建资源加载",
+    )
 
     screenshots = report.get("screenshots", {})
     expected_light = (ARTIFACTS / "shell-light.png").resolve()
@@ -1234,14 +1495,18 @@ def run_smoke_and_check_report(pkg: dict[str, Any], prod_csp: str) -> None:
         check(path.is_file(), f"缺少 {label} 截图：{path}")
         check(path.stat().st_mtime >= started - 2, f"{label} 截图不是本次 smoke 新鲜产物：{path}")
         width, height, size = _png_size(path)
-        print(f"screenshot {label}: {path.name} {width}x{height}, {size} bytes, mtime={path.stat().st_mtime:.3f}")
+        print(
+            f"screenshot {label}: {path.name} {width}x{height}, {size} bytes, mtime={path.stat().st_mtime:.3f}"
+        )
     light_bytes = light_path.read_bytes()
     dark_bytes = dark_path.read_bytes()
     check(light_bytes != dark_bytes, "浅色与深色截图像素文件内容完全相同，疑似未真实切换主题")
     light_w, light_h, _ = _png_size(light_path)
     dark_w, dark_h, _ = _png_size(dark_path)
-    check((light_w, light_h) == (dark_w, dark_h),
-          f"浅色/深色截图尺寸应一致：light={light_w}x{light_h}, dark={dark_w}x{dark_h}")
+    check(
+        (light_w, light_h) == (dark_w, dark_h),
+        f"浅色/深色截图尺寸应一致：light={light_w}x{light_h}, dark={dark_w}x{dark_h}",
+    )
 
     user_data = native.get("userData")
     check(isinstance(user_data, str) and bool(user_data), "smoke 未记录隔离 userData 路径")
@@ -1272,14 +1537,21 @@ def run_electron_probe(pkg: dict[str, Any]) -> None:
     check(data.get("userDataCleanup") is True, "独立 Electron 探针退出后未清理临时 userData")
 
     main_probe = data.get("main", {})
-    check(main_probe.get("bridgeKeys") == ["getAppInfo"], f"独立探针 bridge 暴露面非预期：{main_probe.get('bridgeKeys')!r}")
+    check(
+        main_probe.get("bridgeKeys") == ["getAppInfo"],
+        f"独立探针 bridge 暴露面非预期：{main_probe.get('bridgeKeys')!r}",
+    )
     check(main_probe.get("bridgeFrozen") is True, "独立探针 bridge 未冻结")
     check(main_probe.get("getAppInfoType") == "function", "独立探针 getAppInfo 不是函数")
-    check(main_probe.get("forbiddenBridgeKeys") == [], f"bridge 出现禁止键：{main_probe.get('forbiddenBridgeKeys')!r}")
+    check(
+        main_probe.get("forbiddenBridgeKeys") == [],
+        f"bridge 出现禁止键：{main_probe.get('forbiddenBridgeKeys')!r}",
+    )
     forbidden_globals = main_probe.get("forbiddenGlobals", {})
     check(
         isinstance(forbidden_globals, dict)
-        and set(forbidden_globals) >= {"require", "process", "ipcRenderer", "fs", "child_process", "module"}
+        and set(forbidden_globals)
+        >= {"require", "process", "ipcRenderer", "fs", "child_process", "module"}
         and all(value == "undefined" for value in forbidden_globals.values()),
         f"renderer 出现 Node/fs/child_process/通用 IPC 全局：{forbidden_globals!r}",
     )
@@ -1289,24 +1561,46 @@ def run_electron_probe(pkg: dict[str, Any]) -> None:
         "platform": sys.platform,
         "shellStatus": "ready",
     }
-    check(main_probe.get("info") == expected_info, f"独立探针 appInfo 非预期：{main_probe.get('info')!r}")
+    check(
+        main_probe.get("info") == expected_info,
+        f"独立探针 appInfo 非预期：{main_probe.get('info')!r}",
+    )
 
     second = data.get("second", {})
-    check(second.get("bridgeKeys") == ["getAppInfo"], f"第二窗口 bridge 暴露面非预期：{second.get('bridgeKeys')!r}")
-    check(second.get("forbiddenBridgeKeys") == [], f"第二窗口 bridge 出现禁止键：{second.get('forbiddenBridgeKeys')!r}")
+    check(
+        second.get("bridgeKeys") == ["getAppInfo"],
+        f"第二窗口 bridge 暴露面非预期：{second.get('bridgeKeys')!r}",
+    )
+    check(
+        second.get("forbiddenBridgeKeys") == [],
+        f"第二窗口 bridge 出现禁止键：{second.get('forbiddenBridgeKeys')!r}",
+    )
     call = second.get("call", {})
     check(call.get("ok") is False, f"主进程未拒绝来自非主窗口的 appInfo 请求：{call!r}")
     message = str(call.get("message", ""))
     check("unexpected sender" in message.lower(), f"sender 校验错误信息非预期：{message!r}")
-    check(second.get("shellState") == "error", f"第二窗口 renderer 应因 sender 被拒进入 error：{second.get('shellState')!r}")
-    check("unexpected sender" in str(second.get("shellError", "")).lower(),
-          f"第二窗口 renderer 未记录 sender 拒绝错误：{second.get('shellError')!r}")
-    check(data.get("afterAttack") == expected_info, f"sender 拒绝后原主窗口 appInfo 不应受影响：{data.get('afterAttack')!r}")
+    check(
+        second.get("shellState") == "error",
+        f"第二窗口 renderer 应因 sender 被拒进入 error：{second.get('shellState')!r}",
+    )
+    check(
+        "unexpected sender" in str(second.get("shellError", "")).lower(),
+        f"第二窗口 renderer 未记录 sender 拒绝错误：{second.get('shellError')!r}",
+    )
+    check(
+        data.get("afterAttack") == expected_info,
+        f"sender 拒绝后原主窗口 appInfo 不应受影响：{data.get('afterAttack')!r}",
+    )
     check(data.get("windowCountAfterSecondClosed") == 1, "销毁第二窗口后应只剩主窗口")
     exit_info = data.get("exit", {})
-    check(exit_info.get("timeout") is not True, f"关闭最后窗口后 Electron 未在 10s 内退出：{exit_info!r}")
-    check(exit_info.get("code") == 0 and exit_info.get("signal") is None,
-          f"关闭最后窗口后 Electron 应以 exit 0 退出：{exit_info!r}")
+    check(
+        exit_info.get("timeout") is not True,
+        f"关闭最后窗口后 Electron 未在 10s 内退出：{exit_info!r}",
+    )
+    check(
+        exit_info.get("code") == 0 and exit_info.get("signal") is None,
+        f"关闭最后窗口后 Electron 应以 exit 0 退出：{exit_info!r}",
+    )
     print(
         "independent Electron probe OK: renderer globals require/process/ipcRenderer/fs/child_process absent, "
         "bridge only frozen getAppInfo, foreign window appInfo rejected with 'unexpected sender', "
