@@ -45,6 +45,7 @@ export function AppShell({
   navigation,
   capabilities,
   toolbar,
+  subnav,
   appName = "Software Engine",
   subtitle = "模块工作台",
   defaultInspectorOpen = true,
@@ -256,6 +257,7 @@ export function AppShell({
           </div>
         </header>
 
+        {subnav ? <div className="se-shell__subnav-slot">{subnav}</div> : null}
         <main id="se-shell-main" className="se-shell__canvas" tabIndex={-1}>
           {resolution.status === "available" ? (
             <ErrorBoundary key={locationKey} resetKey={locationKey} className="se-shell__view-boundary" renderFallback={renderViewFallback}>

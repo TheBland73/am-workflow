@@ -12,6 +12,8 @@ export type CapabilityId = string;
 export interface NavigationLocation {
   readonly moduleId: string;
   readonly viewId: string;
+  /** Present when the host is mounted for one run; contributions read it from context.location. */
+  readonly runId?: string;
 }
 
 /** Runtime capability view owned by the host, never by a shell contribution. */
