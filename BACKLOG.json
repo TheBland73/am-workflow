@@ -1881,5 +1881,25 @@
       "独立 verify-author 编写 tools/verify/ticket_90.py，实现方只读，记录 D-098 变异红/恢复绿；BACKLOG、PROGRESS、DEVLOG 同步，集成回正式目录并推送工单分支与提交 GitHub。"
     ],
     "note": "步骤 05 / V2-05；从 main 7683357 的 worktree 90 分支 feat/90-app-service-session 实现；仅本票应用服务、会话、只读运行快照与受控桌面接入，不接 Python 进程或真实运行控制。DONE：独立 tools/verify/ticket_90.py（1766 行，SHA256 629D79CE…5EF1D）exit0，VERIFY_90_OK elapsed=201.7s；运行时真实 HTTP 4435 断言、UI 11 files/162 tests、desktop 6 files/32 tests、真实 Electron smoke 47/47（浅/深截图实不同，2077x1341）、ruff/format/mypy、pytest 472 passed,2 deselected 全绿。D-098 会话 TTL 变异红 exit1，原字节恢复后复绿；真实 smoke 明暗同图缺口已修复并纳入最终验收。"
+  },
+  {
+    "no": "91",
+    "slug": "module-demo",
+    "title": "V2-03 模块契约与两个内置示例模块",
+    "deps": ["89"],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "doing",
+    "verify_placeholder": true,
+    "verify": "uv run python tools/verify/ticket_91.py",
+    "acceptance": [
+      "在 src/ui/src/modules/ 下新增两个互不依赖、id/顺序稳定的无业务示例模块（sample-alpha、sample-beta），各自拥有静态 manifest.ts、至少一个 React.lazy 视图和至少一条命令；示例只在自身目录实现，不发请求、不写文件。",
+      "内置模块仅通过各自清单和 src/ui/src/modules/index.ts 汇总进入宿主；AppShell 及其子文件零改动、无示例特判；复用评审/测试挂载即可出现两个侧栏入口、异步切换出各自视图，命令面板能搜索并观察每条命令执行，无需刷新外壳。",
+      "契约测试覆盖两个模块导航/视图/命令的数量与稳定顺序、懒加载组件可渲染、命令实际执行后的通知，以及一个示例视图渲染崩溃时只有当前模块出现错误恢复区域，另一个模块和外壳仍可切换使用；真实构建浏览器另外确认分块按需加载。",
+      "改动范围可审计：生产壳 src/ui/src/shell/、core/registry/ 与旧业务不改；既有 #89 仅将已过时的 builtInModules 空数组断言更新为两个示例 id，其余断言不弱化；新增样张和预览复现说明落盘 docs，扩展说明明确以后新增内置模块需要改/不需要改的地方及检查命令。",
+      "独立 verify-author 编写且实现方只读 tools/verify/ticket_91.py，经公开汇总与真实构建/浏览器确认懒加载网络与故障隔离；记录实现前红、实现后绿及 D-098 变异红/恢复绿，运行完整 UI、Python 与格式门禁（含 e2e，不跳过）。",
+      "BACKLOG/PROGRESS/DEVLOG 同步，工单分支与提交推送 GitHub，CI 通过后合入正式 main 并复核正式目录。"
+    ],
+    "note": "步骤 03 / V2-03；从 main 6079ecb 的干净 worktree 91 分支 feat/91-module-demo 实现。只做两个无业务示例模块、汇总/评审挂载、契约测试和最小文档；不迁移旧功能页面、不接真实服务或 Electron、不改应用壳。src Python 文件 0 个。"
   }
 ]
