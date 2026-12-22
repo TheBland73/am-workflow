@@ -397,7 +397,7 @@ function listEntries(real: string, realRel: string, dirents: readonly { name: st
   const entries: RunDataDirectoryEntry[] = [];
   for (const entry of dirents) {
     if (!entry.isDirectory() && !entry.isFile()) continue;
-    const rel = `${realRel}/${entry.name}`;
+    const rel = realRel === '' ? entry.name : `${realRel}/${entry.name}`;
     if (entry.isDirectory() ? isPublishedData(rel) || isPublishedContainer(rel) : isPublishedData(rel) || isNameOnlyQuarantineEntry(rel)) {
       entries.push({ name: entry.name, type: entry.isDirectory() ? 'dir' : 'file' });
     }
@@ -407,6 +407,10 @@ function listEntries(real: string, realRel: string, dirents: readonly { name: st
 
 /** Reads a run file with symlink/realpath checks; returns null when the response was already sent. */
 async function resolvePublishedTarget(runsDir: string, runId: string, rel: string): Promise<{ runReal: string; real: string; realRel: string; isDirectory: boolean } | AppErrorCode> {
+  if (rel === '') {
+    const runReal = await formalRunDir(runsDir, runId);
+    return runReal === null ? 'NOT_FOUND' : { runReal, real: runReal, realRel: '', isDirectory: true };
+  }
   const parsed = dataRelative(`/data/${rel}`);
   if (parsed === null || parsed === undefined) return 'FORBIDDEN';
   if (!isPublishedData(rel) && !isPublishedContainer(rel)) return 'FORBIDDEN';
@@ -665,16 +669,18 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       return;
     }
     const rawParts = rest.split('/').slice(1);
+    const dataRoot = rawParts.length === 4 && rawParts[0] === 'runs' && rawParts[2] === 'data' && rawParts[3] === '';
     if (rawParts.length === 0) {
       sendError(res, 'NOT_FOUND', 'unknown API endpoint');
       return;
     }
     const segments: string[] = [];
     for (const raw of rawParts) {
-      if (raw === '' && rawParts.length > 1) {
+      if (raw === '' && rawParts.length > 1 && !dataRoot) {
         sendError(res, 'BAD_REQUEST', 'path contains an empty segment');
         return;
       }
+      if (raw === '') continue;
       const decoded = decodeSegment(raw);
       if (decoded === null) {
         sendError(res, 'FORBIDDEN', 'path outside the read whitelist');
@@ -731,7 +737,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         sendJson(res, 200, makeApiSuccess(assertContract(detail, isRunDetail, 'run detail')));
         return;
       }
-      if (segments[2] === 'data' && segments.length >= 4) {
+      if (segments[2] === 'data' && segments.length >= 3) {
         const rel = segments.slice(3).join('/');
         const data = await readRunData(runsDir, runId, rel);
         if ('error' in data) {
