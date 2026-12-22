@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DESKTOP_DEV_SERVER_URL } from '@shared/desktop-contract';
 import {
   createNavigationPolicy,
+  createControlledNavigationPolicy,
   isAllowedNavigation,
   normalizeEntryUrl,
 } from '../src/main/navigation-policy';
@@ -84,6 +85,32 @@ describe('desktop renderer entry policy', () => {
       'not a url',
     ]) {
       expect(() => createNavigationPolicy('production', value)).toThrow();
+    }
+  });
+});
+
+describe('controlled app-service navigation policy', () => {
+  it('accepts only the exact random loopback origin, its ticket bootstrap and root document', () => {
+    const policy = createControlledNavigationPolicy('http://127.0.0.1:43123');
+    expect(policy.controlledOrigin).toBe('http://127.0.0.1:43123');
+    expect(policy.entryUrl).toBe('http://127.0.0.1:43123/');
+    expect(isAllowedNavigation(policy, 'http://127.0.0.1:43123/')).toBe(true);
+    expect(isAllowedNavigation(policy, 'http://127.0.0.1:43123/bootstrap?ticket=abc_DEF-123')).toBe(true);
+    for (const value of [
+      'http://127.0.0.1:43124/', 'http://localhost:43123/', 'https://127.0.0.1:43123/',
+      'http://user@127.0.0.1:43123/', 'http://127.0.0.1:43123/api/runs', 'http://127.0.0.1:43123/assets/app.js',
+      'http://127.0.0.1:43123/?x=1', 'http://127.0.0.1:43123/#/settings', 'http://127.0.0.1:43123/bootstrap',
+      'http://127.0.0.1:43123/bootstrap?ticket=', 'http://127.0.0.1:43123/bootstrap?ticket=a&ticket=b',
+      'http://127.0.0.1:43123/bootstrap?ticket=a&redirect=https://evil.test', 'file:///C:/Windows/win.ini',
+      'https://evil.test/', 'javascript:alert(1)', 'not a url',
+    ]) {
+      expect(isAllowedNavigation(policy, value), value).toBe(false);
+    }
+  });
+
+  it('rejects non-loopback, path-bearing, credentialed or malformed controlled origins', () => {
+    for (const value of ['http://0.0.0.0:43123', 'http://localhost:43123', 'https://127.0.0.1:43123', 'http://127.0.0.1', 'http://127.0.0.1:43123/path', 'http://127.0.0.1:43123/?x=1', 'http://u:p@127.0.0.1:43123', 'file:///tmp/index.html', 'not a url']) {
+      expect(() => createControlledNavigationPolicy(value)).toThrow();
     }
   });
 });

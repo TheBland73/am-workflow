@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DESKTOP_APP_INFO_CHANNEL,
+  DESKTOP_PICK_FOLDER_CHANNEL,
   buildContentSecurityPolicy,
   toDesktopPlatform,
   type DesktopAppInfo,
@@ -22,9 +23,10 @@ describe('preload bridge', () => {
         calls += 1;
         return sampleInfo;
       },
+      invokePickFolder: async () => null,
     });
     expect(Object.isFrozen(bridge)).toBe(true);
-    expect(Object.keys(bridge)).toEqual(['getAppInfo']);
+    expect(Object.keys(bridge)).toEqual(['getAppInfo', 'pickFolder']);
     const first = await bridge.getAppInfo();
     const second = await bridge.getAppInfo();
     expect(first).toEqual(sampleInfo);
@@ -39,14 +41,30 @@ describe('preload bridge', () => {
       invokeAppInfo: async () => {
         throw new Error('isolated');
       },
+      invokePickFolder: async () => { throw new Error('isolated'); },
     });
     await expect(bridge.getAppInfo()).rejects.toThrow('isolated');
+  });
+
+  it('offers only a no-argument folder picker and forwards only a string or null', async () => {
+    let received: unknown[] | null = null;
+    const bridge = createDesktopBridge({
+      invokeAppInfo: async () => sampleInfo,
+      invokePickFolder: async (...args: unknown[]) => { received = args; return 'C:\\work\\demo'; },
+    });
+    expect(await bridge.pickFolder()).toBe('C:\\work\\demo');
+    expect(received).toEqual([]);
+    const invalid = createDesktopBridge({ invokeAppInfo: async () => sampleInfo, invokePickFolder: async () => ({ path: 'C:\\secret' }) });
+    expect(await invalid.pickFolder()).toBeNull();
+    const cancelled = createDesktopBridge({ invokeAppInfo: async () => sampleInfo, invokePickFolder: async () => undefined });
+    expect(await cancelled.pickFolder()).toBeNull();
   });
 });
 
 describe('shared desktop contract', () => {
   it('uses one fixed IPC channel and maps unknown platforms safely', () => {
     expect(DESKTOP_APP_INFO_CHANNEL).toBe('se-desktop:app-info');
+    expect(DESKTOP_PICK_FOLDER_CHANNEL).toBe('se-desktop:pick-folder');
     expect(toDesktopPlatform('win32')).toBe('win32');
     expect(toDesktopPlatform('darwin')).toBe('darwin');
     expect(toDesktopPlatform('linux')).toBe('linux');

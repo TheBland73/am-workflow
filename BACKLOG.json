@@ -1739,5 +1739,25 @@
       "桌面 build/test/typecheck/smoke 及 UI build/test、ruff/mypy/pytest 全量门禁通过；UI 的 tsc 基线在 main 已红（缺 Node 类型且既有 server 代码未类型化），本票不修改 UI 工程配置并如实留档；独立 verify-author 编写 tools/verify/ticket_88.py，记录 D-098 变异红/恢复绿；BACKLOG/PROGRESS/DEVLOG 同步。"
     ],
     "note": "步骤 04 / V2-04，从 main 的 clean worktree 88 分支 feat/88-electron-desktop-shell 实现；本步只建可信桌面壳，不接 UI 业务、Python 进程、安装包或更新。DONE：独立 verify exit0（真实 Electron 47/47 smoke、sender/导航/权限/单实例探针）；UI build exit0、test 10 files/146 tests；UI tsc exit2 为 main 既有基线（server 未类型化且缺 Node 类型），未改配置假装通过；ruff/mypy/pytest 全绿（472 passed, 2 deselected）。"
+  },
+  {
+    "no": "90",
+    "slug": "app-service-session",
+    "title": "V2-05 本机应用服务、会话与只读运行快照",
+    "deps": ["88"],
+    "estimate": 1600,
+    "src_files": 16,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_90.py",
+    "acceptance": [
+      "src/shared/app-contract.ts 冻结并运行时校验应用信息、运行快照、API 成功/错误信封与写请求帧（后续 preflight/start/stop），桌面主进程、preload、UI 服务单一引用；旧页面控制校验保持兼容。",
+      "本机应用服务仅监听 127.0.0.1 随机端口，高熵一次性 bootstrap 票据可换取 HttpOnly/SameSite=Strict/Path=/ 会话 Cookie（生产 Secure），会话与票据有 TTL、重放和篡改被拒；API 校验精确 Host 与有效会话，写请求校验 Origin、application/json 与体积上限，不提供开放 CORS 或浏览器预检写入口。",
+      "提供应用信息、运行列表、运行详情、已发布数据列举/读取 API；未知路由、隐藏文件、路径穿越、白名单外文件与符号链接越界全部被拒；本步启动/停止/预检控制只返回受控未开放或有类型错误，不执行真实运行。",
+      "桌面主进程随生命周期启动/关闭服务并把受控入口交给窗口；开发与构建产物路径正确；导航/权限/IPC sender 校验不回退；preload 仅暴露冻结的 getAppInfo 与 pickFolder，原生目录选择结果可验证，不向渲染页泄露会话令牌或 Node 能力。",
+      "桌面与 UI 的构建、类型检查、单元测试及真实 Electron 冒烟通过；冒烟覆盖 bootstrap 换 Cookie、受保护 API/静态资源、CSP/跨源/重放/退出清理等可观察结果并产出浅深色截图；全量 UI build/test、ruff check/format、mypy、pytest 门禁通过。",
+      "独立 verify-author 编写 tools/verify/ticket_90.py，实现方只读，记录 D-098 变异红/恢复绿；BACKLOG、PROGRESS、DEVLOG 同步，集成回正式目录并推送工单分支与提交 GitHub。"
+    ],
+    "note": "步骤 05 / V2-05；从 main 7683357 的 worktree 90 分支 feat/90-app-service-session 实现；仅本票应用服务、会话、只读运行快照与受控桌面接入，不接 Python 进程或真实运行控制。DONE：独立 tools/verify/ticket_90.py（1766 行，SHA256 629D79CE…5EF1D）exit0，VERIFY_90_OK elapsed=201.7s；运行时真实 HTTP 4435 断言、UI 11 files/162 tests、desktop 6 files/32 tests、真实 Electron smoke 47/47（浅/深截图实不同，2077x1341）、ruff/format/mypy、pytest 472 passed,2 deselected 全绿。D-098 会话 TTL 变异红 exit1，原字节恢复后复绿；真实 smoke 明暗同图缺口已修复并纳入最终验收。"
   }
 ]

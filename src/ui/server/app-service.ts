@@ -1,0 +1,812 @@
+/**
+ * V2-05 controlled local application service.
+ *
+ * Loopback + random port; one-time high-entropy bootstrap exchanged for an
+ * HttpOnly SameSite=Strict session cookie; exact Host/Origin checks; strict
+ * read whitelist and JSON-only APIs. No run-start/stop/preflight execution or
+ * renderer write forms are implemented in this step.
+ */
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import * as fsp from 'node:fs/promises';
+import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import {
+  APP_API_PREFIX,
+  APP_API_VERSION,
+  APP_BOOTSTRAP_PATH,
+  APP_BOOTSTRAP_TICKET_TTL_MS,
+  APP_SESSION_COOKIE,
+  APP_SESSION_TTL_MS,
+  APP_WRITE_BODY_LIMIT_BYTES,
+  appErrorStatus,
+  isAppInfo,
+  isPlainObject,
+  isRunDataResult,
+  isRunDetail,
+  isRunId,
+  isRunStatus,
+  isRunsList,
+  makeApiError,
+  makeApiSuccess,
+  type ApiResult,
+  type AppErrorCode,
+  type AppInfo,
+  type AppPlatform,
+  type RunDataDirectoryEntry,
+  type RunDataResult,
+  type RunDetail,
+  type RunEvaluationMetadata,
+  type RunManifestMetadata,
+  type RunStateMetadata,
+  type RunSummary,
+  type RunsList,
+} from '../../shared/app-contract.ts';
+import {
+  DATA_DIRS,
+  DATA_FILES,
+  HOST,
+  dataRealRelative,
+  dataRelative,
+  errorCode,
+  isAllowedData,
+  readSealState,
+  stripBom,
+} from './run-access.ts';
+
+const MIME: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.jsonl': 'application/x-ndjson; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.log': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+const STATIC_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+].join('; ');
+const ROLE_CODES = new Set(['pm', 'architect', 'planner', 'coder', 'tester', 'reviewer', 'fixer', 'evaluator']);
+const ARTIFACTS = new Set(['proposal.md', 'requirement.md', 'spec.md', 'design.md', 'task.md', 'test.md', 'discussion.md', 'changelog.ndjson', 'CHANGELOG.md']);
+const SIMPLE_SEGMENT = /^[A-Za-z][A-Za-z0-9._-]*$/;
+const REVIEW_SEATS = new Set(['requirement.json', 'feasibility.json', 'delivery.json']);
+const UUID_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_SUMMARY_BYTES = 2 * 1024 * 1024;
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+
+interface Headers { [name: string]: string }
+
+export interface AppServiceOptions {
+  readonly appInfo: Omit<AppInfo, 'apiVersion'>;
+  readonly runsDir: string;
+  /** Built `src/ui/dist` directory. */
+  readonly assetsDir: string;
+  readonly ticketTtlMs?: number;
+  readonly sessionTtlMs?: number;
+  readonly secureCookies?: boolean;
+  readonly bodyLimitBytes?: number;
+  readonly now?: () => number;
+}
+
+export interface AppServiceAddress {
+  readonly origin: string;
+  readonly port: number;
+  readonly bootstrapUrl: string;
+}
+
+export interface AppServiceInstance {
+  readonly appInfo: AppInfo;
+  start(): Promise<AppServiceAddress>;
+  close(): Promise<void>;
+}
+
+interface Session { readonly expiresAt: number; readonly bootstrapId: string }
+interface BootstrapTicket { readonly value: string; readonly expiresAt: number; used: boolean }
+
+function toPlatform(platform: string): AppPlatform {
+  return platform === 'win32' || platform === 'darwin' || platform === 'linux' ? platform : 'other';
+}
+
+function send(res: ServerResponse, status: number, body: string | Buffer, headers: Headers = {}): void {
+  res.writeHead(status, {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    ...headers,
+  });
+  res.end(body);
+}
+
+function sendJson<T>(res: ServerResponse, status: number, payload: ApiResult<T>, headers: Headers = {}): void {
+  send(res, status, JSON.stringify(payload), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+}
+
+function sendError(res: ServerResponse, code: AppErrorCode, message: string, headers: Headers = {}): void {
+  sendJson(res, appErrorStatus(code), makeApiError(code, message), headers);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function mediaType(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] ?? '' : value ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function parseCookies(header: string | undefined): string[] {
+  if (header === undefined) return [];
+  const values: string[] = [];
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0 && part.slice(0, index).trim() === APP_SESSION_COOKIE) values.push(part.slice(index + 1).trim());
+  }
+  return values;
+}
+
+/**
+ * Stricter per-file publication policy for the V2 app API. The base directory
+ * whitelist still comes from run-access.ts; these rules only narrow it, so
+ * unknown files/directories are never listed or read.
+ */
+function isPublishedData(rel: string): boolean {
+  if (!isAllowedData(rel)) return false;
+  if (DATA_FILES.has(rel)) return true;
+  const parts = rel.split('/');
+  const [area, second, third] = parts;
+  if (area === 'artifacts') {
+    if (parts.length === 2) return ARTIFACTS.has(rel.slice('artifacts/'.length));
+    return parts.length === 3 && second === 'review' && /^[A-Za-z][A-Za-z0-9._-]*\.md$/.test(third ?? '');
+  }
+  if (area === 'logs') {
+    return parts.length === 3 && SIMPLE_SEGMENT.test(second ?? '') && (third === 'result.json' || /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:log|txt)$/.test(third ?? ''));
+  }
+  if (area === 'quarantine') {
+    return false;
+  }
+  if (area === 'targets') {
+    return parts.length === 2 && (second === 'goal.json' || /^proposal-[A-Za-z0-9._-]+-r\d+\.md$/.test(second ?? ''));
+  }
+  if (area === 'acceptances') return parts.length === 2 && /^acceptance-\d{4}\.json$/.test(second ?? '');
+  if (area === 'control') {
+    return parts.length === 3 && second === 'rejected' && (UUID_FILE.test((third ?? '').replace(/\.reason\.json$|\.json$/, '')) && ((third ?? '').endsWith('.json')));
+  }
+  if (area === 'evaluations') {
+    if (!SIMPLE_SEGMENT.test(second ?? '')) return false;
+    if (parts.length === 3) return ['plan.json', 'request.json', 'input-snapshot.json', 'decision.json', 'evaluation.md', 'revision-request.json', 'author-response.json'].includes(third ?? '');
+    if (parts.length === 4 && third === 'reviews') return REVIEW_SEATS.has(parts[3] ?? '');
+    return parts.length === 4 && third === 'human-decisions' && /^hd-\d{4}\.(?:json|md)$/.test(parts[3] ?? '');
+  }
+  return false;
+}
+
+/** Quarantine entries are published by name only; their contents are never served. */
+function isNameOnlyQuarantineEntry(rel: string): boolean {
+  const parts = rel.split('/');
+  return parts.length === 3 && parts[0] === 'quarantine' && SIMPLE_SEGMENT.test(parts[1] ?? '') && SIMPLE_SEGMENT.test(parts[2] ?? '');
+}
+
+/** Directories that may be listed only so their whitelisted children can be discovered. */
+function isPublishedContainer(rel: string): boolean {
+  const parts = rel.split('/');
+  const [area, second, third] = parts;
+  if ((DATA_DIRS as readonly string[]).includes(rel)) return true;
+  if (parts.length === 2 && area === 'artifacts' && second === 'review') return true;
+  if (parts.length === 2 && area === 'logs' && SIMPLE_SEGMENT.test(second ?? '')) return true;
+  if (parts.length === 2 && area === 'quarantine' && SIMPLE_SEGMENT.test(second ?? '')) return true;
+  if (parts.length === 2 && area === 'evaluations' && SIMPLE_SEGMENT.test(second ?? '')) return true;
+  return parts.length === 3 && area === 'evaluations' && SIMPLE_SEGMENT.test(second ?? '') && (third === 'reviews' || third === 'human-decisions');
+}
+
+async function readFormalJson(runDir: string, name: 'manifest.json' | 'state.json'): Promise<Record<string, unknown> | null> {
+  const path = join(runDir, name);
+  try {
+    const stat = await fsp.lstat(path);
+    if (!stat.isFile() || stat.size > MAX_SUMMARY_BYTES) return null;
+    const parsed: unknown = JSON.parse(stripBom(await fsp.readFile(path, 'utf8')));
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function projectName(manifest: Record<string, unknown> | null, state: Record<string, unknown> | null, runId: string): string {
+  if (manifest !== null) {
+    if (typeof manifest.idea === 'string') {
+      const firstLine = manifest.idea.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+      if (firstLine !== undefined) return firstLine.slice(0, 160);
+    }
+    if (typeof manifest.project_path === 'string' && manifest.project_path.trim() !== '') {
+      const name = basename(manifest.project_path);
+      if (name.trim() !== '') return name;
+    }
+  }
+  if (state !== null && typeof state.project_path === 'string' && state.project_path.trim() !== '') {
+    const name = basename(state.project_path);
+    if (name.trim() !== '') return name;
+  }
+  return runId;
+}
+
+function summaryFrom(runId: string, manifest: Record<string, unknown> | null, state: Record<string, unknown> | null): RunSummary | null {
+  if (manifest === null && state === null) return null;
+  const rawStatus = state?.status;
+  const status = isRunStatus(rawStatus) && rawStatus !== 'unknown' ? rawStatus : 'unknown';
+  const tasks = state !== null && Array.isArray(state.tasks) ? state.tasks : [];
+  const tickets = state !== null && Array.isArray(state.tickets) ? state.tickets : [];
+  const evaluation = state !== null && isPlainObject(state.evaluation) ? state.evaluation : null;
+  const pending =
+    status === 'needs_human' ||
+    tasks.some((task) => isPlainObject(task) && task.status === 'NEEDS_HUMAN') ||
+    tickets.some((ticket) => isPlainObject(ticket) && ticket.status === 'NEEDS_HUMAN') ||
+    (evaluation !== null && (evaluation.status === 'waiting_human' || Boolean(evaluation.waiting_human)));
+  return {
+    projectName: projectName(manifest, state, runId),
+    runId,
+    status,
+    createdAt: stringOrNull(manifest?.created_at) ?? stringOrNull(state?.created_at),
+    updatedAt: stringOrNull(state?.updated_at) ?? stringOrNull(manifest?.sealed_at),
+    pending,
+  };
+}
+
+/** Resolves a real, non-symlink run directory that is a direct child of runsDir. */
+async function formalRunDir(runsDir: string, runId: string): Promise<string | null> {
+  const candidate = join(runsDir, runId);
+  try {
+    const entry = await fsp.lstat(candidate);
+    if (!entry.isDirectory() || entry.isSymbolicLink()) return null;
+    const runsReal = await fsp.realpath(runsDir);
+    const runReal = await fsp.realpath(candidate);
+    return relative(runsReal, runReal) === runId ? runReal : null;
+  } catch {
+    return null;
+  }
+}
+
+async function buildSummary(runsDir: string, runId: string): Promise<RunSummary | null> {
+  const runDir = await formalRunDir(runsDir, runId);
+  if (runDir === null) return null;
+  const manifest = await readFormalJson(runDir, 'manifest.json');
+  const state = await readFormalJson(runDir, 'state.json');
+  const summary = summaryFrom(runId, manifest, state);
+  if (summary !== null) return summary;
+  // A corrupt/partial formal snapshot still identifies a real run directory.
+  for (const name of ['manifest.json', 'state.json']) {
+    try {
+      if ((await fsp.lstat(join(runDir, name))).isFile()) return summaryFrom(runId, {}, null);
+    } catch { /* both formal snapshots absent: not a run */ }
+  }
+  return null;
+}
+
+function manifestMetadata(manifest: Record<string, unknown> | null): RunManifestMetadata | null {
+  if (manifest === null) return null;
+  const roles = Array.isArray(manifest.roles)
+    ? manifest.roles.flatMap((item) => {
+        if (!isPlainObject(item) || typeof item.role !== 'string' || !ROLE_CODES.has(item.role)) return [];
+        return [{ role: item.role, model: stringOrNull(item.model), executor: stringOrNull(item.executor) }];
+      })
+    : [];
+  const versions: Record<string, string> = {};
+  if (isPlainObject(manifest.versions)) {
+    for (const [key, value] of Object.entries(manifest.versions)) if (typeof value === 'string') versions[key] = value;
+  }
+  let evaluation: RunEvaluationMetadata | null = null;
+  if (isPlainObject(manifest.evaluation)) {
+    const raw = manifest.evaluation;
+    evaluation = {
+      cycleId: stringOrNull(raw.cycle_id),
+      policyVersion: stringOrNull(raw.policy_version),
+      templateVersion: stringOrNull(raw.template_version),
+      checklistVersion: stringOrNull(raw.checklist_version),
+      maxRevisions: typeof raw.max_revisions === 'number' && Number.isFinite(raw.max_revisions) ? raw.max_revisions : null,
+    };
+  }
+  return { roles, versions, evaluation };
+}
+
+function stateMetadata(state: Record<string, unknown> | null): RunStateMetadata | null {
+  if (state === null) return null;
+  const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+  return {
+    seq: typeof state.seq === 'number' && Number.isFinite(state.seq) ? state.seq : null,
+    status: isRunStatus(state.status) ? state.status : 'unknown',
+    taskCount: tasks.length,
+    ticketCount: Array.isArray(state.tickets) ? state.tickets.length : 0,
+    pendingCount: tasks.filter((task) => isPlainObject(task) && task.status === 'NEEDS_HUMAN').length,
+  };
+}
+
+async function buildDetail(runsDir: string, runId: string): Promise<RunDetail | null> {
+  const runDir = await formalRunDir(runsDir, runId);
+  if (runDir === null) return null;
+  const manifest = await readFormalJson(runDir, 'manifest.json');
+  const state = await readFormalJson(runDir, 'state.json');
+  const summary = summaryFrom(runId, manifest, state);
+  let effective = summary;
+  if (effective === null) {
+    for (const name of ['manifest.json', 'state.json']) {
+      try {
+        if ((await fsp.lstat(join(runDir, name))).isFile()) effective = summaryFrom(runId, {}, null);
+      } catch { /* absent */ }
+    }
+  }
+  if (effective === null) return null;
+  const seal = await readSealState(runDir).catch(() => ({ kind: 'invalid' as const }));
+  return { ...effective, sealed: seal.kind === 'sealed', manifest: manifestMetadata(manifest), state: stateMetadata(state) };
+}
+
+function decodeSegment(raw: string): string | null {
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded === '' || decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\') || decoded.includes('\0') || decoded.startsWith('.')) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+/** Fail closed if an internal producer ever drifts from the frozen app contract. */
+function assertContract<T>(value: T, guard: (input: unknown) => input is T, label: string): T {
+  if (!guard(value)) throw new Error(`app service produced an invalid ${label}`);
+  return value;
+}
+
+function listEntries(real: string, realRel: string, dirents: readonly { name: string; isDirectory(): boolean; isFile(): boolean }[]): RunDataDirectoryEntry[] {
+  const entries: RunDataDirectoryEntry[] = [];
+  for (const entry of dirents) {
+    if (!entry.isDirectory() && !entry.isFile()) continue;
+    const rel = `${realRel}/${entry.name}`;
+    if (entry.isDirectory() ? isPublishedData(rel) || isPublishedContainer(rel) : isPublishedData(rel) || isNameOnlyQuarantineEntry(rel)) {
+      entries.push({ name: entry.name, type: entry.isDirectory() ? 'dir' : 'file' });
+    }
+  }
+  return entries.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Reads a run file with symlink/realpath checks; returns null when the response was already sent. */
+async function resolvePublishedTarget(runsDir: string, runId: string, rel: string): Promise<{ runReal: string; real: string; realRel: string; isDirectory: boolean } | AppErrorCode> {
+  const parsed = dataRelative(`/data/${rel}`);
+  if (parsed === null || parsed === undefined) return 'FORBIDDEN';
+  if (!isPublishedData(rel) && !isPublishedContainer(rel)) return 'FORBIDDEN';
+  let runsReal: string;
+  let runReal: string;
+  try {
+    runsReal = await fsp.realpath(runsDir);
+    runReal = await fsp.realpath(join(runsDir, runId));
+  } catch {
+    return 'NOT_FOUND';
+  }
+  if (relative(runsReal, runReal) !== runId) return 'FORBIDDEN';
+  const target = resolve(runReal, ...parsed.segments);
+  if (target !== runReal && !target.startsWith(`${runReal}${sep}`)) return 'FORBIDDEN';
+  let real: string;
+  let stat;
+  try {
+    real = await fsp.realpath(target);
+    stat = await fsp.stat(real);
+  } catch {
+    return 'NOT_FOUND';
+  }
+  const realRel = dataRealRelative(runReal, real);
+  if (realRel === null) return 'FORBIDDEN';
+  const allowed = stat.isDirectory() ? isPublishedContainer(realRel) : isPublishedData(realRel);
+  if (!allowed) return 'FORBIDDEN';
+  if (!stat.isDirectory() && !stat.isFile()) return 'NOT_FOUND';
+  return { runReal, real, realRel, isDirectory: stat.isDirectory() };
+}
+
+async function readRunData(runsDir: string, runId: string, rel: string): Promise<{ result: RunDataResult } | { error: AppErrorCode }> {
+  const target = await resolvePublishedTarget(runsDir, runId, rel);
+  if (typeof target === 'string') return { error: target };
+  try {
+    if (target.isDirectory) {
+      const entries = listEntries(target.real, target.realRel, await fsp.readdir(target.real, { withFileTypes: true }));
+      return { result: { path: target.realRel, kind: 'directory', entries } };
+    }
+    const content = await fsp.readFile(target.real, 'utf8');
+    return { result: { path: target.realRel, kind: 'file', contentType: MIME[extname(target.real).toLowerCase()] ?? 'application/octet-stream', encoding: 'utf8', content } };
+  } catch (error) {
+    const code = errorCode(error);
+    return { error: code === 'ENOENT' || code === 'ENOTDIR' ? 'NOT_FOUND' : 'FORBIDDEN' };
+  }
+}
+
+function readBounded(req: IncomingMessage, limit: number): Promise<{ ok: true; body: Buffer } | { ok: false; code: 'BAD_REQUEST' | 'PAYLOAD_TOO_LARGE' }> {
+  const declared = req.headers['content-length'];
+  if (declared !== undefined) {
+    const length = Number(declared);
+    if (!Number.isFinite(length) || length < 0) return Promise.resolve({ ok: false, code: 'BAD_REQUEST' });
+    if (length > limit) return Promise.resolve({ ok: false, code: 'PAYLOAD_TOO_LARGE' });
+  }
+  return new Promise((done) => {
+    let settled = false;
+    let size = 0;
+    const chunks: Buffer[] = [];
+    const finish = (value: { ok: true; body: Buffer } | { ok: false; code: 'BAD_REQUEST' | 'PAYLOAD_TOO_LARGE' }): void => {
+      if (settled) return;
+      settled = true;
+      done(value);
+    };
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        chunks.length = 0;
+        req.resume();
+        finish({ ok: false, code: 'PAYLOAD_TOO_LARGE' });
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => finish({ ok: true, body: Buffer.concat(chunks) }));
+    req.on('error', () => finish({ ok: false, code: 'BAD_REQUEST' }));
+  });
+}
+
+/** V2-05 controlled local application service (tests use an ephemeral port 0). */
+export function createAppService(options: AppServiceOptions): AppServiceInstance {
+  const appInfo: AppInfo = Object.freeze({ ...options.appInfo, platform: toPlatform(options.appInfo.platform), apiVersion: APP_API_VERSION });
+  const runsDir = resolve(options.runsDir);
+  const assetsDir = resolve(options.assetsDir);
+  const ticketTtlMs = options.ticketTtlMs ?? APP_BOOTSTRAP_TICKET_TTL_MS;
+  const sessionTtlMs = options.sessionTtlMs ?? APP_SESSION_TTL_MS;
+  const bodyLimit = options.bodyLimitBytes ?? APP_WRITE_BODY_LIMIT_BYTES;
+  const secureCookies = options.secureCookies ?? true;
+  const now = options.now ?? Date.now;
+  const sessions = new Map<string, Session>();
+  let ticket: BootstrapTicket | null = null;
+  let origin = '';
+  let port = 0;
+  let cleanupTimer: NodeJS.Timeout | null = null;
+  let started = false;
+  let closed = false;
+
+  function sessionValid(req: IncomingMessage): 'ok' | 'missing' | 'expired' {
+    let expired = false;
+    for (const token of parseCookies(req.headers.cookie)) {
+      const session = sessions.get(token);
+      if (session === undefined) continue;
+      if (session.expiresAt <= now()) {
+        sessions.delete(token);
+        expired = true;
+        continue;
+      }
+      return 'ok';
+    }
+    return expired ? 'expired' : 'missing';
+  }
+
+  async function handleBootstrap(req: IncomingMessage, res: ServerResponse, rawUrl: string): Promise<void> {
+    const url = new URL(rawUrl, origin);
+    if (url.pathname !== APP_BOOTSTRAP_PATH) {
+      sendError(res, 'NOT_FOUND', 'not found');
+      return;
+    }
+    if (req.method !== 'GET') {
+      sendError(res, 'FORBIDDEN', 'bootstrap requires GET', { Allow: 'GET' });
+      return;
+    }
+    const supplied = url.searchParams.get('ticket');
+    if (ticket === null || supplied === null || ticket.used || !safeEqual(supplied, ticket.value)) {
+      sendError(res, 'UNAUTHENTICATED', 'bootstrap ticket is invalid or already used');
+      return;
+    }
+    if (ticket.expiresAt <= now()) {
+      sendError(res, 'SESSION_EXPIRED', 'bootstrap ticket has expired');
+      return;
+    }
+    ticket.used = true;
+    const token = randomBytes(32).toString('base64url');
+    sessions.set(token, { expiresAt: now() + sessionTtlMs, bootstrapId: randomBytes(12).toString('hex') });
+    const attributes = [`${APP_SESSION_COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${Math.max(1, Math.floor(sessionTtlMs / 1000))}`];
+    if (secureCookies) attributes.push('Secure');
+    res.writeHead(303, {
+      Location: '/',
+      'Set-Cookie': attributes.join('; '),
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+    });
+    res.end();
+  }
+
+  async function handleApi(req: IncomingMessage, res: ServerResponse, rawPath: string): Promise<void> {
+    const session = sessionValid(req);
+    if (session !== 'ok') {
+      sendError(res, session === 'expired' ? 'SESSION_EXPIRED' : 'UNAUTHENTICATED', session === 'expired' ? 'session has expired' : 'a valid local session is required');
+      return;
+    }
+    const method = (req.method ?? 'GET').toUpperCase();
+    const isWrite = !SAFE_METHODS.has(method);
+    if (isWrite) {
+      if (method === 'OPTIONS') {
+        sendError(res, 'FORBIDDEN', 'cross-origin preflight is not allowed');
+        return;
+      }
+      if (req.headers.origin !== origin) {
+        sendError(res, 'FORBIDDEN', 'write Origin does not match this local application');
+        return;
+      }
+      if (mediaType(req.headers['content-type']) !== 'application/json') {
+        sendError(res, 'UNSUPPORTED_MEDIA_TYPE', 'write requests require application/json');
+        return;
+      }
+      const body = await readBounded(req, bodyLimit);
+      if (!body.ok) {
+        sendError(res, body.code, body.code === 'PAYLOAD_TOO_LARGE' ? 'request body exceeds the configured limit' : 'request body is invalid');
+        return;
+      }
+      try {
+        JSON.parse(body.body.toString('utf8'));
+      } catch {
+        sendError(res, 'BAD_REQUEST', 'request body must be valid JSON');
+        return;
+      }
+      const rawRest = rawPath.slice(APP_API_PREFIX.length);
+      const rawParts = rawRest.split('/').slice(1);
+      const runId = rawParts[0] === 'runs' && rawParts[1] !== undefined ? decodeSegment(rawParts[1]) : null;
+      if (runId !== null && isRunId(runId)) {
+        const seal = await readSealState(join(runsDir, runId)).catch(() => ({ kind: 'invalid' as const }));
+        if (seal.kind === 'sealed') {
+          sendError(res, 'RUN_SEALED', 'run is sealed and read-only');
+          return;
+        }
+      }
+      sendError(res, 'NOT_FOUND', 'write capability is not available in this step');
+      return;
+    }
+    const rest = rawPath.slice(APP_API_PREFIX.length);
+    if (rest === '' || rest === '/') {
+      sendError(res, 'NOT_FOUND', 'unknown API endpoint');
+      return;
+    }
+    if (!rest.startsWith('/')) {
+      sendError(res, 'NOT_FOUND', 'unknown API endpoint');
+      return;
+    }
+    const rawParts = rest.split('/').slice(1);
+    if (rawParts.length === 0) {
+      sendError(res, 'NOT_FOUND', 'unknown API endpoint');
+      return;
+    }
+    const segments: string[] = [];
+    for (const raw of rawParts) {
+      if (raw === '' && rawParts.length > 1) {
+        sendError(res, 'BAD_REQUEST', 'path contains an empty segment');
+        return;
+      }
+      const decoded = decodeSegment(raw);
+      if (decoded === null) {
+        sendError(res, 'FORBIDDEN', 'path outside the read whitelist');
+        return;
+      }
+      segments.push(decoded);
+    }
+    if (segments.length === 2 && segments[0] === 'app' && segments[1] === 'info') {
+      sendJson(res, 200, makeApiSuccess(assertContract(appInfo, isAppInfo, 'app info')));
+      return;
+    }
+    if (segments[0] === 'runs' && segments.length === 1) {
+      const runs: RunSummary[] = [];
+      let entries;
+      try {
+        entries = await fsp.readdir(runsDir, { withFileTypes: true });
+      } catch (error) {
+        if (errorCode(error) === 'ENOENT') {
+          const empty: RunsList = { runs: [] };
+          sendJson(res, 200, makeApiSuccess(empty));
+          return;
+        }
+        sendError(res, 'INTERNAL_ERROR', 'could not enumerate runs');
+        return;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !isRunId(entry.name)) continue;
+        const summary = await buildSummary(runsDir, entry.name);
+        if (summary !== null) runs.push(summary);
+      }
+      runs.sort((a, b) => b.runId.localeCompare(a.runId));
+      const list: RunsList = { runs };
+      sendJson(res, 200, makeApiSuccess(assertContract(list, isRunsList, 'runs list')));
+      return;
+    }
+    if (segments[0] === 'runs' && segments.length >= 2) {
+      const runId = segments[1];
+      if (!isRunId(runId)) {
+        sendError(res, 'BAD_REQUEST', 'invalid run id');
+        return;
+      }
+      if (segments.length === 2) {
+        const detail = await buildDetail(runsDir, runId);
+        if (detail === null) {
+          sendError(res, 'NOT_FOUND', 'run not found');
+          return;
+        }
+        sendJson(res, 200, makeApiSuccess(assertContract(detail, isRunDetail, 'run detail')));
+        return;
+      }
+      if (segments[2] === 'data' && segments.length >= 4) {
+        const rel = segments.slice(3).join('/');
+        const data = await readRunData(runsDir, runId, rel);
+        if ('error' in data) {
+          sendError(res, data.error, data.error === 'FORBIDDEN' ? 'path outside the published read whitelist' : 'run or data not found');
+          return;
+        }
+        sendJson(res, 200, makeApiSuccess(assertContract(data.result, isRunDataResult, 'run data')));
+        return;
+      }
+    }
+    sendError(res, 'NOT_FOUND', 'unknown API endpoint');
+  }
+
+  async function serveStatic(req: IncomingMessage, res: ServerResponse, rawPath: string): Promise<void> {
+    if (!SAFE_METHODS.has((req.method ?? 'GET').toUpperCase())) {
+      sendError(res, 'FORBIDDEN', 'static resources are read-only', { Allow: 'GET, HEAD' });
+      return;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawPath);
+    } catch {
+      sendError(res, 'BAD_REQUEST', 'invalid path encoding');
+      return;
+    }
+    if (decoded === '/') decoded = '/index.html';
+    if (decoded.includes('\\') || decoded.includes('\0')) {
+      sendError(res, 'FORBIDDEN', 'path outside the static root');
+      return;
+    }
+    const parts = decoded.split('/').filter(Boolean);
+    if (parts.length === 0 || parts.some((part) => part === '.' || part === '..' || part.startsWith('.'))) {
+      sendError(res, 'FORBIDDEN', 'path outside the static root');
+      return;
+    }
+    let root: string;
+    let real: string;
+    try {
+      root = await fsp.realpath(assetsDir);
+      const target = resolve(root, ...parts);
+      if (target !== root && !target.startsWith(`${root}${sep}`)) {
+        sendError(res, 'FORBIDDEN', 'path outside the static root');
+        return;
+      }
+      real = await fsp.realpath(target);
+      if (!real.startsWith(`${root}${sep}`)) {
+        sendError(res, 'FORBIDDEN', 'path outside the static root');
+        return;
+      }
+      const stat = await fsp.stat(real);
+      if (!stat.isFile()) throw new Error('not a regular file');
+    } catch {
+      sendError(res, 'NOT_FOUND', 'static resource not found');
+      return;
+    }
+    try {
+      const content = await fsp.readFile(real);
+      const headers: Headers = {
+        'Content-Type': MIME[extname(real).toLowerCase()] ?? 'application/octet-stream',
+        'Content-Security-Policy': STATIC_CSP,
+        'X-Frame-Options': 'DENY',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      };
+      if (extname(real).toLowerCase() === '.html') headers['Referrer-Policy'] = 'no-referrer';
+      send(res, 200, req.method === 'HEAD' ? '' : content, headers);
+    } catch {
+      sendError(res, 'INTERNAL_ERROR', 'could not read static resource');
+    }
+  }
+
+  const server: Server = createServer((req, res) => {
+    void (async () => {
+      const rawUrl = req.url ?? '/';
+      if (!rawUrl.startsWith('/') || rawUrl.includes('\0')) {
+        sendError(res, 'BAD_REQUEST', 'invalid request target');
+        return;
+      }
+      if (req.headers.host !== `${HOST}:${port}`) {
+        sendError(res, 'FORBIDDEN', 'unexpected Host header');
+        return;
+      }
+      const queryIndex = rawUrl.indexOf('?');
+      const rawPath = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex);
+      const pathWithoutQuery = rawPath;
+      if (pathWithoutQuery.includes('\\') || pathWithoutQuery.split('/').some((part) => part === '.' || part === '..')) {
+        sendError(res, 'FORBIDDEN', 'path traversal is not allowed');
+        return;
+      }
+      if (pathWithoutQuery === APP_BOOTSTRAP_PATH) {
+        await handleBootstrap(req, res, rawUrl);
+        return;
+      }
+      if (pathWithoutQuery === APP_API_PREFIX || pathWithoutQuery.startsWith(`${APP_API_PREFIX}/`)) {
+        await handleApi(req, res, pathWithoutQuery);
+        return;
+      }
+      await serveStatic(req, res, rawUrl);
+    })().catch((error: unknown) => {
+      console.error(`app service: ${req.method ?? '?'} request failed: ${errorMessage(error)}`);
+      if (!res.headersSent) sendError(res, 'INTERNAL_ERROR', 'internal application service error');
+      else if (!res.destroyed) res.destroy();
+    });
+  });
+
+  return {
+    appInfo,
+    start(): Promise<AppServiceAddress> {
+      if (started) return Promise.reject(new Error('App service can only be started once.'));
+      if (closed) return Promise.reject(new Error('App service is already closed.'));
+      started = true;
+      return new Promise<AppServiceAddress>((done, reject) => {
+        const onError = (error: Error): void => {
+          server.off('listening', onListening);
+          reject(error);
+        };
+        const onListening = (): void => {
+          server.off('error', onError);
+          const address = server.address();
+          if (address === null || typeof address === 'string') {
+            reject(new Error('App service did not receive a TCP address.'));
+            return;
+          }
+          port = address.port;
+          origin = `http://${HOST}:${port}`;
+          const value = randomBytes(32).toString('base64url');
+          ticket = { value, expiresAt: now() + ticketTtlMs, used: false };
+          cleanupTimer = setInterval(() => {
+            const current = now();
+            for (const [token, session] of sessions) if (session.expiresAt <= current) sessions.delete(token);
+            if (ticket !== null && ticket.expiresAt <= current) ticket = null;
+          }, Math.max(250, Math.min(60_000, Math.floor(sessionTtlMs / 2))));
+          cleanupTimer.unref();
+          server.on('error', (error: Error) => console.error(`app service error: ${error.message}`));
+          done({ origin, port, bootstrapUrl: `${origin}${APP_BOOTSTRAP_PATH}?ticket=${encodeURIComponent(value)}` });
+        };
+        server.once('error', onError);
+        server.once('listening', onListening);
+        server.listen(0, HOST);
+      });
+    },
+    close(): Promise<void> {
+      if (closed) return Promise.resolve();
+      closed = true;
+      if (cleanupTimer !== null) {
+        clearInterval(cleanupTimer);
+        cleanupTimer = null;
+      }
+      sessions.clear();
+      ticket = null;
+      if (!server.listening) return Promise.resolve();
+      return new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      });
+    },
+  };
+}

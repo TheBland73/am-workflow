@@ -9,6 +9,8 @@ export interface NavigationPolicy {
   readonly mode: DesktopRuntimeMode;
   readonly entryUrl: string;
   readonly entryFilePath: string | null;
+  /** Non-null only for the V2-05 controlled loopback application service. */
+  readonly controlledOrigin: string | null;
 }
 
 function parseUrl(raw: string): URL | null {
@@ -56,6 +58,7 @@ export function createNavigationPolicy(
       mode,
       entryUrl: entry.href,
       entryFilePath: null,
+      controlledOrigin: null,
     });
   }
   if (
@@ -76,6 +79,35 @@ export function createNavigationPolicy(
     mode,
     entryUrl: entry.href,
     entryFilePath: resolve(entryFilePath),
+    controlledOrigin: null,
+  });
+}
+
+/**
+ * Navigation policy for the random-port controlled service. Only the root
+ * document and the one-time bootstrap route on that exact origin are allowed.
+ */
+export function createControlledNavigationPolicy(origin: string): NavigationPolicy {
+  const parsed = parseUrl(origin);
+  if (
+    parsed === null ||
+    parsed.protocol !== 'http:' ||
+    parsed.hostname !== '127.0.0.1' ||
+    parsed.port === '' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.pathname !== '/' ||
+    parsed.search !== '' ||
+    parsed.hash !== ''
+  ) {
+    throw new Error('Controlled renderer origin must be a plain loopback HTTP origin.');
+  }
+  const normalized = parsed.origin;
+  return Object.freeze({
+    mode: 'production',
+    entryUrl: `${normalized}/`,
+    entryFilePath: null,
+    controlledOrigin: normalized,
   });
 }
 
@@ -91,6 +123,22 @@ export function isAllowedNavigation(
   const candidate = parseUrl(rawUrl);
   if (candidate === null) {
     return false;
+  }
+  if (policy.controlledOrigin !== null) {
+    if (candidate.origin !== policy.controlledOrigin || candidate.username !== '' || candidate.password !== '') {
+      return false;
+    }
+    if (candidate.pathname === '/' && candidate.search === '' && candidate.hash === '') {
+      return true;
+    }
+    const keys = [...candidate.searchParams.keys()];
+    return (
+      candidate.pathname === '/bootstrap' &&
+      candidate.hash === '' &&
+      keys.length === 1 &&
+      keys[0] === 'ticket' &&
+      (candidate.searchParams.get('ticket') ?? '') !== ''
+    );
   }
   if (policy.mode === 'development') {
     return (
