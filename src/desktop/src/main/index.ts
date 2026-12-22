@@ -1,12 +1,16 @@
 import { mkdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import {
   DESKTOP_APP_INFO_CHANNEL,
   DESKTOP_PICK_FOLDER_CHANNEL,
+  DESKTOP_SAVE_DIAGNOSTICS_CHANNEL,
   type DesktopAppInfo,
   type DesktopRuntimeMode,
+  type DesktopSaveDiagnosticsResult,
 } from '@shared/desktop-contract';
+import { isDiagnosticsBundle } from '@shared/diagnostics-contract';
 import {
   createAppService,
   type AppServiceAddress,
@@ -88,6 +92,32 @@ function registerAppInfoHandler(): void {
     const picked = result.canceled ? undefined : result.filePaths[0];
     return picked === undefined || picked.trim() === '' ? null : resolve(picked);
   });
+  ipcMain.handle(DESKTOP_SAVE_DIAGNOSTICS_CHANNEL, async (event, payload: unknown): Promise<DesktopSaveDiagnosticsResult> => {
+    const window = mainWindow;
+    if (window === null || window.isDestroyed() || event.sender !== window.webContents) {
+      throw new Error('Desktop diagnostics-save request came from an unexpected sender.');
+    }
+    if (!isDiagnosticsBundle(payload)) {
+      return { status: 'failed', reason: '诊断包不符合允许的格式或超过大小上限。' };
+    }
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+    try {
+      const choice = await dialog.showSaveDialog(window, {
+        title: '导出脱敏诊断包',
+        defaultPath: join(app.getPath('documents'), `SE-diagnostics-${stamp}.json`),
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+      });
+      if (choice.canceled || typeof choice.filePath !== 'string' || choice.filePath.trim() === '') {
+        return { status: 'canceled' };
+      }
+      const target = resolve(choice.filePath);
+      await writeFile(target, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8' });
+      return { status: 'saved', path: target };
+    } catch {
+      return { status: 'failed', reason: '无法写入所选位置，请检查写入权限或更换保存位置。' };
+    }
+  });
   ipcRegistered = true;
 }
 
@@ -95,6 +125,7 @@ function ensureAppService(): Promise<AppServiceAddress> {
   if (appService !== null && appServiceAddress !== null) return Promise.resolve(appServiceAddress);
   if (startingService !== null) return startingService;
   const { runsDir, assetsDir } = resolveDesktopRuntimePaths(__dirname, process.env.SE_DESKTOP_RUNS_DIR);
+  const projectRoot = resolve(__dirname, '../../../..');
   const epoch = serviceEpoch;
   let attempt: Promise<AppServiceAddress> | undefined;
   const operation = (async (): Promise<AppServiceAddress> => {
@@ -119,7 +150,15 @@ function ensureAppService(): Promise<AppServiceAddress> {
         runsDir,
         assetsDir,
         secureCookies: runtimeMode() === 'production',
+        projectRoot,
         supervisor,
+        userDataDir: app.getPath('userData'),
+        runtimeInfo: {
+          electron: process.versions.electron ?? null,
+          chromium: process.versions.chrome ?? null,
+          node: process.versions.node,
+          buildChannel: runtimeMode() === 'development' ? 'development' : 'production',
+        },
       });
       const started = await instance.start();
       if (epoch !== serviceEpoch) throw new Error('App service startup was superseded by shutdown.');
@@ -312,6 +351,7 @@ if (!hasSingleInstanceLock) {
     if (ipcRegistered) {
       ipcMain.removeHandler(DESKTOP_APP_INFO_CHANNEL);
       ipcMain.removeHandler(DESKTOP_PICK_FOLDER_CHANNEL);
+      ipcMain.removeHandler(DESKTOP_SAVE_DIAGNOSTICS_CHANNEL);
       ipcRegistered = false;
     }
   });

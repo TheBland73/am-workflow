@@ -1,0 +1,16 @@
+/* Pre-mount boot screen for the production application shell. */
+.se-shell-boot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--se-space-3);
+  min-height: 100vh;
+  padding: var(--se-space-8);
+  background: var(--se-color-canvas);
+  color: var(--se-color-text-secondary);
+  font-family: var(--se-font-sans);
+  font-size: var(--se-text-md);
+}
+.se-shell-boot p { margin: 0; }
+.se-shell-boot .se-ui-empty { color: var(--se-color-text); }

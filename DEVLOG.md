@@ -2221,3 +2221,40 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 - **仅由独立 verify-author 修订验证脚本**：并入 `#233` 后正式 main 的 UI 基线与 #91 后续记录已齐；实现方只读并运行作者更新后的 `tools/verify/ticket_91.py`，不编辑该脚本、driver 或 fixture。作者修订版保留真实 Chromium 按需分块/切换/命令通知/局部故障隔离行为，并将源码归属断言由早先 #91 实现提交的粗略范围改为按仓库归属核对；最终脚本 1789 行、73697 字节、SHA256 `10b1a27dfb56cd8102467d4e0de78025561586029ca8364d911fb618b8f0c466`，工作树 `git diff --stat origin/main...HEAD` 只列出本票验证脚本及三份记录文件，生产源码零差异。
 - **D-098 最终归因版变异红**：lead 仅在 ignored 临时脚本 `.se/tmp/ticket91-attribution-mutation.py` 中把接收目录内的 `src/ui/src/modules/sample-alpha/manifest.ts` 的 `order: 100,` 改为 `order: 300,`，`finally` 写回原字节并核验。工作树原文 SHA256 `3a13f8d02f2b094e190c711cf3ffbe4d1a90c1b79f9194fc98238946cc399d42`、变异 `4d96c400347d9f797a18e0f61b920febb26e4366b003b4e85ae9dee2099e74b3`；运行最终独立脚本 `uv run --offline python tools/verify/ticket_91.py --skip-gates` 原始退出码 1：`SUMMARY ticket_91 PASS=64 FAIL=14 TOTAL=78 SKIP_GATES=True elapsed=34.7s`，14 项红覆盖内置模块稳定顺序、导航/命令/视图契约、alpha/beta 独立故障夹具及恢复隔离；红日志 `.se/ctx/91/verify91-attribution-mutation-red.log`。原字节恢复后 SHA256 回原值、`restored_exact=True`、`git diff --exit-code -- src/ui/src/modules/sample-alpha/manifest.ts` exit 0；再次执行同脚本原始退出码 0：`SUMMARY ticket_91 PASS=78 FAIL=0 TOTAL=78 SKIP_GATES=True elapsed=10.2s` / `VERIFY_91_OK`，恢复绿日志 `.se/ctx/91/verify91-attribution-restored-green.log`。
 - **最终归因版全量正式门禁**：在 worktree91 直接执行 `uv run --offline python tools/verify/ticket_91.py`（无 `--skip-gates`、不附接外部 CDP）原始退出码 0、约 190.2s：`SUMMARY ticket_91 PASS=85 FAIL=0 TOTAL=85 SKIP_GATES=False elapsed=190.2s` / `VERIFY_91_OK`。原始日志 `.se/ctx/91/verify91-attribution-mainshim-full.log`；`gate.ui.build` exit 0、`gate.ui.test` exit 0（17 files / 248 tests，13.7s）、`gate.ui.tsc` exit 0、`gate.ruff.check` exit 0、`gate.ruff.format` exit 0（241 files already formatted）、`gate.mypy` exit 0（53 source files，Success）、`gate.pytest` exit 0（472 passed, 2 deselected in 159.06s）。集成排查期间发现当时正式 main 的既有 UI 类型基线红，未在 #91 扩大生产范围；并行库修复 PR #241 合入为 main `1ad869a` 后，本 worktree 同步并以上述全量证据确认基线绿。
+
+### 步骤 16 / #97 设置、诊断与本机环境（V2-16a / V2-16b / V2-16c，2026-12-22）
+
+- **范围与分支**：三项同属 V2-16 设置页因果单元，在正式工作目录 `D:\Project\SE` 的集成分支 `feat/97-settings-preferences` 完成（源分支 `feat/97a-appearance-preferences`、`feat/97b-environment-check`、`feat/97c-about-diagnostics`，快速前向合入；未改 `src/**/*.py`，未带任何旧分支改动）。涉及 `src/ui`（React 壳、设置模块、Node 应用服务）、`src/shared`（契约）、`src/desktop`（Electron 主进程/预加载/冒烟）。#97 的 BACKLOG 三条均 `DONE`、`verify: placeholder: false`，使用 `uv run python tools/verify/ticket_97.py`。
+- **外观与交互偏好（V2-16a）**：内置 `settings` 模块通过统一模块清单注册，侧栏导航、命令/视图均有入口。`shell/preferences.tsx` 提供共享偏好上下文，以根节点 data 属性立即预览主题/缩放/动效；选项只在点击保存时经受控桥接持久化，取消/恢复默认只回到未保存预览状态。`AppearancePanel` 显示当前生效值（含跟随系统在 OS 媒体偏好变化时的实时更新，且只展示真实生效的减少动态）。主题为 `system/light/dark`、缩放 `90/100/110/120`（紧凑/标准/宽松/特大）、动效 `system/reduce/allow`；过渡克制，仅做即时、低干扰的状态变化。`settings-store.ts` 做版本化 JSON 校验、损坏文件保留并明确提示、串行原子写入本机源目录；不涉及云同步。
+- **本机环境检查与能力联动（V2-16b）**：`environment-service.ts` 在真实应用服务内按项目工作目录检查 OS/架构、项目 Python 运行层、项目目录、回环端口、Git、uv、模型凭据共七项只读探针；逐项超时/异常隔离、并发去重、重新检查不继承旧结果。真实本机：四项必备就绪、Git/uv 就绪、模型凭据未配置显示 warning，不读取或回显密钥值。环境页按“检查中/就绪/留意/不可用”展示时间与依据；完成后广播 `se:capabilities-changed`，应用壳重新拉取能力，只允许 `ready` 的启动能力暴露 `run:start`。凭据支持 `required/optional/not-required` 归一化（`SE_PROVIDER` 真值 `1/true/yes/on` 等）且报错永不包含秘密。
+- **关于与脱敏诊断导出（V2-16c）**：关于页显示真实 Electron/Chromium/Node、渠道、版本、本机数据与日志目录；诊断包是固定顶层键白名单（schemaVersion/generatedAt/about/environment/capabilities/recentErrors），不含设置原文、聊天内容、API Key、Authorization、Cookie 等；路径/用户名及多类秘密模式脱敏，最近错误只保留受控摘要。服务端导出接口要求会话保护；桌面端只能经 preload 暴露的受控保存方法打开原生保存框，确认后才写入用户选择的位置，取消、写入失败和权限错误返回可区分提示且不落盘。
+- **验证阶段补强**：复核“跟随系统展示当前生效值”时，在 `AppearancePanel.tsx` 增加显式 `effective-appearance` 汇总；`useSystemMediaRevision` 监听并与 `resolveTheme` 一致计算实际主题/动效，补 UI 回归（初值、手动深色/110%/减少、跟随系统实时变化与监听清理），同步更新 `settings.css` 语义 token。未改任何既有测试断言。
+
+#### 本轮真实命令与原始输出摘要
+
+```text
+npm --prefix src/ui run build
+✓ built in ... (最终成功；含 settings 模块与最新 effective 展示)
+npx tsc --noEmit (src/ui)                         -> exit 0
+npm --prefix src/ui run test                     -> Test Files 19 passed (19) / Tests 273 passed (273), Duration 12.08s
+npm --prefix src/desktop run build               -> exit 0
+npm --prefix src/desktop test                    -> 8 files / 43 tests passed
+npm --prefix src/desktop run typecheck           -> exit 0
+# 注：改完 effective 展示后首次全量 UI 曾出现无关 ticket_48a 单次超时；隔离与重跑全量均绿，未修改该测试
+Set-Location src/desktop; node scripts/settings-smoke.mjs
+SETTINGS_SMOKE_OK (12 checks)
+```
+
+- 真实桌面冒烟（`src/desktop/scripts/settings-smoke.mjs`）使用真实 Electron 窗口与真实 preload/主进程 IPC，验证：初始浅色/跟随系统/100%；深色/120%/减少动态仅预览不写盘，保存后重启恢复；跟随系统由浅切深；环境检查显示四项必备就绪、Git/uv 就绪、模型凭据 warning 且无秘密；关于页真实运行时；原生保存对话框取消不写、写入失败提示、确认保存成功。最终导出测试包 5274 字节（含生成时间、脱敏路径，字节数会随运行时间/路径轻微变化）。取消/失败路径与合法成功路径均被独立验证。截图见 `docs/assets/settings-01-light-default.png` … `settings-07-narrow.png` 与 `settings-smoke-report.json`（随提交保存；无调试残留。发布到 `docs/assets` 的那一份报告与成功截图把本机用户名路径替换/遮盖为 `<USER_HOME>`，原始真实 Electron 产物保存在被忽略的 `src/desktop/artifacts/`，验收仍针对原始产物）。
+- **独立验收（D-098：实现方未编写 verify）**：`verifier` 在实现完成后从零编写 `tools/verify/ticket_97.py`（735 行），未改被测实现、驱动、配置或文档。其正式运行：`NO_COLOR=1 PYTHONUTF8=1 python tools/verify/ticket_97.py`（exit 0），独立重跑 7 张真实 PNG 再次生成、报告反映本次运行时间，输出：
+  `TICKET_97_VERIFY_SUMMARY total=46 passed=46 failed=0 elapsed_seconds=16.32`
+  `RESULT: PASS`
+  （中间一次为 16.37s，同样 46/46；最终生效展示修改后重新构建 `out/main/index.js`、`out/preload/index.js`、`src/ui/dist/index.html` 均 20:48:30，独立重跑确认 mtime 链一致，无失败项。）验收覆盖独立公开行为探针 14 项、真实 Electron 桌面 12 项、核心契约/存储/环境/诊断探针、最终构建产物及截图/报告，不只是内部单测。
+- **D-098 变异验证（真实红→恢复→绿）**：由 verify 作者临时将 `src/ui/server/environment-service.ts` 的 `SE_PROVIDER` 真值表删去 `'yes'`（19216→19209 字节），运行 `python tools/verify/ticket_97.py`（NO_COLOR=1、PYTHONUTF8=1）原始退出码 1，耗时 16.47s：
+  `FAIL [env.model_credential_normalization_and_no_secret_echo] truthy-missing-4`
+  `FAILED_ASSERTION env.model_credential_normalization_and_no_secret_echo: truthy-missing-4`
+  `TICKET_97_VERIFY_SUMMARY total=46 passed=45 failed=1 elapsed_seconds=16.47` / `RESULT: FAIL`
+  （回归：`SE_PROVIDER=yes` 少密钥时应 `required=true,status=fail`，变异后错误为 `required=false,warning`）。按原字节恢复并还原修改时间，SHA256 `015d26de2947b295e385314d49a07f8f3c1aa6f3bdc9ee7abbe024c90a151bc1` → 变异 `2b1c6a53a61bc4737ef3e47c93bd03f9f261b35651cc96a9ab22d26433368d63` → 恢复 `015d26de…51bc1`（一致），`git diff -- src/ui/server/environment-service.ts` 空。恢复后再跑退出码 0：
+  `TICKET_97_VERIFY_SUMMARY total=46 passed=46 failed=0 elapsed_seconds=16.35` / `RESULT: PASS`。原始红/绿完整日志与 SHA256 审计保存在 `src/desktop/artifacts/ticket-97-mutation-{red,green,audit}.txt`（本地验证产物，未纳入代码）。
+- **已知限制与诚实说明**：窄窗口验收曾请求 760px，但受桌面端既有最小窗宽约束，实际内容区/窗口可达最小 868px（`scrollWidth=868`，无横向滚动）；不把未实际测到的更窄布局写成已通过。原生保存框的自动化由冒烟脚本文档化的受控对话框拦截夹具驱动（不伪造成功结果，写入/取消/失败均走真实主进程 IPC 和文件系统）；真实用户手动点击保存框未做人工录像。本机未配置模型密钥，因此真实页面只到 warning；密钥必需性/不泄露/归一化由 22 组受控真实探针及 D-098 变异验证覆盖。运行环境为 Windows，其他 OS 仅依据通用探针代码路径，未实机验收。
+- **收尾**：`PROGRESS.md` 追加 97a/97b/97c 三行 DONE；本段 `DEVLOG.md` 为步骤 16 的证据与限制留痕。提交、PR、CI 与合入正式 main 的结果见最终统一交付报告。

@@ -1,5 +1,8 @@
+import type { DiagnosticsBundle } from './diagnostics-contract';
+
 export const DESKTOP_APP_INFO_CHANNEL = 'se-desktop:app-info' as const;
 export const DESKTOP_PICK_FOLDER_CHANNEL = 'se-desktop:pick-folder' as const;
+export const DESKTOP_SAVE_DIAGNOSTICS_CHANNEL = 'se-desktop:save-diagnostics' as const;
 export const DESKTOP_BRIDGE_KEY = 'seDesktop' as const;
 export const DESKTOP_DEV_SERVER_URL = 'http://127.0.0.1:5173/' as const;
 
@@ -18,7 +21,14 @@ export interface DesktopBridge {
   getAppInfo(): Promise<DesktopAppInfo>;
   /** Opens the system directory picker; returns a normalized path or null. */
   pickFolder(): Promise<string | null>;
+  /** Opens the native save dialog and writes the validated, sanitized bundle to the chosen path. */
+  saveDiagnosticBundle(bundle: DiagnosticsBundle): Promise<DesktopSaveDiagnosticsResult>;
 }
+
+export type DesktopSaveDiagnosticsResult =
+  | { readonly status: 'saved'; readonly path: string }
+  | { readonly status: 'canceled' }
+  | { readonly status: 'failed'; readonly reason: string };
 
 export function toDesktopPlatform(platform: string): DesktopPlatform {
   if (platform === 'win32' || platform === 'darwin' || platform === 'linux') {
