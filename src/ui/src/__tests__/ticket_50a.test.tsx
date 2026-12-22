@@ -412,6 +412,7 @@ describe("graph nodes: types, labels, roles and status badges", () => {
       "N_onlyticket",
       "N_p_run",
       "N_p_human",
+      "N_p_waiting",
       "N_p_failed",
       "N_p_blocked",
       "N_p_ready",
@@ -443,6 +444,12 @@ describe("graph nodes: types, labels, roles and status badges", () => {
         attempts: [{ attempt_no: 1, entry_node: "N_p_human" }],
       },
       { id: "T_p_human_ticket", status: "FAILED" },
+      { id: "N_p_waiting", status: "DONE" },
+      {
+        id: "T_p_waiting_entry",
+        status: "WAITING_HUMAN",
+        attempts: [{ attempt_no: 1, entry_node: "N_p_waiting" }],
+      },
       { id: "N_p_failed", status: "DONE" },
       {
         id: "T_p_failed_entry",
@@ -533,6 +540,7 @@ describe("graph nodes: types, labels, roles and status badges", () => {
       ["N_onlyticket", "unknown"],
       ["N_p_run", "RUNNING"],
       ["N_p_human", "NEEDS_HUMAN"],
+      ["N_p_waiting", "WAITING_HUMAN"],
       ["N_p_failed", "FAILED"],
       ["N_p_blocked", "BLOCKED"],
       ["N_p_ready", "READY"],

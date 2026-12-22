@@ -550,7 +550,7 @@ describe("torn-read alignment (§4.2)", () => {
 });
 
 describe("top run banners", () => {
-  it("shows all five legal run statuses from state and keeps run_id in the banner", async () => {
+  it("shows all six legal run statuses from state and keeps run_id in the banner", async () => {
     const run = setupRun("se-ui-49-banner-");
     writeJson(path.join(run.runDir, "graph.json"), minimalGraph());
     writeJson(path.join(run.runDir, "state.json"), baseState(run.runId, { seq: 1, status: "running" }));
@@ -561,7 +561,7 @@ describe("top run banners", () => {
     expect(banner.textContent ?? "").toContain(run.runId);
     expect(banner.textContent ?? "").toContain("running");
 
-    const statuses = ["paused", "needs_human", "completed", "failed"];
+    const statuses = ["paused", "waiting_human", "needs_human", "completed", "failed"];
     for (let i = 0; i < statuses.length; i += 1) {
       const status = statuses[i];
       writeJson(path.join(run.runDir, "state.json"), baseState(run.runId, { seq: i + 2, status }));

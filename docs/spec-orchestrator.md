@@ -1,8 +1,8 @@
 # spec · 编排器（D 域）
 
-> 状态：定稿（2026-12-11）；阶段 3.2 评价门集成扩展（2026-12-19，D-105 ~ D-109）｜ 依据：`DECISIONS.md` D-042 ~ D-059、D-105 ~ D-109；上游 [B-runtime.md](B-runtime.md) / [E-execution.md](E-execution.md) / [spec-evaluation.md](spec-evaluation.md)；下游 F / C
+> 状态：定稿（2026-12-11）；阶段 3.2 评价门集成扩展（2026-12-19，D-105 ~ D-109）；v2 human 模板节点扩展（2026-12-16，D-111 ~ D-114）｜ 依据：`DECISIONS.md` D-042 ~ D-059、D-105 ~ D-109、D-111 ~ D-114；上游 [B-runtime.md](B-runtime.md) / [E-execution.md](E-execution.md) / [spec-evaluation.md](spec-evaluation.md)；下游 F / C
 > 本文件只写已拍板的内容。未定项集中在最后一节，不作推测。
-> 术语以 [glossary.md](glossary.md) 为准：任务项 G-49、票 G-50、流程模板 G-51、剧本 G-52、尝试 G-53、隔离区 G-54；评价术语 G-83 ~ G-100。
+> 术语以 [glossary.md](glossary.md) 为准：任务项 G-49、票 G-50、流程模板 G-51、剧本 G-52、尝试 G-53、隔离区 G-54；评价术语 G-83 ~ G-100；human 模板节点术语 G-102 ~ G-106。
 
 ## 1. Problem Statement
 

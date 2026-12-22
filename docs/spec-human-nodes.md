@@ -16,6 +16,7 @@ v1 保留了节点类型词表里的 `human`，但默认模板不使用它；v1 
 - 启用时由 `GraphBuilder` 在受支持的 playbook 位置插入并校验节点：
   - `coding.v1` / `test-code.v1`：插在 review 决策通过之后、merge 之前（`N_dec2` → `N_human_merge` → `N_merge`）；
   - `doc-proposal.v1` / `doc-requirement.v1` / `doc-spec.v1` / `doc-design.v1` / `doc-test.v1` / `task-plan.v1`：插在文档产物校验通过之后、end 之前。
+  - 阶段 3.2 评价链的 `doc-goal.v1` 与 `evaluation.v1` 不在 human 模板节点支持列表内；`evaluation` 的人工介入由 `evaluation-decision` 负责。
 - 运行时任务停在 `WAITING_HUMAN`；没有其他可派发工作时 run 为 `waiting_human`，独立分支继续运行。人工决定通过新的控制命令 `resolve-human`（approve / reject / supplement）或超时策略触发，结果写入 state 与 events 并驱动流程继续或终止。
 
 ## 3. Human 节点 schema
@@ -60,7 +61,7 @@ default_action = "reject"
 escalate_roles = ["lead"]
 ```
 
-- `enabled = true` 时为 `playbooks` 中每个 playbook 生成节点：coding/test-code 共享 `N_human_merge`，doc playbook 生成 `N_human_<slug>`（如 `doc-design.v1` → `N_human_design`）。
+- `enabled = true` 时为 `playbooks` 中每个 playbook 生成节点：coding/test-code 共享 `N_human_merge`（共享 `N_dec2 → N_merge` 边，配置 `coding.v1` 或 `test-code.v1` 任一即为两个共享 playbook 同时插入同一个 `N_human_merge`），doc playbook 生成 `N_human_<slug>`（如 `doc-design.v1` → `N_human_design`）。
 - `GraphBuilder(run_dir, human_nodes=[{"playbook": "...", "node": {...}}])` 支持显式 human 节点定义；不支持的 playbook（如 `discussion.v1`）、重复 playbook 定义或非法 schema 抛 `ValueError`，启动期失败不派任何票。
 - 旧 run 模板兼容：默认配置下 `GraphBuilder` 产出的 `workflow.nodes` / `edges` / `playbooks` 与 v1 逐项一致；旧 `graph.json` 不含 human 字段时由同一份编排器按旧语义执行。
 
@@ -183,7 +184,7 @@ escalate_roles = ["lead"]
 - 可视化流程编辑或在线修改 human 节点（#147）；
 - 精确重跑某轮/某节点（#145）；
 - 认证、RBAC 服务端权限体系、外部通知渠道绑定（只提供事件契约与声明式角色校验）；
-- `discussion.v1` 的 human 节点挂点、非 `coding/test-code/doc-*.v1` playbook 位置；
+- `discussion.v1` 的 human 节点挂点、非受支持 doc playbook 的位置（含 `doc-goal.v1`、`evaluation.v1`）；
 - 对已封存 run 追加人工决定（封存后只读，G-35 / G-69）。
 
 ## 10. Decision Index

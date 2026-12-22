@@ -96,7 +96,7 @@ for _line in dec_text.splitlines():
         if _m:
             q_defs.append(_m.group(1))
 # 术语定义行
-g_defs = re.findall(r"^\|\s*(G-\d{2})\s*\|", glo_text, re.M)
+g_defs = re.findall(r"^\|\s*(G-\d{2,3})\s*\|", glo_text, re.M)
 
 d_nums = check_sequence("D 决策号", [int(x[2:]) for x in d_defs], 3)
 q_nums = check_sequence("Q 待定号", [int(x[2:]) for x in q_defs], 2)
@@ -113,12 +113,12 @@ def scan_id_refs() -> None:
         for lineno, line in enumerate(text.splitlines(), 1):
             if re.match(r"^##\s+D-\d{3}\b", line):
                 continue
-            if re.match(r"^\|\s*(?:~~)?(G|Q)-\d{2}", line):
+            if re.match(r"^\|\s*(?:~~)?(G|Q)-\d{2,3}", line):
                 continue
             for tok in set(re.findall(r"\bD-\d{3}\b", line)):
                 if tok not in D_SET:
                     errors.append(f"{name}:{lineno} 引用了不存在的决策 {tok}")
-            for tok in set(re.findall(r"\bG-\d{2}\b", line)):
+            for tok in set(re.findall(r"\bG-\d{2,3}\b", line)):
                 if tok not in G_SET:
                     errors.append(f"{name}:{lineno} 引用了不存在的术语 {tok}")
             for tok in set(re.findall(r"\bQ-\d{2}\b", line)):
@@ -200,7 +200,7 @@ def check_term_status() -> None:
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 7 or not re.fullmatch(r"G-\d{2}", cells[0]):
+        if len(cells) < 7 or not re.fullmatch(r"G-\d{2,3}", cells[0]):
             continue
         status = cells[-1]
         if status.startswith("superseded"):

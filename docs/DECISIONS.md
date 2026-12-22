@@ -1079,7 +1079,7 @@
 ## D-112 human 节点运行时状态、事件与持久化
 - 日期：2026-12-16
 - 域：D 编排器 / F 可观测与 UI
-- 决策：任务停在 human 节点时，任务状态为 `WAITING_HUMAN`，无其他可派发工作时 run 状态为 `waiting_human`（其他独立分支仍运行则 run 保持 `running`；显式 `pause` / 双 `NEEDS_HUMAN` 的 `paused` 与 `needs_human` 语义不变，且无工作可派时 `needs_human` 优先于 `waiting_human`）。`state.json` 增加可选顶层 `human.requests[]` 保存 pending 与历史请求（G-105）；新增事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`。`approve` / `supplement` 继续流程并记录输入，`reject` 对齐 `adjudicate reject` 终态（任务 `FAILED`、下游 `BLOCKED`、run `failed` 封存、`run_failed.phase=human_reject`）；超时策略见 D-113 对应字段：`on_timeout=default` 执行 `default_action`，`escalate` 扩展允许角色并重置一次超时窗口，再次超时按 `default_action` 收口。通知契约仅由事件暴露，不绑定具体通知服务。
+- 决策：任务停在 human 节点时，任务状态为 `WAITING_HUMAN`，无其他可派发工作时 run 状态为 `waiting_human`（其他独立分支仍运行则 run 保持 `running`；显式 `pause` / 双 `NEEDS_HUMAN` 的 `paused` 与 `needs_human` 语义不变，且无工作可派时 `needs_human` 优先于 `waiting_human`）。`state.json` 增加可选顶层 `human.requests[]` 保存 pending 与历史请求（G-105）；新增事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`。`approve` / `supplement` 继续流程并记录输入，`reject` 对齐 `adjudicate reject` 终态（任务 `FAILED`、下游 `BLOCKED`、run `failed` 封存、`run_failed.phase=human_reject`）；超时策略见 D-111 对应字段（行为见本条）：`on_timeout=default` 执行 `default_action`，`escalate` 扩展允许角色并重置一次超时窗口，再次超时按 `default_action` 收口。通知契约仅由事件暴露，不绑定具体通知服务。
 - 理由：失败裁决（`NEEDS_HUMAN`）与模板人工审批是不同业务语义，混用状态会让 UI、控制命令与审计无法区分；请求落 `state.json` 使 UI 只读 state 即可展示，且审计与重启一致。
 - 放弃方案：① 复用 `needs_human` / `NEEDS_HUMAN`——与 `adjudicate` 语义冲突且无法表达已批准的模板节点；② 只写事件不写 state——UI 必须解析事件重建状态，违反 D-013 / spec-ui §4；③ 阻塞整个 run 等人工——独立分支无法继续，违背并发 human 节点要求。
 - 影响：`attempts.run_status_for`、`orchestrator.py`、`spec-orchestrator.md` §4.1/§4.7/§4.9、`spec-ui.md` §1/§3/§5、glossary G-103~G-105。
@@ -1101,6 +1101,7 @@
 - 理由：issue #146 要求同意、拒绝、超时、补充信息都有 UI 表现；继续走只读轮询 + 窄写端点，不引入前端重算或 RPC。
 - 放弃方案：① 只改页面服务不改 UI——无法展示等待人工态与操作；② 前端用事件重建状态——违反 spec-ui §4 以 state 为准。
 - 影响：`src/ui/server/index.ts`、`src/ui/src/main.tsx`、`tests/e2e/ui/test_page_server.py`、`spec-ui.md` §1/§3/§5。
+- 合并适配（2026-12-22）：main 的 UI 分层重构后，实际实现位于 `src/ui/server/control.ts`、`src/ui/src/features/human/HumanNodesPanel.tsx` 与 `src/ui/src/app/App.tsx`；页面服务 `POST /control` 形状校验与既有命令（含 `evaluation-decision`）一致，语义仍归编排器。
 - 状态：accepted
 
 ## 待定（按先决顺序排，前面的不定，后面的别碰）

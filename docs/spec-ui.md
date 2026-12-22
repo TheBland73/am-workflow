@@ -1,8 +1,8 @@
 # spec · UI（F 域）
 
-> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；**v1 不改 UI，阶段 4 才接页面/表单**）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109
+> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；**v1 不改 UI，阶段 4 才接页面/表单**）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109 / D-111 ~ D-114；v2 human 模板节点扩展（2026-12-16，D-111 ~ D-114）：等待人工面板与 `resolve-human` POST 校验
 > 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1 §4.2 §4.7 §4.9、[spec-runtime.md](spec-runtime.md) §4.2 §4.4 §4.7、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-evaluation.md](spec-evaluation.md)、[glossary.md](glossary.md) G-56 ~ G-98
-> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约；**v1 不改 UI/页面，也不修改 `src/ui`**（包括页面服务），页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验留到阶段 4。阶段 3.2/#46 的人工决定由操作员/测试/人直接写 `control/<uuid>.json` 文件通道，由编排器消费。
+> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约；**v1 不改 UI/页面，也不修改 `src/ui`**（包括页面服务），页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验留到阶段 4。阶段 3.2/#46 的人工决定由操作员/测试/人直接写 `control/<uuid>.json` 文件通道，由编排器消费。v2 human 模板节点扩展（D-111 ~ D-114）不属于该评价 UI 阶段边界：等待人工面板与 `resolve-human` 形状校验已分别在 `src/ui/src/features/human/` 与 `src/ui/server/control.ts` 实现（见 §1.2 事件表、§3.2、§5.2/§5.4）。
 
 ## 1. 事件表
 
@@ -176,7 +176,7 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 |---|---|---|---|---|
 | run 状态 | 顶部横幅 | `state.status` | `running` / `paused` / `waiting_human` / `needs_human` / `completed` / `failed`（6，v2 G-103） | 不用于任务 / 票 / 文档 / 评价徽章 |
 | 任务状态 | 左树任务行；右图节点徽章（同字段只读镜像） | `state.tasks[].status` | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN` / `WAITING_HUMAN`（8，v2 G-104） | 不用于票详情、不用于文档 / 评价 |
-| 票状态 | 任务详情 / 底部日志 | `state.tickets[].status` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` / `FAILED_DRIFT` / `INTERRUPTED` / `NEEDS_HUMAN`（7） | 不用于左树任务行、不用于顶部 / 评价 / 评价 |
+| 票状态 | 任务详情 / 底部日志 | `state.tickets[].status` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` / `FAILED_DRIFT` / `INTERRUPTED` / `NEEDS_HUMAN`（7） | 不用于左树任务行、不用于顶部 / 评价 |
 | 文档状态 | 产物面板 | `artifacts/**.md` frontmatter `doc_status`，显示时加 `doc:` 前缀 | `doc:draft` / `doc:approved` / `doc:frozen`（3） | 不参与 run / 任务 / 票 / 评价判定 |
 | 评价状态（阶段 3.2，只读；阶段 4 展示） | 评价面板（未来） | `state.evaluation.status` | `pending` / `running` / `waiting_human` / `accepted` / `terminated` / `execution_failed`（6） | 不替代 run / 任务 / 票 / 文档状态 |
 | 评价决定结果（阶段 3.2，只读；阶段 4 展示） | 规则决定卡（未来） | `evaluations/<eval-id>/decision.json` 的 `outcome` | `pass` / `revise` / `needs_human`（3；显示为“通过”/“退回修改”/“等待人工决定”） | 不当作 run / 任务状态；不被人工决定覆盖 |

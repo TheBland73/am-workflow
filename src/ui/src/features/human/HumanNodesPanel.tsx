@@ -1,7 +1,7 @@
 /** Human template node waiting/decision panel (v2 #146, D-112/D-114). */
 import { useEffect, useState } from "react";
 import { newIdempotencyKey, postControl, type ControlCommand } from "../../api";
-import type { HumanRequest, ParsedEvent, RunState } from "../../domain";
+import type { HumanMaterial, HumanRequest, ParsedEvent, RunState } from "../../domain";
 import { useApiBase } from "../../state";
 
 const PENDING = new Set(["waiting", "escalated"]);
@@ -13,14 +13,23 @@ function requestKey(request: HumanRequest, index: number): string {
 
 function HumanRequestCard({
   request,
+  index,
   onSubmitted,
 }: {
   request: HumanRequest;
+  index: number;
   onSubmitted?: () => void;
 }) {
   const apiBase = useApiBase();
-  const roles = request.allowed_roles ?? [];
-  const actions = request.actions ?? [];
+  const roles = Array.isArray(request.allowed_roles)
+    ? request.allowed_roles.filter((item): item is string => typeof item === "string")
+    : [];
+  const actions = Array.isArray(request.actions)
+    ? request.actions.filter((item): item is string => typeof item === "string")
+    : [];
+  const materials = (Array.isArray(request.materials) ? request.materials : []).filter(
+    (item): item is HumanMaterial => typeof item === "object" && item !== null,
+  );
   const [role, setRole] = useState(roles[0] ?? "");
   const [reason, setReason] = useState("");
   const [input, setInput] = useState("");
@@ -82,7 +91,7 @@ function HumanRequestCard({
 
   return (
     <section
-      data-testid={`human-card-${requestKey(request, 0)}`}
+      data-testid={`human-card-${requestKey(request, index)}`}
       className="se-panel se-human-card"
     >
       <h3 className="se-panel-title">
@@ -100,13 +109,13 @@ function HumanRequestCard({
       </p>
       <div>
         <strong>materials</strong>
-        {(request.materials ?? []).length === 0 ? <p>none</p> : null}
-        {(request.materials ?? []).map((material, index) => (
-          <details key={`${material.type}-${index}`}>
+        {materials.length === 0 ? <p>none</p> : null}
+        {materials.map((material, materialIndex) => (
+          <details key={`${material.type}-${materialIndex}`}>
             <summary>
               {material.type} {material.ref}
             </summary>
-            <pre>{material.content || "(empty)"}</pre>
+            <pre>{typeof material.content === "string" && material.content ? material.content : "(empty)"}</pre>
           </details>
         ))}
       </div>
@@ -190,7 +199,10 @@ export function HumanNodesPanel({
   events: ParsedEvent[];
   onSubmitted?: () => void;
 }) {
-  const requests = state?.human?.requests ?? [];
+  const rawRequests = state?.human?.requests;
+  const requests = Array.isArray(rawRequests)
+    ? rawRequests.filter((item): item is HumanRequest => typeof item === "object" && item !== null)
+    : [];
   const pending = requests.filter((request) => PENDING.has(request.status ?? ""));
   const resolved = requests.filter((request) => !PENDING.has(request.status ?? ""));
   const humanEvents = events.filter((event) => HUMAN_EVENTS.has(event.event));
@@ -199,13 +211,16 @@ export function HumanNodesPanel({
     <section data-testid="human-nodes-panel" className="se-panel se-human-nodes">
       <h3 className="se-panel-title">Pending human nodes</h3>
       {waiting ? (
-        <p data-testid="human-waiting">run status: waiting_human — waiting for human</p>
+        <p data-testid="human-waiting">
+          run status: waiting_human — waiting for human · pending: {pending.length}
+        </p>
       ) : null}
       {pending.length === 0 ? <p>none</p> : null}
       {pending.map((request, index) => (
         <HumanRequestCard
           key={requestKey(request, index)}
           request={request}
+          index={index}
           onSubmitted={onSubmitted}
         />
       ))}

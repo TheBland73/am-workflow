@@ -4,8 +4,9 @@
 独立 verify-author 编写（D-098），离线、确定性、可重复；只经真实文件、真实
 HTTP 与真实命令验收，不 import ``se`` 内部实现：
 1. 先做实现存在性断言（在 origin/main 上初始红必须是 AssertionError）：
-   ``src/ui/src/main.tsx`` 含等待人工 UI 关键能力，``src/ui/server/index.ts``
-   校验 ``resolve-human``，e2e 测试覆盖 resolve-human 合法/非法/幂等/封存门。
+   ``src/ui/src/features/human/HumanNodesPanel.tsx`` 含等待人工 UI 关键能力，
+   ``src/ui/server/control.ts`` 校验 ``resolve-human``，e2e 测试覆盖
+   resolve-human 合法/非法/幂等/封存门。
 2. 构造临时 run 目录并启动真实页面服务（node server/index.ts）：
    - GET /data/state.json、/data/events.jsonl、/data/control/rejected/ 可读且含 human 数据；
    - POST /control 合法 approve（丢弃未知字段）/supplement（含 input/actor）/reject
@@ -80,6 +81,10 @@ def _check_implementation_present() -> None:
     )
     _assert(bool(ui_sources), "#146e 找不到 src/ui/src 前端源码文件")
     frontend = chr(10).join(path.read_text(encoding="utf-8") for path in ui_sources)
+    human_panel = _require_text(
+        UI_DIR / "src" / "features" / "human" / "HumanNodesPanel.tsx",
+        "等待人工面板 HumanNodesPanel.tsx",
+    )
     # approve/reject 按钮由 state.human.requests[].actions 数据驱动渲染；supplement 的
     # input 表单在源码中显式处理。因此这里断言数据驱动动作渲染 + 关键能力/文案均存在。
     for token in (
@@ -87,8 +92,6 @@ def _check_implementation_present() -> None:
         "waiting for human",
         "Pending human nodes",
         "resolve-human",
-        "/control",
-        "Idempotency-Key",
         "actions",
         "allowed_roles",
         "supplement",
@@ -98,11 +101,15 @@ def _check_implementation_present() -> None:
         "role",
         "reason",
         "input",
-        "rejected commands",
     ):
         _assert(
+            token in human_panel,
+            f"#146e HumanNodesPanel.tsx 缺少等待人工 UI 关键能力/文案：{token!r}",
+        )
+    for token in ("/control", "Idempotency-Key", "rejected commands"):
+        _assert(
             token in frontend,
-            f"#146e src/ui/src 缺少等待人工 UI 关键能力/文案：{token!r}",
+            f"#146e src/ui/src 缺少等待人工 UI 关联能力/文案：{token!r}",
         )
 
     server_ts = _require_text(UI_DIR / "server" / "control.ts", "页面服务 control.ts")

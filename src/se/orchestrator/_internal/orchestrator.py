@@ -2668,6 +2668,11 @@ class Orchestrator:
         self, run_dir: Path, state: dict[str, Any], command: control.Command
     ) -> tuple[str, str] | None:
         """Validate and apply one ``resolve-human`` request (#146b, D-113)."""
+        if state.get("status") in {"failed", "completed"}:
+            return (
+                "NOT_WAITING_HUMAN",
+                f"run is {state.get('status')}; no human node can be resolved",
+            )
         task_id = str(command.payload.get("task_id", ""))
         node_id = str(command.payload.get("node_id", ""))
         action = str(command.payload.get("action", ""))
@@ -2806,6 +2811,20 @@ class Orchestrator:
                 pass
         task["status"] = "FAILED"
         task.pop("human_accept", None)
+        adjudicate.settle_tickets(state, task_id, "FAILED")
+        for ticket in state.get("tickets", []):
+            if ticket.get("status") != "RUNNING":
+                continue
+            running_worktree = ticket.get("worktree")
+            if isinstance(running_worktree, str) and running_worktree:
+                try:
+                    repo.remove_worktree(running_worktree)
+                except Exception:
+                    pass
+            ticket["status"] = "FAILED"
+        for item in state.get("tasks", []):
+            if item.get("status") == "RUNNING":
+                item["status"] = "FAILED"
         record = {**dict(base_record), "outcome": "FAIL_HUMAN", "finished_at": now}
         attempts_list = task.get("attempts")
         if isinstance(attempts_list, list):
@@ -2867,6 +2886,8 @@ class Orchestrator:
 
     def _process_human_timeouts(self, run_dir: Path, state: dict[str, Any]) -> None:
         """Apply due human node timeout policies (D-112, #146d)."""
+        if state.get("status") in {"failed", "completed"}:
+            return
         raw = state.get("human")
         entries = raw.get("requests") if isinstance(raw, Mapping) else None
         if not isinstance(entries, list):
