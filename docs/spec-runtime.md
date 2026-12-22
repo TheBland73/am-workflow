@@ -351,13 +351,13 @@ roles/<role>/
 - HITL 只发生在票与票之间：门禁、合并前、`needs_human`；闸门位置归 D 域 D8。
 - 干预仍走 `control/` 文件通道（D-019）；配置错误（能力非法、切片缺失、执行器与票型不匹配）在派发前拒绝，不进入运行。
 
-### 4.14 用量上报（#157 / D-110 ~ D-115）
+### 4.14 用量上报（#157 / D-111 ~ D-116）
 
-- **旁路账本**：每次执行（`_dispatch` 的 planning / discussion / doc / coding 等票型 + `_run_review` 的 reviewer）结束后写一条 `usage-record/1` 到 `runs/<run-id>/usage.jsonl`，并原子重写 `usage.json`（`usage-summary/1`）。账本**不进入** `state.json` / `events.jsonl` / `manifest.json`，不参与任何判定；写入在对应 `_persist` 与 `manifest.sealed_at` 之前完成，封存后不再写（D-110）。`[usage] enabled=false` 时不写。
-- **统一上报形状**：执行器把可识别的 usage 报告挂到 `outcome["usage"]`：`{reporter, harness, model, tokens{input, output, cache_read, cache_write, total}, cost{usd, source}, requests, tool_calls{total, errors, by_name}|null}`。CLI 由 stdout 事件流按内容识别：claude `--output-format json`、pi `--mode json`（assistant `message_end` usage + `tool_execution_start/end`）、DSH `--json`（`status` phase=`step_end` + `tool_call`/`tool_result`）；direct 取 Anthropic/OpenAI `response.usage`（OpenAI `input = prompt_tokens − cached_tokens`）。无报告不附键；不改变既有 outcome 键 / 退出码 / 超时 / 中断语义（D-111）。
-- **token 口径**：`input` 为非缓存输入；`cache_read` / `cache_write` 独立；`total` 恒等于四桶之和；不得重复计数（pi 的 turn_end / agent_end、DSH 的 text 等重复信息不叠加）。`cost.usd` 只记执行器/harness 报告值（claude `total_cost_usd`、pi `cost.total` 合计）；无报告 → `null`；不内置价目估算（D-112）。
-- **降级**：无报告（旧式假 claude / 显式 argv 未知格式 / `PlanningExecutor` / 失败无输出）写 `status="unavailable"` 记录（tokens 全 0、`cost.usd=null`、`requests`/`tool_calls` 为 `null`）并列入 `summary.degraded`；只计 `status="reported"` 的记录进 token / cost / tool 合计。采集与写账本的任何异常被吞掉，绝不影响调度与判定；`error_code` 为封闭枚举（timeout / interrupted / exit_nonzero / executor_error / contract / provider_*）（D-114）。
-- **查询与保留**：`se usage show --run <dir|id> [--json]`、`se usage export --run <...> [--records]`；`se usage prune --runs-dir DIR [--days N] [--apply]` 只清理已封存且过期的 `usage.jsonl` / `usage.json` 侧车（默认 dry-run，D-113）。契约全文见 [usage-observability.md](usage-observability.md)。
+- **旁路账本**：每次执行（`_dispatch` 的 planning / discussion / doc / coding 等票型 + `_run_review` 的 reviewer）结束后写一条 `usage-record/1` 到 `runs/<run-id>/usage.jsonl`，并原子重写 `usage.json`（`usage-summary/1`）。账本**不进入** `state.json` / `events.jsonl` / `manifest.json`，不参与任何判定；写入在对应 `_persist` 与 `manifest.sealed_at` 之前完成，封存后不再写（D-111）。`[usage] enabled=false` 时不写。
+- **统一上报形状**：执行器把可识别的 usage 报告挂到 `outcome["usage"]`：`{reporter, harness, model, tokens{input, output, cache_read, cache_write, total}, cost{usd, source}, requests, tool_calls{total, errors, by_name}|null}`。CLI 由 stdout 事件流按内容识别：claude `--output-format json`、pi `--mode json`（assistant `message_end` usage + `tool_execution_start/end`）、DSH `--json`（`status` phase=`step_end` + `tool_call`/`tool_result`）；direct 取 Anthropic/OpenAI `response.usage`（OpenAI `input = prompt_tokens − cached_tokens`）。无报告不附键；不改变既有 outcome 键 / 退出码 / 超时 / 中断语义（D-112）。
+- **token 口径**：`input` 为非缓存输入；`cache_read` / `cache_write` 独立；`total` 恒等于四桶之和；不得重复计数（pi 的 turn_end / agent_end、DSH 的 text 等重复信息不叠加）。`cost.usd` 只记执行器/harness 报告值（claude `total_cost_usd`、pi `cost.total` 合计）；无报告 → `null`；不内置价目估算（D-113）。
+- **降级**：无报告（旧式假 claude / 显式 argv 未知格式 / `PlanningExecutor` / 失败无输出）写 `status="unavailable"` 记录（tokens 全 0、`cost.usd=null`、`requests`/`tool_calls` 为 `null`）并列入 `summary.degraded`；只计 `status="reported"` 的记录进 token / cost / tool 合计。采集与写账本的任何异常被吞掉，绝不影响调度与判定；`error_code` 为封闭枚举（timeout / interrupted / exit_nonzero / executor_error / contract / provider_*）（D-115）。
+- **查询与保留**：`se usage show --run <dir|id> [--json]`、`se usage export --run <...> [--records]`；`se usage prune --runs-dir DIR [--days N] [--apply]` 只清理已封存且过期的 `usage.jsonl` / `usage.json` 侧车（默认 dry-run，D-114）。契约全文见 [usage-observability.md](usage-observability.md)。
 
 ## 5. Testing Decisions
 
@@ -429,7 +429,7 @@ roles/<role>/
 - event sourcing、时间旅行回放（D-013）。
 - 一个进程管理多个 run 的全局调度器（D-021）。
 - 重试次数、熔断阈值、超时默认值的具体数字（D 域 Q-12 与 G 域配置；B 域只要求可配置且父进程强制执行）。
-- Claude Code / Pi / DSH 内部的工具循环、权限模型与私有日志格式（外包，不碰）；只读取它们已输出到 stdout / provider response 的 usage 与 tool 统计，经旁路账本提供观测（D-111 / D-112），不据此干预执行器内部行为，也不进入判定（D-110）。
+- Claude Code / Pi / DSH 内部的工具循环、权限模型与私有日志格式（外包，不碰）；只读取它们已输出到 stdout / provider response 的 usage 与 tool 统计，经旁路账本提供观测（D-112 / D-113），不据此干预执行器内部行为，也不进入判定（D-111）。
 
 ## 7. Further Notes
 
@@ -483,12 +483,12 @@ roles/<role>/
 | D-035 | 讨论阶段：固定视角 + 结构化发言 + 规则终止 |
 | D-036 | 输入包 = 声明式切片 + 代码拼装 |
 | D-105 ~ D-109 | 阶段 3.2 评价 v1：第 8 个角色 `evaluator` / 三席共用模板、`targets/`+`evaluations/`+`acceptances/` 目录、`evaluation-decision` 命令、确定性规则与接受记录门控、报告模板 `se.evaluation.report.v1` |
-| D-110 | 用量账本为旁路账本：`usage.jsonl` / `usage.json`，不进 state / events / manifest 判定 |
-| D-111 | 用量来源自动识别（claude JSON / pi JSONL / DSH JSONL / direct provider usage）与统一报告形状 |
-| D-112 | `usage-record/1` / `usage-summary/1` 契约与成本口径：只记报告值，只计 reported |
-| D-113 | 脱敏 allow-list 与 retention 只清理 usage 侧车（`se usage prune`） |
-| D-114 | 降级与开关：`[usage] enabled`、unavailable 记录、异常吞掉、只读回退 |
-| D-115 | 只读 UI 用量面板（`/data/usage.json`）与 #158 边界 |
+| D-111 | 用量账本为旁路账本：`usage.jsonl` / `usage.json`，不进 state / events / manifest 判定 |
+| D-112 | 用量来源自动识别（claude JSON / pi JSONL / DSH JSONL / direct provider usage）与统一报告形状 |
+| D-113 | `usage-record/1` / `usage-summary/1` 契约与成本口径：只记报告值，只计 reported |
+| D-114 | 脱敏 allow-list 与 retention 只清理 usage 侧车（`se usage prune`） |
+| D-115 | 降级与开关：`[usage] enabled`、unavailable 记录、异常吞掉、只读回退 |
+| D-116 | 只读 UI 用量面板（`/data/usage.json`）与 #158 边界 |
 
 ## 9. 仍待定（不在本 spec 内）
 

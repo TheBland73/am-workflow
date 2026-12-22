@@ -139,6 +139,7 @@ runs/<run-id>/
       evaluation.md                   # 本轮正式评价报告（se.evaluation.report.v1）
       revision-request.json           # RevisionRequest（仅 outcome = revise）
       author-response.json            # AuthorResponse（作者逐条回应）
+      author-draft.json               # 作者分段修订断点（临时；非正式记录）
       human-decisions/
         hd-0001.json                  # HumanDecision
         hd-0001.md                    # 程序生成的人工决定报告
@@ -161,7 +162,7 @@ runs/<run-id>/
 - **`artifacts/proposal.md` 只保留为当前可读副本**：每次新修订后由运行器把新快照内容原子覆盖到该副本；评价与下游**不得把可变的 `artifacts/proposal.md` 当作唯一输入或冻结快照**。评价门只消费 `targets/proposal-0001-rN.md` 冻结快照及其哈希；`artifacts/proposal.md` 不是唯一依据、不是冻结记录、不能读取它代替快照。
 - `reviews/<seat>.json` 由原始模型输出经过结构校验、版本核对和系统 ID 规范化后保存；原始响应、耗时、token 归现有调用日志与审计事件，正式决定只依赖已保存的评审记录。
 - `decision.json` 每轮一个，生成后不改；`evaluation.md` 由程序按固定模板从同轮 `request.json`、三份评审与 `decision.json` 生成，评价完成后必须产出，不靠再问模型补写，保存后不随新修订覆盖。
-- `revision-request.json` 仅 `outcome = revise` 时生成；`author-response.json` 与该轮修改要求关联。
+- `revision-request.json` 仅 `outcome = revise` 时生成；`author-response.json` 与该轮修改要求关联。长方案的作者修订可分章进行，`author-draft.json` 只保存临时断点与已校验分段；正式 `author-response.json` 或快照已存在时清理，不进入下一轮请求、评审、报告或接受记录，也不改变任何正式记录的不可变性。
 - 人的决定追加保存在 `human-decisions/`：一个决定一份 JSON 和一份程序生成的 `.md` 报告；后续人工再决定追加新记录，不覆盖旧文件。`hd-NNNN` 序号为**周期/run 级全局递增**：跨 `evaluations/<eval-id>/human-decisions/` 统计全部已有 `hd-NNNN`（按编号去重）+ 1，确保不同评价轮次之间也不重复。
 - `acceptances/acceptance-NNNN.json` 在有效接受时生成；状态机不靠“最新文件名”猜有效记录，而靠 `state.json.evaluation` 的当前指针与记录中的 ID、版本、哈希。
 
@@ -211,7 +212,7 @@ runs/<run-id>/
 ### 3.7 运行目录白名单、schema 与 UI 读取白名单
 
 - 运行目录合法顶层项（扩展后）：`manifest.json`、`state.json`、`events.jsonl`、`graph.json`、`layout.json`、`artifacts/`、`logs/`、`quarantine/`、`control/`、`project/`、`targets/`、`evaluations/`、`acceptances/`。
-- `targets/` 只允许 `goal.json` 与匹配 `proposal-<pid>-r<N>.md` 的冻结快照；`evaluations/<eval-id>/` 只允许 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md`；`acceptances/` 只允许 `acceptance-NNNN.json`。未知文件/子目录不读取、不写入。
+- `targets/` 只允许 `goal.json` 与匹配 `proposal-<pid>-r<N>.md` 的冻结快照；`evaluations/<eval-id>/` 只允许 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`author-draft.json`、`human-decisions/hd-NNNN.json|md`；`acceptances/` 只允许 `acceptance-NNNN.json`。未知文件/子目录不读取、不写入。
 - schema 引用：11 个记录 schema 版本见 §4.1，字段与校验见 §4.2–§4.12；写入层与 `se check` 校验以本文件为准，机器实现由 `se.evaluation` 包的 `validate_record` 提供。
 - UI 后续读取白名单扩展 `targets/`、`evaluations/`、`acceptances/`（只读展示来源）；v1 不实现页面/表单，阶段 4 才接页面；页面只展示冻结记录，不从事件重放重建决定，不能把按钮当已生效决定。
 - 清理、封存、manifest/seal 与权限白名单详见 `spec-doc-contracts.md`、`spec-runtime.md`、`spec-infra.md`、`spec-ui.md` 的同步段落。
@@ -810,7 +811,7 @@ runs/<run-id>/
 - **`request_revision`**：
   - `required_changes` 非空；`extra_revisions = 1`、`waivers = []`、`conditions = []`。
   - 更新 `state.evaluation`：`status = "running"`、`waiting_human = null`；`budget_adjustments` 追加 `{"human_decision_id", "extra_revisions": 1, "evaluation_id", "at"}`；追加 `human_decision_ids`；更新 `P-EVALUATION` 任务标记：`evaluation_waiting = null`、`evaluation_acceptance_id = null`、`evaluation_terminated = false`，任务稳定派生为 `READY`（不置 `DONE`），下游继续阻塞；非 `paused` 时恢复 `running`。
-  - 运行器下次 attempt 检测到该轮存在最新 `request_revision` 人工决定且尚无 `author-response.json` 时，执行作者修订步骤（使用 `required_changes` + 该轮 open blocking findings 组成指令，不覆盖原 `revision-request.json`）；新修订照常评价（E14）；有效 `max_revisions = plan.max_revisions + sum(human-decisions 的 extra_revisions)`；旧轮次保留。
+  - 运行器下次 attempt 检测到该轮存在待处理的 `request_revision` 人工决定且尚无 `author-response.json` 时，执行作者修订步骤（使用 `required_changes` + 该轮 open blocking findings 组成指令，不覆盖原 `revision-request.json`）；新修订照常评价（E14）；有效 `max_revisions = plan.max_revisions + sum(human-decisions 的 extra_revisions)`；旧轮次保留。判定待处理决定时按编号逆序跳过不改变质量结论与修订要求的 `retry_evaluation`；它在作者修订恢复成功之前只是重试技术失败，不遮蔽更早的 `request_revision`。若最新非 `retry_evaluation` 人工决定为 `accept` / `terminate` 或不存在 `request_revision`，则仍不派发作者修订并返回质量型 `NEEDS_HUMAN`。
   - 事件：`evaluation_human_decision_recorded`（以及必要的 `run_status_changed`）。
 - **`terminate`**：
   - `extra_revisions = 0`、`required_changes` 可为 `[]`、`conditions = []`。
@@ -819,6 +820,7 @@ runs/<run-id>/
 - **`retry_evaluation`**：
   - 仅当 `waiting_human.reason == "execution_failed"`（无质量型 `decision.json`）允许；`extra_revisions = 0`、`waivers = []`；不改方案、不消耗修改预算、不视为质量通过。
   - 更新 `state.evaluation`：`waiting_human = null`、`status = "running"`、追加 `human_decision_ids`；更新 `P-EVALUATION` 任务标记：`evaluation_waiting = null`、`evaluation_acceptance_id = null`、`evaluation_terminated = false`、`attempt = 0`（重置技术 attempt 预算；保留旧 `attempts[]` 与旧失败票，下一 `attempt_no = len(attempts) + 1`），任务稳定派生为 `READY`（重派生不回退 `NEEDS_HUMAN`）；非 `paused` 时恢复 `running`；运行器下次 attempt 复用已校验保存的有效评审并重试缺失/失败席位。
+  - 若该轮此前存在尚未完成的 `request_revision`（作者修订技术失败耗尽了 attempt 预算），`retry_evaluation` 清空等待标记并归零 attempt 后，运行器在下一 attempt 必须按 `request_revision` 的 `required_changes`、open blocking findings 与 `human_decision_id` 恢复作者修订；恢复成功后照常进入下一轮评价，并用同一 `request_revision` 决定完成校验绑定。
   - 事件：`evaluation_human_decision_recorded`（以及必要的 `run_status_changed`）。
 
 ### 7.4 幂等、暂停兼容与旧命令
@@ -1045,6 +1047,7 @@ evaluation_id: eval-0001
 - `GOAL_OUTPUT_SCHEMA`：严格匹配 GoalSnapshot 字段（`schema_version` 用 `enum: ["se.evaluation.goal.v1"]`）；`REVIEW_OUTPUT_SCHEMA`：严格匹配 Review 顶层与嵌套字段，`additionalProperties: false`；`REVISION_AUTHOR_OUTPUT_SCHEMA = {"type":"object","properties":{"proposal_content":{"type":"string","minLength":1,"pattern":"\\S"},"author_response":{"type":"object"}},"required":["proposal_content","author_response"],"additionalProperties":false}`。
 - `goal_request(idea, *, run_dir=None) -> {"system","prompt","schema"}`：system 提取 `roles/pm/prompt.md` 的 P-GOAL 块；prompt 含 idea、只读上游 `artifacts/discussion.md`（若存在）与返回 JSON 说明。
 - `author_revision_request(*, idea, request, revision_request=None, human_decision=None, prior_proposal_text, new_revision_id, run_dir=None) -> {"system","prompt","schema"}`：system 提取 `roles/pm/prompt.md` 的 `author-revision` 块；prompt 含修改要求/人工指令、原提案全文与输出 JSON 形状说明。
+- 长方案分段作者协议为内部恢复机制：按可配置字符预算把待修订方案切成只含完整标记节的片段，逐段请求 `{"part_content": <该节正文>}` 并在临时断点保存已校验的片段；每段请求的 prompt 必须显式声明当前片段字符预算与待修订片段原长度，并要求 `part_content` 非空且不超过该预算、在预算内保留既有有效内容，输出 schema 对 `part_content` 声明与预算相等的 `maxLength`；每段 `part_content` 须为非空字符串且长度不超过片段预算，空内容、超限或额外字段显式 `FAIL_CONTRACT`，不写半成品。所有片段成功后另发一次元数据请求 `{"author_response": <AuthorResponse>}`，由运行器按原节序拼回新方案（标题始终独占一行）、校验冻结快照哈希和全部回应绑定，再走既有正式落盘。短方案保持一次输出；provider 的 `finish_reason=length` 等失败不折叠为成功，失败票保留并被下次 attempt 重试，已完成的片段可复用，损坏断点原字节保留且失败，最终由既有 attempt 预算决定是否升级人工。
 - 输出 schema 的严格校验最终由 `validate_record` 承担（JSON Schema 用于 provider/角色输出引导）。
 
 ### 10.3 运行器 `EvaluationRunner` 与冻结存储
@@ -1055,7 +1058,7 @@ evaluation_id: eval-0001
 EvaluationRunner(*, run_dir: str | Path, idea: str = "", dispatch: Callable[[dict], Mapping],
                  gate: Callable[[], bool] | None = None, max_revisions: int = 2,
                  run_id: str | None = None, task_id: str = "P-EVALUATION",
-                 attempt_no: int = 1)
+                 attempt_no: int = 1, author_revision_chunk_chars: int = 8000)
 ```
 
 - `dispatch(ticket) -> Mapping` 契约：ticket 为 dict，包含 `id, task_id, attempt_no, node_id, kind:"doc", role, executor:"direct", status:"QUEUED", input_hash, evidence, system, prompt, schema` 及评价字段；返回 `{"ok": bool, "payload": Mapping|None, "error": str?}`。Runner 不写 `state.json` / `events.jsonl`（由编排器负责）；`gate()` 每次 dispatch 前调用，返回 `False` 时安全停止返回 `"PAUSED"`（保留已写记录）。
@@ -1063,18 +1066,18 @@ EvaluationRunner(*, run_dir: str | Path, idea: str = "", dispatch: Callable[[dic
 - 行为：
   1. **读取/冻结输入**：初始 goal 从 `run_dir/targets/goal.json` 读取并校验（缺/非法 `raise EvaluationContractError`）；`freeze_goal_snapshot(run_dir, payload)` 在不存在时原子写 `targets/goal.json`（已存在同内容幂等，不同内容 raise）。初始 proposal 从 `run_dir/artifacts/proposal.md` 读文本；`freeze_proposal_snapshot(run_dir, text, 1)` 写 `targets/proposal-0001-r1.md`（同内容幂等）；r1 已存在时以快照为准并校验/覆盖副本为快照。写 `evaluations/eval-0001/plan.json`（`default_evaluation_plan(max_revisions)`；幂等，不同内容 raise 不可变错误）。
   2. **每轮 n**（从现有 plans/decision 判续跑，`evaluation_id = f"eval-{n:04d}"`）：每轮都写 `evaluations/<eval-id>/plan.json`，内容与首轮 `default_evaluation_plan(max_revisions)` 完全相同（相同 `plan_id` / canonical hash，已存在同内容幂等，不同内容 raise）；确定当前最新 proposal revision（最新 `targets/proposal-0001-r{r}.md`），`revisions_used = r - 1`（人工追加预算由 `human-decisions` 的 `extra_revisions` 累加计入 `max_revisions`）。
-     - 该轮已有 `decision.json`：`pass` → 确保 `acceptance` 存在（幂等）并返回 `PASS`；`needs_human` → 检查 `human-decisions/` 是否有待处理 `request_revision`（最新 human decision 为 `request_revision`）：有则检查/执行作者修订步骤后开下一轮，否则返回 `NEEDS_HUMAN`；`revise` → 检查作者修订步骤产物（`author-response.json` 与下一修订快照 `targets/proposal-0001-r{revision_no+1}.md`）：两者均已存在且校验通过 → 继续下一轮（复用，不重复调用）；缺任一 → 执行作者修订步骤补齐缺失项（见 §10.3 行为 3 的部分状态规则）；其他/损坏 → `raise EvaluationContractError` 或 `FAIL_CONTRACT`。
+     - 该轮已有 `decision.json`：`pass` → 确保 `acceptance` 存在（幂等）并返回 `PASS`；`needs_human` → 检查 `human-decisions/` 是否有待处理 `request_revision`（按编号从新到旧读取并校验 `evaluation_id`，跳过 `retry_evaluation`，取第一条其他决定；仅当它为 `request_revision` 时视为待处理）：有则检查/执行作者修订步骤后开下一轮，否则返回 `NEEDS_HUMAN`；`revise` → 检查作者修订步骤产物（`author-response.json` 与下一修订快照 `targets/proposal-0001-r{revision_no+1}.md`）：两者均已存在且校验通过 → 继续下一轮（复用，不重复调用）；缺任一 → 执行作者修订步骤补齐缺失项（见 §10.3 行为 3 的部分状态规则）；其他/损坏 → `raise EvaluationContractError` 或 `FAIL_CONTRACT`。
      - **已有 `author-response.json` 的校验**：运行器在把它放入下一轮请求、进入作者修订步骤或调用规则前，必须校验 `validate_record("author_response", ...)`、`cycle_id` 一致、`evaluation_id`/`round_no` 为提出修改要求的轮次（`eval-{round_no-1}`/`round_no-1`）、`proposal_revision_id` 为期望的下一修订、且 items 的 `finding_id` 集合恰好等于该轮 `revision-request.items`（或人工 `request_revision` 对应的该轮 `decision.open_blocking_finding_ids`）的 finding ID 集合；任一不符在写新轮 `request.json`/评审/决定/接受记录或派发票之前返回 `FAIL_CONTRACT`（不得把非法回应带入 `decide_round`，不得产生通过/接受）。
      - 该轮尚无 decision：构造/读取 `request.json`（已存在则校验与当前 goal/plan/proposal/prior findings 一致，否则 `FAIL_CONTRACT`/不可变错误）；`prior_blocking_findings` 为上一轮 `decision.open_blocking_finding_ids` 对应 finding 记录（从上一轮 reviews/requests 查找，`status open`），第一轮 `[]`；`author_response` 为上一轮 `author-response.json`（若存在）否则 `None`。原子写 `request.json` 与 `input-snapshot.json`（不可覆盖；同内容幂等，不同内容 raise）。
      - 对每席按固定顺序 `requirement, feasibility, delivery`：若 `reviews/<seat>.json` 已存在且严格校验（`validate_record("review", ...)` + 与当前 request target/plan/round 一致 + `prior_finding_reviews` 覆盖本席 prior open blocking）→ 复用不重新调用；否则 gate 检查；构造票：
        - 评审票：`id = f"{task_id}-a{attempt_no}-{evaluation_id}-{seat}-try{try_no}"`、`task_id`、`attempt_no`、`node_id="N_evaluation"`、`kind="doc"`、`role="evaluator"`、`executor="direct"`、`status="QUEUED"`、`evaluation_id`、`cycle_id`、`round_no`、`evaluation_seat=seat`、`target={"proposal_revision_id","content_hash"}`、`plan_ref`、`prior_blocking_findings`（本席 prior open blocking findings）、`request`、`system=evaluator_system_prompt(seat)`、`prompt`（包含当前目标方案 `proposal_revision_id` 与精确 `content_hash`、request 摘要/本席 prior 项/作者回应/完整 proposal 原文的数据区，且**不含本轮其他席位任何输出**）、`schema=REVIEW_OUTPUT_SCHEMA`、`response_kind="evaluation_review"`、`technical_try=try_no`；`input_hash = sha256(canonical JSON ticket without input_hash)`。调用 dispatch；校验 result `ok`、payload 通过 `validate_record("review", payload)` 且与当前 seat/evaluation_id/cycle_id/round_no/target/plan_ref 一致、findings 锚点合法、`prior_finding_reviews` 覆盖（E12）、`review_id` 正确；通过 → 原子写 `reviews/<seat>.json`；失败/异常 → 返回 `FAIL_CONTRACT`（不保存该无效 review，已保存其他席保留）。每张成功评审 dispatch 的 `technical_try` 记录技术尝试；runner 不重复调用已保存的席。
      - 三份齐全 → `decide_round`；若 `execution_status != "complete"` → 返回 `FAIL_CONTRACT`。
      - 按 outcome：`pass` → 原子写 `decision.json`；`render_evaluation_report` 并原子写 `evaluation.md`；创建 `acceptances/acceptance-0001.json`（`acceptance_kind: "auto"`、`waived_blocking_findings: []`、`conditions: []`，`advisory_findings` 来自 reviews/decision；已有同内容幂等）→ 返回 `PASS`（编排器收到后同步 `task.evaluation_acceptance_id = acceptance_id` 并按 §6.3 派生 `DONE`）。`revise` → 写 `decision.json`；`build_revision_request` → 写 `evaluation.md` 与 `revision-request.json`；执行作者修订步骤；成功进入下一轮；作者失败返回 `FAIL_CONTRACT`（已写记录保留，下次 attempt 不重复写/调用，继续作者修订）。`needs_human` → 写 `decision.json`；render 并写 `evaluation.md` → 返回 `NEEDS_HUMAN`。
-  3. **作者修订步骤**：修订请求来源为该轮 `revision-request.json`（outcome `revise`）或人工决定 `request_revision`（outcome `needs_human` 且人要求再改；用其 `required_changes` + 该轮 open blocking findings 组成指令，可构建临时概念但不覆盖原文件）。**目标新修订号** `new = 发起该次修改要求的轮次请求目标方案 revision_no + 1`（如 r1 → r2；不因已有更新快照而跳到 r+2）；新 `revision_id` / 路径 `targets/proposal-0001-r{new}.md`。**部分状态规则**：`author-response.json` 与 `targets/<new_revision_id>.md` 都已存在且校验通过 → 视为已完成（幂等，不重复调用）；缺任一 → 执行本步骤补齐：
+   3. **作者修订步骤**：修订请求来源为该轮 `revision-request.json`（outcome `revise`）或人工决定 `request_revision`（outcome `needs_human` 且人要求再改；用其 `required_changes` + 该轮 open blocking findings 组成指令，可构建临时概念但不覆盖原文件）。**目标新修订号** `new = 发起该次修改要求的轮次请求目标方案 revision_no + 1`（如 r1 → r2；不因已有更新快照而跳到 r+2）；新 `revision_id` / 路径 `targets/proposal-0001-r{new}.md`。**失败保真**：评价 dispatch 的底层失败（provider `kind` / `status_code` / `message` / `attempts` / `finish_reason`，含截断 `finish_reason=length`，或返回非 Mapping、信封/payload 校验失败）必须保留在 `state.tickets[].error`、`state.tickets[].provider_error`（仅 provider 失败）与 `ticket_finished` / `outcome_derived` 事件中，不得统一折叠为 `evaluation envelope invalid`。**部分状态规则**：`author-response.json` 与 `targets/<new_revision_id>.md` 都已存在且校验通过 → 视为已完成（幂等，不重复调用），并清理临时 `author-draft.json`；缺任一 → 执行本步骤补齐：
      - 快照已存在、`author-response.json` 缺失：按既有快照 `new` 构造作者票（`proposal_revision_id=new`），校验返回 `proposal_content` 的 `content_hash` 等于已有快照内容哈希（不得覆盖/改写已有快照；不一致返回 `FAIL_CONTRACT`），校验 `author_response`（归属/覆盖），只写缺失的 `author-response.json`，不新建 r+1 快照；
      - `author-response.json` 已存在、快照缺失：先按上述规则校验已有回应（不符返回 `FAIL_CONTRACT`），按 `new` 派作者票，校验返回 `proposal_content` 与回应覆盖，写缺失快照 `targets/<new_revision_id>.md` 并更新 `artifacts/proposal.md` 副本；已有回应不覆盖；
      - 两者均缺失：正常派作者票一次，校验通过后原子写 `author-response.json` 与 `targets/<new_revision_id>.md` 并更新 `artifacts/proposal.md`；
-     - 已有 `author-response.json` 但 `proposal_revision_id != new_revision_id` 或覆盖/归属非法 → `FAIL_CONTRACT`。构造作者票：`kind="doc"`、`role="pm"`、`executor="direct"`、`response_kind="evaluation_revision"`、`evaluation_id`、`cycle_id`、`round_no`、`proposal_revision_id`（新）、`revision_request`、`prior_proposal`（当前文本）、`target`（新父修订信息）、`system`/`prompt`/`schema=REVISION_AUTHOR_OUTPUT_SCHEMA`、`input_hash`，票 ID 为 `f"{task_id}-a{attempt_no}-{evaluation_id}-author-r{new_revision_no}"`。dispatch 一次；校验 payload：`proposal_content` 非空且通过 proposal 基本校验（frontmatter 起始 `---` + `doc_id:` / `type: proposal` / `doc_status:` / `version:` / `depends_on:` / `author_role: pm` / `created_at:` 与四节 `## Context` / `## Proposed Solution` / `## ROI` / `## 决策依据`；不修改内容，哈希按原文本），`author_response` 通过 `validate_record("author_response", ...)` 且 items 覆盖要求 finding IDs；失败返回 `FAIL_CONTRACT` 不写任何新文件。校验通过：原子写 `evaluations/<eval-id>/author-response.json`（不可覆盖）与 `targets/<new_revision_id>.md`（不可覆盖），并把 `artifacts/proposal.md` 原子更新为相同内容（当前可读副本）；然后下一轮；新轮 `request.proposal` 指向新快照，`prior_blocking_findings` 为上一轮 open blocking findings，`author_response` 为上一轮（提出修改要求轮次）的 `author-response.json`。
+     - 已有 `author-response.json` 但 `proposal_revision_id != new_revision_id` 或覆盖/归属非法 → `FAIL_CONTRACT`。构造作者票：短方案沿用 `kind="doc"`、`role="pm"`、`executor="direct"`、`response_kind="evaluation_revision"`、`proposal_revision_id`（新）、`revision_request`、`prior_proposal`（当前文本）、`target`（新父修订信息）、`system`/`prompt`/`schema=REVISION_AUTHOR_OUTPUT_SCHEMA`、`input_hash`；长于 `author_revision_chunk_chars` 的方案改用分段作者票 `response_kind="evaluation_author_part"`（带 `evaluation_part_no` / `evaluation_part_total`，只要求该节 `part_content`）和完成后元数据票 `response_kind="evaluation_author_meta"`（只要求 `author_response`）。分段断点 `author-draft.json` 绑定轮次、修订 ID、原方案哈希、字符预算、每节标题/原哈希/已校验正文；每次 attempt 校验断点并跳过已完成段，dispatch 失败原样保留失败票；全段齐全后校验拼装结果仍等于待修订方案原文结构并计算快照哈希，再单独派元数据票。无论单次或分段，最终都按同一契约校验：`proposal_content` 通过 proposal 基本校验（frontmatter 起始 `---` + `doc_id:` / `type: proposal` / `doc_status:` / `version:` / `depends_on:` / `author_role: pm` / `created_at:` 与四节 `## Context` / `## Proposed Solution` / `## ROI` / `## 决策依据`；不修改内容，哈希按原文本），`author_response` 通过 `validate_record("author_response", ...)` 且 items 覆盖要求 finding IDs；失败返回 `FAIL_CONTRACT` 不写正式回应或快照。校验通过：原子写 `evaluations/<eval-id>/author-response.json`（不可覆盖）与 `targets/<new_revision_id>.md`（不可覆盖），把 `artifacts/proposal.md` 原子更新为相同内容（当前可读副本）并清理临时断点；然后下一轮；新轮 `request.proposal` 指向新快照，`prior_blocking_findings` 为上一轮 open blocking findings，`author_response` 为上一轮（提出修改要求轮次）的 `author-response.json`。
   4. **不可变性**：所有冻结记录采用 atomic temp+fsync+replace；目标存在时同内容（canonical）幂等返回，不同内容 `raise EvaluationContractError` / `ImmutabilityError`，不覆盖。有效 `max_revisions` = `plan.max_revisions + sum(extra_revisions in human-decisions)`。
   5. `resolve_accepted_proposal(run_dir)`：
      - **选择接受记录**：若 `state.json` 存在且 `state.evaluation.current_acceptance_id` 非空，加载 `acceptances/<current_acceptance_id>.json`（记录不存在即 `raise`）；独立调用且无 state 指针时，取 `acceptances/acceptance-NNNN.json` 中数值序号最大者（按数值而非字典序）；无记录 `raise`。随后 `validate_record("acceptance_record", record)`；且记录内 `acceptance_id` 必须等于被选中的指针/文件名（`state.evaluation.current_acceptance_id` 或 `acceptance-NNNN`），不一致 `raise EvaluationContractError`；`state.json` 存在时若 `state.evaluation` 缺失或 `current_acceptance_id` 指向不符也 `raise`。
@@ -1086,12 +1089,13 @@ EvaluationRunner(*, run_dir: str | Path, idea: str = "", dispatch: Callable[[dic
 
 ### 10.4 配置
 
-`se.toml` 新增配置节 `[evaluation]`，对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1")`，加入 `Config.evaluation` 构建与校验（`max_revisions` 非负整数、`checklist_version` 非空字符串）：
+`se.toml` 新增配置节 `[evaluation]`，对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1", author_revision_chunk_chars: int = 8000)`，加入 `Config.evaluation` 构建与校验（`max_revisions` 非负整数、`checklist_version` 非空字符串、`author_revision_chunk_chars` 正整数）：
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
 | `evaluation.max_revisions` | `2` | 业务修改预算上限，不可为负；0 表示仅一次评价，不改稿 |
 | `evaluation.checklist_version` | `se-evaluation-checks-v1` | 检查表版本，冻结进计划 |
+| `evaluation.author_revision_chunk_chars` | `8000` | 长方案作者修订的单次片段字符上限（正整数；远低于旧长方案一次性输出量，可按输出预算再调小） |
 
 缺少 `se.toml` 时使用默认值；非法配置启动/加载即拒绝。
 

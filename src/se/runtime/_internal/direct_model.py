@@ -55,6 +55,7 @@ class ProviderError(Exception):
         *,
         attempts: int,
         status_code: int | None = None,
+        finish_reason: str | None = None,
     ) -> None:
         if kind not in PROVIDER_ERROR_KINDS:
             raise ValueError(f"未知的 ProviderError.kind：{kind!r}")
@@ -62,6 +63,7 @@ class ProviderError(Exception):
         self.kind = kind
         self.attempts = attempts
         self.status_code = status_code
+        self.finish_reason = finish_reason
 
 
 class _ContractViolation(Exception):
@@ -293,15 +295,41 @@ class DirectModelExecutor:
     def _parse_response(
         self, response: Any, schema: Mapping[str, Any] | None, attempt: int
     ) -> dict[str, Any]:
+        raw_finish = getattr(response, "stop_reason", None)
+        if raw_finish == "max_tokens":
+            finish_reason: str | None = "length"
+        elif isinstance(raw_finish, str) and raw_finish:
+            finish_reason = raw_finish
+        else:
+            finish_reason = None
+        if finish_reason == "length":
+            raise ProviderError(
+                "contract",
+                f"模型响应被截断（finish_reason=length，stop_reason={raw_finish!r}）",
+                attempts=attempt,
+                finish_reason=finish_reason,
+            )
         content = getattr(response, "content", None)
         if not isinstance(content, Sequence) or isinstance(content, (str, bytes)):
             # A 200 reply that is not a Message envelope: no content blocks.
-            raise ProviderError("contract", "模型响应缺少 content 块", attempts=attempt)
+            suffix = f"（finish_reason={finish_reason}）" if finish_reason else ""
+            raise ProviderError(
+                "contract",
+                f"模型响应缺少 content 块{suffix}",
+                attempts=attempt,
+                finish_reason=finish_reason,
+            )
         text = "".join(block.text for block in content if getattr(block, "type", None) == "text")
         try:
             return _parse_payload(text, schema)
         except _ContractViolation as exc:
-            raise ProviderError("contract", str(exc), attempts=attempt) from exc
+            suffix = f"（finish_reason={finish_reason}）" if finish_reason else ""
+            raise ProviderError(
+                "contract",
+                f"{exc}{suffix}",
+                attempts=attempt,
+                finish_reason=finish_reason,
+            ) from exc
 
     def respond(
         self,
@@ -384,6 +412,7 @@ class DirectModelExecutor:
                     "attempts": exc.attempts,
                     "status_code": exc.status_code,
                     "message": str(exc),
+                    "finish_reason": exc.finish_reason,
                 },
             }
             if exc.kind == "timeout":

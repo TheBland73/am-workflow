@@ -1,4 +1,4 @@
-"""Aggregation and read-only loading for the usage ledger (#157 / D-112).
+"""Aggregation and read-only loading for the usage ledger (#157 / D-113).
 
 Only records with ``status == "reported"`` contribute to token, cost, request
 and tool-call totals.  ``unavailable`` records are still counted (and listed in

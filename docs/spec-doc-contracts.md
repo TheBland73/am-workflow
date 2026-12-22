@@ -171,11 +171,15 @@ runs/<run-id>/artifacts/
 | `preconditions` | 是 | 前置条件 |
 | `input` | 是 | 输入参数 |
 | `expected` | 是 | 可观察断言 |
-| `deploy_cmd` | 是 | 真实可执行命令；内联 `python -c <code>` 代码须通过静态语法检查（W2） |
-| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2） |
+| `deploy_cmd` | 是 | 真实可执行命令；轻量准备并快速退出，禁止启动常驻/后台服务（W5）；内联 `python -c <code>` 代码须通过静态语法检查（W2）与标准库导入检查（W7）；禁止固定端口字面量（W6） |
+| `probe_cmd` | 是 | 真实可执行命令；退出码即判据；内联 `python -c <code>` 代码须通过静态语法检查（W2）与标准库导入检查（W7）；禁止固定端口字面量（W6） |
 
 - `test.md` 必须先于 `task.md` 产出稳定 TC ID（D-049）。
 - `deploy_cmd` / `probe_cmd` 中形如 `python -c <code>` / `python3 -c <code>`（含可执行文件路径与 `-c` 前选项）的内联 Python 代码，由与探针执行相同的命令拆分规则提取，仅用 `compile(code, "<test-probe>", "exec")` 做静态编译检查（不执行、不启动命令、不联网、不调用模型）；语法不合法时 `check-schema` 报 W2，`file=artifacts/test.md`、`path=tc.TC-xx.deploy_cmd` / `tc.TC-xx.probe_cmd`、`message` 指出 Python 语法错误。规划阶段 P-TEST 文档门禁复用同一校验，在冻结与派发 coding 任务前拒绝非法 `test.md`。合法单行分号语句、合法多行续行、无 `-c` 的 Python 命令与非 Python 命令不受影响。
+- 标准库导入契约（确定性静态门禁，与 W2 同一 checker、P-TEST 门禁同样生效）：**W7**：`deploy_cmd` / `probe_cmd` 的内联 `python -c` 代码只能导入 Python 标准库顶层模块，允许的顶层导入根名限于 `sys.stdlib_module_names`、`sys.builtin_module_names` 与 `__future__`；用 AST 解析全部 `import` / `from ... import ...` 节点（含多行与续行），相对导入和其他非标准库顶层名报 W7，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。禁止 `import cookiejar`、`from cookiejar import CookieJar` 等错误写法；正确写法为 `from http import cookiejar` 或 `import http.cookiejar`。内联探针应通过 HTTP、子进程或脚本文件使用项目代码，不得直接 import 项目模块或第三方模块；纯字符串/注释中的文本不误报，非 Python 命令不受影响；语法错误仍仅报 W2，不重复报 W7。检查仅做 AST/`sys` 集合判断，不执行、不导入、不启动子进程、不联网、不调用模型。
+- HTTP 服务与端口契约（确定性静态门禁，与 W2 同一 checker、P-TEST 门禁同样生效）：
+  - **W5**：`deploy_cmd` 仅做轻量准备并快速退出；若其内联 Python 调用 `subprocess.Popen`、`multiprocessing.Process`、`asyncio.create_subprocess_exec` 或 `asyncio.create_subprocess_shell`（含导入别名）启动常驻/后台服务，报 W5，`path=tc.TC-xx.deploy_cmd`，消息指出应改为只在 `probe_cmd` 内启动并在 `finally`/`atexit` 中清理。
+  - **W6**：`deploy_cmd` / `probe_cmd` 中禁止固定端口字面量（如 `--port 8171`、`--port '8171'`、`--port=8171`、`port=8171`、`http://127.0.0.1:8171`、`http://localhost:8171`）；动态端口变量、`port=0` / `--port 0` 与运行时绑定（如 socket 绑定 `('127.0.0.1', 0)` 后取实际端口）必须通过。报 W6，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
 - 任务 → TC 映射的唯一真源是 `task.md` 的 `test-cases`；`test.md` 不写 `task` 字段，避免在 `task.md` 尚未生成时引用不存在的 ID。
 - 可见范围：`coding` 任务项的 Coder **不拿到** `test.md`；`test-code` 任务项的 Coder 拿到只读输入（D-038）。权限矩阵见 §5。
 
@@ -285,7 +289,7 @@ runs/<run-id>/artifacts/
 - 矩阵是权限**上限**；实际输入包仍由 `role.yaml.inputs` 与切片规则决定，角色不得自行扩大上下文（D-036、D-041）。
 - `docs/` 下四份开发层规矩文件由人写；运行层角色只读（见 §9）。
 
-## 6. 写入层校验清单（W1–W4）
+## 6. 写入层校验清单（W1–W7）
 
 校验顺序：**信封 schema → payload schema → C 写入校验 → 原子落盘**。任一步失败 = 该文档票 `FAILED`，不落半成品（D-039）。
 
@@ -329,6 +333,25 @@ runs/<run-id>/artifacts/
 - run 内 `doc_id` / `TC ID` / 任务项 `id` 重复。
 - `discussion.md` 缺 `## open_questions`；`claim` 的 `evidence` 为空。
 
+### W5 `deploy_cmd` 启动后台 / 常驻服务 → 拒写
+
+- `deploy_cmd` 只做轻量准备并快速退出；禁止通过 `subprocess.Popen`、`multiprocessing.Process`、`asyncio.create_subprocess_exec`、`asyncio.create_subprocess_shell`（含导入别名）启动后台/常驻服务或留下后台进程（`ProbeRunner` 会等待整棵进程树退出，后台服务将导致超时）。
+- 若 spec 定义 HTTP 服务，只能在 `probe_cmd` 内启动、等待就绪、执行断言，并在 `finally`/`atexit` 中关闭子进程（即使断言失败也先清理）。
+- 报 W5，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd`。
+
+### W6 固定端口字面量 → 拒写
+
+- `deploy_cmd` / `probe_cmd` 禁止写死本地端口（含 8171–8177 或任何固定端口字面量）：`--port 8171`、`--port '8171'`、`--port=8171`、`port=8171`、`http://127.0.0.1:8171`、`http://localhost:8171` 等均拒绝。
+- 必须在运行时获取空闲回环端口（如 socket 绑定 `('127.0.0.1', 0)` 后用 `getsockname()[1]` 取得实际端口再传给应用与客户端）；动态端口变量、`port=0` / `--port 0` 与运行时绑定必须通过。
+- 报 W6，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
+
+### W7 内联 Python 导入非标准库 / 相对导入 → 拒写
+
+- `deploy_cmd` / `probe_cmd` 的内联 `python -c` 代码只允许导入 Python 标准库顶层模块：`sys.stdlib_module_names`、`sys.builtin_module_names` 或 `__future__`；相对导入和其他非标准库顶层名一律报 W7。
+- 通用拦截 `import cookiejar`、`import json,os,socket,cookiejar`、`from cookiejar import CookieJar`、别名导入与嵌套/惰性导入；放行 `from http import cookiejar`、`import http.cookiejar`、正常标准库多名称导入与 `from __future__ import ...`。
+- 内联探针应通过 HTTP、子进程或脚本文件使用项目代码，不直接 import 项目模块；纯字符串/注释中的 `import` 文本不误报，非 Python 命令不受影响；语法错误仅报 W2，不重复报 W7。
+- 报 W7，`file=artifacts/test.md`，`path=tc.TC-xx.deploy_cmd` 或 `tc.TC-xx.probe_cmd`。
+
 ## 7. 可脚本检查清单
 
 三个检查器都返回退出码 0/1，并输出 `{file, rule, path, message}`。
@@ -339,7 +362,7 @@ runs/<run-id>/artifacts/
 - Markdown frontmatter：W1 必填、W2 枚举、W3 未知字段、`version` 格式。
 - `changelog.ndjson`：逐行 JSON 可解析；W1/W2/W3；`seq` 连续。
 - `task.md`：行内元数据可解析；W1/W2/W3。
-- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）。
+- `test.md`：TC 块字段完整；W1/W2（含 `deploy_cmd` / `probe_cmd` 内联 `python -c` 代码静态 Python 语法检查，路径 `tc.TC-xx.<field>`）；W5 `deploy_cmd` 后台/常驻服务启动模式；W6 `deploy_cmd`/`probe_cmd` 固定端口字面量；W7 `deploy_cmd`/`probe_cmd` 内联 Python 非标准库或相对导入。
 - `discussion.md`：`## R<n>` / `### <role>-R<n>` 结构；W1。
 
 ### `check-vocab`
@@ -437,6 +460,7 @@ runs/<run-id>/
       evaluation.md
       revision-request.json
       author-response.json
+      author-draft.json        # temporary segmented-author checkpoint, not a formal record
       human-decisions/hd-0001.json
       human-decisions/hd-0001.md
     eval-0002/...
@@ -445,7 +469,7 @@ runs/<run-id>/
 ```
 
 - 运行目录合法顶层白名单：`manifest.json`、`state.json`、`events.jsonl`、`graph.json`、`layout.json`、`artifacts/`、`logs/`、`quarantine/`、`control/`、`project/`、`targets/`、`evaluations/`、`acceptances/`。
-- `targets/` 只允许 `goal.json` 与方案快照 `proposal-<id>-r<N>.md`；`evaluations/<eval-id>/` 只允许上表列出的文件与 `reviews/`、`human-decisions/` 两个子目录；`acceptances/` 只允许 `acceptance-NNNN.json`。不得把这些文件写进 `artifacts/`。
+- `targets/` 只允许 `goal.json` 与方案快照 `proposal-<id>-r<N>.md`；`evaluations/<eval-id>/` 只允许上表列出的文件与 `reviews/`、`human-decisions/` 两个子目录；`acceptances/` 只允许 `acceptance-NNNN.json`。`author-draft.json` 仅是由运行器校验并清理的临时作者分段断点，不是正式记录、不进入哈希链或报告；不得把这些文件写进 `artifacts/`。
 - `artifacts/` 白名单保持 §1 不变；`artifacts/proposal.md` 只保留为**当前可读副本**，不是冻结快照，不得作为评价或需求消费的唯一依据。
 - 未知文件 / 未知子目录不读取、不写入；`check-schema` 对评价目录执行同样的路径与命名白名单校验（全小写，`human-decisions/hd-NNNN.json|md` 等）。
 
@@ -453,13 +477,14 @@ runs/<run-id>/
 
 - 11 个持久化记录 kind 与 schema 版本固定：`goal_snapshot`（`se.evaluation.goal.v1`）、`proposal_revision`（`se.evaluation.proposal_revision.v1`）、`evaluation_plan`（`se.evaluation.plan.v1`）、`evaluation_request`（`se.evaluation.request.v1`）、`input_snapshot`（`se.evaluation.input_snapshot.v1`）、`review`（`se.evaluation.review.v1`）、`decision`（`se.evaluation.decision.v1`）、`revision_request`（`se.evaluation.revision_request.v1`）、`author_response`（`se.evaluation.author_response.v1`）、`human_decision`（`se.evaluation.human_decision.v1`）、`acceptance_record`（`se.evaluation.acceptance_record.v1`）；嵌入的 `Finding` 另有 `validate_record("finding", ...)`。
 - 正式保存的三份评审、决定、修改要求、作者回应、人工决定与接受记录必须按声明 schema 校验；`se.evaluation.validate_record(kind, record)` 是机器校验入口，非法字段/枚举/版本/跨字段约束一律拒绝（`EvaluationContractError`，`ValueError` 子类）。
+- 临时 `author-draft.json` 不走正式记录 `validate_record`，由运行器每次恢复时做严格结构与绑定校验（版本、轮次身份、待修订父修订、原方案哈希、片段总数/位置/标题/原哈希、规范 JSON 类型与字符预算）；整数不得以浮点代替，每段正文须为非空字符串且不超过绑定预算。损坏断点不跳过、不重置，保留原字节并按合同失败；其内容不可替代 `author-response.json` 或任何冻结快照，正式落盘仍走 `validate_record` 与不可覆盖原子写。
 - 评价报告 `evaluation.md` 不使用 §2 的 artifacts frontmatter，而使用固定模板 `se.evaluation.report.v1` 的 YAML 头（`report_type` / `report_version` / `evaluation_id`）与固定八节（见 [spec-evaluation.md](spec-evaluation.md) §8）；`human-decisions/hd-NNNN.md` 固定标题 `# 人工决定报告` 与五节。`check-schema` 对二者执行固定模板契约检查，不套用 `task.md` / `design.md` 的 W1–W4 规则。
 - 字段表与字段级校验见 `spec-evaluation.md` §4（GoalSnapshot / ProposalRevision / EvaluationPlan / EvaluationRequest / InputSnapshot / Review / Finding / Decision / RevisionRequest / AuthorResponse / HumanDecision / AcceptanceRecord）；本节不复制第二份字段定义（P1）。
 
 ### 11.3 哈希与不可变性
 
 - 内容哈希：文本 `content_hash(text)` 先归一 `\r\n`/`\r` 为 `\n`，UTF-8 + SHA-256 hex，返回 `sha256:<64hex>`；规范 JSON 哈希 `canonical_hash(value)` 按 `json.dumps(ensure_ascii=False, sort_keys=True, separators=(",", ":"))` + UTF-8 + SHA-256 返回同一格式；`version_of(value)` 为 canonical hash 前 8 位。
-- 所有冻结与正式记录（`targets/`、`evaluations/` 下 `plan.json` / `request.json` / `input-snapshot.json` / `reviews/` / `decision.json` / `evaluation.md` / `revision-request.json` / `author-response.json` / `human-decisions/`、`acceptances/`）写入后**不可变、不可覆盖**；同一轮重跑不覆盖旧轮次，方案新修订不改写旧快照字节。
+- 所有冻结与正式记录（`targets/`、`evaluations/` 下 `plan.json` / `request.json` / `input-snapshot.json` / `reviews/` / `decision.json` / `evaluation.md` / `revision-request.json` / `author-response.json` / `human-decisions/`、`acceptances/`）写入后**不可变、不可覆盖**；同一轮重跑不覆盖旧轮次，方案新修订不改写旧快照字节。临时 `author-draft.json` 是唯一可随分段进度更新并在正式回应/快照确认后删除的评价目录文件，不属于上述冻结与正式记录。
 - 写入采用同目录临时文件 + `fsync` + 原子替换；目标已存在且内容 canonical 相同幂等返回，不同内容抛 `EvaluationContractError` / `ImmutabilityError`（`ValueError` 子类）。`artifacts/proposal.md` 当前可读副本可原子覆盖为新快照内容，但哈希校验只看 `targets/` 冻结快照。
 - 每条阻断项可追溯到具体方案修订、目标锚点或规则依据；每个决定可追溯到同轮评审与计划/规则版本。
 
@@ -469,6 +494,7 @@ runs/<run-id>/
 - run 完成/失败时才封存；评价等待人工决定时 run 为 `needs_human` / `paused`，不封存，常驻模式继续等待 `evaluation-decision`。
 - 清理（`se gc`）只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；不按文件清理、不裁剪历史轮次、不删除未 sealed run；未封存 run 永远不删。
 - 封存后评价记录只读；历史报告与旧轮次按当时模板版本与记录保存，不能热替换模板或手改文件。
+- 新运行完成作者修订后会清理临时断点；历史已封存 run 的目录保持原样，封存操作不改写既有评价文件。
 
 ### 11.5 UI / F 域读取白名单
 

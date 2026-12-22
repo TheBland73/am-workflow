@@ -39,7 +39,7 @@
 | 3 | `task_created` | 任务项被创建（规划期或 `task.md` 校验后追加） | `task_id`、`phase`、`kind`、`deps[]`、`playbook` | 左树插入任务项；更新 phase 进度分母；追加时间线 |
 | 4 | `ticket_selected` | 调度器从 ready 集选出下一张票 | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`reason` | 高亮“已选待派发”；展示确定性选票理由 |
 | 5 | `ticket_dispatched` | 子进程启动（`direct` 票 pid 为 null，D-092） | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`attempt`、`pid`、`input_hash`、`worktree?` | 票进入 `RUNNING`；任务进入 `RUNNING`；日志面板绑定 `logs/<ticket>/` |
-| 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误 |
+| 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?`、`provider_error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误（provider_error 保留 kind/status_code/message/attempts/finish_reason） |
 | 7 | `outcome_derived` | 本次尝试的 `outcome` 算出后 | `task_id`、`attempt`、`outcome`（9 值，含阶段 3.2 新增的 `NEEDS_HUMAN`）、`ticket?`、`reason?` | 任务状态刷新；尝试历史写入一条；显示门 / 审查 / 契约结论 |
 | 8 | `retry_scheduled` | 还有预算、安排下一次尝试 | `task_id`、`attempt`（下一次）、`reason`、`retry_limit` | 左树显示 attempt `n/N`；时间线标记“将重试” |
 | 9 | `quarantine_created` | 尝试耗尽，最后一次失败 worktree 转入隔离区 | `task_id`、`attempt`、`quarantine_path`、`outcome` | 任务进入 `NEEDS_HUMAN`；隔离区面板出现条目 |
@@ -65,7 +65,7 @@
 
 - 阶段 3.2 只新增事件行与字段，v1 不改 UI；阶段 4 页面才渲染上述评价事件与评价面板。
 
-> **usage 观测不新增事件（#157 / D-110）**：tool / token / 成本 / 延迟记在旁路账本 `runs/<run-id>/usage.jsonl` 与 `usage.json`（`usage-record/1` / `usage-summary/1`），**不进 `events.jsonl`、`state.json` 或 `manifest.json`**，既有事件表（main 现 28 条）不变。UI 用量与成本面板只读 `usage.json`（见 §8）；契约全文见 [usage-observability.md](usage-observability.md)。
+> **usage 观测不新增事件（#157 / D-111）**：tool / token / 成本 / 延迟记在旁路账本 `runs/<run-id>/usage.jsonl` 与 `usage.json`（`usage-record/1` / `usage-summary/1`），**不进 `events.jsonl`、`state.json` 或 `manifest.json`**，既有事件表（main 现 28 条）不变。UI 用量与成本面板只读 `usage.json`（见 §8）；契约全文见 [usage-observability.md](usage-observability.md)。
 
 ## 2. 读取契约
 
@@ -102,11 +102,11 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 | `events.jsonl` | 每行 JSON；按 §1 解析 | 时间线显示 `no events`；不影响状态 | 行解析失败 / 缺 `seq` / 缺 `event` / `run_id` 不匹配 → 跳过并计数；缺 `ts` → 时间显示 `—` |
 | `layout.json` | `viewport`、`nodes`（节点 ID → `{x, y}`） | 全部节点自动布局；不自动写盘，直到用户拖动 / 缩放 | 缺 `viewport` → 默认 fit view；缺某节点坐标 → 该节点自动布局；坐标非数字 / JSON 非法 → 该文件视为缺失并提示；未知节点 ID 忽略渲染 |
 | `manifest.json` | `roles[]` 每项 `role`、`model`、`executor`；`versions.*`；`evaluation`（策略/模板/检查表版本与 `max_revisions`，阶段 3.2） | 角色 / 版本面板显示 `manifest unavailable`；不影响图与状态 | 缺 `roles` → 角色表空；缺 `model` / `executor` → `—`；未知 `role` 代码 → 跳过该行；`versions` 缺失 → 版本表空；`evaluation` 缺失 → 评价面板版本信息显示 `—`（不回读 `se.toml`）。字段名固定，见 §2.3 |
-| `usage.json` | `usage-summary/1`：`totals`、`by_executor`、`by_ticket`、`degraded`、`retention`（D-112） | 用量面板显示「无 usage 记录」（旧 run / `usage.enabled=false`）；不影响 run 状态展示 | JSON 非法 / 字段缺失 → 用量面板显示降级提示，其余视图照常；`cost.usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」 |
+| `usage.json` | `usage-summary/1`：`totals`、`by_executor`、`by_ticket`、`degraded`、`retention`（D-113） | 用量面板显示「无 usage 记录」（旧 run / `usage.enabled=false`）；不影响 run 状态展示 | JSON 非法 / 字段缺失 → 用量面板显示降级提示，其余视图照常；`cost.usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」 |
 | `usage.jsonl` | `usage-record/1` 逐行（只读导出 / 查询；UI 不自行聚合） | 视为无 usage 记录 | 坏行跳过（`load_usage`）；不经前端重算合计（合计只取 `usage.json`） |
 | `artifacts/` | 九类产物 + `review/<task-id>.md`；frontmatter 的 `doc_status` / `version` / `type` / `doc_id` / `created_at` / `depends_on`。`proposal.md` 仅当前可读副本 | 对应产物显示 `not produced`；不创建占位文件 | 缺 `doc_status` → `—`；`doc_status` 不在 `draft/approved/frozen` → `—` + 警告，**不发明第四态**；未知文件 / 未知子目录不读取；不得把 `proposal.md` 当冻结方案真源 |
 | `targets/` | `goal.json`（`GoalSnapshot`）；`proposal-<id>-r<N>.md` 冻结快照及其哈希 | 对应目标/方案显示 `not produced`；不创建占位文件 | 缺文件 → `—`；JSON/哈希非法 → 显示 `unreadable`，不推测内容；未知文件不读取；只读 |
-| `evaluations/` | `evaluations/<eval-id>/` 下 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md` | 评价节点显示 `not evaluated`；不创建占位文件 | 缺某文件 → 对应卡片显示 `—`，不补造结论；`decision.json` 缺失不解释为通过；未知文件 / 未知子目录不读取；报告模板版本不符 → 显示错误提示，不改写报告 |
+| `evaluations/` | `evaluations/<eval-id>/` 下 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md` | 评价节点显示 `not evaluated`；不创建占位文件 | 缺某文件 → 对应卡片显示 `—`，不补造结论；`decision.json` 缺失不解释为通过；未知文件 / 未知子目录（含临时 `author-draft.json`）不读取；报告模板版本不符 → 显示错误提示，不改写报告 |
 | `acceptances/` | `acceptance-NNNN.json`（`AcceptanceRecord`：`acceptance_kind`、`proposal_revision_id`、`proposal_hash`、`waived_blocking_findings`、`conditions`、`advisory_findings`） | 显示“尚无接受记录”；不创建占位文件 | 缺字段 / JSON 非法 → 显示 `unreadable`；哈希与 `targets/` 快照不一致 → 标记失效/不可消费，不展示为已接受；未知文件不读取 |
 | `logs/` | `logs/<ticket>/result.json`；同目录下的 `*.log` / `*.txt` | 选中票无日志 → 隐藏日志标签页 | `result.json` 缺失 → 显示原始日志；解析失败 → 原样展示并标 `unparsed`；不假设其他固定文件名 |
 | `quarantine/` | `quarantine/<task-id>/` 目录存在性；文件列表 | 隐藏隔离区面板 | 目录不可读 → 显示 `quarantine unavailable`；文件内容不解析，只列文件名 |
@@ -423,9 +423,9 @@ C ─ ─ ─ ┘  汇入点   实线段
 - 所有折叠只发生在渲染层；`edges` 数组、节点顺序、状态字段均不变。
 
 
-## 8. 用量与成本面板（#157 / D-110 ~ D-115）
+## 8. 用量与成本面板（#157 / D-111 ~ D-116）
 
-- 数据源：只读 `/data/usage.json`（`usage-summary/1`，唯一聚合来源）；`/data/usage.jsonl` 只读可访问（导出/调试），**前端不自行聚合账本**，不在前端重算合计（D-112 / G-103）。
+- 数据源：只读 `/data/usage.json`（`usage-summary/1`，唯一聚合来源）；`/data/usage.jsonl` 只读可访问（导出/调试），**前端不自行聚合账本**，不在前端重算合计（D-113 / G-104）。
 - 展示：总 tokens（`input` / `output` / `cache_read` / `cache_write` / `total`）、成本 USD 与完整性（`cost.usd=null` →「未上报」；`cost_complete=false` →「不完整」，**不得把未上报显示为 0**）、`requests`、`tool_calls.total/errors`、`records/reported/unavailable`、`degraded` 票、`retention.days/expires_at`、`by_executor` 与 `by_ticket` 简表。
 - 降级：`usage.json` 缺失（旧 run / `usage.enabled=false`）→ 显示「无 usage 记录」，**不影响** run 状态 / 图 / 左树 / 日志显示；JSON 损坏、**或合法 JSON 但字段缺失 / 类型错误** → 面板降级提示（形状守卫 `src/ui/src/usage.js` + `UsageBoundary`），其余视图照常；前端绝不因 usage 数据抛错卸载 root。
 - 边界：只读；不写 `state.json`、不新增事件 / 时间线条目、不参与任何判定；`usage.json` 不是状态真源（状态仍只认 `state.json`）。

@@ -1,4 +1,4 @@
-"""Usage ledger writer (#157 / D-110, D-113, D-114).
+"""Usage ledger writer (#157 / D-111, D-114, D-115).
 
 ``record_usage`` appends one validated ``usage-record/1`` line to
 ``runs/<run-id>/usage.jsonl`` and atomically rewrites ``usage.json`` (a
@@ -34,7 +34,7 @@ from .contract import (
 )
 from .summary import load_usage, summarize_usage
 
-#: Sanitisation limits/helpers enforced at the ledger boundary (D-113).
+#: Sanitisation limits/helpers enforced at the ledger boundary (D-114).
 MAX_TOOL_NAMES = 32
 MAX_MODEL_LEN = 80
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
@@ -275,7 +275,7 @@ def record_usage(
     """Append one usage record and refresh ``usage.json``; return the record.
 
     Raises on I/O or contract errors; the orchestrator catches them
-    (best-effort side channel, D-114).  ``retention_days`` must be a positive
+    (best-effort side channel, D-115).  ``retention_days`` must be a positive
     integer.
     """
     run_path = Path(run_dir)

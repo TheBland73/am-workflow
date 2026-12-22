@@ -1,4 +1,4 @@
-"""Read-only query helpers for the usage ledger (#157 / D-112, D-113).
+"""Read-only query helpers for the usage ledger (#157 / D-113, D-114).
 
 ``summary_for_run`` prefers the on-disk ``usage.json`` snapshot and falls back
 to re-summarising ``usage.jsonl`` when the snapshot is missing, invalid or

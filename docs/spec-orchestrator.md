@@ -94,7 +94,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 任务项结构性字段（进 `graph.json.tasks[]`）：`id`、`phase`、`kind`、`playbook`、`deps`、`allowed_files`、`anchors`、`retry_limit`。
 - 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`human_accept?`、`retry_reasons?`、`status`（编排器派生视图）；`P-EVALUATION` 另含显式评价标记：`evaluation_acceptance_id`（`acceptance-NNNN` 或 null；自动/人工接受后写入并保留）、`evaluation_terminated`（bool，默认 false；人终止后置 true）、`evaluation_waiting`（`"needs_human"` / `"execution_failed"` / null；等待人工或技术耗尽时非空，人工继续后清空）。标记与 `state.evaluation` 同步写入，作为重新派生任务状态的持久依据。
 - 尝试字段：`attempt_no`、`entry_node`、`ticket_ids[]`、`outcome`、`started_at`、`finished_at`、`quarantine?`。
-- 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`。
+- 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`、`provider_error?`（仅 `direct` 模型调用 provider 失败时，字段为 `kind` / `status_code` / `message` / `attempts` / `finish_reason`）。
 
 **尝试结果（`outcome`）**
 
@@ -402,7 +402,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - `state.json` 只由编排器写，temp + rename 原子替换；形状以 §4.1 为唯一定义处，本节不重复字段。
 - `graph.json` 见 4.2；`layout.json` 只由 F 本地页面服务防抖写盘（D-073）；`events.jsonl` 只追加，**仅用于审计与展示，不可重放、不参与状态恢复**（D-013）。恢复只认 `state.json`。
-- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
+- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`ticket_finished` 在 provider 失败时另含 `provider_error`（五字段同票字段）。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
 - 阶段 3.2 新增评价事件（追加到 `events.jsonl`，字段与触发见 [spec-evaluation.md](spec-evaluation.md) §6.6）：`goal_snapshot_frozen`、`evaluation_round_started`、`evaluation_review_completed`、`evaluation_decision_recorded`、`evaluation_author_revised`、`evaluation_acceptance_recorded`、`evaluation_human_decision_recorded`、`evaluation_terminated`；`outcome_derived.outcome` 取值集由 8 值扩为 9 值（新增 `NEEDS_HUMAN`，仅用于 `P-EVALUATION` 质量型交人）；`run_failed.phase` 增加 `human_terminate`。评价事件仅用于审计/时间线，不参与状态恢复或正式决定重算。
 - **启动对账**：`RUNNING` 票 → `INTERRUPTED`（计入 attempt）；清理其 worktree / 分支后重新入队；`DONE` 票与已合并分支保留；隔离区保留；清理状态中记录的孤儿 PID。
 - **中断计次**：派发时 attempt 已递增，重启或 `pause(kill_running:true)` 中断都不回退；人工 `adjudicate retry` 可归零（D-059）。
