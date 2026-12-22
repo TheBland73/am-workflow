@@ -304,7 +304,7 @@ runs/<run-id>/artifacts/
 - frontmatter 缺任一必填字段（`doc_id` / `type` / `doc_status` / `version` / `depends_on` / `author_role` / `created_at`）。
 - 正文缺任一必填章节（proposal 四段、requirement 四段、spec 三段、design 三段、review 三段）。
 - `task.md` 行缺 `id` / `kind` / `deps` / `design-section` / `test-cases` / `allowed-files`。
-- `test.md` TC 块缺 TC ID / `requirement` / `preconditions` / `input` / `expected` / `deploy_cmd` / `probe_cmd`。
+- `test.md` TC 块缺 TC ID / `requirement` / `preconditions` / `input` / `expected` / `deploy_cmd` / `probe_cmd`。规划阶段 P-TEST 文档门禁在冻结与派发 coding 任务前按同一 test.md 契约校验（W1–W7）：无 TC 块、非法或重复 TC ID、未知 TC 字段、任一必填 TC 字段缺失或为空，以及 W2/W5/W6/W7 静态规则命中均判 P-TEST 失败。
 - `changelog.ndjson` 行缺任一必填字段。
 
 ### W2 枚举值不在封闭词表 → 拒写
