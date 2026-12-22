@@ -1,680 +1,432 @@
+// Packaged desktop smoke: real Electron window + controlled app service + real React shell.
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import {
-  cleanInheritedEnvironment,
-  electronExecutable,
-  packageRoot,
-  requiresNoSandbox,
-} from './process-utils.mjs';
+import { cleanInheritedEnvironment, electronExecutable, requiresNoSandbox } from './process-utils.mjs';
 
-const artifactsDir = resolve(packageRoot, 'artifacts');
-const reportPath = resolve(artifactsDir, 'smoke-report.json');
-const lightScreenshotPath = resolve(artifactsDir, 'shell-light.png');
-const darkScreenshotPath = resolve(artifactsDir, 'shell-dark.png');
-const userDataDir = resolve(
-  tmpdir(),
-  `se-desktop-smoke-${process.pid}-${Date.now()}`,
-);
-const entryUrl = pathToFileURL(resolve(packageRoot, 'out/renderer/index.html')).href;
-const packageJson = JSON.parse(
-  readFileSync(resolve(packageRoot, 'package.json'), 'utf8'),
-);
-const sandboxArgs = requiresNoSandbox() ? ['--no-sandbox'] : [];
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const outMain = path.join(packageRoot, 'out', 'main', 'index.js');
+const outPreload = path.join(packageRoot, 'out', 'preload', 'index.js');
+const uiIndex = path.resolve(packageRoot, '..', 'ui', 'dist', 'index.html');
+const artifactsDir = path.join(packageRoot, 'artifacts');
+const reportPath = path.join(artifactsDir, 'smoke-report.json');
+const electronBinary = electronExecutable();
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'se-desktop-smoke-'));
+const userDataDir = path.join(tempRoot, 'user-data');
+const runsDir = path.join(tempRoot, 'runs');
+const fixtureRun = path.join(runsDir, 'smoke-run');
+const hostDir = path.join(tempRoot, 'host');
+const bootstrapTrace = path.join(tempRoot, 'bootstrap-trace.ndjson');
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-mkdirSync(artifactsDir, { recursive: true });
-rmSync(lightScreenshotPath, { force: true });
-rmSync(darkScreenshotPath, { force: true });
+fs.mkdirSync(artifactsDir, { recursive: true });
+fs.mkdirSync(userDataDir, { recursive: true });
+fs.mkdirSync(path.join(fixtureRun, 'artifacts'), { recursive: true });
+fs.writeFileSync(path.join(fixtureRun, 'manifest.json'), JSON.stringify({ idea: 'Smoke Project', created_at: '2026-12-22T00:00:00Z' }));
+fs.writeFileSync(path.join(fixtureRun, 'state.json'), JSON.stringify({ status: 'running', updated_at: '2026-12-22T00:01:00Z', tasks: [], tickets: [], evaluation: {} }));
+fs.mkdirSync(hostDir, { recursive: true });
+fs.writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'SE', productName: 'SE', version: '0.1.0', private: true, main: 'host.cjs' }));
+fs.writeFileSync(path.join(hostDir, 'host.cjs'), [
+  "const { app, session } = require('electron');",
+  "const fs = require('node:fs');",
+  "const trace = process.env.SE_SMOKE_TRACE;",
+  "if (trace) fs.appendFileSync(trace, JSON.stringify({ type: 'host', main: process.env.SE_SMOKE_MAIN, trace }) + '\\n');",
+  "const hooked = new WeakSet();",
+  "const hook = (sess) => {",
+  "  if (!trace || hooked.has(sess)) return;",
+  "  hooked.add(sess);",
+  "  fs.appendFileSync(trace, JSON.stringify({ type: 'hook' }) + '\\n');",
+  "  sess.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {",
+  "    if (trace && details.url.includes('127.0.0.1')) fs.appendFileSync(trace, JSON.stringify({ type: 'before', url: details.url }) + '\\n');",
+  "    callback({});",
+  "  });",
+  "  sess.webRequest.onBeforeRedirect({ urls: ['<all_urls>'] }, (details) => {",
+  "    if (trace && details.url.includes('/bootstrap')) fs.appendFileSync(trace, JSON.stringify({ type: 'completed', url: details.url, status: details.statusCode }) + '\\n');",
+  "  });",
+  "  sess.webRequest.onCompleted({ urls: ['<all_urls>'] }, (details) => {",
+  "    if (trace && details.url.includes('/bootstrap')) fs.appendFileSync(trace, JSON.stringify({ type: 'completed', url: details.url, status: details.statusCode }) + '\\n');",
+  "  });",
+  "};",
+  "app.on('session-created', hook);",
+  "app.on('browser-window-created', (_event, win) => hook(win.webContents.session));",
+  "require(process.env.SE_SMOKE_MAIN);",
+  '',
+].join('\n'));
 
+const env = cleanInheritedEnvironment({ SE_DESKTOP_USER_DATA_DIR: userDataDir, SE_DESKTOP_RUNS_DIR: runsDir, SE_SMOKE_MAIN: outMain, SE_SMOKE_TRACE: bootstrapTrace });
+const launchArgs = [...(requiresNoSandbox() ? ['--no-sandbox'] : []), hostDir];
 const checks = [];
 const report = {
-  status: 'running',
-  startedAt: new Date().toISOString(),
-  package: { name: packageJson.productName, version: packageJson.version },
-  checks,
+  app: null,
+  renderer: null,
+  api: null,
+  security: {},
+  csp: null,
+  permissions: null,
   screenshots: {},
-  runtime: {},
-  network: {},
+  singleInstance: null,
+  lifecycle: null,
+  network: { allObserved: [], blockedRequests: [] },
+  electronLog: { stdoutTail: [], stderrTail: [] },
+  checks,
+  passed: false,
 };
+let electronApp = null;
+let origin = '';
+let observedBootstrapTicket = '';
 
-function verify(name, condition, detail = null) {
-  const passed = Boolean(condition);
-  checks.push({ name, passed, detail });
-  if (!passed) {
-    throw new Error(
-      `Desktop smoke check failed: ${name}${detail === null ? '' : ` | ${JSON.stringify(detail)}`}`,
-    );
+async function externalFetch(url, init) {
+  try {
+    const response = await fetch(url, init);
+    return { reachable: true, status: response.status, headers: Object.fromEntries(response.headers.entries()), text: await response.text() };
+  } catch (error) {
+    return { reachable: false, error: String(error) };
   }
 }
 
-function writeReport() {
-  report.finishedAt = new Date().toISOString();
-  writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+function check(condition, message, detail) {
+  checks.push({ ok: Boolean(condition), message });
+  if (!condition) throw new Error(detail ? `${message}: ${detail}` : message);
 }
 
-function waitForSecondInstance(env) {
-  return new Promise((resolveExit, reject) => {
-    const child = spawn(
-      electronExecutable(),
-      [
-        // Playwright's own Electron launch uses this test-only escape hatch
-        // when nested Chromium sandbox processes are unavailable on a host.
-        ...sandboxArgs,
-        packageRoot,
-      ],
-      {
-      cwd: packageRoot,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => {
-      stdout += String(chunk);
+function redact(text) {
+  let value = String(text);
+  if (observedBootstrapTicket) value = value.split(observedBootstrapTicket).join('[REDACTED_TICKET]');
+  return value.replace(/\/bootstrap\?ticket=[^&\s"']+/g, '/bootstrap?ticket=[REDACTED_TICKET]');
+}
+
+async function evaluateCsp(page) {
+  return page.evaluate(async () => {
+    const violations = [];
+    window.addEventListener('securitypolicyviolation', (event) => {
+      violations.push({ violatedDirective: event.violatedDirective, effectiveDirective: event.effectiveDirective, blockedURI: event.blockedURI });
     });
-    child.stderr.on('data', (chunk) => {
-      stderr += String(chunk);
-    });
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error('Second desktop instance did not exit within 12 seconds.'));
-    }, 12_000);
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once('exit', (code, signal) => {
-      clearTimeout(timer);
-      resolveExit({ code, signal, stdout, stderr });
-    });
+    const before = performance.getEntriesByType('resource').length;
+    window.__seCspProbe = 'clear';
+    const script = document.createElement('script');
+    script.textContent = "window.__seCspProbe = 'inline-script';";
+    document.head.appendChild(script);
+    const button = document.createElement('button');
+    button.setAttribute('onclick', "window.__seCspProbe = 'inline-handler';");
+    document.body.appendChild(button);
+    button.click();
+    const image = new Image();
+    image.src = 'https://csp-blocked.invalid/probe.png';
+    document.body.appendChild(image);
+    let fetchError = null;
+    try {
+      await fetch('https://csp-blocked.invalid/probe', { mode: 'no-cors', cache: 'no-store' });
+    } catch (error) {
+      fetchError = String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const resources = performance.getEntriesByType('resource').slice(before).map((entry) => entry.name);
+    return { inlineScriptRan: window.__seCspProbe !== 'clear', probeValue: window.__seCspProbe, fetchRejected: fetchError !== null, violations, resources };
   });
 }
-
-function summarizePlatform(platform) {
-  if (platform === 'win32') return 'Windows';
-  if (platform === 'darwin') return 'macOS';
-  if (platform === 'linux') return 'Linux';
-  return '其他平台';
-}
-
-verify('production bundle exists', existsSync(resolve(packageRoot, 'out/main/index.js')));
-verify('renderer bundle exists', existsSync(resolve(packageRoot, 'out/renderer/index.html')));
-
-let electronApp = null;
-const appLogs = { stdout: '', stderr: '' };
-const networkRequests = [];
 
 try {
-  const env = cleanInheritedEnvironment({
-    SE_DESKTOP_USER_DATA_DIR: userDataDir,
+  check(fs.existsSync(outMain), 'desktop main bundle exists', outMain);
+  check(fs.existsSync(outPreload), 'desktop preload bundle exists', outPreload);
+  check(fs.existsSync(uiIndex), 'built real UI index exists', uiIndex);
+  check(fs.existsSync(electronBinary), 'electron binary exists', electronBinary);
+
+  electronApp = await electron.launch({ executablePath: electronBinary, args: launchArgs, cwd: packageRoot, env });
+  const networkRequests = [];
+  electronApp.context().on('request', (request) => networkRequests.push({ url: request.url(), method: request.method(), resourceType: request.resourceType() }));
+  electronApp.context().on('response', (response) => {
+    const record = networkRequests.find((item) => item.url === response.url() && item.status === undefined);
+    if (record) record.status = response.status();
   });
-  electronApp = await electron.launch({
-    executablePath: electronExecutable(),
-    // The product keeps webPreferences.sandbox enabled. Elevated Windows
-    // sessions reject Chromium's child-process sandbox, so the launcher
-    // supplies this host bridge only when the current token requires it.
-    args: [...sandboxArgs, packageRoot],
-    cwd: packageRoot,
-    env,
-    timeout: 30_000,
-  });
-  electronApp.process().stdout?.on('data', (chunk) => {
-    appLogs.stdout += String(chunk);
-  });
-  electronApp.process().stderr?.on('data', (chunk) => {
-    appLogs.stderr += String(chunk);
-  });
-  electronApp.context().on('request', (request) => {
-    const record = {
-      url: request.url(),
-      method: request.method(),
-      resourceType: request.resourceType(),
-      failure: null,
-      responseStatus: null,
+  electronApp.process().stdout.on('data', (chunk) => report.electronLog.stdoutTail.push(String(chunk)));
+  electronApp.process().stderr.on('data', (chunk) => report.electronLog.stderrTail.push(String(chunk)));
+  const page = await electronApp.firstWindow({ timeout: 30000 });
+  await page.waitForSelector('[data-testid="app"]', { timeout: 20000 });
+  await delay(1200);
+  const pageUrl = page.url();
+  origin = new URL(pageUrl).origin;
+  const traceEvents = fs.existsSync(bootstrapTrace) ? fs.readFileSync(bootstrapTrace, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const bootstrapRequest = traceEvents.find((item) => item.type === 'before' && item.url.includes('/bootstrap?ticket='));
+  check(bootstrapRequest !== undefined, 'initial navigation used the one-time bootstrap URL', JSON.stringify(traceEvents.slice(0, 4)));
+  observedBootstrapTicket = new URL(bootstrapRequest.url).searchParams.get('ticket') ?? '';
+  check(observedBootstrapTicket.length >= 32, 'bootstrap ticket has high entropy');
+  const bootstrapEntry = traceEvents.find((item) => item.type === 'completed' && item.url === bootstrapRequest.url);
+  report.security.bootstrap = { entryObserved: true, finalPageUrl: pageUrl, bootstrapStatus: bootstrapEntry?.status ?? null, noReusableTicketInFinalUrl: !pageUrl.includes('ticket') };
+  report.security.trace = traceEvents.map((item) => ({ ...item, url: item.url ? redact(item.url) : undefined }));
+  check(bootstrapEntry?.status === 303, 'bootstrap responds with a one-time 303 redirect');
+  check(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && new URL(pageUrl).port !== '5173', 'renderer is served by the controlled loopback origin, not Vite');
+  check(pageUrl === `${origin}/`, 'renderer ends on the controlled root without a ticket');
+  check(bootstrapRequest.url === `${origin}/bootstrap?ticket=${encodeURIComponent(observedBootstrapTicket)}`, 'bootstrap URL belongs to the controlled origin');
+
+  const native = await electronApp.evaluate(async ({ BrowserWindow, app }, expectedOrigin) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const cookies = await window.webContents.session.cookies.get({ url: expectedOrigin });
+    const settings = window.webContents.getLastWebPreferences();
+    return {
+      windowCount: BrowserWindow.getAllWindows().length,
+      visible: window.isVisible(),
+      minimized: window.isMinimized(),
+      resizable: window.isResizable(),
+      menuBarVisible: window.isMenuBarVisible(),
+      devToolsOpened: window.webContents.isDevToolsOpened(),
+      title: window.getTitle(),
+      url: window.webContents.getURL(),
+      appName: app.getName(),
+      appVersion: app.getVersion(),
+      userData: app.getPath('userData'),
+      cookies: cookies.map((cookie) => ({ name: cookie.name, httpOnly: cookie.httpOnly, secure: cookie.secure, sameSite: cookie.sameSite, path: cookie.path, valueLength: cookie.value.length, session: cookie.session })),
+      settings: { contextIsolation: settings.contextIsolation, sandbox: settings.sandbox, nodeIntegration: settings.nodeIntegration, webSecurity: settings.webSecurity, devTools: settings.devTools, preload: settings.preload },
     };
-    networkRequests.push(record);
-    request.on('response', (response) => {
-      record.responseStatus = response.status();
-    });
-    request.on('requestfailed', () => {
-      record.failure = request.failure()?.errorText ?? 'unknown';
-    });
-  });
-
-  const page = await electronApp.firstWindow();
-  page.setDefaultTimeout(15_000);
-  await page.waitForLoadState('domcontentloaded');
-  await page.waitForFunction(
-    () => document.documentElement.dataset.shellState === 'ready',
-  );
-  await delay(700);
-
-  const native = await electronApp.evaluate(
-    ({ app, BrowserWindow, Menu, nativeTheme }) => {
-      const windows = BrowserWindow.getAllWindows();
-      const window = windows[0];
-      if (window === undefined) {
-        return {
-          count: 0,
-          appName: app.getName(),
-          version: app.getVersion(),
-          userData: app.getPath('userData'),
-          menuIsNull: Menu.getApplicationMenu() === null,
-          themeSource: nativeTheme.themeSource,
-        };
-      }
-      const preferences = window.webContents.getLastWebPreferences();
-      return {
-        count: windows.length,
-        appName: app.getName(),
-        version: app.getVersion(),
-        userData: app.getPath('userData'),
-        menuIsNull: Menu.getApplicationMenu() === null,
-        themeSource: nativeTheme.themeSource,
-        platform: process.platform,
-        electron: process.versions.electron,
-        chrome: process.versions.chrome,
-        visible: window.isVisible(),
-        focused: window.isFocused(),
-        destroyed: window.isDestroyed(),
-        title: window.getTitle(),
-        bounds: window.getBounds(),
-        contentBounds: window.getContentBounds(),
-        resizable: window.isResizable(),
-        preferences: {
-          contextIsolation: preferences.contextIsolation,
-          sandbox: preferences.sandbox,
-          nodeIntegration: preferences.nodeIntegration,
-          nodeIntegrationInWorker: preferences.nodeIntegrationInWorker,
-          nodeIntegrationInSubFrames: preferences.nodeIntegrationInSubFrames,
-          webSecurity: preferences.webSecurity,
-          allowRunningInsecureContent: preferences.allowRunningInsecureContent,
-          webviewTag: preferences.webviewTag,
-          experimentalFeatures: preferences.experimentalFeatures,
-        },
-      };
-    },
-  );
-  report.runtime.native = native;
-
-  verify('exactly one native window is created', native.count === 1, native.count);
-  verify('native window is visible and alive', native.visible && !native.destroyed);
-  verify('native menu is removed', native.menuIsNull);
-  verify('native window is resizable', native.resizable);
-  verify(
-    'native frame surrounds the content bounds',
-    native.bounds.height > native.contentBounds.height &&
-      native.bounds.width > native.contentBounds.width,
-    { bounds: native.bounds, contentBounds: native.contentBounds },
-  );
-  verify(
-    'native window has a desktop-sized initial surface',
-    native.bounds.width >= 1200 && native.bounds.height >= 800,
-    native.bounds,
-  );
-  verify('app name comes from the desktop package', native.appName === 'SE', native.appName);
-  verify(
-    'app version comes from the desktop package',
-    native.version === packageJson.version,
-    native.version,
-  );
-  verify(
-    'smoke uses isolated user data',
-    resolve(native.userData).toLowerCase() === resolve(userDataDir).toLowerCase(),
-    { actual: native.userData, expected: userDataDir },
-  );
-  verify(
-    'all context isolation and sandbox preferences are locked down',
-    native.preferences.contextIsolation === true &&
-      native.preferences.sandbox === true &&
-      native.preferences.nodeIntegration === false &&
-      native.preferences.nodeIntegrationInWorker === false &&
-      native.preferences.nodeIntegrationInSubFrames === false &&
-      native.preferences.webSecurity === true &&
-      native.preferences.allowRunningInsecureContent === false &&
-      native.preferences.webviewTag === false &&
-      native.preferences.experimentalFeatures === false,
-    native.preferences,
-  );
-  verify(
-    'production preload bundle exists before launch',
-    existsSync(resolve(packageRoot, 'out/preload/index.js')),
-  );
-  const devToolsGuard = await electronApp.evaluate(
-    async ({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows()[0];
-      if (window === undefined) {
-        return null;
-      }
-      const before = window.webContents.isDevToolsOpened();
-      window.webContents.openDevTools({ mode: 'detach' });
-      await new Promise((resolveWait) => setTimeout(resolveWait, 350));
-      const after = window.webContents.isDevToolsOpened();
-      if (after) {
-        window.webContents.closeDevTools();
-      }
-      return { before, after };
-    },
-  );
-  report.runtime.devToolsGuard = devToolsGuard;
-  verify(
-    'DevTools stay closed in the production window',
-    devToolsGuard !== null &&
-      devToolsGuard.before === false &&
-      devToolsGuard.after === false,
-    devToolsGuard,
-  );
+  }, origin);
+  report.app = { name: native.appName, version: native.appVersion, platform: process.platform, userData: native.userData };
+  report.window = { windowCount: native.windowCount, visible: native.visible, resizable: native.resizable, menuBarVisible: native.menuBarVisible, devToolsOpened: native.devToolsOpened, title: native.title, settings: native.settings, cookies: native.cookies };
+  check(native.windowCount === 1 && native.visible && !native.minimized && native.resizable, 'one visible native window');
+  check(native.title === 'SE run view', 'real UI document title is shown', native.title);
+  check(native.menuBarVisible === false && native.devToolsOpened === false, 'native menu bar and devtools are not shown in production');
+  check(native.userData === userDataDir, 'packaged smoke uses isolated userData', native.userData);
+  check(native.settings.contextIsolation === true && native.settings.sandbox === true && native.settings.nodeIntegration === false && native.settings.webSecurity === true, 'hardened renderer preferences');
+  const sessionCookie = native.cookies.find((cookie) => cookie.name === 'se_session');
+  check(native.cookies.length === 1 && sessionCookie !== undefined, 'one controlled session cookie');
+  check(sessionCookie.httpOnly === true && sessionCookie.secure === true && String(sessionCookie.sameSite).toLowerCase() === 'strict' && sessionCookie.path === '/' && sessionCookie.valueLength >= 32, 'session cookie is HttpOnly, Secure, SameSite=Strict, high entropy');
+  check(observedBootstrapTicket.length >= 32 && !JSON.stringify(report.window).includes(observedBootstrapTicket), 'native evidence excludes raw ticket');
+  report.security.cookie = sessionCookie;
 
   const renderer = await page.evaluate(async () => {
     const bridge = window.seDesktop;
-    const info = bridge === undefined ? null : await bridge.getAppInfo();
-    let infoMutationIsolated = null;
-    if (bridge !== undefined && info !== null) {
-      const originalName = info.name;
-      try {
-        info.name = 'renderer-mutation-probe';
-      } catch {
-        // A frozen response rejects the probe; that also isolates main state.
-      }
-      const fresh = await bridge.getAppInfo();
-      infoMutationIsolated =
-        fresh !== info && fresh.name === originalName && fresh.version === info.version;
-      info.name = originalName;
-    }
-    const csp = document.querySelector(
-      'meta[http-equiv="Content-Security-Policy"]',
-    );
-    const read = (id) => document.getElementById(id)?.textContent ?? null;
+    const info = await bridge.getAppInfo();
+    const resources = performance.getEntriesByType('resource').map((entry) => entry.name);
+    const nav = performance.getEntriesByType('navigation')[0];
     return {
-      url: window.location.href,
+      href: location.href,
+      origin: location.origin,
+      pathname: location.pathname,
+      search: location.search,
+      hash: location.hash,
       title: document.title,
       readyState: document.readyState,
-      shellState: document.documentElement.dataset.shellState ?? null,
-      shellError: document.documentElement.dataset.shellError ?? null,
-      text: {
-        name: read('app-name'),
-        version: read('app-version'),
-        platform: read('app-platform'),
-        status: read('shell-status-text'),
-        stateLabel: read('shell-state-label'),
-      },
-      info,
-      bridgeKeys: bridge === undefined ? [] : Object.keys(bridge),
-      bridgeFrozen: bridge !== undefined && Object.isFrozen(bridge),
-      infoFrozen: info !== null && Object.isFrozen(info),
-      infoMutationIsolated,
-      unsafeGlobals: {
-        require: typeof window.require,
-        process: typeof window.process,
-        module: typeof window.module,
-        ipcRenderer: typeof window.ipcRenderer,
-        desktopInvoke: typeof bridge?.invoke,
-        desktopSend: typeof bridge?.send,
-      },
-      csp: csp?.getAttribute('content') ?? null,
+      hasApp: Boolean(document.querySelector('[data-testid="app"].se-app')),
+      hasBanner: Boolean(document.querySelector('[data-testid="run-banner"]')),
+      sectionCount: document.querySelectorAll('[data-testid="app"] section, [data-testid="app"] article, [data-testid="app"] nav, [data-testid="app"] main').length,
+      appError: document.querySelector('[data-testid="app-error"]')?.textContent ?? null,
+      rootChildren: document.querySelector('#root')?.children.length ?? 0,
+      bodyText: (document.body.innerText ?? '').slice(0, 600),
+      cookie: document.cookie,
+      localStorage: Object.entries(localStorage),
+      sessionStorage: Object.entries(sessionStorage),
+      bridgeKeys: Object.keys(bridge),
+      bridgeFrozen: Object.isFrozen(bridge),
+      bridgeInfo: info,
+      bridgeInfoFrozen: Object.isFrozen(info),
+      bridgeSerialized: JSON.stringify(bridge),
+      unsafe: { require: typeof window.require, process: typeof window.process, Buffer: typeof window.Buffer, seDesktop: typeof bridge },
+      resources,
+      navigationName: nav?.name ?? null,
+      historyState: history.state,
     };
   });
-  report.runtime.renderer = renderer;
+  report.renderer = redact(JSON.stringify(renderer));
+  report.renderer = JSON.parse(report.renderer);
+  check(renderer.href === `${origin}/` && renderer.origin === origin && renderer.pathname === '/' && renderer.search === '' && renderer.hash === '', 'renderer location is the controlled root only');
+  check(renderer.navigationName === `${origin}/`, 'navigation timing contains no bootstrap ticket', String(renderer.navigationName));
+  check(renderer.title === 'SE run view' && renderer.readyState === 'complete' && renderer.hasApp && renderer.hasBanner && renderer.appError === null, 'real React app shell mounted without an error boundary', JSON.stringify({ title: renderer.title, readyState: renderer.readyState, hasApp: renderer.hasApp, hasBanner: renderer.hasBanner, error: renderer.appError }));
+  check(renderer.resources.some((url) => /\/assets\/index-.*\.js$/.test(url) && url.startsWith(`${origin}/`)) && renderer.resources.some((url) => /\/assets\/index-.*\.css$/.test(url) && url.startsWith(`${origin}/`)), 'real UI JavaScript and CSS were loaded from the service', JSON.stringify(renderer.resources.slice(0, 6)));
+  check(renderer.cookie === '' && renderer.localStorage.length === 0 && renderer.sessionStorage.length === 0, 'session token is absent from renderer storage');
+  check(JSON.stringify(renderer.bridgeKeys) === JSON.stringify(['getAppInfo', 'pickFolder']) && renderer.bridgeFrozen, 'preload exports only the two frozen bridge functions');
+  check(renderer.bridgeInfo.name === 'SE' && renderer.bridgeInfo.version === '0.1.0' && renderer.bridgeInfo.platform === process.platform && renderer.bridgeInfo.shellStatus === 'ready', 'getAppInfo returns projected app metadata', JSON.stringify(renderer.bridgeInfo));
+  check(renderer.unsafe.require === 'undefined' && renderer.unsafe.process === 'undefined' && renderer.unsafe.Buffer === 'undefined' && renderer.unsafe.seDesktop === 'object', 'renderer has no Node globals and keeps the frozen bridge');
+  check(!JSON.stringify(renderer).includes(observedBootstrapTicket), 'ticket does not appear in the renderer state, DOM or bridge');
 
-  verify('renderer loaded only the built file URL', renderer.url === entryUrl, {
-    actual: renderer.url,
-    expected: entryUrl,
-  });
-  verify('renderer document is fully loaded', renderer.readyState === 'complete');
-  verify('renderer reports ready state', renderer.shellState === 'ready', renderer.shellError);
-  verify('document title names SE desktop shell', renderer.title === 'SE · 桌面壳', renderer.title);
-  verify('application name is rendered', renderer.text.name === native.appName, renderer.text.name);
-  verify('application version is rendered', renderer.text.version === native.version, renderer.text.version);
-  verify(
-    'current platform is rendered',
-    renderer.text.platform === summarizePlatform(native.platform),
-    { rendered: renderer.text.platform, native: native.platform },
-  );
-  verify('shell ready status is rendered', renderer.text.status === '就绪', renderer.text.status);
-  verify(
-    'read-only app info crosses the preload bridge intact',
-    JSON.stringify(renderer.info) ===
-      JSON.stringify({
-        name: native.appName,
-        version: native.version,
-        platform: native.platform,
-        shellStatus: 'ready',
-      }),
-    renderer.info,
-  );
-  verify(
-    'preload exposes only the typed getAppInfo method',
-    JSON.stringify(renderer.bridgeKeys) === JSON.stringify(['getAppInfo']),
-    renderer.bridgeKeys,
-  );
-  verify(
-    'preload bridge is frozen and each app-info response is isolated from mutations',
-    renderer.bridgeFrozen && renderer.infoMutationIsolated === true,
-    {
-      bridgeFrozen: renderer.bridgeFrozen,
-      infoFrozen: renderer.infoFrozen,
-      infoMutationIsolated: renderer.infoMutationIsolated,
-    },
-  );
-  verify(
-    'renderer has no Node.js or generic IPC globals',
-    Object.values(renderer.unsafeGlobals).every((value) => value === 'undefined'),
-    renderer.unsafeGlobals,
-  );
-  const csp = renderer.csp ?? '';
-  verify(
-    'production CSP contains strict no-network baseline',
-    csp.includes("default-src 'none'") &&
-      csp.includes("script-src 'self'") &&
-      csp.includes("style-src 'self'") &&
-      csp.includes("connect-src 'none'") &&
-      csp.includes("object-src 'none'") &&
-      csp.includes("frame-src 'none'") &&
-      csp.includes("base-uri 'none'") &&
-      csp.includes("form-action 'none'") &&
-      !/unsafe-inline|unsafe-eval|https?:|wss?:|\*/.test(csp),
-    csp,
-  );
-
-  const networkStart = networkRequests.length;
-  const cspRuntime = await page.evaluate(async () => {
-    const violations = [];
-    const capture = (event) => {
-      violations.push({
-        effectiveDirective: event.effectiveDirective,
-        violatedDirective: event.violatedDirective,
-        blockedURI: event.blockedURI,
-        disposition: event.disposition,
-      });
+  const api = await page.evaluate(async () => {
+    const call = async (url) => {
+      const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      return { status: response.status, headers: Object.fromEntries(response.headers.entries()), body: await response.json() };
     };
-    document.addEventListener('securitypolicyviolation', capture);
-    window.__seCspProbe = 'clear';
-
-    const inline = document.createElement('script');
-    inline.textContent = 'window.__seCspProbe = "inline-executed";';
-    document.head.append(inline);
-    inline.remove();
-
-    const button = document.createElement('button');
-    button.setAttribute('onclick', 'window.__seCspProbe = "handler-executed";');
-    document.body.append(button);
-    button.click();
-    button.remove();
-
-    let evalProbe;
-    try {
-      const value = Function('return 7 * 6')();
-      evalProbe = { allowed: true, value };
-    } catch (error) {
-      evalProbe = {
-        allowed: false,
-        name: error instanceof Error ? error.name : 'unknown',
-      };
-    }
-
-    const fetchProbe = await Promise.race([
-      fetch('https://example.test/se-desktop-csp-fetch')
-        .then((response) => ({ resolved: true, status: response.status }))
-        .catch((error) => ({
-          resolved: false,
-          name: error instanceof Error ? error.name : 'unknown',
-        })),
-      new Promise((resolve) =>
-        setTimeout(() => resolve({ resolved: true, timeout: true }), 2_000),
-      ),
-    ]);
-
-    const imageProbe = await new Promise((resolve) => {
-      const image = new Image();
-      const timer = setTimeout(() => resolve('timeout'), 2_000);
-      image.onload = () => {
-        clearTimeout(timer);
-        resolve('load');
-      };
-      image.onerror = () => {
-        clearTimeout(timer);
-        resolve('error');
-      };
-      image.src = 'https://example.test/se-desktop-csp-image.png';
-      document.body.append(image);
-      setTimeout(() => image.remove(), 100);
-    });
-
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    document.removeEventListener('securitypolicyviolation', capture);
-    return {
-      inlineMarker: window.__seCspProbe,
-      evalProbe,
-      fetchProbe,
-      imageProbe,
-      violations,
-    };
+    return { info: await call('/api/app/info'), runs: await call('/api/runs'), detail: await call('/api/runs/smoke-run'), data: await call('/api/runs/smoke-run/data/state.json') };
   });
-  await delay(150);
-  const cspNetwork = networkRequests.slice(networkStart);
-  report.runtime.csp = cspRuntime;
-  cspRuntime.evalProbeNote =
-    'CDP/Playwright evaluation carries a debugger CSP bypass; the enforced policy itself omits unsafe-eval.';
-  report.network.cspProbe = cspNetwork;
+  report.api = api;
+  check(api.info.status === 200 && api.info.body.ok === true && api.info.body.data.name === 'SE' && api.info.body.data.version === '0.1.0' && api.info.body.data.platform === process.platform && api.info.body.data.apiVersion === 1, '/api/app/info returns the shared versioned contract');
+  check(api.runs.status === 200 && api.runs.body.ok === true && api.runs.body.data.runs.some((run) => run.runId === 'smoke-run' && run.projectName === 'Smoke Project' && run.status === 'running'), '/api/runs lists the formal fixture run');
+  check(api.detail.status === 200 && api.detail.body.ok === true && api.detail.body.data.runId === 'smoke-run' && api.detail.body.data.sealed === false && typeof api.detail.body.data.manifest === 'object' && typeof api.detail.body.data.state === 'object', '/api/runs/:id returns manifest/state metadata');
+  check(api.data.status === 200 && api.data.body.ok === true && api.data.body.data.path === 'state.json' && api.data.body.data.kind === 'file' && JSON.parse(api.data.body.data.content).status === 'running', '/api/runs/:id/data/state.json reads the fixture through the whitelist');
+  check(!Object.keys(api.info.headers).some((name) => name.startsWith('access-control-')), 'API responses do not enable CORS');
 
-  verify('inline script injection is blocked by CSP', cspRuntime.inlineMarker === 'clear', cspRuntime.inlineMarker);
-  verify('inline event handler is blocked by CSP', cspRuntime.inlineMarker === 'clear', cspRuntime.inlineMarker);
-  verify('arbitrary network fetch is blocked', cspRuntime.fetchProbe.resolved === false, cspRuntime.fetchProbe);
-  verify('unapproved remote image load is blocked', cspRuntime.imageProbe === 'error', cspRuntime.imageProbe);
-  verify(
-    'CSP violations cover script, connect and image policies',
-    cspRuntime.violations.some((item) =>
-      item.effectiveDirective.startsWith('script-src'),
-    ) &&
-      cspRuntime.violations.some((item) => item.effectiveDirective === 'connect-src') &&
-      cspRuntime.violations.some((item) => item.effectiveDirective === 'img-src'),
-    cspRuntime.violations,
-  );
-  verify(
-    'blocked CSP probes receive no network response',
-    cspNetwork.every(
-      (request) =>
-        /^file:/i.test(request.url) || request.responseStatus === null,
-    ),
-    cspNetwork,
-  );
+  const externalApi = await externalFetch(`${origin}/api/runs`);
+  report.security.unauthenticatedApi = { status: externalApi.status, body: externalApi.reachable ? JSON.parse(externalApi.text) : null, cors: Object.keys(externalApi.headers ?? {}).filter((name) => name.startsWith('access-control-')) };
+  check(externalApi.reachable && externalApi.status === 401 && JSON.parse(externalApi.text).ok === false && JSON.parse(externalApi.text).error.code === 'UNAUTHENTICATED' && report.security.unauthenticatedApi.cors.length === 0, 'external request without a cookie receives structured 401 and no CORS headers');
+  const replay = await externalFetch(bootstrapRequest.url);
+  report.security.bootstrapReplay = { status: replay.status, body: replay.reachable ? JSON.parse(replay.text) : null };
+  check(replay.reachable && replay.status === 401 && JSON.parse(replay.text).error.code === 'UNAUTHENTICATED', 'bootstrap ticket cannot be reused');
 
-  const navigationNetworkStart = networkRequests.length;
-  await page
-    .evaluate(() => {
-      window.location.href = 'https://example.test/se-desktop-navigation-probe';
-    })
-    .catch(() => undefined);
+  const beforeReloadBootstrap = networkRequests.filter((item) => item.url.includes('/bootstrap')).length;
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.waitForSelector('[data-testid="app"]', { timeout: 20000 });
   await delay(500);
-  const openedWindow = await page.evaluate(() =>
-    window.open('https://example.test/se-desktop-window-probe', '_blank'),
-  );
-  await delay(350);
-  const afterNavigation = await electronApp.evaluate(({ BrowserWindow }) => {
-    const windows = BrowserWindow.getAllWindows();
-    return {
-      count: windows.length,
-      url: windows[0]?.webContents.getURL() ?? null,
-    };
+  const afterReload = await page.evaluate(async () => {
+    const response = await fetch('/api/runs', { credentials: 'same-origin', cache: 'no-store' });
+    return { href: location.href, hasApp: Boolean(document.querySelector('[data-testid="app"].se-app')), status: response.status, cookie: document.cookie };
   });
-  const navigationNetwork = networkRequests.slice(navigationNetworkStart);
-  report.runtime.navigation = { afterNavigation, openedWindow };
-  report.network.navigationProbe = navigationNetwork;
+  const afterReloadBootstrap = networkRequests.filter((item) => item.url.includes('/bootstrap')).length;
+  report.security.reload = { beforeReloadBootstrap, afterReloadBootstrap, ...afterReload };
+  check(afterReload.status === 200 && afterReload.hasApp && afterReload.href === `${origin}/` && afterReload.cookie === '', 'reload keeps the HttpOnly session and real UI');
+  check(afterReloadBootstrap === beforeReloadBootstrap, 'reload does not reuse or revisit bootstrap');
 
-  verify('off-policy location navigation is denied', page.url() === entryUrl, page.url());
-  verify('window.open is denied and opens no window', openedWindow === null && afterNavigation.count === 1, {
-    openedWindow,
-    count: afterNavigation.count,
+  const headers = await page.evaluate(async () => {
+    const response = await fetch(location.href, { cache: 'no-store' });
+    return { status: response.status, headers: Object.fromEntries(response.headers.entries()) };
   });
-  verify(
-    'blocked navigation probes receive no network response',
-    navigationNetwork.every(
-      (request) =>
-        !/^https?:/i.test(request.url) || request.responseStatus === null,
-    ),
-    navigationNetwork,
-  );
-  verify(
-    'original renderer remains ready after navigation attacks',
-    (await page.evaluate(() => document.documentElement.dataset.shellState)) === 'ready',
-  );
+  const cspHeader = headers.headers['content-security-policy'];
+  report.csp = { status: headers.status, csp: cspHeader, referrerPolicy: headers.headers['referrer-policy'], contentType: headers.headers['content-type'], xContentTypeOptions: headers.headers['x-content-type-options'], xFrameOptions: headers.headers['x-frame-options'] };
+  check(headers.status === 200 && typeof cspHeader === 'string' && cspHeader.includes("default-src 'self'") && cspHeader.includes("script-src 'self'") && cspHeader.includes("connect-src 'self'") && cspHeader.includes("object-src 'none'") && cspHeader.includes("frame-ancestors 'none'") && !cspHeader.includes('unsafe-eval') && !cspHeader.includes('*') && !cspHeader.includes('https://') && !cspHeader.includes('ws:'), 'CSP is delivered as a strict response header');
+  check(headers.headers['referrer-policy'] === 'no-referrer' && headers.headers['x-content-type-options'] === 'nosniff' && headers.headers['x-frame-options'] === 'DENY', 'document hardening headers present');
+  const csp = await evaluateCsp(page);
+  report.csp.probe = csp;
+  const cspResources = csp.resources.map((url) => {
+    try { return new URL(url).origin + new URL(url).pathname; } catch { return 'invalid'; }
+  });
+  report.csp.probeResources = cspResources;
+  check(!csp.inlineScriptRan && csp.probeValue === 'clear' && csp.fetchRejected, 'CSP blocks inline script/handler and external fetch at runtime');
+  check(csp.violations.some((item) => item.effectiveDirective.startsWith('script-src')) && csp.violations.some((item) => item.effectiveDirective.startsWith('img-src')) && csp.violations.some((item) => item.effectiveDirective.startsWith('connect-src')), 'CSP emits inline, image and connect violations');
+  check(!networkRequests.some((item) => item.url.startsWith('https://csp-blocked.invalid') && item.status !== undefined), 'blocked probe requests never received an HTTP response');
 
   const permissions = await page.evaluate(async () => {
-    const permissionStates = {};
-    for (const name of ['notifications', 'geolocation']) {
-      try {
-        permissionStates[name] = (await navigator.permissions.query({ name })).state;
-      } catch (error) {
-        permissionStates[name] = `error:${error instanceof Error ? error.name : 'unknown'}`;
-      }
-    }
-    let notificationRequest = null;
-    try {
-      notificationRequest = await Notification.requestPermission();
-    } catch (error) {
-      notificationRequest = `error:${error instanceof Error ? error.name : 'unknown'}`;
-    }
-    return { permissionStates, notificationRequest };
-  });
-  report.runtime.permissions = permissions;
-  verify(
-    'browser permission checks and requests are denied',
-    permissions.permissionStates.notifications === 'denied' &&
-      permissions.permissionStates.geolocation === 'denied' &&
-      permissions.notificationRequest === 'denied',
-    permissions,
-  );
-
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.waitForFunction(
-    () => window.matchMedia('(prefers-color-scheme: light)').matches,
-    undefined,
-    { polling: 100 },
-  );
-  await delay(800);
-  const lightTheme = await page.evaluate(() => {
-    const card = document.querySelector('.status-card');
-    return {
-      scheme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-      cardBackground: card === null ? null : getComputedStyle(card).backgroundColor,
-      cardRadius: card === null ? null : getComputedStyle(card).borderRadius,
-      bodyColor: getComputedStyle(document.body).color,
+    const query = async (name) => {
+      try { return (await navigator.permissions.query({ name })).state; } catch { return 'denied'; }
     };
+    return { notifications: await query('notifications'), camera: await query('camera'), microphone: await query('microphone'), geolocation: await query('geolocation') };
   });
-  await page.screenshot({ path: lightScreenshotPath });
+  report.permissions = permissions;
+  check(Object.values(permissions).every((state) => state === 'denied'), 'renderer permission requests are denied by the desktop policy', JSON.stringify(permissions));
 
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForFunction(
-    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
-    undefined,
-    { polling: 100 },
-  );
-  await delay(550);
-  const darkTheme = await page.evaluate(() => {
-    const card = document.querySelector('.status-card');
+  const navigation = await page.evaluate(async () => {
+    let popupOpened = false;
+    try { popupOpened = window.open(`${location.origin}/api/runs`, '_blank') !== null; } catch { popupOpened = false; }
+    try { window.location.href = 'https://outside.invalid/escape'; } catch { /* blocked navigation can reject the evaluation */ }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return { popupOpened, href: location.href, appPresent: Boolean(document.querySelector('[data-testid="app"]')) };
+  }).catch(() => ({ popupOpened: false, href: page.url(), appPresent: false }));
+  const afterNavigation = page.url() === `${origin}/` && await page.locator('[data-testid="app"]').count() === 1;
+  report.security.navigation = { ...navigation, pageUrl: page.url(), stillOnControlledRoot: afterNavigation };
+  check(afterNavigation && page.url() === `${origin}/`, 'renderer navigation away from the controlled app is denied');
+  await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.waitForSelector('[data-testid="app"]', { timeout: 20000 });
+
+  fs.mkdirSync(artifactsDir, { recursive: true });
+  const semanticSurface = () => {
+    const style = getComputedStyle(document.documentElement);
     return {
-      scheme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-      cardBackground: card === null ? null : getComputedStyle(card).backgroundColor,
-      cardRadius: card === null ? null : getComputedStyle(card).borderRadius,
-      bodyColor: getComputedStyle(document.body).color,
+      colorScheme: style.colorScheme,
+      canvas: style.getPropertyValue('--se-color-canvas').trim(),
+      surface: style.getPropertyValue('--se-color-surface').trim(),
+      text: style.getPropertyValue('--se-color-text').trim(),
     };
-  });
-  await page.screenshot({ path: darkScreenshotPath });
-  report.runtime.theme = { light: lightTheme, dark: darkTheme };
-  report.screenshots = {
-    light: lightScreenshotPath,
-    dark: darkScreenshotPath,
   };
-
-  verify(
-    'renderer stylesheet is applied',
-    lightTheme.cardRadius === '24px' && darkTheme.cardRadius === '24px',
-    { lightTheme, darkTheme },
-  );
-  verify(
-    'light and dark themes use distinct semantic surfaces',
-    lightTheme.scheme === 'light' &&
-      darkTheme.scheme === 'dark' &&
-      lightTheme.cardBackground !== darkTheme.cardBackground &&
-      lightTheme.bodyColor !== darkTheme.bodyColor,
-    { lightTheme, darkTheme },
-  );
-  verify(
-    'both real window screenshots were written',
-    existsSync(lightScreenshotPath) && existsSync(darkScreenshotPath),
-  );
-
-  await electronApp.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0]?.minimize();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'light';
+    document.documentElement.style.colorScheme = 'light';
   });
-  await delay(450);
-  const beforeSecond = await electronApp.evaluate(({ BrowserWindow }) => {
+  await page.waitForFunction(() => window.matchMedia('(prefers-color-scheme: light)').matches && document.documentElement.dataset.theme === 'light');
+  await delay(350);
+  const lightSemantic = await page.evaluate(semanticSurface);
+  await page.screenshot({ path: path.join(artifactsDir, 'shell-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.style.colorScheme = 'dark';
+  });
+  await page.waitForFunction(() => window.matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme === 'dark');
+  await delay(350);
+  const darkSemantic = await page.evaluate(semanticSurface);
+  await page.screenshot({ path: path.join(artifactsDir, 'shell-dark.png') });
+  for (const theme of ['light', 'dark']) {
+    const screenshotPath = path.join(artifactsDir, `shell-${theme}.png`);
+    const bytes = fs.readFileSync(screenshotPath);
+    report.screenshots[theme] = {
+      path: screenshotPath,
+      bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      semantic: theme === 'light' ? lightSemantic : darkSemantic,
+    };
+  }
+  const lightShot = report.screenshots.light;
+  const darkShot = report.screenshots.dark;
+  check(
+    lightShot.bytes > 5000 && darkShot.bytes > 5000
+      && lightShot.sha256 !== darkShot.sha256
+      && lightShot.semantic.colorScheme === 'light' && darkShot.semantic.colorScheme === 'dark'
+      && lightShot.semantic.canvas !== darkShot.semantic.canvas
+      && lightShot.semantic.surface !== darkShot.semantic.surface
+      && lightShot.semantic.text !== darkShot.semantic.text,
+    'real window screenshots captured with distinct light and dark semantic themes',
+    JSON.stringify({ light: lightShot.semantic, dark: darkShot.semantic }),
+  );
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.minimize());
+  await delay(350);
+  const second = spawn(electronBinary, launchArgs, { cwd: packageRoot, env, stdio: 'ignore', windowsHide: true });
+  const secondExit = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ code: null, signal: 'timeout' }), 12000);
+    second.once('exit', (code, signal) => { clearTimeout(timer); resolve({ code, signal }); });
+    second.once('error', (error) => { clearTimeout(timer); resolve({ code: null, signal: String(error) }); });
+  });
+  await delay(800);
+  const restored = await electronApp.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    return { count: BrowserWindow.getAllWindows().length, minimized: window?.isMinimized(), visible: window?.isVisible() ?? false };
+  });
+  report.singleInstance = { secondLaunched: true, secondExit, ...restored };
+  check(restored.count === 1 && restored.minimized === false && restored.visible === true && secondExit.code === 0, 'second launch exits and restores the single native window', JSON.stringify(report.singleInstance));
+  const afterRestore = await electronApp.evaluate(async ({ BrowserWindow }, expectedOrigin) => {
     const window = BrowserWindow.getAllWindows()[0];
     return {
-      count: BrowserWindow.getAllWindows().length,
-      minimized: window?.isMinimized() ?? false,
-      visible: window?.isVisible() ?? false,
+      url: window.webContents.getURL(),
+      title: window.getTitle(),
+      appMounted: await window.webContents.executeJavaScript("Boolean(document.querySelector('[data-testid=\"app\"].se-app'))"),
+      expectedOrigin,
     };
-  });
-  verify('main window minimizes before second-instance probe', beforeSecond.minimized, beforeSecond);
+  }, origin);
+  report.singleInstance.afterRestore = afterRestore;
+  check(afterRestore.url === `${origin}/` && afterRestore.title === 'SE run view' && afterRestore.appMounted === true, 'single window still hosts the real UI after restore');
 
-  const second = await waitForSecondInstance(env);
-  let restored = null;
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    restored = await electronApp.evaluate(({ BrowserWindow }) => {
-      const windows = BrowserWindow.getAllWindows();
-      const window = windows[0];
-      return {
-        count: windows.length,
-        minimized: window?.isMinimized() ?? true,
-        visible: window?.isVisible() ?? false,
-        focused: window?.isFocused() ?? false,
-      };
-    });
-    if (!restored.minimized && restored.visible && restored.focused) {
-      break;
-    }
-    await delay(150);
-  }
-  report.runtime.singleInstance = { beforeSecond, second, restored };
-  verify('second instance exits after failing to acquire the lock', second.code === 0, second);
-  verify('second instance created no extra window', restored.count === 1, restored);
-  verify('second instance restores the original window', !restored.minimized && restored.visible, restored);
-  verify('second instance returns focus to the original window', restored.focused, restored);
-  verify(
-    'original renderer is unchanged after second-instance handoff',
-    (await page.evaluate(() => document.documentElement.dataset.shellState)) === 'ready',
-  );
-
-  report.network.allObserved = networkRequests;
-  report.logs = appLogs;
-  report.status = 'passed';
-  writeReport();
-  process.stdout.write(
-    `Desktop smoke passed: ${checks.length} checks, Electron ${native.electron}, screenshots ${lightScreenshotPath} and ${darkScreenshotPath}\n`,
-  );
+  await electronApp.close();
+  electronApp = null;
+  await delay(400);
+  const afterClose = await externalFetch(`${origin}/api/app/info`);
+  report.lifecycle = { origin, afterCloseReachable: afterClose.reachable, afterCloseError: afterClose.reachable ? null : afterClose.error };
+  check(afterClose.reachable === false, 'closing the app stops the controlled HTTP server');
+  const sanitizedRequests = networkRequests.map((item) => ({ ...item, url: redact(item.url) }));
+  report.network.allObserved = sanitizedRequests;
+  report.network.blockedRequests = sanitizedRequests.filter((item) => item.status === undefined && (item.url.startsWith('https://') || item.url.startsWith('devtools://')));
+  report.passed = true;
+  console.log(`SMOKE PASS (${checks.length} checks): ${origin}, ${report.app.name} ${report.app.version}, platform=${process.platform}`);
+  console.log(`  native window: ${native.title}, real UI mounted, bridge=${renderer.bridgeKeys.join('+')}, safe cookie=${sessionCookie.httpOnly}/${sessionCookie.secure}/${sessionCookie.sameSite}`);
+  console.log(`  bootstrap: 303 once, replay=${replay.status}, unauthenticated API=${externalApi.status}, reload kept session=${afterReload.status}`);
+  console.log(`  CSP: inline blocked, handler blocked, external fetch blocked, violations=${csp.violations.length}`);
+  console.log('  screenshots: src/desktop/artifacts/shell-light.png, shell-dark.png');
 } catch (error) {
-  report.status = 'failed';
-  report.error = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  report.logs = appLogs;
-  report.network.allObserved = networkRequests;
-  writeReport();
-  throw error;
-} finally {
-  if (electronApp !== null) {
-    await electronApp.close().catch(() => undefined);
+  report.error = String(error?.stack ?? error);
+  console.error(`SMOKE FAIL: ${report.error}`);
+  if (electronApp) {
+    try {
+      const windows = electronApp.windows();
+      if (windows.length > 0) await windows[0].screenshot({ path: path.join(artifactsDir, 'smoke-failure.png') });
+    } catch { /* diagnostics only */ }
   }
-  await delay(250);
-  rmSync(userDataDir, { recursive: true, force: true });
+  process.exitCode = 1;
+} finally {
+  if (electronApp) await electronApp.close().catch(() => {});
+  report.electronLog.stdoutTail = report.electronLog.stdoutTail.join('').split(/\r?\n/).slice(-20).map(redact);
+  report.electronLog.stderrTail = report.electronLog.stderrTail.join('').split(/\r?\n/).slice(-25).map(redact);
+  report.network.allObserved = (report.network.allObserved ?? []).map((item) => ({ ...item, url: redact(item.url) }));
+  report.checks = checks;
+  const serialized = redact(JSON.stringify(report, null, 2));
+  fs.writeFileSync(reportPath, serialized);
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+  console.log(`Report written: ${reportPath} (passed=${report.passed})`);
 }

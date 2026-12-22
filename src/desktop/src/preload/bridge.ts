@@ -5,6 +5,7 @@ import type {
 
 export interface DesktopBridgeTransport {
   invokeAppInfo(): Promise<DesktopAppInfo>;
+  invokePickFolder(): Promise<unknown>;
 }
 
 export function createDesktopBridge(
@@ -19,6 +20,11 @@ export function createDesktopBridge(
         platform: info.platform,
         shellStatus: info.shellStatus,
       });
+    },
+    async pickFolder(): Promise<string | null> {
+      // No renderer-supplied arguments cross this boundary.
+      const picked = await transport.invokePickFolder();
+      return typeof picked === 'string' && picked.length > 0 ? picked : null;
     },
   });
 }

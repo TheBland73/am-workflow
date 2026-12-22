@@ -1,4 +1,5 @@
 export const DESKTOP_APP_INFO_CHANNEL = 'se-desktop:app-info' as const;
+export const DESKTOP_PICK_FOLDER_CHANNEL = 'se-desktop:pick-folder' as const;
 export const DESKTOP_BRIDGE_KEY = 'seDesktop' as const;
 export const DESKTOP_DEV_SERVER_URL = 'http://127.0.0.1:5173/' as const;
 
@@ -15,6 +16,8 @@ export interface DesktopAppInfo {
 
 export interface DesktopBridge {
   getAppInfo(): Promise<DesktopAppInfo>;
+  /** Opens the system directory picker; returns a normalized path or null. */
+  pickFolder(): Promise<string | null>;
 }
 
 export function toDesktopPlatform(platform: string): DesktopPlatform {

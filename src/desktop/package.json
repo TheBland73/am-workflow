@@ -6,8 +6,9 @@
   "description": "SE Electron 桌面壳：最小可运行窗口与安全基线",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node scripts/launch-dev.mjs",
-    "build": "electron-vite build",
+    "dev": "npm run build:ui && node scripts/launch-dev.mjs",
+    "build:ui": "npm --prefix ../ui run build",
+    "build": "npm run build:ui && electron-vite build",
     "start": "node scripts/launch-start.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

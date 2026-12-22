@@ -11,39 +11,34 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { plainObject, validateControl } from "./control.ts";
+import {
+  DATA_DIRS,
+  DATA_FILES,
+  HOST,
+  dataRealRelative,
+  dataRelative,
+  errorCode,
+  isAllowedData,
+  readJsonFile,
+  readSealState,
+  statOrMissing,
+  stripBom,
+  type SealState,
+} from "./run-access.ts";
 
-const HOST = "127.0.0.1";
 const DEFAULT_PORT = 4173;
 // 源码固定在 <repo>/src/ui/server/index.ts；默认 runs 根与进程 cwd 解耦，
 // 因为 `npm --prefix src/ui run serve` 会把脚本 cwd 设为 src/ui（spec-infra §1.2）。
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const DEFAULT_RUNS_DIR = join(REPO_ROOT, "runs");
 const MAX_BODY = 1024 * 1024;
-const DATA_FILES = new Set(["state.json", "graph.json", "events.jsonl", "layout.json", "manifest.json"]);
-const DATA_DIRS = [
-  "artifacts",
-  "logs",
-  "quarantine",
-  "control/rejected",
-  "targets",
-  "evaluations",
-  "acceptances",
-];
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Headers = Record<string, string>;
 type Position = { x: number; y: number };
-type SealState = { kind: "missing" | "invalid" | "sealed" | "open" };
 
 /** 把 unknown 异常收窄为可记录的文本，同时不把非 Error 抛出物变成空消息。 */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** 读取 Node 系统错误的 code；非对象异常一律视为无 code。 */
-function errorCode(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" ? code : undefined;
 }
 
 const MIME: Readonly<Record<string, string>> = {
@@ -75,73 +70,6 @@ function fail(res: ServerResponse, status: number, code: string, message: string
 
 function logReject(req: IncomingMessage, message: string): void {
   console.error(`page server: ${req.method} ${req.url}: ${message}`);
-}
-
-function hasHiddenSegment(rel: string): boolean {
-  return rel.split("/").some((segment) => segment.startsWith("."));
-}
-
-/** F-observability §2.1：点文件（含 .env / .git）明确拒绝，读与列举都不得放行。 */
-function isAllowedData(rel: string): boolean {
-  if (hasHiddenSegment(rel)) return false;
-  return DATA_FILES.has(rel) || DATA_DIRS.some((dir) => rel === dir || rel.startsWith(`${dir}/`));
-}
-
-/** 把 /data/<rel> 转成 run 目录内的相对路径；不允许 . / .. / 反斜杠 / 空段。 */
-function dataRelative(pathname: string): { rel: string; segments: string[] } | null | undefined {
-  if (pathname !== "/data" && !pathname.startsWith("/data/")) return undefined;
-  let raw: string;
-  try {
-    raw = decodeURIComponent(pathname.slice("/data/".length));
-  } catch {
-    return null;
-  }
-  const rel = raw.replace(/\/+$/, "");
-  if (!rel || rel.includes("\\") || rel.includes("\0")) return null;
-  const segments = rel.split("/");
-  if (segments.some((segment) => segment === "" || segment.startsWith("."))) return null;
-  if (!isAllowedData(rel)) return null;
-  return { rel, segments };
-}
-
-function dataRealRelative(runReal: string, real: string): string | null {
-  const rel = relative(runReal, real);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
-  return rel.split(sep).join("/");
-}
-
-function stripBom(text: string): string {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-}
-
-async function readJsonFile<T>(path: string): Promise<T> {
-  return JSON.parse(stripBom(await fsp.readFile(path, "utf8"))) as T;
-}
-
-/**
- * 封存门只读 manifest（G-69 / spec-infra §1.2）。读不到 / JSON 损坏一律按
- * 不可写处理，绝不吞成“未封存”；UTF-8 BOM 视为合法编码先剥掉再解析。
- */
-async function readSealState(runDir: string): Promise<SealState> {
-  let raw;
-  try {
-    raw = await fsp.readFile(join(runDir, "manifest.json"), "utf8");
-  } catch (error) {
-    const code = errorCode(error);
-    if (code === "ENOENT" || code === "ENOTDIR") return { kind: "missing" };
-    throw error;
-  }
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(stripBom(raw));
-  } catch {
-    return { kind: "invalid" };
-  }
-  if (!plainObject(manifest)) return { kind: "invalid" };
-  if (typeof manifest.sealed_at === "string" && manifest.sealed_at.trim() !== "") {
-    return { kind: "sealed" };
-  }
-  return { kind: "open" };
 }
 
 /** 写端点前置门：run 缺失 404、manifest 损坏 500、已封存 409；返回 false 表示已响应。 */
@@ -288,16 +216,6 @@ function streamFile(res: ServerResponse, filePath: string, headers: Headers): vo
   res.once("close", () => {
     if (!source.destroyed) source.destroy();
   });
-}
-
-/** stat 只把 ENOENT 视为「不存在」；EPERM/EACCES/EBUSY 等一律上抛，不得静默当成缺失。 */
-async function statOrMissing(target: string) {
-  try {
-    return await fsp.stat(target);
-  } catch (error) {
-    if (errorCode(error) === "ENOENT") return null;
-    throw error;
-  }
 }
 
 async function handleControl(req: IncomingMessage, res: ServerResponse, runDir: string): Promise<void> {
