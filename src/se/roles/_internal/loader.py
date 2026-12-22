@@ -17,6 +17,12 @@ from typing import Any
 import yaml
 
 from ...config import load_config
+from ...mcp import (
+    McpConfigError,
+    McpServerSpec,
+    parse_mcp_server,
+    validate_skill_name,
+)
 
 #: The seven role codes are fixed and lower-case (D-041); sorted like the dirs.
 ROLE_CODES: tuple[str, ...] = (
@@ -32,8 +38,9 @@ ROLE_CODES: tuple[str, ...] = (
 _ROLE_FILES = ("role.yaml", "prompt.md", "output.schema.json")
 
 _TOP_LEVEL_FIELDS = frozenset(
-    {"executor", "harness", "model", "capabilities", "inputs", "outputs", "skills"}
+    {"executor", "harness", "model", "capabilities", "inputs", "outputs", "skills", "mcp"}
 )
+_MCP_FIELDS = frozenset({"servers"})
 _EXECUTORS = frozenset({"cli", "direct"})
 _MODEL_BRANCH = {"cli": "cli", "direct": "direct"}
 
@@ -112,6 +119,7 @@ class Role:
     skills: tuple[str, ...]
     prompt: str
     output_schema: Mapping[str, Any]
+    mcp: tuple[McpServerSpec, ...] = ()
 
 
 def _fail(role: str, message: str) -> ValueError:
@@ -224,11 +232,59 @@ def _parse_skills(role: str, value: Any, root: Path) -> tuple[str, ...]:
     names: list[str] = []
     for item in items:
         name = _require_str(role, "skills[]", item)
+        try:
+            validate_skill_name(name)
+        except McpConfigError as exc:
+            raise _fail(role, str(exc)) from exc
         skill_file = root.parent / "skills" / name / "SKILL.md"
         if not skill_file.is_file():
             raise _fail(role, f"skills 引用了不存在的技能 {name!r}（缺 {skill_file}）")
         names.append(name)
     return tuple(names)
+
+
+def _parse_mcp(role: str, value: Any, capabilities: tuple[str, ...]) -> tuple[McpServerSpec, ...]:
+    """Parse ``role.yaml.mcp`` and enforce explicit capability authorization (#143)."""
+    if value is None:
+        servers: list[McpServerSpec] = []
+    else:
+        if not isinstance(value, Mapping):
+            raise _fail(role, f"mcp 必须是映射，当前为 {value!r}")
+        unknown = sorted(set(value) - _MCP_FIELDS)
+        if unknown:
+            raise _fail(role, "mcp 含未知字段：" + "、".join(unknown))
+        raw = value.get("servers", [])
+        if not isinstance(raw, list):
+            raise _fail(role, f"mcp.servers 必须是数组，当前为 {raw!r}")
+        servers = []
+        seen: set[str] = set()
+        for item in raw:
+            try:
+                spec = parse_mcp_server(item)
+            except McpConfigError as exc:
+                raise _fail(role, f"MCP 配置非法：{exc}") from exc
+            if spec.name in seen:
+                raise _fail(role, f"MCP server {spec.name!r} 重复声明")
+            seen.add(spec.name)
+            servers.append(spec)
+    granted = {word[len(_MCP_PREFIX) :] for word in capabilities if word.startswith(_MCP_PREFIX)}
+    configured = {spec.name for spec in servers}
+    unknown_servers = sorted(granted - configured)
+    if unknown_servers:
+        raise _fail(
+            role,
+            "capabilities 引用了未配置或未授权的 MCP server："
+            + "、".join(f"mcp:{name}" for name in unknown_servers),
+        )
+    unauthorized = sorted(configured - granted)
+    if unauthorized:
+        raise _fail(
+            role,
+            "MCP server 未授权："
+            + "、".join(unauthorized)
+            + "（需在 capabilities 中显式声明 mcp:<name>）",
+        )
+    return tuple(servers)
 
 
 def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
@@ -251,6 +307,7 @@ def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
     model = _parse_model(code, executor, data.get("model"))
     harness = _parse_harness(code, executor, data, default_harness)
     capabilities = _parse_capabilities(code, executor, data.get("capabilities", []))
+    mcp_servers = _parse_mcp(code, data.get("mcp"), capabilities)
     inputs = _parse_inputs(code, data.get("inputs"))
     outputs = _parse_outputs(code, data.get("outputs"))
     skills = _parse_skills(code, data.get("skills", []), root)
@@ -274,6 +331,7 @@ def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
         skills=skills,
         prompt=prompt,
         output_schema=schema,
+        mcp=mcp_servers,
     )
 
 

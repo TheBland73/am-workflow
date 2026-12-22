@@ -64,7 +64,9 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
         raise ValueError(f"未注册 harness：{harness.default!r}")
     timeout_s = float(config.timeouts.coding_s)
     coder = load_roles()["coder"]
-    capabilities = coder.capabilities
+    # MCP capabilities are handled by the MCP gateway (D-108), not mapped to
+    # Claude-native argv; the v1 mapping still validates the rest of the words.
+    capabilities = tuple(word for word in coder.capabilities if not word.startswith("mcp:"))
     # Validate the role vocabulary before classifying the harness error: an
     # invalid coder capability must raise here instead of being mistaken for the
     # explicit-argv branch below.

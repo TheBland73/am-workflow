@@ -33,6 +33,7 @@
 | 基准任务域 | `src/se/benchmark/` | 基准任务 schema 校验、快照、只读初始化、探针评分与适配器端口 | `BenchmarkAdapter` |
 | 内部基准库 | `benchmarks/internal/` | 自研版本化基准任务清单、初始仓库与评分探针 | `benchmarks/internal/<id>/task.yaml` |
 | 全局调度域 | `src/se/scheduler/` | 单机多 run 队列、公平调度、配额与预算闸门、JSON 崩溃恢复（D-107 / ADR-142） | `Scheduler` |
+| MCP 接入域 | `src/se/mcp/` | 角色 MCP 配置、适配器注册、stdio 生命周期、工具权限与审计事件（D-108 / ADR-143） | `McpGateway` |
 
 ## 防漂移校验
 
@@ -55,3 +56,4 @@ Select-String -Path docs\CONTEXT.md -Pattern '`(src/|docs/|runs/)' |
 | 2026-12-12 | G 域定稿：路径改为 `src/se/<domain>/`；补 runtime / contracts / config / ui server；见 [spec-infra.md](spec-infra.md) |
 | 2026-12-15 | Issue #139 新增 `src/se/benchmark/` 与 `benchmarks/internal/`（D-105 / D-106） |
 | 2026-12-15 | Issue #142 新增 `src/se/scheduler/` 全局调度域（D-107 / ADR-142） |
+| 2026-12-22 | Issue #143 新增 `src/se/mcp/` MCP 接入域（D-108 / ADR-143） |

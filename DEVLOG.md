@@ -1245,3 +1245,35 @@ $ uv run pytest
 其中新增调度器定向测试原始摘要：`uv run pytest -q tests/unit/test_scheduler.py tests/e2e/test_schedule_cli.py` → `17 passed in 48.50s` / exit 0。
 
 **提交与范围确认**：分支 `feat/142-global-scheduler` 实现提交 `fa4cca9`（关联 #142），本段与 PROGRESS 证据行另随 docs 证据提交记录；未 push、未合并 main；`runs/` 与 `.se/scheduler` 未在仓库内创建；未触发真实模型/API，未引入外部数据库/消息队列。
+
+## #143 v2 MCP 接入：角色配置、工具治理与服务器生命周期（feat/143-mcp）
+
+**背景与约束**：按 Issue #143 与仓库约定（`CLAUDE.md`、`docs/spec-execution.md`、D-004 / D-029 / D-041 / D-108、ADR-142 格式）接入本地 MCP（stdio）。v1 不配置 `mcp:` 时不启子进程、不写 MCP 事件、`state.json` 键集不变、既有 325 条测试全绿；MCP 配置 / 权限 / 生命周期 / 审计语义落在 `docs/adr/ADR-143-mcp.md`。
+
+**票面拆分（D-096 / D-102）**：Issue #143 拆为 143a 配置契约与 adapter / 版本锁定 / 命名优先级（`config.py` 339 行 + `loader.py` +59，2 个 src 文件 398 行）、143b stdio 生命周期（`stdio.py` 360 行，1 文件）、143c 网关工具治理与导出（`gateway.py` 423 + `mcp/__init__.py` 61 + `_internal/__init__.py` 1，3 文件 485 行）、143d 资源治理 + 编排器接线（`resources.py` 142 + `orchestrator.py` +159/-3 + `src/se/__init__.py` +3/-1，3 文件 304 行）；每片 ≤5 个 `src/` `.py` 文件、≤500 行，测试与 fixtures 按 D-102 不计入。
+
+**主要交付**：
+1. **配置契约**：`roles/<role>/role.yaml` 可选 `mcp.servers[]`（`name` / `transport` / `command` / `args` / `version` / `tools` / `resources` / `timeout_s` / `env`）；`capabilities` 的 `mcp:<name>` 与 server 配置双向显式授权，未知 / 未授权 server、未知 transport、未知字段、重复 server/工具、明文 `env`、非法 skill 名均在加载期 `ValueError` 拒绝；适配器注册 `register_mcp_adapter` / `registered_mcp_adapters`（默认 stdio）；`version` 与 `serverInfo.version` 完全相等才通过锁定（`McpVersionError`）；工具名优先级 `内置工具 > skill > 唯一 MCP 工具`，多义裸名拒绝（`resolve_tool_reference`）。
+2. **生命周期**：`src/se/mcp/_internal/stdio.py` 行分隔 JSON-RPC 2.0 客户端；`McpGateway.start_all()` 每唯一 server 启动一次并 `initialize` + `tools/list` + `resources/list`；`health_check()` 发 `ping`；任何请求超时或中途崩溃杀整棵进程树（Windows job object / POSIX `killpg` / `psutil` 递归兜底）并有界 wait、关闭句柄；启动失败 / 版本不符 / 超时 / 崩溃记 `mcp_server_*` 事件并标记不可用，不挂死、无孤儿；`restart_server` 可显式重启。
+3. **权限与密钥**：角色 `tools` / `resources` 白名单与 ticket `mcp_tools` / `mcp_resources` 只收窄不放大，越权抛 `McpPermissionError` 并记 `mcp_call_denied`；事件只记 `argument_keys` 与脱敏原因，不记参数值；`env` 只接受 `env:<HOST_VAR>` 引用，解析值只进子进程环境，记录前替换为 `***`；manifest 快照只含引用名。
+4. **观测与编排器**：run 启动把 secret-free MCP 快照（`protocol_version` / `servers` / `versions` / `roles`）写入 `manifest.json.mcp`；编排器启动/停止（含 `needs_human` 提前返回与 `_fail` / `finally` 兜底）管理 gateway，并在 `call_mcp_tool` / `read_mcp_resource` 返程前把审计事件追加进 `events.jsonl`；`manifest.sealed_at` 非空后拒绝 MCP 调用且不写任何文件；v1 未配置 MCP 时不产生 MCP 事件，`test_run_smoke` 首末事件断言不变。`se.run` 在 v1 capability 映射前过滤 `mcp:` 词条，避免既有 `capabilities_to_claude_args` 将新角色误判为非法。
+5. **文档**：`docs/adr/ADR-143-mcp.md`（配置契约 / 权限边界 / 生命周期 / 异常映射 / 命名优先级 / 观测与密钥隔离 / 放弃方案 / 测试映射）；`docs/DECISIONS.md:1040` D-108（supersedes D-029 MCP 段、D-041 MCP 恒空段）；`docs/glossary.md:117-122` G-91~G-96；`docs/CONTEXT.md` / `docs/README.md` 登记。
+
+**测试**：新增 `tests/unit/test_mcp.py` 24 条（配置快照与拒绝、适配器注册、命名优先级/冲突、stdio 工具与资源发现调用、角色/ticket 边界、密钥隔离、启动失败/版本锁定/初始化超时/工具错误/超时杀进程树/中途崩溃/重启、编排器 manifest 快照与事件、封存只读、启动期 `mcp_config_rejected`）与本地 mock `tests/fixtures/mock_mcp_server.py`（无网络）。`uv run pytest -q tests/unit/test_mcp.py` → `24 passed in 6.15s` / exit 0。
+
+**全量门禁原始输出摘要（先 build，全离线）**：
+```text
+$ npm --prefix src/ui run build
+✓ built in 393ms                                      # exit 0
+$ uv run ruff check .
+All checks passed!                                    # exit 0
+$ uv run ruff format --check .
+172 files already formatted                           # exit 0
+$ uv run mypy src/se
+Success: no issues found in 37 source files           # exit 0
+$ uv run python tools/doc_check.py
+结论：0 个 ERROR，1 个 WARN（D 001–108，G 01–96）      # exit 0
+$ uv run pytest -q
+349 passed, 2 deselected in 198.26s (0:03:18)         # exit 0
+```
+**范围确认**：未创建 `runs/`，未调用真实模型 API，未 push / 未合并 main；`git status` 仅含本次实现文件（分支 `feat/143-mcp`）。

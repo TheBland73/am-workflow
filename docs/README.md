@@ -20,6 +20,8 @@
 
 **已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）、[spec-benchmark-tasks.md](spec-benchmark-tasks.md)（Benchmark 任务库）。
 
+**ADR**：[ADR-142 全局多 run 调度器](adr/ADR-142-global-scheduler.md)、[ADR-143 MCP 接入](adr/ADR-143-mcp.md)。
+
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。

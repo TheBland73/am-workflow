@@ -114,6 +114,12 @@
 | G-88 | 资源配额 | resource quota | 全局并发上限、per-run 并发上限、按 model 与 kind（任务维度）的并发上限四类闸门；派发前同时校验，任一满额任务跳过，禁止超卖 | 限流（≠，限流是速率）、资源上限（别名） | D-107、ADR-142 | 已定 |
 | G-89 | 预算闸门 | budget gate | 对 token、金额、耗时、尝试次数四类累计阈值做校验的闸门；超限按 `pause` 或 `terminate` 策略停止调度并写 `budget_exceeded` 审计事件，返回约定退出码 | 费用告警（≠，只告警不阻断） | D-107、ADR-142 | 已定 |
 | G-90 | 公平调度 | fair scheduling | 有效优先级 = run priority + 等待老化加成（`(tick - last_served) // aging_steps`），同优先级按上次服务轮次轮转的调度规则；保证低优先级 run 在有限步内获得派发机会，避免饥饿 | 严格优先级（≠，无老化会饥饿） | D-107、ADR-142 | 已定 |
+| G-91 | MCP 配置 | MCP config | `role.yaml.mcp.servers[]` 中声明的本地 MCP server 列表（name / transport / command / args / version / tools / resources / timeout_s / env），与 `capabilities` 的 `mcp:<name>` 双向显式授权，未知或未授权 server 启动即拒绝 | 工具市场（≠）、harness 原生 MCP 参数（≠） | D-108、ADR-143 | 已定 |
+| G-92 | MCP 传输适配器 | MCP transport adapter | 通过 `register_mcp_adapter(name, factory)` 注册的传输实现（默认 `stdio`）；工厂接收 `McpServerSpec` 返回连接对象，未知 transport 在加载期拒绝 | harness adapter（≠，G-75 是 CLI 工具） | D-108、ADR-143 | 已定 |
+| G-93 | MCP 版本锁定 | MCP version lock | `mcp.servers[].version` 必填，且必须与 server `initialize` 返回的 `serverInfo.version` 完全相等；不符抛 `McpVersionError` 并停止 server | 版本建议（≠，不强制） | D-108、ADR-143 | 已定 |
+| G-94 | MCP 网关 | MCP gateway | `se.mcp.McpGateway`：一次 run 内所有 MCP server 的唯一生命周期与调用入口，负责启动/发现/健康检查/停止/崩溃回收、权限校验与审计事件 | MCP server（≠）、编排器（≠，gateway 是编排器内的组件） | D-108、ADR-143 | 已定 |
+| G-95 | MCP 权限边界 | MCP permission boundary | 角色 `capabilities` 的 `mcp:<name>` 授权 server、角色 `mcp.servers[].tools` / `resources` 白名单、ticket 可选 `mcp_tools` / `mcp_resources` 只能收窄授权的三层约束；越权调用抛 `McpPermissionError` 并记 `mcp_call_denied` | 能力词表（≠，G-47 是静态词表） | D-108、ADR-143 | 已定 |
+| G-96 | MCP 审计事件 | MCP audit event | run `events.jsonl` 中记录 MCP 生命周期、工具调用摘要、权限拒绝与异常的事件（`mcp_server_started` / `mcp_tools_discovered` / `mcp_resources_discovered` / `mcp_server_failed` / `mcp_server_timeout` / `mcp_server_crashed` / `mcp_server_stopped` / `mcp_tool_called` / `mcp_tool_failed` / `mcp_resource_read` / `mcp_resource_failed` / `mcp_call_denied` / `mcp_config_rejected`），只记摘要与密钥脱敏后的原因 | 应用日志（≠）、调用参数原文（≠） | D-108、ADR-143 | 已定 |
 
 ## 四套状态索引：封闭集合，不得互相借用
 

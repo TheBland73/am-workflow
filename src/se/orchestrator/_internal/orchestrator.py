@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from ...changelog import ChangelogWriter
 from ...config import Config, load_config
+from ...mcp import McpError, McpGateway, config_snapshot
 from ...probe import ProbeRunner
 from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request
@@ -242,8 +243,10 @@ class Orchestrator:
         direct_executor: ExecutorAdapter | None = None,
         doc_verify: Callable[[Mapping[str, Any], Path], int] | None = None,
         git: GitAdapter | None = None,
+        roles_root: str | Path | None = None,
     ) -> None:
         self._config = config if config is not None else load_config()
+        self._roles_root = Path(roles_root) if roles_root is not None else None
         self._versions = dict(versions or {})
         # Resolve the run store root once: every worktree path handed to the
         # VCS port must be absolute, never resolved through the process cwd at
@@ -259,18 +262,59 @@ class Orchestrator:
         self._direct_executor, self._doc_verify = direct_executor, doc_verify
         self._run_dir: Path | None = None
         self._role_cache: dict[str, Any] | None = None
+        self._mcp: McpGateway | None = None
 
     def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
-        """Create the run directory; optionally seed QUEUED tickets (G-50)."""
+        """Create the run directory, snapshot MCP config and start MCP servers (G-50)."""
+        roles: Mapping[str, Any] | None = None
+        role_error: ValueError | None = None
+        try:
+            roles = self._roles()
+        except ValueError as exc:
+            if "MCP" not in str(exc):
+                raise
+            role_error = exc
         run_dir = self._store.create_run(
             idea=idea, config=dataclasses.asdict(self._config), versions=self._versions, roles=[]
         )
         self._run_dir = run_dir
+        if role_error is not None:
+            # D-108: an unknown / unauthorized MCP server is rejected at startup;
+            # the failed run still carries an auditable mcp_config_rejected event.
+            state = self._read_state(run_dir)
+            self._fail(run_dir, state, role_error)
+            raise role_error
+        assert roles is not None
+        snapshot = config_snapshot(roles)
+        manifest_path = run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["mcp"] = snapshot
+        self._store._write(manifest_path, manifest)
+        if snapshot["servers"]:
+            try:
+                gateway = McpGateway(roles)
+            except McpError as exc:
+                state = self._read_state(run_dir)
+                self._fail(run_dir, state, exc)
+                raise
+            gateway.start_all()
+            self._mcp = gateway
+            mcp_events = gateway.drain_events()
+            if mcp_events:
+                state = self._read_state(run_dir)
+                self._persist(run_dir, state, mcp_events)
         if tickets:
             self._seed(run_dir, tickets)
         return run_dir
 
     def run_to_completion(self, idea: str = "") -> Path:
+        """Create one run and drive it to completion; always stop MCP servers."""
+        try:
+            return self._run_to_completion(idea)
+        finally:
+            self._cleanup_mcp()
+
+    def _run_to_completion(self, idea: str = "") -> Path:
         """Create one run, freeze its graph (D-043), and drive the ticket chain.
 
         One ticket per planning task item is dispatched at a time; each task becomes
@@ -361,6 +405,7 @@ class Orchestrator:
             if stopped:
                 # D-053: exhausted attempts / a tripped circuit breaker stop the
                 # run unsealed at ``needs_human`` / ``paused`` for adjudication.
+                self._stop_and_persist_mcp(run_dir)
                 return run_dir
         try:
             changelog_path = ChangelogWriter(run_dir).write(state["run_id"]).relative_to(run_dir)
@@ -379,10 +424,12 @@ class Orchestrator:
             raise
         # G-35 / spec-infra §1.4: persist the terminal state and the closing event
         # *before* ``manifest.sealed_at`` is written, so no write follows the seal.
+        mcp_events = self._stop_mcp_events()
         self._persist(
             run_dir,
             state,
             [
+                *mcp_events,
                 *frozen_events,
                 {
                     "event": "run_status_changed",
@@ -1047,8 +1094,107 @@ class Orchestrator:
     def _roles(self) -> Mapping[str, Any]:
         """Load and cache role definitions once per orchestrator."""
         if self._role_cache is None:
-            self._role_cache = dict(load_roles())
+            if self._roles_root is None:
+                self._role_cache = dict(load_roles())
+            else:
+                self._role_cache = dict(
+                    load_roles(root=self._roles_root, default_harness=self._config.harness.default)
+                )
         return self._role_cache
+
+    def call_mcp_tool(
+        self,
+        role_code: str,
+        tool: str,
+        arguments: Mapping[str, Any] | None = None,
+        *,
+        ticket: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Call an MCP tool under the run's permission boundary (D-108).
+
+        Every attempt and denial is appended to ``events.jsonl``; a sealed run
+        refuses the call instead of writing after ``manifest.sealed_at``.
+        """
+        run_dir, gateway = self._active_mcp()
+        try:
+            return gateway.call_tool(role_code, tool, arguments, ticket=ticket)
+        finally:
+            self._persist_mcp_events(run_dir)
+
+    def read_mcp_resource(
+        self,
+        role_code: str,
+        uri: str,
+        *,
+        ticket: Mapping[str, Any] | None = None,
+    ) -> Mapping[str, Any]:
+        """Read an MCP resource under the run's permission boundary (D-108)."""
+        run_dir, gateway = self._active_mcp()
+        try:
+            return gateway.read_resource(role_code, uri, ticket=ticket)
+        finally:
+            self._persist_mcp_events(run_dir)
+
+    def _active_mcp(self) -> tuple[Path, McpGateway]:
+        run_dir = self._run_dir
+        if run_dir is None:
+            raise RuntimeError("MCP 未启动：需要先 start() 且角色配置了 MCP server")
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("sealed_at") is not None:
+            raise RuntimeError("run 已封存，拒绝 MCP 调用（G-35）")
+        if self._mcp is None:
+            raise RuntimeError("MCP 未启动：需要先 start() 且角色配置了 MCP server")
+        return run_dir, self._mcp
+
+    def stop_mcp(self) -> None:
+        """Stop MCP servers and persist the shutdown audit events (idempotent)."""
+        if self._mcp is None:
+            return
+        events = self._stop_mcp_events()
+        run_dir = self._run_dir
+        if events and run_dir is not None:
+            self._persist_mcp_event_list(run_dir, events)
+
+    def _persist_mcp_event_list(self, run_dir: Path, events: list[dict[str, Any]]) -> None:
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("sealed_at") is not None:
+            return
+        state = self._read_state(run_dir)
+        self._persist(run_dir, state, events)
+
+    def _persist_mcp_events(self, run_dir: Path) -> list[dict[str, Any]]:
+        gateway = self._mcp
+        if gateway is None:
+            return []
+        events = gateway.drain_events()
+        if events:
+            self._persist_mcp_event_list(run_dir, events)
+        return events
+
+    def _stop_mcp_events(self) -> list[dict[str, Any]]:
+        gateway = self._mcp
+        if gateway is None:
+            return []
+        self._mcp = None
+        gateway.stop_all()
+        return gateway.drain_events()
+
+    def _stop_and_persist_mcp(self, run_dir: Path) -> None:
+        events = self._stop_mcp_events()
+        if events:
+            self._persist_mcp_event_list(run_dir, events)
+
+    def _cleanup_mcp(self) -> None:
+        if self._mcp is None or self._run_dir is None:
+            return
+        run_dir = self._run_dir
+        events = self._stop_mcp_events()
+        if not events:
+            return
+        try:
+            self._persist_mcp_event_list(run_dir, events)
+        except OSError:
+            pass
 
     @staticmethod
     def _review_node(workflow: Mapping[str, Any], playbook_name: str) -> Mapping[str, Any] | None:
@@ -1336,7 +1482,9 @@ class Orchestrator:
             phase = "validation"
         else:
             phase = "internal"
-        events: list[dict[str, Any]] = []
+        events: list[dict[str, Any]] = self._stop_mcp_events()
+        if "MCP" in reason:
+            events.append({"event": "mcp_config_rejected", "reason": reason})
         if isinstance(error, attempts.DispatchConfigError):
             events.append(
                 {
@@ -1737,6 +1885,14 @@ class Orchestrator:
         return json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
 
     def _persist(self, run_dir: Path, state: dict[str, Any], events: list[dict[str, Any]]) -> None:
+        # An in-run MCP call persists its audit events through a fresh state
+        # read (D-108); never let a stale in-memory seq move event numbers back.
+        try:
+            current = self._read_state(run_dir)
+            if isinstance(current.get("seq"), int) and current["seq"] > state.get("seq", 0):
+                state["seq"] = current["seq"]
+        except (OSError, ValueError):
+            pass
         state["seq"] += 1
         seq = state["seq"]
         ts = _now()

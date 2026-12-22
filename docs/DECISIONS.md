@@ -1037,6 +1037,16 @@
 - 影响：新增 `src/se/scheduler/__init__.py`、`se schedule` CLI 子命令、`tests/unit/test_scheduler.py`、`tests/e2e/test_schedule_cli.py`、`docs/adr/ADR-142-global-scheduler.md`；glossary 登记 G-86 ~ G-90。
 - 状态：accepted
 
+## D-108 v2 MCP 接入：角色配置契约、适配器注册、版本锁定与运行期治理
+- 日期：2026-12-22
+- 域：E 执行层 / G 工程基建 / v2 MCP
+- 决策：MCP 作为 v2 能力接入，语义以 `docs/adr/ADR-143-mcp.md` 为准：① `role.yaml` 增加可选 `mcp.servers[]`（`name` / `transport` / `command` / `args` / `version` / `tools` / `resources` / `timeout_s` / `env`），与 `capabilities` 的 `mcp:<name>` 双向显式授权，未知或未授权 server 启动即拒绝；② 传输适配器通过 `register_mcp_adapter` 注册，未知 transport 拒绝；`version` 与 server `serverInfo.version` 完全相等才通过版本锁定；③ MCP 工具限定名为 `mcp:<server>.<tool>`，裸名解析优先级为内置工具 > skill > 唯一 MCP 工具（多义拒绝），skill 名不得占用 `mcp:` / `skill:` 命名空间；④ 运行期由 `McpGateway` 管理本地 stdio server 的启动 / 发现 / 健康检查 / 停止 / 崩溃回收，超时与崩溃杀进程树并有界等待；⑤ 角色 `tools` / `resources` 白名单与 ticket `mcp_tools` / `mcp_resources` 只能收窄授权，越权调用抛 `McpPermissionError` 并记 `mcp_call_denied`；⑥ `env` 只接受 `env:<HOST_VAR>` 引用，快照 / events 不记密钥值与工具参数值；⑦ run 启动时在 `manifest.json.mcp` 写入 secret-free 配置快照与版本信息，审计事件追加到 `events.jsonl`；封存后拒绝 MCP 调用且不写文件；未配置 `mcp:` 的 v1 角色零影响。
+- 背景：Issue #143 要求 v2 接入 MCP 且不破坏 v1；D-029 明确 v1 不接 MCP 并把 `mcp:` 字段留作扩展点，D-041 在 v1 收口时删除了独立 `mcp:` 字段；v2 需要重新定义配置契约、权限边界、生命周期与审计，不能只填配置。
+- 放弃方案：① 继续把 MCP 配置留在全局 `se.toml`——无法按角色授权与快照；② 让 harness 自带 MCP 配置绕过编排器——权限 / 版本 / 审计 / 密钥隔离全部不可观测；③ 未知或未授权 server 静默忽略——配置漂移变成静默失效；④ 启动失败或超时无限重试——编排器挂死与孤儿进程；⑤ `env` 明文或事件记录参数值——密钥进入 git 与 run 快照；⑥ 引入第三方 MCP SDK / 常驻守护进程——违背离线可测与 D-014 闭集。
+- 影响：新增 `src/se/mcp/`（`__init__.py` 公开 API + `_internal/{config,stdio,gateway}.py`）；`src/se/roles/_internal/loader.py` 解析 `mcp:` 并做授权 / 冲突校验；`src/se/orchestrator/_internal/orchestrator.py` 写 manifest 快照、管理 gateway 生命周期、提供 `call_mcp_tool`；`src/se/__init__.py` 在 v1 capability 映射前过滤 `mcp:` 词条；新增 `tests/unit/test_mcp.py` 与 `tests/fixtures/mock_mcp_server.py`；ADR `docs/adr/ADR-143-mcp.md`；glossary 登记 G-91 ~ G-96。
+- 状态：accepted
+- supersedes: D-029（不接 MCP / 保留空 `mcp:` 字段段）、D-041（MCP 恒空且删除独立 `mcp:` 字段段）
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1115,3 +1125,4 @@
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-15 | 新增 D-105 / D-106（基准任务库与 v1 验收样本物理隔离、核心不硬编码外部套件名、版本化快照/污染标记/只读隔离规则）；glossary 登记 G-82 ~ G-85；产出 `spec-benchmark-tasks.md` |
 | 2026-12-15 | 新增 D-107（全局多 run 调度器作为单机外围独立模块：不改 D-021、本地 JSON 原子持久化、公平调度/配额/预算闸门/崩溃恢复语义，分布式 #140 只留替换点）；glossary 登记 G-86 ~ G-90；产出 `docs/adr/ADR-142-global-scheduler.md` |
+| 2026-12-22 | 新增 D-108（v2 MCP 接入：`role.yaml.mcp` 配置契约与双向授权、适配器注册与版本锁定、命名优先级、stdio 生命周期与异常回收、角色/ticket 权限边界、密钥隔离、manifest 快照与审计事件、v1 零影响）；glossary 登记 G-91 ~ G-96；产出 `docs/adr/ADR-143-mcp.md` |
