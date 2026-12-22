@@ -60,6 +60,7 @@
 | `discussion.max_rounds` | `3` | 讨论轮数上限（D-035 / D-050） |
 | `evaluation.max_revisions` | `2` | 评价门业务修改预算上限（初始评价 + 最多两轮修改 = 最多三次评价；非负整数；D-107） |
 | `evaluation.checklist_version` | `se-evaluation-checks-v1` | 评价检查表版本，冻结进 `EvaluationPlan`（非空字符串；D-107） |
+| `evaluation.author_revision_chunk_chars` | `8000` | 长方案作者修订单段字符上限（正整数，控制单次输出规模；D-110） |
 | `ui.host` | `127.0.0.1` | 只允许 loopback |
 | `ui.port` | `4173` | 页面服务默认端口 |
 | `ui.layout_debounce_ms` | `300` | `PUT /layout` 防抖（D-073） |
@@ -73,14 +74,14 @@
 | `harness.pi_bin` | `pi` | Pi 可执行名 |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
-| `retention.enabled` | `false` | 仅控制 `se.run` 末尾自动清理（#158 / D-110）；显式 `se retention` CLI 始终按策略评估 |
+| `retention.enabled` | `false` | 仅控制 `se.run` 末尾自动清理（#158 / D-111）；显式 `se retention` CLI 始终按策略评估 |
 | `retention.max_age_days` | `0` | 已封存 completed run 的 TTL（天）；`0`=不按时间清理 |
 | `retention.failed_max_age_days` | `0` | failed run 的 TTL；`0` 回退 `max_age_days` |
 | `retention.max_runs` | `0` | `runs_dir` 直接子 run 数上限；`0`=不限 |
 | `retention.max_bytes` | `0` | `runs_dir` 直接子 run 目录总字节上限；`0`=不限 |
 | `retention.keep_recent` | `0` | 始终保留最新 N 个可清理候选 |
 | `retention.archive` | `false` | `true`=归档到 `.se/archive/<run-id>`，`false`=删除 |
-| `budget.enabled` | `false` | 预算总开关（#158 / D-115） |
+| `budget.enabled` | `false` | 预算总开关（#158 / D-116） |
 | `budget.on_exceed` | `pause` | 超限动作：`warn` / `pause` / `reject` |
 | `budget.warn_percent` | `80` | 1..100；`spent*100 >= limit*warn_percent` → warn |
 | `budget.run_tokens` / `budget.run_cost_usd` | `0` / `0.0` | 单 run 阈值（0=关） |
@@ -91,7 +92,7 @@
 - 所有超时为秒，必须为正数；`0` 不是“无限”，配置 `0` 视为非法。
 - 例外：`retention.*` / `budget.*` 的数值 `0` / `false` 表示**该规则关闭**（详见 [retention-budget.md](retention-budget.md) 的「保留策略」与「预算策略」两节）；其余配置项仍遵守上一条。
 - 数值只影响运行参数，不改变任何状态机语义。
-- `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1")`；`max_revisions` 必须为非负整数，`checklist_version` 非空；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
+- `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`、`evaluation.author_revision_chunk_chars`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1", author_revision_chunk_chars: int = 8000)`；`max_revisions` 必须为非负整数，`checklist_version` 非空，`author_revision_chunk_chars` 必须为正整数；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
 
 ### 1.4 CLI 命令面与 `se gc`
 
@@ -441,4 +442,3 @@ jobs:
 | Python e2e | `uv run pytest -m e2e` |
 | UI lint / type / 生成 | `npm --prefix src/ui run lint`、`typecheck`、`gen:check` |
 | UI 单测 / 契约测 / 构建 / e2e | `npm --prefix src/ui run test:unit`、`test:contract`、`build`、`test:e2e` |
-

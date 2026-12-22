@@ -351,7 +351,7 @@ roles/<role>/
 - HITL 只发生在票与票之间：门禁、合并前、`needs_human`；闸门位置归 D 域 D8。
 - 干预仍走 `control/` 文件通道（D-019）；配置错误（能力非法、切片缺失、执行器与票型不匹配）在派发前拒绝，不进入运行。
 
-### 4.14 保留治理与预算闸门（#158 / D-110 ~ D-117）
+### 4.14 保留治理与预算闸门（#158 / D-111 ~ D-118）
 
 - **治理对象**：`runs/<run-id>/` 整 run 目录（含 artifacts / logs / project）；只做整目录删除或移动到 `.se/archive/<run-id>/`（可 `restore`）、`se gc` 的 sealed-only 整 run 清理；不按文件、不改 run 内容。治理侧车在 `runs_dir` 同级 `.se/`：`audit.jsonl`、`pins.json`、`archive/`、`budget/ledger.jsonl`（不写 run 目录）。
 - **保护**：未封存、`state.status ∉ {completed, failed}`、含 `NEEDS_HUMAN` task、人工 pin / protect、hidden / symlink 的 run 永不清理。`[retention]` 默认全关；`se.run` 末尾自动清理仅在 `retention.enabled=true` 时执行，且当前 run 受保护。
@@ -484,14 +484,14 @@ roles/<role>/
 | D-036 | 输入包 = 声明式切片 + 代码拼装 |
 | D-105 ~ D-109 | 阶段 3.2 评价 v1：第 8 个角色 `evaluator` / 三席共用模板、`targets/`+`evaluations/`+`acceptances/` 目录、`evaluation-decision` 命令、确定性规则与接受记录门控、报告模板 `se.evaluation.report.v1` |
 
-| D-110 | 保留治理只治理整 run 目录；治理侧车在 `.se/`；默认全关 |
-| D-111 | 保留判定：TTL 按状态 + keep_recent + max_runs/max_bytes；`retention-plan/1` |
-| D-112 | delete / archive（rename 优先）/ restore；单项失败继续、幂等、可恢复 |
-| D-113 | 治理审计旁路 `ops-audit/1` 与 pins `ops-pins/1`；不新增事件 / state 键 |
-| D-114 | `se gc` 契约落地：sealed-only 整 run 清理 + 损坏检测 + 额外保护 |
-| D-115 | 预算策略与账本：四 scope 阈值、`budget-spend/1`、只消费可选 usage 报告 |
-| D-116 | 预算闸门：warn / pause（resume 一次宽限）/ reject；不耗 attempt、不改既有 state 键 / 事件表 |
-| D-117 | 预算账单对账：`budget-reconcile/1`，JSONL/CSV + 可插拔 adapter，只读不改账 |
+| D-111 | 保留治理只治理整 run 目录；治理侧车在 `.se/`；默认全关 |
+| D-112 | 保留判定：TTL 按状态 + keep_recent + max_runs/max_bytes；`retention-plan/1` |
+| D-113 | delete / archive（rename 优先）/ restore；单项失败继续、幂等、可恢复 |
+| D-114 | 治理审计旁路 `ops-audit/1` 与 pins `ops-pins/1`；不新增事件 / state 键 |
+| D-115 | `se gc` 契约落地：sealed-only 整 run 清理 + 损坏检测 + 额外保护 |
+| D-116 | 预算策略与账本：四 scope 阈值、`budget-spend/1`、只消费可选 usage 报告 |
+| D-117 | 预算闸门：warn / pause（resume 一次宽限）/ reject；不耗 attempt、不改既有 state 键 / 事件表 |
+| D-118 | 预算账单对账：`budget-reconcile/1`，JSONL/CSV + 可插拔 adapter，只读不改账 |
 
 ## 9. 仍待定（不在本 spec 内）
 

@@ -24,7 +24,7 @@
 | git 适配 | `src/se/vcs/` | worktree / diff / rebase / merge / reset | `GitAdapter` |
 | 探针 | `src/se/probe/` | 跑测试、看退出码，只认客观结果 | `ProbeRunner` |
 | 变更日志 | `src/se/changelog/` | 从 git diff 生成 changelog | `ChangelogWriter` |
-| 契约 | `src/se/contracts/` | pydantic / JSON Schema / C 检查器 | `check_schema` |
+| 契约 | `src/se/contracts/` | pydantic / JSON Schema / C 检查器（含 W1–W7 校验） | `check_schema` |
 | 配置 | `src/se/config/` | `se.toml` 加载与默认值 | `load_config()` |
 | 治理（保留/预算） | `src/se/ops/`、`src/se/retention/`、`src/se/budget/` | 审计旁路、保留策略/`se gc`、预算账本/闸门/对账 | `se.ops` / `se.retention` / `se.budget` |
 | 界面 + 页面服务 | `src/ui/` | React 页面、左树右图、日志；本地页面服务 | `src/ui/server/index.ts` |

@@ -1475,7 +1475,7 @@ def _scenario_doc_check_and_evidence() -> None:
     H.check("红" in devlog and "绿" in devlog, "A4 DEVLOG 应记录变异打红/回绿")
     H.check("改坏" in devlog or "改回" in devlog or "恢复" in devlog, "A4 DEVLOG 应记录变异后恢复")
     H.check("158k" in devlog, "A4 DEVLOG 应覆盖 158k")
-    H.check("D-110" in devlog and "D-117" in devlog, "A4 DEVLOG 应记录 ADR 编号")
+    H.check("D-111" in devlog and "D-118" in devlog, "A4 DEVLOG 应记录 ADR 编号")
 
 
 SCENARIOS = [

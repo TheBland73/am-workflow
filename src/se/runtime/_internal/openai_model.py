@@ -121,14 +121,38 @@ class OpenAICompatibleExecutor:
     ) -> dict[str, Any]:
         choices = getattr(response, "choices", None)
         if not isinstance(choices, Sequence) or isinstance(choices, (str, bytes)) or not choices:
-            raise ProviderError("contract", "模型响应缺少 choices", attempts=attempt)
-        content = getattr(getattr(choices[0], "message", None), "content", None)
+            raise ProviderError(
+                "contract", "模型响应缺少 choices", attempts=attempt, finish_reason=None
+            )
+        choice = choices[0]
+        raw_finish = getattr(choice, "finish_reason", None)
+        finish_reason = raw_finish if isinstance(raw_finish, str) and raw_finish else None
+        if finish_reason == "length":
+            raise ProviderError(
+                "contract",
+                "模型响应被截断（finish_reason=length，truncated by max_tokens）",
+                attempts=attempt,
+                finish_reason=finish_reason,
+            )
+        content = getattr(getattr(choice, "message", None), "content", None)
         if not isinstance(content, str):
-            raise ProviderError("contract", "模型响应缺少 content 文本", attempts=attempt)
+            suffix = f"（finish_reason={finish_reason}）" if finish_reason else ""
+            raise ProviderError(
+                "contract",
+                f"模型响应缺少 content 文本{suffix}",
+                attempts=attempt,
+                finish_reason=finish_reason,
+            )
         try:
             return _parse_payload(content, schema)
         except _ContractViolation as exc:
-            raise ProviderError("contract", str(exc), attempts=attempt) from exc
+            suffix = f"（finish_reason={finish_reason}）" if finish_reason else ""
+            raise ProviderError(
+                "contract",
+                f"{exc}{suffix}",
+                attempts=attempt,
+                finish_reason=finish_reason,
+            ) from exc
 
     def respond(
         self,
@@ -200,6 +224,7 @@ class OpenAICompatibleExecutor:
                     "attempts": exc.attempts,
                     "status_code": exc.status_code,
                     "message": str(exc),
+                    "finish_reason": exc.finish_reason,
                 },
             }
             if exc.kind == "timeout":
