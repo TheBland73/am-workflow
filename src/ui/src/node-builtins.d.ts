@@ -34,6 +34,7 @@ interface NodeWritable {
 
 interface NodeFileHandle {
   writeFile(data: string | Uint8Array, encoding?: string): Promise<void>;
+  read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
   sync(): Promise<void>;
   close(): Promise<void>;
 }
@@ -73,9 +74,10 @@ interface NodeHash {
 }
 
 declare class Buffer extends Uint8Array {
+  static alloc(size: number): Buffer;
   static concat(chunks: readonly Uint8Array[], totalLength?: number): Buffer;
   static byteLength(data: string | Uint8Array, encoding?: string): number;
-  static from(value: string, encoding?: string): Buffer;
+  static from(value: string | Uint8Array, encoding?: string): Buffer;
   toString(encoding?: string, start?: number, end?: number): string;
 }
 
@@ -206,6 +208,13 @@ declare module "node:path" {
 
 declare module "node:stream" {
   export function pipeline(source: any, destination: any, callback?: (error?: Error | null) => void): any;
+}
+
+declare module "node:util" {
+  export class TextDecoder {
+    constructor(label?: string, options?: { fatal?: boolean; ignoreBOM?: boolean });
+    decode(input?: Uint8Array): string;
+  }
 }
 
 declare module "node:url" {

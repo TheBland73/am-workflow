@@ -1,9 +1,17 @@
-import type { RunDetail, RunSummary } from "../../../../shared/app-contract.ts";
+import type { RunDataPreview, RunDetail, RunEventPage, RunSummary } from "../../../../shared/app-contract.ts";
 
 /** Per-request controls understood by every RunDataPort implementation. */
 export interface RunDataRequestOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+}
+export interface RunEventPageOptions extends RunDataRequestOptions {
+  /** Byte offset exclusive (older pages end here); null asks for the newest page. */
+  readonly before?: number | null;
+  readonly limitBytes?: number;
+}
+export interface RunPreviewOptions extends RunDataRequestOptions {
+  readonly limitBytes?: number;
 }
 
 export type RunDataErrorKind =
@@ -54,7 +62,7 @@ export interface RunCapabilities {
   readonly flags: Readonly<Record<string, boolean>>;
 }
 
-export type { RunDetail, RunSummary };
+export type { RunDataPreview, RunDetail, RunEventPage, RunSummary };
 
 /**
  * Platform-neutral read-only run data boundary. Modules and stores depend on
@@ -68,4 +76,7 @@ export interface RunDataPort {
   readJson(runId: string, path: string, options?: RunDataRequestOptions): Promise<RunDataResult<unknown>>;
   listDirectory(runId: string, path: string, options?: RunDataRequestOptions): Promise<RunDataResult<DirectoryListing>>;
   readEvents(runId: string, cursor: EventCursor | null, options?: RunDataRequestOptions): Promise<RunDataResult<EventBatch>>;
+  /** Optional bounded transports. Older in-memory ports may omit them. */
+  readEventPage?(runId: string, options?: RunEventPageOptions): Promise<RunDataResult<RunEventPage>>;
+  readFilePreview?(runId: string, path: string, options?: RunPreviewOptions): Promise<RunDataResult<RunDataPreview>>;
 }

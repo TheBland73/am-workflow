@@ -9,7 +9,11 @@ export type {
   RunDataPort,
   RunDataRequestOptions,
   RunDataResult,
+  RunDataPreview,
   RunDetail,
+  RunEventPage,
+  RunEventPageOptions,
+  RunPreviewOptions,
   RunSummary,
 } from "./types.ts";
 export {
@@ -65,3 +69,5 @@ export type {
 export { useRunStore } from "./use-run-store.ts";
 export { HttpRunDataPort } from "./http-port.ts";
 export type { HttpRunDataPortOptions } from "./http-port.ts";
+export { locateTargetKey, requestRunLocate, RUN_LOCATE_EVENT } from "./navigation.ts";
+export type { RunLocateDetail, RunLocateTarget } from "./navigation.ts";
