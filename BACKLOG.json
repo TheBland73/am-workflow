@@ -1673,7 +1673,7 @@
     "deps": ["83", "84"],
     "estimate": 120,
     "src_files": 2,
-    "status": "doing",
+    "status": "done",
     "verify_placeholder": false,
     "verify": "uv run python tools/verify/ticket_85.py",
     "acceptance": [
