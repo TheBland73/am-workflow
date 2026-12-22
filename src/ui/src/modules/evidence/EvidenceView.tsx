@@ -11,6 +11,7 @@ import { EMPTY_FILTERS, evidenceSearch, isEvidenceDirectory, isEvidencePath, joi
 import "./evidence.css";
 
 const ID = /^[A-Za-z][A-Za-z0-9._-]*$/;
+const EVALUATION_ID = /^eval-\d{4}$/;
 
 function validTaskId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value);
@@ -35,12 +36,8 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
       const intent = (rawEvent as CustomEvent<RunLocateDetail>).detail;
       if (!intent || intent.runId !== runId || !intent.target) return;
       const target: RunLocateTarget = intent.target;
-      const notifiedOwnOrigin = typeof intent.origin === "string" && intent.origin.startsWith("evidence.");
-      // A workflow target originating here belongs to another contribution, if one is mounted.
-      if (notifiedOwnOrigin && target.kind !== "log") return;
-
       const reject = (title: string, message: string): void => {
-        rawEvent.preventDefault();
+        // The caller gets false: a rejected/invalid target is a notification, not an accepted jump.
         context.notify({ tone: "error", title, message });
       };
       const accept = (viewId: string, patch: EvidenceQueryPatch): void => {
@@ -50,10 +47,28 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
         setLocatorRevision((value) => value + 1);
         context.navigate({ moduleId: "evidence", viewId, runId });
       };
-      const unavailable = (title: string, message: string): void => {
+      const acceptEvaluation = (evaluationId: string | undefined, roundNo: number | undefined): void => {
         rawEvent.preventDefault();
+        const search = evidenceSearch(window.location.search, {
+          filters: EMPTY_FILTERS, focus: null, file: null, clearFile: true, directory: null,
+        });
+        const query = new URLSearchParams(search);
+        query.set("tab", "evaluation");
+        query.delete("evaluationId");
+        query.delete("round");
+        if (evaluationId !== undefined) query.set("evaluationId", evaluationId);
+        if (roundNo !== undefined) query.set("round", String(roundNo));
+        const serialized = query.toString();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${serialized ? `?${serialized}` : ""}${window.location.hash}`);
+        context.navigate({ moduleId: "evaluation", viewId: "evaluation.dossier", runId });
+      };
+      const unavailable = (title: string, message: string): void => {
         context.notify({ tone: "info", title, message });
       };
+      // Evidence's own workflow links must not be mistaken for a mounted workflow receiver.
+      // Evaluation is the exception: its own controls hand off to the evaluation view.
+      if ((intent.origin === "evidence.timeline" || intent.origin === "evidence.files")
+        && target.kind !== "evaluation" && target.kind !== "node") return;
       switch (target.kind) {
         case "task":
           if (!validTaskId(target.taskId)) {
@@ -101,7 +116,13 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
           unavailable("工作流节点尚未接入", "当前工作区没有可接收节点定位的工作流视图；证据视图保持原位。");
           return;
         case "evaluation":
-          unavailable("评价轮次尚未接入", "当前工作区没有可接收轮次定位的评价视图；证据视图保持原位。");
+          if ((target.evaluationId !== undefined && !EVALUATION_ID.test(target.evaluationId))
+            || (target.roundNo !== undefined && (!Number.isSafeInteger(target.roundNo) || target.roundNo < 1))
+            || (target.evaluationId === undefined && target.roundNo === undefined)) {
+            reject("评价轮次定位无效", "评价定位需要合法的 evaluationId（如 eval-0001）或正整数 roundNo。证据视图保持原位。");
+            return;
+          }
+          acceptEvaluation(target.evaluationId, target.roundNo);
           return;
       }
     };

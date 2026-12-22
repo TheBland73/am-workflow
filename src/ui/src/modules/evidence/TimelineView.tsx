@@ -3,7 +3,7 @@ import type { ModuleContext } from "../../core/registry/index.ts";
 import { requestRunLocate, type RunDataPort, type RunLocateTarget, type RunSnapshot } from "../../core/run/index.ts";
 import {
   EMPTY_FILTERS, evidenceSearch, filterTimeline, hasActiveFilters, isEvidenceDirectory, joinEvidencePath, parseEvidenceQuery,
-  type EvidenceQuery, type EvidenceQueryPatch, type TimelineFilters, type TimelineFocus, type TimelineItem,
+  timelineCounts, type EvidenceQuery, type EvidenceQueryPatch, type TimelineFilters, type TimelineFocus, type TimelineItem,
 } from "./model.ts";
 import { useEventPages } from "./useEventPages.ts";
 
@@ -134,6 +134,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
   }, [activeFocus, context, runId]);
 
   const filtered = useMemo(() => filterTimeline(pages.items, query.filters), [pages.items, query.filters]);
+  const counts = timelineCounts(snapshot.events);
   const matched = useMemo(() => pages.items.filter((item) => matchesFocus(item, activeFocus)), [pages.items, activeFocus]);
   const waitingForHistory = Boolean(activeFocus && activeFocus.kind !== "log" && !filtersActive && matched.length === 0 && pages.nextBefore !== null);
   const autoPages = useRef({ key: "", count: 0 });
@@ -141,7 +142,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
     if (autoPages.current.key !== focusId) autoPages.current = { key: focusId, count: 0 };
   }, [focusId]);
   useEffect(() => {
-    if (!waitingForHistory || pages.loadingOlder || !pages.paged) return;
+    if (!waitingForHistory || pages.loading || pages.loadingOlder || pages.olderError || !pages.paged) return;
     if (autoPages.current.count >= 64) return;
     autoPages.current.count += 1;
     pages.loadOlder();
@@ -196,9 +197,10 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
     commit({ filters: EMPTY_FILTERS, focus: null });
   }, [commit]);
   const jumpLatest = (): void => {
+    if (activeFocus) clearFocus();
     followLatest.current = true;
     setNewCount(0);
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; });
   };
   const setFollow = (): void => {
     const node = scrollRef.current;
@@ -212,8 +214,17 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
     <section className="evidence-view evidence-timeline" aria-labelledby="evidence-timeline-title">
       <header className="evidence-head">
         <div><p className="eyebrow">EVIDENCE / CONFIRMED EVENTS</p><h2 id="evidence-timeline-title">事件时间线</h2></div>
-        <p className="evidence-head__meta">已确认 {pages.items.length} 条 · 已载入 {filtered.length} 条{snapshot.events.status !== "ready" ? " · 等待确认" : ""}</p>
+        <p className="evidence-head__meta">已载入 {pages.items.length} 条已确认事件 · 当前显示 {filtered.length} 条{filtersActive ? "（仅当前已载入范围）" : ""}</p>
       </header>
+
+      <div className="evidence-diagnostics" role="group" aria-label="事件对齐计数" data-testid="timeline-counts">
+        <span title="高于运行状态游标、尚待确认的事件，包含未识别类型">未确认<b>{counts.pending}</b></span>
+        <span title="损坏、截断或缺少有效 seq/event 的事件行">坏行<b>{counts.malformed}</b></span>
+        <span title="重复 seq；只保留首次出现的事件">重复<b>{counts.duplicates}</b></span>
+        <span title="事件类型不在已发布词表中；原文仍按只读 JSON 展示">未识别类型<b>{counts.unknown}</b></span>
+        {counts.otherRun > 0 ? <span title="run_id 不属于当前运行，不会进入时间线">其他运行<b>{counts.otherRun}</b></span> : null}
+        {counts.outOfOrder > 0 ? <span title="到达时 seq 逆序；确认仍以权威游标为准">乱序到达<b>{counts.outOfOrder}</b></span> : null}
+      </div>
 
       <div className="evidence-filters" role="search" aria-label="筛选事件">
         <label>task ID<input aria-label="按 task 筛选" data-testid="filter-task" value={query.filters.task} onChange={(event) => filtersChanged("task", event.target.value)} placeholder="精确 task_id" /></label>
@@ -253,7 +264,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
                 <div className="timeline-row__body">
                   <div className="timeline-row__head">
                     <div><span className="timeline-row__label">{item.label}</span><code className="timeline-row__event">{item.event}</code>{item.unknown ? <span className="badge is-warning">未识别事件类型</span> : null}</div>
-                    <time dateTime={item.timestamp ?? undefined} className="timeline-row__time">{item.timestamp ?? "无时间戳"}</time>
+                    <time dateTime={item.timestamp ?? undefined} className="timeline-row__time">{item.timestamp ?? "—"}</time>
                   </div>
                   <p className="timeline-row__summary">{item.summary}</p>
                   <div className="timeline-row__chips">
@@ -281,6 +292,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
 
       <footer className="evidence-timeline__foot">
         <div>{pages.nextBefore !== null ? <button type="button" className="evidence-button evidence-button--quiet" onClick={pages.loadOlder} disabled={pages.loadingOlder || !pages.paged}>向历史载入更早一页</button> : pages.initialized && pages.paged ? <span>已到事件文件起点 · 共 {pages.items.length} 条</span> : pages.initialized ? <span>当前端口回退为已确认事件快照</span> : null}</div>
+        <span className="evidence-confirmation-status" role="status" data-testid="timeline-confirmation-status">{counts.pending > 0 ? `有 ${counts.pending} 条未确认事件` : "等待事件"}</span>
         {newCount > 0 ? <button type="button" className="evidence-new-events" onClick={jumpLatest}>↓ {newCount} 条新事件，回到最新</button> : null}
       </footer>
     </section>

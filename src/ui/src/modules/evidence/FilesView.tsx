@@ -95,7 +95,6 @@ export function FilesView({ port, runId, context }: {
     setCategory(id);
     setBrowseDir(info.root ?? "");
     setPreview({ phase: "idle" });
-    setListing({ path: null, entries: [], loading: false, error: null });
     rewriteSearch(evidenceSearch(searchRef.current, { file: null, directory: info.root }));
   };
 
@@ -254,12 +253,16 @@ export function FilesView({ port, runId, context }: {
           {!isManifest && listing.error ? <div className="evidence-notice is-error" role="alert"><p>目录读取失败：{listing.error}</p><button type="button" className="evidence-link" onClick={() => setRetryTick((tick) => tick + 1)}>重试</button></div> : null}
           {!isManifest && !listing.loading && !listing.error && listing.path === browseDir && listing.entries.length === 0 ? <div className="evidence-empty is-compact"><strong>此目录为空</strong><p>没有可列出的证据条目。</p></div> : null}
           <ul className="evidence-entry-list">
-            {!isManifest && listing.path === browseDir && !listing.error ? listing.entries.map((entry) => {
+            {!isManifest && listing.path === browseDir && !listing.error ? listing.entries.flatMap((entry) => {
               const child = browseDir ? joinEvidencePath(browseDir, entry.name) : null;
-              if (isQuarantine && entry.type === "file") return <li key={entry.name}><div className="evidence-file-row is-passive" aria-disabled="true" data-testid="quarantine-name"><span className="file-glyph" aria-hidden="true">⌁</span><span><strong>{entry.name}</strong><small>仅目录名 · 内容读取不提供</small></span></div></li>;
-              if (entry.type === "dir") return <li key={entry.name}><button type="button" className="evidence-file-row is-dir" onClick={() => enterDirectory(entry)} disabled={!child || !isEvidenceDirectory(child)} data-testid="directory-entry"><span className="file-glyph" aria-hidden="true">▸</span><span><strong>{entry.name}</strong><small>目录</small></span></button></li>;
-              if (!child) return null;
-              return <li key={entry.name}><button type="button" className={`evidence-file-row ${selectedFile === child ? "is-selected" : ""}`} aria-pressed={selectedFile === child} onClick={() => openFile(child)} data-testid="file-entry"><span className="file-glyph" aria-hidden="true">≡</span><span><strong>{entry.name}</strong><small>只读文件</small></span></button></li>;
+              if (!child) return [];
+              if (entry.type === "dir") {
+                if (!isEvidenceDirectory(child)) return [];
+                return [<li key={entry.name}><button type="button" className="evidence-file-row is-dir" onClick={() => enterDirectory(entry)} data-testid="directory-entry"><span className="file-glyph" aria-hidden="true">▸</span><span><strong>{entry.name}</strong><small>目录</small></span></button></li>];
+              }
+              if (!isEvidencePath(child)) return [];
+              if (isQuarantine) return [<li key={entry.name}><div className="evidence-file-row is-passive" aria-disabled="true" data-testid="quarantine-name"><span className="file-glyph" aria-hidden="true">⌁</span><span><strong>{entry.name}</strong><small>仅目录名 · 内容读取不提供</small></span></div></li>];
+              return [<li key={entry.name}><button type="button" className={`evidence-file-row ${selectedFile === child ? "is-selected" : ""}`} aria-pressed={selectedFile === child} onClick={() => openFile(child)} data-testid="file-entry"><span className="file-glyph" aria-hidden="true">≡</span><span><strong>{entry.name}</strong><small>只读文件</small></span></button></li>];
             }) : null}
           </ul>
         </aside>

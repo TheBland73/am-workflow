@@ -1,4 +1,4 @@
-import { KNOWN_EVENT_NAMES, isAllowedRunDataPath, type RunEvent } from "../../core/run/index.ts";
+import { KNOWN_EVENT_NAMES, isAllowedRunDataPath, type RunEvent, type RunSnapshot } from "../../core/run/index.ts";
 
 export const EVENT_LABELS: Readonly<Record<string, string>> = Object.freeze({
   run_started: "运行开始", template_frozen: "模板冻结", task_created: "任务创建", ticket_selected: "工单选定",
@@ -23,6 +23,28 @@ export interface TimelineItem {
   readonly ticketId: string | null;
   readonly raw: Readonly<Record<string, unknown>>;
   readonly rawLine: string;
+}
+
+/** The store's own alignment counters, kept distinct instead of folding them into one "bad" total. */
+export interface TimelineCounts {
+  readonly pending: number;
+  readonly malformed: number;
+  readonly duplicates: number;
+  readonly unknown: number;
+  readonly otherRun: number;
+  readonly outOfOrder: number;
+}
+
+/** Unknown-confirmed and unknown-pending rows are part of pending; foreign rows are never confirmable. */
+export function timelineCounts(events: RunSnapshot["events"]): TimelineCounts {
+  return {
+    pending: events.pending.length + (events.unknownPending?.length ?? 0),
+    malformed: events.parseErrorCount,
+    duplicates: events.duplicateCount,
+    unknown: events.unknownEventCount ?? ((events.unknownConfirmed?.length ?? 0) + (events.unknownPending?.length ?? 0)),
+    otherRun: events.foreignRunCount ?? 0,
+    outOfOrder: events.outOfOrderCount,
+  };
 }
 
 export interface ScopedEvent { readonly seq: number; readonly raw: Readonly<Record<string, unknown>>; readonly rawLine: string }
@@ -88,6 +110,16 @@ export function summarizeEvent(event: string, raw: Readonly<Record<string, unkno
   }
 }
 
+const TASK_ATTRIBUTED_EVENTS: ReadonlySet<string> = new Set([
+  "task_created", "ticket_selected", "ticket_dispatched", "ticket_finished", "outcome_derived", "retry_scheduled",
+  "quarantine_created", "adjudication_received", "human_accept", "merge_completed", "changelog_appended",
+  "config_error", "run_failed",
+]);
+const TICKET_ATTRIBUTED_EVENTS: ReadonlySet<string> = new Set([
+  "ticket_selected", "ticket_dispatched", "ticket_finished", "outcome_derived", "human_accept", "merge_completed",
+  "changelog_appended", "config_error", "run_failed",
+]);
+
 function timestampOf(raw: Readonly<Record<string, unknown>>): string | null {
   const value = text(raw, "ts");
   return value !== null && !Number.isNaN(Date.parse(value)) ? value : null;
@@ -96,7 +128,9 @@ function timestampOf(raw: Readonly<Record<string, unknown>>): string | null {
 export function buildTimelineItem(event: RunEvent | ScopedEvent, unknown: boolean): TimelineItem {
   const raw = event.raw;
   const name = typeof raw.event === "string" ? raw.event : "";
-  const taskId = text(raw, "task_id"), ticketId = text(raw, "ticket");
+  // Attribution comes only from fields published for that event, never a lookalike on another schema.
+  const taskId = !unknown && TASK_ATTRIBUTED_EVENTS.has(name) ? text(raw, "task_id") : null;
+  const ticketId = !unknown && TICKET_ATTRIBUTED_EVENTS.has(name) ? text(raw, "ticket") : null;
   return {
     seq: event.seq, event: name, unknown, label: unknown ? "未识别事件类型" : (EVENT_LABELS[name] ?? "未识别事件类型"),
     summary: unknown ? `未识别事件类型「${name}」 · 保留原文，不猜测状态` : (summarizeEvent(name, raw) || "已确认事件"),
@@ -288,7 +322,11 @@ export function confirmedFromPages(
   const allowed = new Map<number, { raw: Readonly<Record<string, unknown>>; rawLine: string; unknown: boolean }>();
   for (const event of confirmed) allowed.set(event.seq, { raw: event.raw, rawLine: event.rawLine, unknown: false });
   for (const event of confirmedUnknown) allowed.set(event.seq, { raw: event.raw, rawLine: event.rawLine, unknown: true });
+  const seen = new Set<number>();
   return pages.flatMap((page) => {
+    // A duplicated seq in the file is counted by RunStore; the timeline keeps its first row.
+    if (seen.has(page.seq)) return [];
+    seen.add(page.seq);
     const authoritative = allowed.get(page.seq);
     if (!authoritative) return [];
     return [buildTimelineItem({ seq: page.seq, ...authoritative }, authoritative.unknown)];
