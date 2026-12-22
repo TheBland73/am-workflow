@@ -1,34 +1,114 @@
 [
-  { "no": 1, "slug": "scaffold",    "title": "仓库地基",    "deps": [],    "verify": "uv run ruff check . && uv run mypy src/se && uv run pytest -q" },
-  { "no": 2, "slug": "run-dir",     "title": "空 run 目录", "deps": [],    "verify": "uv run pytest -q tests/test_run_dir.py" },
-  { "no": 3, "slug": "run-smoke",   "title": "se run 空跑", "deps": [2,6], "verify": "uv run pytest -q tests/unit/test_run_smoke.py && uv run se --help" },
-  { "no": 4, "slug": "page-server", "title": "页面服务",    "deps": [2,6], "verify": "npm --prefix src/ui run build && uv run pytest -q tests/e2e/ui" },
-  { "no": 5, "slug": "fake-ticket", "title": "假票跑全程（已拆为 5a/5b/5c）", "deps": [3,1],
+  {
+    "no": 1,
+    "slug": "scaffold",
+    "title": "仓库地基",
+    "deps": [],
+    "verify": "uv run ruff check . && uv run mypy src/se && uv run pytest -q"
+  },
+  {
+    "no": 2,
+    "slug": "run-dir",
+    "title": "空 run 目录",
+    "deps": [],
+    "verify": "uv run pytest -q tests/test_run_dir.py"
+  },
+  {
+    "no": 3,
+    "slug": "run-smoke",
+    "title": "se run 空跑",
+    "deps": [
+      2,
+      6
+    ],
+    "verify": "uv run pytest -q tests/unit/test_run_smoke.py && uv run se --help"
+  },
+  {
+    "no": 4,
+    "slug": "page-server",
+    "title": "页面服务",
+    "deps": [
+      2,
+      6
+    ],
+    "verify": "npm --prefix src/ui run build && uv run pytest -q tests/e2e/ui"
+  },
+  {
+    "no": 5,
+    "slug": "fake-ticket",
+    "title": "假票跑全程（已拆为 5a/5b/5c）",
+    "deps": [
+      3,
+      1
+    ],
     "verify": "uv run pytest -q tests/e2e/test_fake_ticket.py",
-    "status": "split", "split_into": ["5a", "5b", "5c"],
-    "note": "原 #5 一次实现 702 行，超过铁律 #2 的 300 行预算；2026-12-12 拆为 5a 假执行器端口 / 5b 编排器执行判定 / 5c 端到端接线。原实现与历史保留在 feat/5-fake-ticket。" },
-  { "no": "5a", "slug": "fake-runtime", "title": "假执行器端口", "deps": [],
-    "verify": "uv run pytest -q tests/unit/test_fakes.py" },
-  { "no": "5b", "slug": "orchestrator", "title": "编排器执行判定", "deps": ["5a"],
-    "verify": "uv run pytest -q tests/unit/test_orchestrator.py" },
-  { "no": "5c", "slug": "e2e-fake-ticket", "title": "端到端接线", "deps": ["5b"],
-    "verify": "uv run pytest -q tests/e2e/test_fake_ticket.py" },
-  { "no": 6, "slug": "run-store-reliability", "title": "run 目录写入可靠性", "deps": [2],
+    "status": "split",
+    "split_into": [
+      "5a",
+      "5b",
+      "5c"
+    ],
+    "note": "原 #5 一次实现 702 行，超过铁律 #2 的 300 行预算；2026-12-12 拆为 5a 假执行器端口 / 5b 编排器执行判定 / 5c 端到端接线。原实现与历史保留在 feat/5-fake-ticket。"
+  },
+  {
+    "no": "5a",
+    "slug": "fake-runtime",
+    "title": "假执行器端口",
+    "deps": [],
+    "verify": "uv run pytest -q tests/unit/test_fakes.py"
+  },
+  {
+    "no": "5b",
+    "slug": "orchestrator",
+    "title": "编排器执行判定",
+    "deps": [
+      "5a"
+    ],
+    "verify": "uv run pytest -q tests/unit/test_orchestrator.py"
+  },
+  {
+    "no": "5c",
+    "slug": "e2e-fake-ticket",
+    "title": "端到端接线",
+    "deps": [
+      "5b"
+    ],
+    "verify": "uv run pytest -q tests/e2e/test_fake_ticket.py"
+  },
+  {
+    "no": 6,
+    "slug": "run-store-reliability",
+    "title": "run 目录写入可靠性",
+    "deps": [
+      2
+    ],
     "verify": "uv run pytest -q tests/unit/test_run_store_reliability.py",
     "acceptance": [
       "回滚：先在 .se/tmp/<run-id>/ 写全，成功后一次性 rename 到 runs/<run-id>/；注入写 manifest 抛 TypeError 的假实现，断言 runs/<id>/ 不存在、.se/tmp/<id>/ 已清理",
       "重试：另一句柄独占 state.json，调写入，断言最终成功且重试次数 ≤5；退避 10/20/40/80/160 ms，重试次数与退避函数可注入",
       "fsync：断言 _write_json 在 rename 之前调用了 flush() 与 os.fsync()",
       "不写 layout.json：断言 RunStore 全程没碰过 layout.json（F 页服务是唯一写者）"
-    ] },
-  { "no": 7, "slug": "graph-freeze", "title": "graph 生成与冻结", "deps": [],
+    ]
+  },
+  {
+    "no": 7,
+    "slug": "graph-freeze",
+    "title": "graph 生成与冻结",
+    "deps": [],
     "verify": "uv run pytest -q tests/unit/test_graph.py",
     "acceptance": [
       "运行 `uv run pytest -q tests/unit/test_graph.py`，退出 0；测试只经包根公开入口调用，不在测试里直调 `_internal/`",
       "该测试在临时 run 目录生成 `graph.json`，并断言其中含 nodes / edges / playbooks 三部分（D-043/D-044）",
       "两段式冻结可观察：先写骨架并冻结，再补齐节点/边/playbooks 并冻结；测试断言最终内容稳定、重复冻结不再改写"
-    ] },
-  { "no": 8, "slug": "run-full-flow", "title": "se run 接线跑完整流程", "deps": [7],
+    ]
+  },
+  {
+    "no": 8,
+    "slug": "run-full-flow",
+    "title": "se run 接线跑完整流程",
+    "deps": [
+      7
+    ],
     "verify": "RID=$(uv run se run --idea \"跑一次\") && RID=\"$RID\" uv run python -c \"import json, os, pathlib; d = pathlib.Path('runs') / os.environ['RID'].strip(); s = json.loads((d / 'state.json').read_text(encoding='utf-8')); assert s['status'] == 'completed', s['status']; assert (d / 'graph.json').is_file(); assert sum(1 for _ in (d / 'events.jsonl').open(encoding='utf-8')) > 0; print('OK', d)\"",
     "acceptance": [
       "执行 `RID=$(uv run se run --idea \"跑一次\") && RID=\"$RID\" uv run python -c \"import json, os, pathlib; d = pathlib.Path('runs') / os.environ['RID'].strip(); s = json.loads((d / 'state.json').read_text(encoding='utf-8')); assert s['status'] == 'completed', s['status']; assert (d / 'graph.json').is_file(); assert sum(1 for _ in (d / 'events.jsonl').open(encoding='utf-8')) > 0; print('OK', d)\"`，退出 0",
@@ -36,13 +116,19 @@
       "同上命令产出：`events.jsonl` 行数 > 0",
       "同上命令产出：run 目录存在 `graph.json`",
       "CLI → 生成图 → 派票循环 → 写事件 → 标 completed → 退出，全链路在同一条命令内完成"
-    ] },
-  { "no": 9, "slug": "ui-lockfile", "title": "前端锁文件进版本控制", "deps": [],
+    ]
+  },
+  {
+    "no": 9,
+    "slug": "ui-lockfile",
+    "title": "前端锁文件进版本控制",
+    "deps": [],
     "verify": "test -n \"$(git ls-files src/ui/package-lock.json)\" && git ls-files src/ui/package-lock.json && WT=$(mktemp -d) && git worktree add \"$WT\" HEAD && (cd \"$WT\" && npm --prefix src/ui ci); rc=$?; git worktree remove --force \"$WT\"; exit $rc",
     "acceptance": [
       "`git ls-files src/ui/package-lock.json` 有输出",
       "干净 worktree 中 `npm --prefix src/ui ci` 退出码为 0"
-    ] },
+    ]
+  },
   {
     "no": 10,
     "slug": "fix-known-nits",
@@ -373,7 +459,9 @@
     "no": "24",
     "slug": "capability-mapping",
     "title": "capabilities 到 harness 原生参数的映射",
-    "deps": ["23"],
+    "deps": [
+      "23"
+    ],
     "estimate": 280,
     "verify": "uv run python tools/verify/ticket_24.py",
     "acceptance": [
@@ -1614,7 +1702,9 @@
     "no": "82",
     "slug": "retry-evaluation-resume",
     "title": "retry_evaluation 写入后恢复未完成的 request_revision 作者修订",
-    "deps": ["81"],
+    "deps": [
+      "81"
+    ],
     "estimate": 160,
     "src_files": 1,
     "status": "done",
@@ -1632,7 +1722,10 @@
     "no": "83",
     "slug": "author-revision-budget",
     "title": "长方案作者修订按章节分段并保留可恢复的输出预算失败语义",
-    "deps": ["81", "82"],
+    "deps": [
+      "81",
+      "82"
+    ],
     "estimate": 380,
     "src_files": 5,
     "status": "done",
@@ -1651,7 +1744,11 @@
     "no": "84",
     "slug": "linked-recovery-e2e",
     "title": "三票联动端到端回归：作者失败后 retry_evaluation 恢复长方案修订（verify-only）",
-    "deps": ["81", "82", "83"],
+    "deps": [
+      "81",
+      "82",
+      "83"
+    ],
     "estimate": 0,
     "src_files": 0,
     "status": "done",
@@ -1670,7 +1767,10 @@
     "no": "85",
     "slug": "author-part-budget-prompt",
     "title": "长方案作者分段修订提示词与输出契约显式声明片段字符预算",
-    "deps": ["83", "84"],
+    "deps": [
+      "83",
+      "84"
+    ],
     "estimate": 120,
     "src_files": 2,
     "status": "done",
@@ -1688,7 +1788,9 @@
     "no": "86",
     "slug": "ptest-test-doc-gate",
     "title": "P-TEST 规划门禁按 test.md 契约校验 TC 必填字段与结构，不只检查内联语法",
-    "deps": ["80"],
+    "deps": [
+      "80"
+    ],
     "estimate": 100,
     "src_files": 2,
     "status": "done",
@@ -1739,5 +1841,25 @@
       "桌面 build/test/typecheck/smoke 及 UI build/test、ruff/mypy/pytest 全量门禁通过；UI 的 tsc 基线在 main 已红（缺 Node 类型且既有 server 代码未类型化），本票不修改 UI 工程配置并如实留档；独立 verify-author 编写 tools/verify/ticket_88.py，记录 D-098 变异红/恢复绿；BACKLOG/PROGRESS/DEVLOG 同步。"
     ],
     "note": "步骤 04 / V2-04，从 main 的 clean worktree 88 分支 feat/88-electron-desktop-shell 实现；本步只建可信桌面壳，不接 UI 业务、Python 进程、安装包或更新。DONE：独立 verify exit0（真实 Electron 47/47 smoke、sender/导航/权限/单实例探针）；UI build exit0、test 10 files/146 tests；UI tsc exit2 为 main 既有基线（server 未类型化且缺 Node 类型），未改配置假装通过；ruff/mypy/pytest 全绿（472 passed, 2 deselected）。"
+  },
+  {
+    "no": "89",
+    "slug": "shell-registry",
+    "title": "V2-02 应用壳与模块注册表",
+    "deps": [],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_89.py",
+    "acceptance": [
+      "src/ui/src/core/registry/ 提供严格 TypeScript 公开契约：ModuleManifest、ViewContribution、CommandContribution、InspectorContribution、NavigationContribution、CapabilityContext 等语义清晰；校验器返回结构化结果而非不透明异常，对重复或空 module/view/command id、非法导航组、引用未声明能力标记逐项给出可定位错误；创建时只读取静态贡献声明，不执行视图加载函数，不发起请求、读文件或修改全局状态。",
+      "src/ui/src/shell/ 的 AppShell 从注册表和外部导航/能力上下文生成界面，不导入任何业务模块；侧栏按 run/library/settings 分组、按 order 稳定排序并支持折叠，点击导航只更新外部位置并懒加载切换视图；未激活能力或未知位置的视图有可观察的降级状态且不会发起加载。",
+      "顶部提供外部可填入的工具栏插槽；命令面板可打开、搜索并由鼠标执行当前可用命令，执行后关闭并产生可观察的通知或导航结果；不可用命令不列出也不可执行。通知可堆叠、可逐条关闭。",
+      "可选检查器容器可折叠/展开，显示当前模块检查器贡献且无贡献时有降级说明；视图渲染或加载失败被局部错误边界接住，侧栏与其他模块仍可继续切换；视图、检查器及命令均获得同一外部导航/能力/通知上下文。",
+      "提供 src/ui/src/modules/index.ts 汇总入口（本步可仅空数组及说明，或仅测试用模块，不建生产业务）；两个仅测试模块只靠清单注册即驱动真实 AppShell 的导航切换、懒加载、能力降级、命令执行、通知、检查器折叠与错误恢复；全部测试经目录公开入口驱动，不直接测内部实现，旧 UI 页面与既有测试不回归。",
+      "独立 verify-author 编写 tools/verify/ticket_89.py（实现方只读），经公开入口/真实浏览器或构建产物产生可观察结果并覆盖 acceptance；完成 D-098 变异红/恢复绿原文记录；提供仅开发评审的独立预览入口、浅/深主题截图及复现文档；全量 UI build/test、ruff、mypy、pytest 与 CI 绿；BACKLOG/PROGRESS/DEVLOG 同步并自动合并正式目录、推送 GitHub。"
+    ],
+    "note": "步骤 02 / V2-02，从干净 main 7683357 开隔离工作树，分支 feat/89-shell-registry。只实现注册表、应用壳、仅测试模块/预览，不迁移旧 App.tsx、不接业务、不新增依赖。所有生产代码仅 TypeScript/TSX/CSS，src .py 0 个。DONE：独立 verify-author 冻结校验器/夹具/driver；正式 `uv run python tools/verify/ticket_89.py` 全量 exit 0，`PASS=86 FAIL=0 TOTAL=86`（六项门禁 + 公开契约 + 真实 Chromium 生产构建）。D-098 通知堆叠变异 exit 1、`PASS=73 FAIL=2 TOTAL=75`，恢复后 exit 0、`PASS=80 FAIL=0 TOTAL=80`。UI build exit0、vite test 173 passed、UI tsc exit0、ruff/mypy exit0、pytest 472 passed / 2 deselected。预览与样张见 docs/shell-preview.md。"
   }
 ]

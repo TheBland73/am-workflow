@@ -7,7 +7,8 @@
     "build": "vite build",
     "serve": "node --experimental-strip-types server/index.ts",
     "test": "vitest run",
-    "preview:foundation": "vite build --config vite.preview.config.ts && vite preview --config vite.preview.config.ts"
+    "preview:foundation": "vite build --config vite.preview.config.ts && vite preview --config vite.preview.config.ts",
+    "preview:shell": "vite build --config vite.shell.config.ts && vite preview --config vite.shell.config.ts"
   },
   "dependencies": {
     "react": "18.3.1",
