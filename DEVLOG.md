@@ -1210,3 +1210,38 @@ $ uv run se benchmark snapshot cli-log-filter-bugfix
 {"schema_version": "1.0", "id": "cli-log-filter-bugfix", "version": "1.0.0", "adapter": "internal", "availability": "active", "license": "MIT", "source": {"kind": "internal", "origin": "se-benchmark-internal", "verified": true, "url": null, "revision": null}, "contamination_risk": {"level": "none", "reason": "Authored internally for SE benchmark suite; never published in external pretraining corpora.", "checked_at": "2026-12-15"}, "network": {"allow_network": false, "dependency_policy": "offline", "notes": null}, "difficulty": "easy", "domain": "cli", "tags": ["cli", "bugfix"], "content_hash": "5fa4da50cbbc5e0536d4d370b7dfde6cc253d4321dba414cd8ab782f36d9a67c"}
 ```
 - **全量本地门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 469ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `159 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 30 source files` / exit 0；`uv run python tools/doc_check.py` → `结论：0 个 ERROR，1 个 WARN`（`D 001–106`，`G 01–85`）/ exit 0；`uv run pytest -q` → `308 passed, 2 deselected in 267.10s (0:04:27)` / exit 0。`runs/` 保持未生成（`runs_exists=False`），未消耗真实模型 Token。
+
+## #142 全局多 run 调度与资源配额（feat/142-global-scheduler）
+
+**背景与边界**：按 Issue #142 新增单机外围领域包 `src/se/scheduler/`（D-107 / ADR-142），不改 v1 单 run 编排器（D-021）内部状态机；不引入外部数据库、消息队列或付费 API，持久化只用本地 JSON 原子写（同目录临时文件 + `flush` + `fsync` + `os.replace`，`src/se/scheduler/__init__.py:131`）。ADR 明确与 v1（独立 `state_dir`、`TaskExecutor` 协议）及分布式多机 #140（只保留队列存储/执行器/审计替换点）的接口边界。
+
+**主要交付**：
+1. **文档**：`docs/adr/ADR-142-global-scheduler.md:1`；`docs/DECISIONS.md:1031` 新增 D-107（变更记录 `:1117`）；`docs/glossary.md:112-116` 登记 G-86 全局调度器 / G-87 调度队列 / G-88 资源配额 / G-89 预算闸门 / G-90 公平调度；`docs/CONTEXT.md:35,57` 登记 `src/se/scheduler/`。
+2. **全局队列、优先级与公平性**：`Scheduler.enqueue`（`src/se/scheduler/__init__.py:195`）入队 `RunSpec`（含任务项 `TaskSpec`、`priority`、per-run `max_concurrency`、可选 `Budget`）；`_next`（`:348`）按有效优先级 = run priority + `(tick - last_served) // aging_steps`、上次服务轮次、入队顺序、任务顺序出队，同优先级轮转且低优先级 run 在有限步内老化，防饥饿。
+3. **并发与配额**：派发前同时校验全局 `max_concurrency`、per-run `max_concurrency`、`model_limits[model]`、`kind_limits[kind]`（`_next :348-393`），任一满额则跳过该任务继续尝试其他候选，避免超卖；`run_until_idle`（`:264`）用线程池实际并发执行并回收结果。
+4. **预算闸门**：`Budget`（`:30`）支持 `max_tokens` / `max_cost` / `max_duration_s` / `max_attempts` 与 `on_exceed=pause|terminate`；`_gate`（`:414`）派发前拦截尝试次数超限、完成后校验 token/金额/耗时/尝试次数；`pause` 暂停调度器并保留队列，`terminate` 将 run 与排队任务置 `terminated`；每次触发写 `budget_exceeded` 审计事件（含 `resource/used/limit/policy/run_id/task_id/action/pre_dispatch`）；`exit_code`（`:284`）返回 0/1/3/4/5（`EXIT_OK/EXIT_TASK_FAILED/EXIT_BUDGET_PAUSED/EXIT_BUDGET_TERMINATED/EXIT_PAUSED`，`:17-19`）。
+5. **崩溃恢复**：构造 `Scheduler`（`:149`）读取 `queue.json` 后启动对账，把 `running` 任务改回 `queued` 并保留已消耗 attempts，追加 `queue_recovered` 事件；`done/failed/terminated` 保持终态，已完成任务不会重复执行。
+6. **CLI**：`src/se/cli/__init__.py:14,28-42,77-110,120-121` 挂接 `se schedule {enqueue,status,pause,resume,run-queue}`；`run-queue` 默认 ack 执行器只驱动队列状态（离线演练），真实执行由调用方注入 `TaskExecutor`。
+
+**预算与公开 API 合规**：`src/se/scheduler/__init__.py` 449 行 + `src/se/cli/__init__.py` 净 `+51/-0` = 500 行（≤500），`src/` 2 个 `.py` 文件（≤5），`# type: ignore` 为 0；公开 API 仅在包根 `__init__.py` 通过 `__all__`（`src/se/scheduler/__init__.py:449`）暴露。
+
+**离线自动化测试**：新增 `tests/unit/test_scheduler.py` 14 条（含：`test_global_per_run_model_and_kind_quotas_not_oversold :112` 手动派发计数、`test_run_until_idle_real_concurrency_respects_all_quotas :165` 多线程门闩实测并发峰值、`test_priority_round_robin_and_aging_prevents_starvation :229`、`test_budget_resource_policy_events_and_exit_code :272` 参数化 tokens/cost/duration、`test_budget_attempts_blocks_before_overrun :326`、`test_budget_accumulates_until_second_completion :360`、`test_manual_pause_resume :402`、`test_crash_recovery_does_not_duplicate_completed_tasks :420` 子进程 `os._exit(9)` 真实崩溃后重启、`test_corrupt_or_unsupported_queue_state_is_rejected :481`）；新增 `tests/e2e/test_schedule_cli.py` 3 条（`test_schedule_cli_enqueue_status_pause_resume_run_queue :48`、`test_schedule_cli_budget_exit_codes_and_audit_events :109`、`test_schedule_cli_rejects_bad_enqueue :183`）。全量测试含既有 v1 全量回归。
+
+**本地门禁原始输出摘要（先 build，全程离线）**：
+```text
+$ npm --prefix src/ui run build
+✓ built in 472ms                                   # exit 0
+$ uv run ruff check .
+All checks passed!                                 # exit 0
+$ uv run ruff format --check .
+163 files already formatted                        # exit 0
+$ uv run mypy src
+Success: no issues found in 31 source files        # exit 0
+$ uv run python tools/doc_check.py
+结论：0 个 ERROR，1 个 WARN（D 001–107，G 01–90）  # exit 0
+$ uv run pytest
+325 passed, 2 deselected in 224.38s (0:03:44)      # exit 0
+```
+其中新增调度器定向测试原始摘要：`uv run pytest -q tests/unit/test_scheduler.py tests/e2e/test_schedule_cli.py` → `17 passed in 48.50s` / exit 0。
+
+**提交与范围确认**：分支 `feat/142-global-scheduler` 实现提交 `fa4cca9`（关联 #142），本段与 PROGRESS 证据行另随 docs 证据提交记录；未 push、未合并 main；`runs/` 与 `.se/scheduler` 未在仓库内创建；未触发真实模型/API，未引入外部数据库/消息队列。
