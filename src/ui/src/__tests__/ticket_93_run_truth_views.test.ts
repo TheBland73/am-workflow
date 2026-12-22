@@ -138,13 +138,14 @@ describe("#93 strict layout projection", () => {
     const view = projectLayout(raw, ["n1"]);
     expect(view).toMatchObject({ valid: true, viewport: { x: -10, y: 20.5, zoom: 0.1 }, nodes: { n1: { x: 0, y: -3 } }, ignoredNodeIds: ["ghost"], warnings: [] });
     expect(JSON.stringify(raw)).toBe(before);
-    expect(projectLayout({}).viewport).toBeNull();
-    expect(projectLayout({}, null)).toMatchObject({ valid: true, nodes: {} });
-    expect(projectLayout({ viewport: { x: 0, y: 0, zoom: 4 } }).viewport).toEqual({ x: 0, y: 0, zoom: 4 });
+    expect(projectLayout({ nodes: {} })).toMatchObject({ valid: true, viewport: null, nodes: {} });
+    expect(projectLayout({ nodes: {} }, null)).toMatchObject({ valid: true, nodes: {} });
+    expect(projectLayout({ nodes: {}, viewport: { x: 0, y: 0, zoom: 4 } }).viewport).toEqual({ x: 0, y: 0, zoom: 4 });
   });
 
   it.each([
-    null, [], "layout", { viewport: null }, { schema_version: 1 }, { viewport: { x: 0, y: 0, zoom: 0.099 } },
+    null, [], "layout", {}, { nodes: {}, viewport: null }, { schema_version: 1, nodes: {} }, { viewport: { x: 0, y: 0, zoom: 1 } },
+    { nodes: {}, viewport: { x: 0, y: 0, zoom: 0.099 } },
     { viewport: { x: 0, y: 0, zoom: 4.01 } }, { viewport: { x: Number.NaN, y: 0, zoom: 1 } },
     { viewport: { x: 0, y: 0 } }, { viewport: "fit" }, { nodes: [] },
     { nodes: { n1: { x: "1", y: 2 } } }, { nodes: { n1: { x: 1, y: null } } }, { nodes: { n1: { x: 1 } } },

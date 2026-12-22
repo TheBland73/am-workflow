@@ -49,16 +49,14 @@ export function projectLayout(raw: unknown, graphNodeIds?: readonly string[] | n
   }
   const nodes: Record<string, LayoutPoint> = {};
   const ignoredNodeIds: string[] = [];
-  if (raw.nodes !== undefined) {
-    if (!isPlainRecord(raw.nodes)) return invalid("layout.nodes 不是对象");
-    const known = graphNodeIds === undefined || graphNodeIds === null ? null : new Set(graphNodeIds);
-    for (const [id, candidate] of Object.entries(raw.nodes)) {
-      if (!isPlainRecord(candidate) || !finite(candidate.x) || !finite(candidate.y)) {
-        return invalid(`layout.nodes[${id}] 坐标无效`);
-      }
-      if (known !== null && !known.has(id)) { ignoredNodeIds.push(id); continue; }
-      Object.defineProperty(nodes, id, { value: { x: candidate.x, y: candidate.y }, enumerable: true, writable: false, configurable: false });
+  if (!isPlainRecord(raw.nodes)) return invalid("layout.nodes 不是对象");
+  const known = graphNodeIds === undefined || graphNodeIds === null ? null : new Set(graphNodeIds);
+  for (const [id, candidate] of Object.entries(raw.nodes)) {
+    if (!isPlainRecord(candidate) || !finite(candidate.x) || !finite(candidate.y)) {
+      return invalid(`layout.nodes[${id}] 坐标无效`);
     }
+    if (known !== null && !known.has(id)) { ignoredNodeIds.push(id); continue; }
+    Object.defineProperty(nodes, id, { value: { x: candidate.x, y: candidate.y }, enumerable: true, writable: false, configurable: false });
   }
   return { valid: true, viewport, nodes, ignoredNodeIds, warnings: [] };
 }
