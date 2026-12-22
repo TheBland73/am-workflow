@@ -69,9 +69,13 @@
 | `paths.worktrees_dir` | `.se/worktrees` | worktree 根（D-016） |
 | `paths.roles_dir` | `roles` | 角色目录 |
 | `paths.skills_dir` | `skills` | 全局 skill |
-| `harness.default` | `claude` | cli 角色缺省 harness（D-010 / D-041） |
-| `harness.claude_bin` | `claude` | Claude Code 可执行名 |
-| `harness.pi_bin` | `pi` | Pi 可执行名 |
+| `harness.default` | `claude` | cli 角色缺省 harness；必须是已注册 harness（`claude` / `pi` / `dsh`，D-010 / D-111） |
+| `harness.claude_bin` | `claude` | Claude Code 可执行名或路径（D-010） |
+| `harness.pi_bin` | `pi` | Pi 可执行名或路径（D-114） |
+| `harness.dsh_bin` | `dsh` | DSH 可执行名或路径（D-114） |
+| `harness.claude_args` | `[]` | 追加到 claude 注册 headless 旗标后的 argv（TOML 字符串数组） |
+| `harness.pi_args` | `[]` | 追加到 pi 注册 headless 旗标后的 argv（TOML 字符串数组） |
+| `harness.dsh_args` | `[]` | 追加到 dsh 注册 headless 旗标后的 argv（TOML 字符串数组） |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
 
@@ -234,7 +238,7 @@ se/
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |
 | `src/se/roles` | `__init__.py` | `load_roles()`（读取 8 个角色，含 `evaluator` 与 `goal` / `evaluation_review` 输出类型） |
 | `src/se/evaluation` | `__init__.py` | 评价常量（`EVALUATION_SEATS`、`SEAT_LABELS`、`POLICY_VERSION`、`CHECKLIST_VERSION`、`REPORT_TEMPLATE_VERSION`、`MAX_REVISIONS`、`SCHEMA_VERSIONS`、`HUMAN_DECISION_TYPES`、`REASON_CODES`）；`EvaluationContractError`、`ImmutabilityError`、`EvaluationReportError`、`content_hash`、`canonical_hash`、`version_of`、`validate_record`、`default_evaluation_plan`、`decide_round`、`build_revision_request`、`validate_review_against_request`、`render_evaluation_report`、`GOAL_OUTPUT_SCHEMA`、`REVIEW_OUTPUT_SCHEMA`、`REVISION_AUTHOR_OUTPUT_SCHEMA`、`evaluator_system_prompt`、`goal_request`、`author_revision_request`、`freeze_goal_snapshot`、`freeze_proposal_snapshot`、`load_goal_snapshot`、`resolve_accepted_proposal`、`EvaluationRunner` |
-| `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness` |
+| `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`（含 `preflight()`）、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness`、`HarnessError`、`harness_names()`、`capabilities_to_harness_args()` |
 | `src/se/tracker` | `__init__.py` | `TrackerAdapter`、`MarkdownTracker` |
 | `src/se/vcs` | `__init__.py` | `GitAdapter`、`CliGit` |
 | `src/se/probe` | `__init__.py` | `ProbeRunner` |

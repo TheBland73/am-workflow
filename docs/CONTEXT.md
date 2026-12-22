@@ -15,11 +15,11 @@
 
 | 模块 | 路径 | 一句话职责 | 公开入口 |
 |---|---|---|---|
-| 文档体系 | `docs/` | 决策域、术语、决策账本、活地图 | `README.md` |
+| 文档体系 | `docs/` | 决策域、术语、决策账本、活地图、harness 接入指南 | `README.md`、`harness-adapters.md` |
 | CLI | `src/se/cli/` | 子命令入口：run / seal / check / gc | `main()` |
 | 编排器 | `src/se/orchestrator/` | 读图、算依赖、派票、收结果、写状态、封存 | `Orchestrator` |
 | 执行层 | `src/se/agents/` | 角色、切片、契约校验、讨论、派生票状态 | `RoleRegistry` |
-| 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现 | `ExecutorAdapter` |
+| 运行时端口 | `src/se/runtime/` | 执行器 / 模型端口与真假实现；harness 注册表（claude/pi/dsh）与安装前检 | `ExecutorAdapter`、`harness_names()`、`HarnessError` |
 | 票源 | `src/se/tracker/` | 从 `task.md` 解析任务项 | `TrackerAdapter` |
 | git 适配 | `src/se/vcs/` | worktree / diff / rebase / merge / reset | `GitAdapter` |
 | 探针 | `src/se/probe/` | 跑测试、看退出码，只认客观结果 | `ProbeRunner` |

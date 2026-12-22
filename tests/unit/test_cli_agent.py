@@ -52,7 +52,7 @@ def test_registered_claude_harness_resolves() -> None:
     assert executor.timeout_s == 5
 
 
-@pytest.mark.parametrize("name", ["pi", "unknown"])
+@pytest.mark.parametrize("name", ["codex", "unknown"])
 def test_unregistered_harness_is_rejected(name: str) -> None:
     with pytest.raises(ValueError, match="harness"):
         CliAgentExecutor(name)

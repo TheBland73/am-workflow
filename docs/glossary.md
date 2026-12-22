@@ -126,6 +126,11 @@
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
 | G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
 
+| G-102 | 适配器注册表 | harness registry | 以 `HarnessSpec` 集中登记每个已注册 harness 的 headless argv、stdin prompt 契约、模型旗标、能力映射、版本探测与最低兼容版本、stdout 解析、环境清理与运行期动态参数；新增 harness = 加一条 spec；公开入口 `se.runtime.harness_names()`，实现 `src/se/runtime/_internal/harness_registry.py` | harness 列表（≠，G-75 是单个 harness 名） | D-111、D-010 | 已定 |
+| G-103 | 安装前检 | harness preflight | run 创建前（及编码票派发前）对已注册 harness 做的可执行文件存在性与最低版本检查；失败抛 `HarnessError`（`not_installed` / `version_incompatible`），不创建 run；公开入口 `se.runtime.CliAgentExecutor.preflight()` | 启动检查（太泛） | D-113 | 已定 |
+| G-104 | 最低兼容版本 | minimum supported version | 已注册 harness 可被接受的最低 `major.minor.patch`：`claude` ≥ 2.0.0、`pi` ≥ 1.8.0、`dsh` ≥ 0.3.0（预发布后缀只保留在记录串中，不参与比较） | 版本下限（别名） | D-113、D-114 | 已定 |
+| G-105 | 适配器错误 | `HarnessError` | 已注册或显式 harness 不可用时的统一异常；携带 `kind` 封闭三值 `not_installed` / `version_incompatible` / `launch_failed` 及 `harness` / `executable` / `version`；公开入口 `se.runtime.HarnessError` | 启动错误（太泛）、ProviderError（≠，G-80 是直调模型） | D-112、D-113 | 已定 |
+
 ## 状态索引（全部封闭集合，不得互相借用）
 
 > 本表只做索引，枚举的权威定义见“权威定义”列；其余文档引用，不另立枚举。

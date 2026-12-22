@@ -1,15 +1,16 @@
-"""Real CLI agent executor (G-23) for ``cli`` tickets (D-092).
+"""Real CLI agent executor (G-23) for ``cli`` tickets (D-092 / #153).
 
 One ticket is one child process (D-006). The executor writes the input package
 to ``logs/<ticket-id>/input.json`` (D-036 / D-064), hands it to the harness,
 captures stdout / stderr into the same log directory, and reads the structured
 envelope from ``logs/<ticket-id>/result.json``.
 
-A registered harness (``claude``) is started the way that harness is meant to
+A registered harness (``claude`` / ``pi`` / ``dsh``; see
+``harness_registry.HARNESS_SPECS``) is started the way that harness is meant to
 be used: its executable name is resolved through ``PATH`` / ``PATHEXT`` (npm on
 Windows exposes ``claude.CMD``, which ``CreateProcess`` will not find from the
 bare ``claude`` argv[0]), the input package is fed on stdin as the prompt, and
-the ``--output-format json`` reply on stdout is used as the final result when no
+the harness' JSON reply on stdout is used as the final result when no
 ``result.json`` was written. An explicit argv sequence keeps the fake-harness
 contract: the input path is appended last.
 
@@ -30,7 +31,6 @@ import copy
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -43,45 +43,18 @@ from typing import Any
 import psutil
 
 from .capabilities import capabilities_to_claude_args
-
-#: v1 harness registry (G-75 / D-010): only Claude Code headless is registered.
-#: ``pi`` has no agreed headless flags yet, so an unknown name is rejected at
-#: construction instead of running with guessed arguments. A ``-p`` run cannot
-#: answer an interactive permission prompt, so registered ``claude`` defaults to
-#: ``--permission-mode acceptEdits`` (verified with ``claude --help``, #26):
-#: file edits are accepted and the tool surface still comes from
-#: ``--allowedTools``.
-_HARNESS_COMMANDS: dict[str, tuple[str, ...]] = {
-    "claude": (
-        "claude",
-        "-p",
-        "--output-format",
-        "json",
-        "--permission-mode",
-        "acceptEdits",
-    ),
-}
-
-#: Harnesses that take the input package as a stdin prompt and answer on stdout
-#: instead of reading an argv path and writing ``result.json`` themselves.
-_STDIN_HARNESSES = frozenset({"claude"})
-
-#: Host Claude Code exports these model overrides; inheriting them into a child
-#: ``claude`` made it reject the role's model as ``unrecognized_model`` (#27).
-#: Only these three are stripped: base URL, credentials and every other variable
-#: keep flowing so the child still reaches its configured endpoint.
-_SCRUBBED_ENV = frozenset(
-    {
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL",
-    }
+from .harness_registry import (
+    BASE_SCRUBBED_ENV,
+    HarnessError,
+    HarnessSpec,
+    as_bare_envelope,
+    harness_key,
+    harness_names,
+    harness_spec,
+    loads_json,
+    probe_harness,
+    resolve_executable,
 )
-
-#: Keys of the unified output envelope (D-026). The stdin prompt asks a harness
-#: to write this bare object to ``result.json``; an explicit-argv harness wraps
-#: it as ``{"pid": ..., "envelope": ...}``.
-_ENVELOPE_KEYS = frozenset({"files_modified", "evidence", "payload", "self_report"})
 
 #: Hard upper bound for the second wait after killing the tree.
 _STOP_TIMEOUT_S = 5.0
@@ -138,36 +111,6 @@ def _popen_kwargs(suspend: bool) -> dict[str, Any]:
     if sys.platform == "win32":
         return {"creationflags": _CREATE_SUSPENDED} if suspend else {}
     return {"start_new_session": True}
-
-
-def _resolve_executable(token: str) -> str:
-    """Resolve a harness executable through ``PATH`` and ``PATHEXT``.
-
-    ``CreateProcess`` only appends ``.exe``: an npm-installed ``claude.CMD`` is
-    invisible to ``Popen(["claude", ...])`` but is found by ``shutil.which``.
-    """
-    found = shutil.which(token)
-    return found if found is not None else token
-
-
-def _harness_key(command: str) -> str | None:
-    """Map an exact registry name *or* a path to a registered executable.
-
-    ``harness.claude_bin`` (spec-infra §1.3) defaults to ``"claude"`` but an
-    operator may set a path such as ``C:\\tools\\claude.exe`` or the npm shim
-    ``claude.CMD``; both must keep the registered headless flags. A bare,
-    unknown name such as ``"pi"`` is still rejected at construction.
-    """
-    if command in _HARNESS_COMMANDS:
-        return command
-    candidate = Path(command.replace("\\", "/"))
-    stem = candidate.stem.lower()
-    if stem in _HARNESS_COMMANDS and (
-        candidate.parent != Path(".")
-        or candidate.suffix.lower() in {".exe", ".cmd", ".bat", ".com"}
-    ):
-        return stem
-    return None
 
 
 def _kernel32() -> Any:
@@ -583,71 +526,22 @@ def _read_log(path: Path) -> str:
         return ""
 
 
-def _loads_json(text: str | None) -> Any:
-    if not text:
-        return None
-    stripped = text.strip()
-    try:
-        return json.loads(stripped)
-    except ValueError:
-        # A harness may frame its JSON with a banner; try the last object line.
-        for line in reversed(stripped.splitlines()):
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                return json.loads(line)
-            except ValueError:
-                continue
-    return None
-
-
-def _result_from_stdout(stdout: str | None) -> Any:
-    """Extract the final result from a ``--output-format json`` harness reply."""
-    reply = _loads_json(stdout)
-    if not isinstance(reply, Mapping):
-        return None
-    envelope = reply.get("envelope")
-    if isinstance(envelope, Mapping):
-        return envelope
-    result = reply.get("result")
-    if isinstance(result, str):
-        parsed = _loads_json(result)
-        if isinstance(parsed, Mapping):
-            inner = parsed.get("envelope")
-            return inner if isinstance(inner, Mapping) else parsed
-    return result
-
-
-def _as_bare_envelope(loaded: Any) -> Mapping[str, Any] | None:
-    """Accept the bare unified envelope the stdin prompt asks for (D-026).
-
-    A stdin harness is told to write ``{files_modified, evidence, payload,
-    self_report}`` directly to ``result.json``; only the argv-path contract uses
-    the ``{"envelope": ...}`` wrapper. A partial envelope is still returned so
-    contract derivation can name the missing keys.
-    """
-    if isinstance(loaded, Mapping) and _ENVELOPE_KEYS & set(loaded):
-        return loaded
-    return None
-
-
 class CliAgentExecutor:
     """Runs a registered harness or an explicit command as a ticket child.
 
-    ``command`` is a harness name from the v1 registry (G-75), the configured
-    executable for a registered harness (``harness.claude_bin``), or an
-    explicit argv sequence. For an explicit argv the input package path is
-    appended last; the harness reads the request from ``sys.argv[-1]`` and
-    writes the envelope to the ``result_path`` it finds there. A registered
-    harness resolves its executable through ``PATH`` / ``PATHEXT`` at spawn
-    time, so ``harness.claude_bin = "claude"`` (spec-infra §1.3) also works on
-    Windows where npm exposes ``claude.CMD``.
+    ``command`` is a harness name from the registry (G-75: ``claude`` / ``pi`` /
+    ``dsh``), the configured executable for a registered harness
+    (``harness.<name>_bin``), or an explicit argv sequence. For an explicit argv
+    the input package path is appended last; the harness reads the request from
+    ``sys.argv[-1]`` and writes the envelope to the ``result_path`` it finds
+    there. A registered harness resolves its executable through ``PATH`` /
+    ``PATHEXT`` at spawn time, so ``harness.claude_bin = "claude"`` (spec-infra
+    §1.3) also works on Windows where npm exposes ``claude.CMD``.
 
-    ``capabilities`` is the neutral ``role.yaml`` vocabulary (D-025 / D-041). For
-    the registered ``claude`` harness it is mapped to ``--allowedTools`` at
-    construction, so an unknown or un-granted word fails before any child runs.
-    ``model`` is the coder role's ``model.cli`` (#27); a registered harness gets
+    ``capabilities`` is the neutral ``role.yaml`` vocabulary (D-025 / D-041); the
+    harness' mapper turns it into native flags at construction, so an unknown or
+    un-granted word fails before any child runs. ``model`` is the coder role's
+    ``model.cli`` (#27); a registered harness with a model flag gets
     ``--model <value>`` unless the operator already supplied one in
     ``harness_args`` (an explicit argv never gets an injected model).
     """
@@ -662,33 +556,36 @@ class CliAgentExecutor:
         capabilities: Iterable[str] | None = None,
         model: str | None = None,
     ) -> None:
-        mapped_args = capabilities_to_claude_args(capabilities or ())
         self._harness: str | None = None
+        self._spec: HarnessSpec | None = None
         if isinstance(command, str):
-            harness = _harness_key(command)
+            harness = harness_key(command)
             if harness is None:
-                known = "、".join(sorted(_HARNESS_COMMANDS))
+                known = "、".join(harness_names())
                 raise ValueError(f"未注册 harness：{command!r}（已注册：{known}）")
+            spec = harness_spec(harness)
             self._harness = harness
+            self._spec = spec
+            mapped_args = spec.capability_args(capabilities or ())
             model_args: tuple[str, ...] = ()
-            if model is not None:
+            if spec.model_flag is not None and model is not None:
                 if not isinstance(model, str) or not model.strip():
                     raise ValueError(f"model 必须是非空字符串，当前为 {model!r}")
                 # An operator-provided ``--model`` in ``harness_args`` wins over
                 # the role default; appending both would make claude see two
                 # conflicting model flags.
                 if not any(
-                    token == "--model" or token.startswith("--model=")
-                    for token in (*_HARNESS_COMMANDS[harness][1:], *harness_args)
+                    token == spec.model_flag or token.startswith(f"{spec.model_flag}=")
+                    for token in (*spec.headless_args, *harness_args)
                 ):
-                    model_args = ("--model", model)
+                    model_args = (spec.model_flag, model)
             # ``harness_args`` extends the registered headless flags; it never
             # replaces them, so the stdin-prompt contract stays intact. The
             # role model precedes the capability mapping, which stays last and
             # is harness-native (D-025).
             self._command = (
                 command,
-                *_HARNESS_COMMANDS[harness][1:],
+                *spec.headless_args,
                 *harness_args,
                 *model_args,
                 *mapped_args,
@@ -699,10 +596,13 @@ class CliAgentExecutor:
                 raise ValueError("command 不能为空")
             if harness_args:
                 raise ValueError("harness_args 只能与已注册 harness 名称一起使用")
-            if mapped_args:
-                raise ValueError("capabilities 只能与已注册的 claude harness 一起使用")
+            if capabilities:
+                # Validate the vocabulary before the carrier rule so an unknown
+                # capability keeps reporting the vocabulary error.
+                capabilities_to_claude_args(capabilities)
+                raise ValueError("capabilities 只能与已注册 harness 一起使用")
             if model is not None:
-                raise ValueError("model 只能与已注册的 claude harness 一起使用")
+                raise ValueError("model 只能与已注册 harness 一起使用")
             self._command = resolved
         if timeout_s <= 0:
             raise ValueError(f"timeout_s 必须为正数，当前为 {timeout_s!r}")
@@ -718,6 +618,20 @@ class CliAgentExecutor:
     def timeout_s(self) -> float:
         return self._timeout_s
 
+    @property
+    def harness(self) -> str | None:
+        """Registered harness name, or ``None`` for an explicit argv."""
+        return self._harness
+
+    def preflight(self) -> dict[str, Any]:
+        """Probe install state and version before a run or child starts (#153).
+
+        Raises :class:`HarnessError` (``not_installed`` / ``version_incompatible``)
+        for a registered harness that cannot be used; returns the probe record
+        ``{harness, version, executable, mode, min_version}`` otherwise.
+        """
+        return probe_harness(self._harness, self._command[0])
+
     def with_cwd(self, cwd: str | Path) -> CliAgentExecutor:
         """Return a clone bound to *cwd* (one ticket's isolated worktree).
 
@@ -731,11 +645,13 @@ class CliAgentExecutor:
         return clone
 
     def _argv_for(
-        self, input_path: Path, input_text: str, result_path: Path
+        self, input_path: Path, input_text: str, result_path: Path, log_dir: Path
     ) -> tuple[list[str], str | None]:
         """Build argv and the stdin prompt (``None`` for the argv-path contract)."""
-        argv = [_resolve_executable(self._command[0]), *self._command[1:]]
-        if self._harness in _STDIN_HARNESSES:
+        argv = [resolve_executable(self._command[0]), *self._command[1:]]
+        if self._spec is not None:
+            if self._spec.run_args is not None:
+                argv.extend(self._spec.run_args(log_dir, self._command))
             prompt = (
                 "Execute the ticket described by the following input package. "
                 "Write the output envelope JSON object to "
@@ -776,13 +692,17 @@ class CliAgentExecutor:
         except FileNotFoundError:
             pass
 
-        argv, stdin_text = self._argv_for(input_path, input_text, result_path)
+        argv, stdin_text = self._argv_for(input_path, input_text, result_path, log_dir)
         stdout_path = log_dir / "stdout.log"
         stderr_path = log_dir / "stderr.log"
-        # Copy the parent environment and strip the host model overrides (#27):
-        # the parent's ``os.environ`` is never mutated, and every other variable
-        # (credentials, base URL, marker variables) keeps flowing to the child.
-        child_env = {name: value for name, value in os.environ.items() if name not in _SCRUBBED_ENV}
+        # Copy the parent environment and strip the host model overrides (#27)
+        # plus the registered harness' own session variables (#153): the parent's
+        # ``os.environ`` is never mutated, and every other variable (credentials,
+        # base URL, marker variables) keeps flowing to the child.
+        scrubbed = BASE_SCRUBBED_ENV | (
+            self._spec.scrub_env if self._spec is not None else frozenset()
+        )
+        child_env = {name: value for name, value in os.environ.items() if name not in scrubbed}
         job = _windows_job() if sys.platform == "win32" else None
         process: subprocess.Popen[Any] | None = None
         identities: dict[int, float | None] = {}
@@ -791,18 +711,35 @@ class CliAgentExecutor:
                 stdout_path.open("w", encoding="utf-8", errors="replace") as out,
                 stderr_path.open("w", encoding="utf-8", errors="replace") as err,
             ):
-                process = subprocess.Popen(
-                    argv,
-                    cwd=str(self._cwd) if self._cwd is not None else None,
-                    env=child_env,
-                    stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-                    stdout=out,
-                    stderr=err,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    **_popen_kwargs(job is not None),
-                )
+                try:
+                    process = subprocess.Popen(
+                        argv,
+                        cwd=str(self._cwd) if self._cwd is not None else None,
+                        env=child_env,
+                        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+                        stdout=out,
+                        stderr=err,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        **_popen_kwargs(job is not None),
+                    )
+                except OSError as error:
+                    # #153: a child that cannot be spawned is a harness error
+                    # (launch_failed), not a bare OS error in the dispatch loop.
+                    harness = self._harness
+                    if harness is not None:
+                        message = (
+                            f"harness {harness!r} 不可用（launch_failed）：子进程启动失败：{error}"
+                        )
+                    else:
+                        message = f"harness 可执行文件启动失败（launch_failed）：{error}"
+                    raise HarnessError(
+                        "launch_failed",
+                        message,
+                        harness=harness,
+                        executable=self._command[0],
+                    ) from error
                 identities[process.pid] = _process_identity(process.pid)
                 if job is not None:
                     assigned = False
@@ -903,7 +840,7 @@ class CliAgentExecutor:
         stderr = _read_log(stderr_path)
 
         body: Mapping[str, Any] = {}
-        loaded = _loads_json(
+        loaded = loads_json(
             result_path.read_text(encoding="utf-8") if result_path.is_file() else None
         )
         if isinstance(loaded, Mapping):
@@ -915,11 +852,13 @@ class CliAgentExecutor:
             # every carrier. A stdin harness is told to write it there; an
             # explicit-argv harness (``--claude-args``) uses the same contract,
             # so a bare envelope must not be misread as FAIL_CONTRACT.
-            result = _as_bare_envelope(loaded)
-        if result is None and self._harness in _STDIN_HARNESSES:
-            # Only a stdin harness replies on stdout; an explicit argv's stdout
-            # is its own log, not a second result channel.
-            result = _result_from_stdout(stdout)
+            result = as_bare_envelope(loaded)
+        if result is None and self._spec is not None:
+            # Only a registered (stdin) harness replies on stdout; an explicit
+            # argv's stdout is its own log, not a second result channel. The
+            # per-harness parser reads claude's JSON reply, pi's JSONL event
+            # stream or DSH's ``--json`` event stream respectively (#153).
+            result = self._spec.parse_stdout(stdout)
 
         outcome: dict[str, Any] = {
             "returncode": process.returncode,

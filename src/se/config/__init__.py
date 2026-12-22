@@ -78,10 +78,12 @@ class _HarnessConfig:
     default: str = "claude"
     claude_bin: str = "claude"
     pi_bin: str = "pi"
-    #: Explicit argv appended to ``harness.claude_bin`` / ``harness.pi_bin``
-    #: (TOML array). Empty keeps the harness' registered headless flags.
+    dsh_bin: str = "dsh"
+    #: Explicit argv appended to ``harness.<name>_bin`` (TOML array). Empty keeps
+    #: the harness' registered headless flags.
     claude_args: tuple[str, ...] = ()
     pi_args: tuple[str, ...] = ()
+    dsh_args: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -154,7 +156,7 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
     # unchanged so it is rejected instead of silently becoming a char tuple /
     # dict-keys tuple that would later be spawned as argv.
     harness_data = dict(data["harness"])
-    for key in ("claude_args", "pi_args"):
+    for key in ("claude_args", "pi_args", "dsh_args"):
         if isinstance(harness_data.get(key), list):
             harness_data[key] = tuple(harness_data[key])
     config = Config(

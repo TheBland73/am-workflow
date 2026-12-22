@@ -156,10 +156,20 @@ def _parse_harness(
             raise _fail(role, "direct 角色不得声明 harness")
         return None
     if "harness" in data:
-        return _require_str(role, "harness", data["harness"])
-    if default_harness is None:
+        harness = _require_str(role, "harness", data["harness"])
+    elif default_harness is None:
         raise _fail(role, "cli 角色必须声明 harness，或提供 default_harness")
-    return _require_str(role, "default_harness", default_harness)
+    else:
+        harness = _require_str(role, "default_harness", default_harness)
+    # #153 / spec-execution §harness: 启动时校验 adapter 注册表存在该 harness。
+    # Lazy import: ``se.runtime`` imports roles for the discussion prompts, so a
+    # module-level import here would be circular.
+    from ...runtime import harness_names
+
+    known = harness_names()
+    if harness not in known:
+        raise _fail(role, f"未注册 harness {harness!r}（已注册：{'、'.join(known)}）")
+    return harness
 
 
 def _parse_capabilities(role: str, executor: str, value: Any) -> tuple[str, ...]:

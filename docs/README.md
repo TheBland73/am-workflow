@@ -15,6 +15,7 @@
 | [E-execution.md](E-execution.md) | 执行层 | 角色、模型绑定、tool/skill/mcp、上下文打包、结构化输出 | 已定稿 → [spec-execution.md](spec-execution.md)（独立 E spec；B+E 合并视图见 [spec-runtime.md](spec-runtime.md)） |
 | [F-observability.md](F-observability.md) | 可观测与 UI | 观测什么、怎么画、人能干预到哪一步 | 已定稿 → [spec-ui.md](spec-ui.md) |
 | [G-infra.md](G-infra.md) | 工程基建 | 语言、框架、存储、git、CI、测试、模块深度 | 已定稿 → [spec-infra.md](spec-infra.md) |
+| [harness-adapters.md](harness-adapters.md) | 操作指南 | 已注册 harness（claude / pi / dsh）、四条接入验收、安装前检与版本记录、如何新增 harness | 持续维护 |
 | [glossary.md](glossary.md) | 共享底座 | 一个词只能有一个意思 | 持续维护 |
 | [DECISIONS.md](DECISIONS.md) | 共享底座 | 已拍板 + 放弃了什么 | 持续维护 |
 
@@ -25,6 +26,8 @@
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。
+
+**操作指南**：[harness-adapters.md](harness-adapters.md)（#153：harness 适配器注册表、四条接入验收、安装/版本前检与新增 harness 步骤）。
 
 ## 每个会话怎么开
 

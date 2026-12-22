@@ -14,6 +14,7 @@ from se.cli._internal.gc import duration_arg, run_gc
 from se.config import load_config
 from se.contracts import check_refs, check_schema, check_vocab
 from se.orchestrator import Sealer
+from se.runtime import HarnessError
 
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -82,7 +83,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run ``se run --idea <text>``, ``se check <run-id>`` or ``se seal <run-id>``."""
     args = _build_parser().parse_args(argv)
     if args.command == "run":
-        run_dir = se.run(args.idea, wait_for_control=True)
+        try:
+            run_dir = se.run(args.idea, wait_for_control=True)
+        except HarnessError as error:
+            # #153: missing / incompatible harness fails before the run exists;
+            # print one clear line instead of a traceback.
+            print(f"错误：{error}", file=sys.stderr)
+            return 1
         print(run_dir.name)
         return 0
     if args.command == "check":
