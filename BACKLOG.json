@@ -1667,6 +1667,24 @@
     "note": "verify-only 联动回归票，依赖 #81 的错误详情保真、#82 的待处理 request_revision 恢复语义与 #83 的长方案分段草稿恢复。独立 verify-author 编写 tools/verify/ticket_84.py；若发现生产缺口，不在本票改 src/，记录后在对应票修复。"
   },
   {
+    "no": "85",
+    "slug": "author-part-budget-prompt",
+    "title": "长方案作者分段修订提示词与输出契约显式声明片段字符预算",
+    "deps": ["83", "84"],
+    "estimate": 120,
+    "src_files": 2,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_85.py",
+    "acceptance": [
+      "长方案分段作者票的 user prompt 显式给出当前片段字符预算 N（正整数，来自 evaluation.author_revision_chunk_chars）与待修订片段原长度，并明确要求 part_content 非空且不超过 N 字符、修订需在不超预算的前提下保留本片段与修改要求相关的既有有效内容；输出 schema 的 part_content 同时声明 maxLength=N，使模型可见的提示词、输出 schema 与运行器校验使用同一硬上限",
+      "校验上限不放宽：空白、超过 N、额外字段或超预算输出仍显式 FAIL_CONTRACT，不写半成品；短方案单次 author revision 的提示词与输出 schema 保持既有语义不变，断点 author-draft.json 与 evaluation_part_chars 仍绑定同一 N",
+      "离线经包根公开入口与 fake provider/executor 的端到端回归：长方案触发分段后，每个分段票的 prompt 含精确预算 N 与原片段长度、schema.properties.part_content.maxLength=N；fake 模型仅依据 prompt 中给出的预算生成不超限片段时可完成全部片段并达到 accepted；超预算片段仍失败并保留可恢复断点，既有单元回归不变",
+      "独立 verify-author 编写 tools/verify/ticket_85.py（实现方只读），仅通过包根公开入口产生可观察结果；记录初始红、实现后绿与 D-098 变异（破坏提示词预算或 schema maxLength→verify 红、恢复哈希一致→verify 绿）原文；独立 reviewer 无 blocking、QA 审计通过、全量门禁与 CI 四个 job 全绿；不调用真实 provider、不读取打印密钥、不启动真实 run、不修改旧 run"
+    ],
+    "note": "正式 run 20261221T233956068619Z-063f9d45 根因证据：eval-0002 人工 request_revision 后，分段作者票 P-EVALUATION-a4/a5/a6-eval-0002-author-r3-p2 连续三次以 author revision fragment exceeds chunk budget 失败并耗尽为 execution_failed；运行器校验 len(part_content) <= 8000，但 author_revision_part_request 的 prompt 与 schema 均未向模型暴露该预算。本票只补提示词/schema 的预算显式声明，不放宽校验、不改旧 run"
+  },
+  {
     "no": "146a",
     "slug": "human-node-schema",
     "title": "human 节点 schema、[human] 配置与图冻结",

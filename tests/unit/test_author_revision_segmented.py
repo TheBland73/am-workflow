@@ -354,3 +354,24 @@ def test_short_author_revision_keeps_single_call_path(tmp_path: Path) -> None:
     state, calls, _ = _run(tmp_path, {}, long_chars=0, chunk=1200)
     assert state["status"] == "completed"
     assert calls == []
+
+
+def test_part_prompt_and_schema_expose_chunk_budget(tmp_path: Path) -> None:
+    state, _, _ = _run(tmp_path, {}, long_chars=3500, chunk=1200)
+    assert state["status"] == "completed"
+    parts = [t for t in state["tickets"] if t.get("response_kind") == "evaluation_author_part"]
+    assert len(parts) >= 2
+    for ticket in parts:
+        prompt = ticket["prompt"]
+        match = re.search(r"<<<PART\n(.*?)\nPART>>>", prompt, re.S)
+        assert match is not None
+        assert "本次片段字符预算：1200 字符" in prompt
+        assert f"待修订片段原长度：{len(match.group(1))} 字符" in prompt
+        assert "长度不得超过 1200 个字符" in prompt
+        prop = ticket["schema"]["properties"]["part_content"]
+        assert prop == {
+            "type": "string",
+            "minLength": 1,
+            "pattern": r"\S",
+            "maxLength": 1200,
+        }
