@@ -53,6 +53,8 @@ class _EvaluationConfig:
     #: Business revision budget; non-negative (0 = one evaluation round, no rewrite).
     max_revisions: int = 2
     checklist_version: str = "se-evaluation-checks-v1"
+    #: Long author revisions are split into bounded output fragments at this size.
+    author_revision_chunk_chars: int = 8000
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

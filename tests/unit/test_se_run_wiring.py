@@ -266,7 +266,7 @@ def test_pi_harness_uses_the_registered_headless_flags(
 
     se.run("pi coding", config=config, runs_dir=tmp_path / "runs")
 
-    # #153 / D-114: pi is a registered harness, so the config default keeps its
+    # #153 / D-115: pi is a registered harness, so the config default keeps its
     # headless flags and --tools capability mapping.  The coder role declares
     # ``harness: claude``, so its model name (a claude-namespace id) is NOT
     # injected into pi: pi falls back to its own configured default model.

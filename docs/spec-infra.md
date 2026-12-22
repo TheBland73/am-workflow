@@ -60,6 +60,7 @@
 | `discussion.max_rounds` | `3` | 讨论轮数上限（D-035 / D-050） |
 | `evaluation.max_revisions` | `2` | 评价门业务修改预算上限（初始评价 + 最多两轮修改 = 最多三次评价；非负整数；D-107） |
 | `evaluation.checklist_version` | `se-evaluation-checks-v1` | 评价检查表版本，冻结进 `EvaluationPlan`（非空字符串；D-107） |
+| `evaluation.author_revision_chunk_chars` | `8000` | 长方案作者修订单段字符上限（正整数，控制单次输出规模；D-110） |
 | `ui.host` | `127.0.0.1` | 只允许 loopback |
 | `ui.port` | `4173` | 页面服务默认端口 |
 | `ui.layout_debounce_ms` | `300` | `PUT /layout` 防抖（D-073） |
@@ -68,10 +69,10 @@
 | `paths.worktrees_dir` | `.se/worktrees` | worktree 根（D-016） |
 | `paths.roles_dir` | `roles` | 角色目录 |
 | `paths.skills_dir` | `skills` | 全局 skill |
-| `harness.default` | `claude` | cli 角色缺省 harness；必须是已注册 harness（`claude` / `pi` / `dsh`，D-010 / D-110） |
+| `harness.default` | `claude` | cli 角色缺省 harness；必须是已注册 harness（`claude` / `pi` / `dsh`，D-010 / D-111） |
 | `harness.claude_bin` | `claude` | Claude Code 可执行名或路径（D-010） |
-| `harness.pi_bin` | `pi` | Pi 可执行名或路径（D-113） |
-| `harness.dsh_bin` | `dsh` | DSH 可执行名或路径（D-113） |
+| `harness.pi_bin` | `pi` | Pi 可执行名或路径（D-114） |
+| `harness.dsh_bin` | `dsh` | DSH 可执行名或路径（D-114） |
 | `harness.claude_args` | `[]` | 追加到 claude 注册 headless 旗标后的 argv（TOML 字符串数组） |
 | `harness.pi_args` | `[]` | 追加到 pi 注册 headless 旗标后的 argv（TOML 字符串数组） |
 | `harness.dsh_args` | `[]` | 追加到 dsh 注册 headless 旗标后的 argv（TOML 字符串数组） |
@@ -80,7 +81,7 @@
 
 - 所有超时为秒，必须为正数；`0` 不是“无限”，配置 `0` 视为非法。
 - 数值只影响运行参数，不改变任何状态机语义。
-- `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1")`；`max_revisions` 必须为非负整数，`checklist_version` 非空；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
+- `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`、`evaluation.author_revision_chunk_chars`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1", author_revision_chunk_chars: int = 8000)`；`max_revisions` 必须为非负整数，`checklist_version` 非空，`author_revision_chunk_chars` 必须为正整数；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
 
 ### 1.4 CLI 命令面与 `se gc`
 

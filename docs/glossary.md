@@ -103,7 +103,7 @@
 | G-77 | 规划执行器 | planning executor | 无模型接线时的 direct 执行器（D-008 的「只输出判断、不改文件」一类）：按票返回确定性的规划文档 payload，由编排器落盘；在编排器进程内执行，不产生子进程与 pid（D-092）；公开入口 `se.runtime.PlanningExecutor` | 假执行器（≠，G-33 是测试替身）、直调执行器（≠，D-008 的模型直调） | D-092、D-008、D-026 | 已定 |
 | G-78 | 文档状态变更 | doc status change | 编排器按 D-061 推进文档 `doc_status` 时追加的审计事件 `doc_status_changed`；字段 `artifact` / `doc_id` / `from` / `to`；只进 `events.jsonl` 与 UI 时间线，不参与票 / 任务 / run 判定 | 文档状态迁移（口语）、doc 变更（别名） | D-061、D-093 | 已定 |
 | G-79 | 失败分类 | failure kind | 真 provider 调用失败的可判定分类，封闭四值 `retryable` / `fatal` / `timeout` / `contract`；只有 `retryable` 重试到 `max_attempts`，其余不重试 | 错误原因（太泛）、HTTP 状态码（≠） | D-097、spec-execution §4.5 | 已定 |
-| G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）与 `attempts`（实际 HTTP 请求数），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
+| G-80 | 提供方错误 | `ProviderError` | 直调模型适配层抛出的失败；携带 `kind`（G-79）、`attempts`（实际 HTTP 请求数）、`status_code`（可为 null）与 `finish_reason`（可为 null；`length` 表示输出被截断），由编排器按 spec-execution §4.5 派生 `FAILED` / `NEEDS_HUMAN` 并保留结构化 `provider_error` | provider exception（别名）、模型错误（口语） | D-097、spec-execution §4.5 | 已定 |
 | G-81 | OpenAI 兼容执行器 | OpenAI-compatible executor | 以 OpenAI chat-completions 协议调用模型的结构化输出适配器；与 `DirectModelExecutor` 同签名、同失败分类（G-79 / G-80），由 `model.provider = "openai"` 或 `SE_MODEL_PROVIDER=openai` 选中；公开入口 `se.runtime.OpenAICompatibleExecutor` | OpenAI 客户端（别名）、另一套 provider 语义（≠） | D-100、D-097 | 已定 |
 | G-82 | 常驻模式 | resident mode | `se run` 在 run 状态为 `paused` / `needs_human` 时保持进程存活、按 `run.tick_interval_ms` 轮询 `control/` 的运行方式；公开开关 `wait_for_control`（默认关闭；CLI `se run` 开启），只有 `completed` / `failed` 才封存并退出 | 常驻等待（别名） | D-019、#33 | 已定 |
 | G-83 | 评审角色 | `evaluator` | **第 8 个角色**（8 个固定角色之一，D-105）：面向文档评审的专用角色模板，三席共用同一模板；`executor: direct`、`capabilities: []`、`outputs: [evaluation_review]`；与编码 `reviewer` 职责分离 | 第 9 个角色（错）、编码 reviewer 的别名（≠） | D-105、spec-evaluation §2.2 | 已定 |
@@ -124,11 +124,12 @@
 | G-98 | 评价状态 | evaluation status | `state.json.evaluation.status` 的封闭集合：`pending`/`running`/`waiting_human`/`accepted`/`terminated`/`execution_failed`；只表示评价周期进度，不替代自动决定 outcome 或 run 状态 | run 状态（≠）、任务状态（≠）、自动决定 outcome（≠） | D-107、spec-evaluation §6.3 | 已定 |
 | G-99 | 评价请求 | `EvaluationRequest` | 一轮评价的冻结输入包 `evaluations/<eval-id>/request.json`：绑定运行/轮次身份、GoalSnapshot、EvaluationPlan、方案修订全文与哈希、三席、prior blocking findings、作者回应与讨论未决问题；`schema_version = se.evaluation.request.v1` | 输入快照（≠，G-100）、评审请求（口语） | D-105 ~ D-107、spec-evaluation §4.5 | 已定 |
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
+| G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
 
-| G-101 | 适配器注册表 | harness registry | 以 `HarnessSpec` 集中登记每个已注册 harness 的 headless argv、stdin prompt 契约、模型旗标、能力映射、版本探测与最低兼容版本、stdout 解析、环境清理与运行期动态参数；新增 harness = 加一条 spec；公开入口 `se.runtime.harness_names()`，实现 `src/se/runtime/_internal/harness_registry.py` | harness 列表（≠，G-75 是单个 harness 名） | D-110、D-010 | 已定 |
-| G-102 | 安装前检 | harness preflight | run 创建前（及编码票派发前）对已注册 harness 做的可执行文件存在性与最低版本检查；失败抛 `HarnessError`（`not_installed` / `version_incompatible`），不创建 run；公开入口 `se.runtime.CliAgentExecutor.preflight()` | 启动检查（太泛） | D-112 | 已定 |
-| G-103 | 最低兼容版本 | minimum supported version | 已注册 harness 可被接受的最低 `major.minor.patch`：`claude` ≥ 2.0.0、`pi` ≥ 1.8.0、`dsh` ≥ 0.3.0（预发布后缀只保留在记录串中，不参与比较） | 版本下限（别名） | D-112、D-113 | 已定 |
-| G-104 | 适配器错误 | `HarnessError` | 已注册或显式 harness 不可用时的统一异常；携带 `kind` 封闭三值 `not_installed` / `version_incompatible` / `launch_failed` 及 `harness` / `executable` / `version`；公开入口 `se.runtime.HarnessError` | 启动错误（太泛）、ProviderError（≠，G-80 是直调模型） | D-111、D-112 | 已定 |
+| G-102 | 适配器注册表 | harness registry | 以 `HarnessSpec` 集中登记每个已注册 harness 的 headless argv、stdin prompt 契约、模型旗标、能力映射、版本探测与最低兼容版本、stdout 解析、环境清理与运行期动态参数；新增 harness = 加一条 spec；公开入口 `se.runtime.harness_names()`，实现 `src/se/runtime/_internal/harness_registry.py` | harness 列表（≠，G-75 是单个 harness 名） | D-111、D-010 | 已定 |
+| G-103 | 安装前检 | harness preflight | run 创建前（及编码票派发前）对已注册 harness 做的可执行文件存在性与最低版本检查；失败抛 `HarnessError`（`not_installed` / `version_incompatible`），不创建 run；公开入口 `se.runtime.CliAgentExecutor.preflight()` | 启动检查（太泛） | D-113 | 已定 |
+| G-104 | 最低兼容版本 | minimum supported version | 已注册 harness 可被接受的最低 `major.minor.patch`：`claude` ≥ 2.0.0、`pi` ≥ 1.8.0、`dsh` ≥ 0.3.0（预发布后缀只保留在记录串中，不参与比较） | 版本下限（别名） | D-113、D-114 | 已定 |
+| G-105 | 适配器错误 | `HarnessError` | 已注册或显式 harness 不可用时的统一异常；携带 `kind` 封闭三值 `not_installed` / `version_incompatible` / `launch_failed` 及 `harness` / `executable` / `version`；公开入口 `se.runtime.HarnessError` | 启动错误（太泛）、ProviderError（≠，G-80 是直调模型） | D-112、D-113 | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

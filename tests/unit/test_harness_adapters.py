@@ -415,7 +415,7 @@ def test_pi_stdout_jsonl_envelope_is_parsed_without_result_json(tmp_path: Path) 
 
 
 def test_pi_stdout_fallback_ignores_an_earlier_message_envelope(tmp_path: Path) -> None:
-    """#153 / D-115: only the last assistant message may supply the result."""
+    """#153 / D-116: only the last assistant message may supply the result."""
     earlier = json.dumps(ENVELOPE, ensure_ascii=False)
     events = [
         '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":'
@@ -536,7 +536,7 @@ def test_dsh_stdout_final_envelope_is_parsed_without_result_json(tmp_path: Path)
 def test_dsh_final_answer_without_envelope_does_not_fall_back_to_text_events(
     tmp_path: Path,
 ) -> None:
-    """#153 / D-115: an earlier text envelope never wins over the final answer."""
+    """#153 / D-116: an earlier text envelope never wins over the final answer."""
     earlier = json.dumps(ENVELOPE, ensure_ascii=False)
     events = [
         '{"type":"text","text":' + json.dumps(earlier) + "}",

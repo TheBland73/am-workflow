@@ -1,4 +1,4 @@
-"""Registered CLI harness adapters (D-010 / D-110 / #153).
+"""Registered CLI harness adapters (D-010 / D-111 / #153).
 
 One :class:`HarnessSpec` per registered harness owns everything that differs
 between harnesses: headless argv, the stdin-prompt contract, the model flag,
@@ -34,7 +34,7 @@ from .capabilities import (
 #: Keys of the unified output envelope (D-026).  ``result.json`` may carry a
 #: partial envelope so status derivation can name the missing keys; stdout
 #: fallback (``extract_envelope``) requires the complete four-key envelope so a
-#: fragment of prose/JSON is never mistaken for the final result (#153 / D-115).
+#: fragment of prose/JSON is never mistaken for the final result (#153 / D-116).
 _ENVELOPE_KEYS = frozenset({"files_modified", "evidence", "payload", "self_report"})
 
 #: First ``major.minor.patch`` token in a ``--version`` reply; a pre-release or
@@ -287,7 +287,7 @@ def result_from_pi_stdout(stdout: str | None) -> Any:
     ``message_end`` / ``turn_end`` messages (and the assistant entries of
     ``agent_end.messages``) replace earlier ones in stream order.  An envelope
     printed in an earlier assistant message (a plan, a quoted example, a
-    retracted draft) must never become the ticket result (#153 / D-115); tool
+    retracted draft) must never become the ticket result (#153 / D-116); tool
     events and streaming ``message_update`` events are ignored.
     """
     final_text: str | None = None
@@ -314,7 +314,7 @@ def result_from_dsh_stdout(stdout: str | None) -> Any:
     The last ``final.text`` is the final answer.  Only when a run has **no**
     ``final`` event at all are the streaming ``text`` events concatenated as the
     fallback; an earlier ``text`` event must not win over a final answer that
-    lacks an envelope (#153 / D-115).
+    lacks an envelope (#153 / D-116).
     """
     last_final_text: str | None = None
     texts: list[str] = []

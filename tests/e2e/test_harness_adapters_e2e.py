@@ -144,7 +144,7 @@ def test_pi_harness_full_run_completes_with_version_recorded(tmp_path: Path) -> 
     argv = record["argv"]
     assert argv[:4] == ["-p", "--mode", "json", "--no-mcp"]
     # Minimal pi config: the coder role declares harness claude, so its model
-    # name is not injected into pi (D-114); pi uses its own default model.
+    # name is not injected into pi (D-115); pi uses its own default model.
     assert "--model" not in argv
     assert argv[argv.index("--tools") + 1] == "read,write,edit,bash"
     assert Path(argv[argv.index("--session-dir") + 1]).name == "pi-session"

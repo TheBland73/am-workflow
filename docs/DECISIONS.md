@@ -1058,7 +1058,16 @@
 - 影响：`spec-orchestrator.md`（9 任务、playbooks、`evaluation` 节点、P-EVALUATION、state.evaluation、事件、门控）、`spec-runtime.md`（目录、控制命令、8 角色）、`spec-ui.md`（读取白名单、事件表 20→28、命令表、拒绝码、展示数据要求）、`spec-infra.md`（目录树、`[evaluation]` 配置、角色数 8、`se.evaluation` 公开 API、gc）；`src/se/evaluation`、`roles/evaluator/*`、编排器与控制命令实现。
 - 状态：accepted
 
-## D-110 harness 适配器注册表：每个 harness 一份 HarnessSpec
+## D-110 长方案作者修订分段输出与可恢复断点
+- 日期：2026-12-21
+- 域：E 评价 / D 编排器（票 #83）
+- 决策：作者修订超过 `evaluation.author_revision_chunk_chars`（默认 8000 字符，正整数，可配置）时，不把整篇长方案压进一次模型输出；运行器把原方案按四个标记节切成有界片段，逐段请求该节正文并把已校验片段写入临时 `author-draft.json` 断点，恢复时跳过已完成段；全段齐全后单独请求 `author_response` 元数据，按原节序拼回全文，再按原快照哈希与 `AuthorResponse` 契约校验并冻结正式记录。短方案维持原单次输出；provider 的 `finish_reason=length` 仍经 #81 的保真链路进入失败票和下一次 attempt，不吞错、不削弱契约；临时断点在正式回应/快照确认后删除，不属于正式记录或历史 run 迁移。
+- 背景：约 36.9 KB 的 `proposal-0001-r6.md` 作者修订一次性输出受输出预算/截断风险影响，旧 run 根因未证实；分段和字符预算提供可观测、可重试、可调小的稳健路径。
+- 放弃方案：① 仅调大 `max_tokens`——成本高且仍可能超限；② 自动删节内容或改契约——会损坏方案；③ 把半成品当正式回应——破坏不可变门控。
+- 影响：`config`、`contracts` 草稿校验、`evaluation` prompts/runner、`orchestrator` 作者票校验、`spec-evaluation` / `spec-doc-contracts` / `spec-infra` / `spec-ui` / `glossary` 与离线测试。
+- 状态：accepted
+
+## D-111 harness 适配器注册表：每个 harness 一份 HarnessSpec
 - 日期：2026-12-17
 - 域：B 运行时骨架 / E 执行层
 - 决策：已注册 harness 统一由 `src/se/runtime/_internal/harness_registry.py` 的 `HARNESS_SPECS` 描述：headless argv、stdin prompt 契约、模型旗标、能力映射、版本探测参数与最低兼容版本、stdout 解析器、子进程环境清理、运行期动态参数；`CliAgentExecutor` 只按注册表解析，不再硬编码 claude 常量。新增 harness = 加一条 `HarnessSpec` + 能力映射 + 测试 / 文档，不改编排器。注册表是 harness 名单的唯一来源：`se.runtime.harness_names()` 公开，角色加载（`load_roles`）与 `se.run` 的未知 harness 拒绝都查它。
@@ -1067,7 +1076,7 @@
 - 影响：新增 `runtime/_internal/harness_registry.py`；调整 `cli_agent.py`、`capabilities.py`、`runtime/__init__.py`、`roles/_internal/loader.py`、`config/__init__.py`；公开 API 新增 `harness_names()` 与 `capabilities_to_harness_args()`。
 - 状态：accepted
 
-## D-111 能力映射按 harness 分离：claude 用 --allowedTools、pi 用 --tools、dsh 用权限预设
+## D-112 能力映射按 harness 分离：claude 用 --allowedTools、pi 用 --tools、dsh 用权限预设
 - 日期：2026-12-17
 - 域：E 执行层
 - 决策：中立能力词表（`fs:read` / `fs:write` / `shell`；`network` 与 `mcp:*` 仍拒绝，D-041）由各 harness 的 mapper 翻成原生参数：claude → `--allowedTools`；pi → `--tools`（空能力映射为 `--no-tools`，避免默认工具集被放开；固定追加 `--no-mcp` 维持 v1 无 MCP 边界）；dsh → `--permission-mode`（含 `fs:write` 或 `shell` → `workspace-write`，否则 `read-only`）并加 `--approval-policy never`。DSH headless 没有逐工具白名单与 `--model`，模型由 DSH profile 决定，能力映射只到权限预设；`skills` 不在 v1 能力词表内，不映射成 harness 旗标。
@@ -1076,7 +1085,7 @@
 - 影响：`capabilities_to_harness_args(harness, capabilities)` 公开；`capabilities_to_claude_args` 保留兼容；映射表由 `tests/unit/test_harness_adapters.py` 钉住。
 - 状态：accepted
 
-## D-112 安装前检与版本记录：run 前失败即停，版本写 manifest 与 run_started
+## D-113 安装前检与版本记录：run 前失败即停，版本写 manifest 与 run_started
 - 日期：2026-12-17
 - 域：B 运行时骨架 / G 工程基建
 - 决策：注册 harness 在 `se.run` 创建 run 目录之前做安装 / 版本前检（`CliAgentExecutor.preflight()`）：可执行文件不可解析 → `HarnessError(kind="not_installed")`；`--version` 核心版本低于最低兼容版本（claude ≥ 2.0.0、pi ≥ 1.8.0、dsh ≥ 0.3.0）→ `version_incompatible`；版本无法解析不阻塞（记录为未版本化）。失败时 CLI 打印单行明确错误（无 traceback）并返回非 0，不创建 run 目录。成功 run 在 `manifest.json.versions.harness` 与 `run_started` 事件的 `harness` 字段记录 `"<name> <version>"`（未版本化只记 `<name>`；显式 argv 自定义 harness 不写该键）；`state.json` 顶层键集合不变。编码票派发前复检同一前检，失败按派发期配置错误处理（`config_error` + `NEEDS_HUMAN`，不消耗 attempt）。子进程无法启动统一抛 `HarnessError(kind="launch_failed")`。
@@ -1085,28 +1094,28 @@
 - 影响：`HarnessError` 与 `preflight()` 公开；`orchestrator.py` 增加 run 前与派发前前检；`cli/__init__.py` 捕获 `HarnessError`；`tests/unit/test_harness_adapters.py`、`tests/e2e/test_harness_adapters_e2e.py` 覆盖。
 - 状态：accepted
 
-## D-113 真实 harness 基线：pi 1.8.0 与 DSH 0.3.0-rc.3（四条接入验收）
+## D-114 真实 harness 基线：pi 1.8.0 与 DSH 0.3.0-rc.3（四条接入验收）
 - 日期：2026-12-17
 - 域：B 运行时骨架 / E 执行层
-- 决策：在 claude 之外新增并注册两个真实 harness：**pi 1.8.0**（`pi -p --mode json --no-mcp`，stdin prompt，`--tools` 能力白名单，`--session-dir logs/<ticket>/pi-session` 留过程日志，模型 `--model` 取角色 `model.cli`、operator 旗标优先；模型注入的 harness 归属见 D-114）与 **DSH 0.3.0-rc.3**（`dsh --profile headless --json --approval-policy never`，stdin prompt，`--add-dir logs/<ticket>` 允许写 `result.json`，`--permission-mode` 由能力映射，不注入 `--model`；子进程清理宿主 DSH 会话/权限变量，保留 `DSH_HOME` 与凭据 env）。两者均通过 D-010 四条接入验收与真实 `se run` live 验收（证据见 DEVLOG）；claude 行为逐字节保持。输出解析优先级：`result.json`（bare envelope 或 `{"envelope": ...}`）→ 各 harness stdout（claude JSON 回复 / pi JSONL 最后一条 assistant 文本 / DSH JSONL `final.text`；最终消息规则与四键完整要求见 D-115）抽取统一信封。pi / dsh 的最低兼容版本为本机验证基线；claude 沿用 v1 基线（2.0.0；本机无 claude CLI，未复验）；升级 harness 后重跑 live 基线。
+- 决策：在 claude 之外新增并注册两个真实 harness：**pi 1.8.0**（`pi -p --mode json --no-mcp`，stdin prompt，`--tools` 能力白名单，`--session-dir logs/<ticket>/pi-session` 留过程日志，模型 `--model` 取角色 `model.cli`、operator 旗标优先；模型注入的 harness 归属见 D-115）与 **DSH 0.3.0-rc.3**（`dsh --profile headless --json --approval-policy never`，stdin prompt，`--add-dir logs/<ticket>` 允许写 `result.json`，`--permission-mode` 由能力映射，不注入 `--model`；子进程清理宿主 DSH 会话/权限变量，保留 `DSH_HOME` 与凭据 env）。两者均通过 D-010 四条接入验收与真实 `se run` live 验收（证据见 DEVLOG）；claude 行为逐字节保持。输出解析优先级：`result.json`（bare envelope 或 `{"envelope": ...}`）→ 各 harness stdout（claude JSON 回复 / pi JSONL 最后一条 assistant 文本 / DSH JSONL `final.text`；最终消息规则与四键完整要求见 D-116）抽取统一信封。pi / dsh 的最低兼容版本为本机验证基线；claude 沿用 v1 基线（2.0.0；本机无 claude CLI，未复验）；升级 harness 后重跑 live 基线。
 - 背景：#153「至少新增一个真实 harness adapter（如 DSH）通过离线契约测试和一次手动 live 验收」「v1 的 Claude/Pi 路径和全部回归通过」；D-010 四条验收；D-104 假 harness 验参数、真跑只做最终验收。
 - 放弃方案：① 只接 DSH 不接 pi——spec-execution 已声明 v1 实现 claude 与 pi，继续留着「pi 没有 headless 旗标」等于文档与实现继续漂移；② 给 DSH 传 `--model`——DSH headless 没有该参数；③ 让 pi 用默认工具集——空能力会悄悄放开默认工具，违反 D-025 / D-041。
 - 影响：`harness_registry.py` 增加 pi / dsh spec；`config` 新增 `dsh_bin` / `dsh_args`；新增 `docs/harness-adapters.md`、`tests/unit/test_harness_adapters.py`、`tests/e2e/test_harness_adapters_e2e.py`、`tools/verify/ticket_153a.py` ~ `ticket_153f.py`；live 证据入 DEVLOG。
 - 状态：accepted
 
-## D-114 角色 model.cli 按角色声明的 harness 归属注入：切 harness 不串模型名
+## D-115 角色 model.cli 按角色声明的 harness 归属注入：切 harness 不串模型名
 - 日期：2026-12-17
 - 域：E 执行层
-- 决策：`se.run` 只在角色声明的 `harness` 与 `[harness] default` 选中的 harness 一致时，把 `role.model.cli` 注入 `--model`；不一致时不注入——如 default=pi 而 coder 仍声明 `harness: claude` 时，pi 不收到 `--model deepseek-v4.1-flash`，改用 pi 自身的默认模型（本机为 `deepseek-flash`），operator 可用 `<name>_args` 的 `--model` 覆盖（`pi_args = ["--model", "deepseek-flash"]`）。`CliAgentExecutor(model=...)` 直接构造时仍按传入值注入（原契约不变）；claude 默认路径（`role.harness == default`）行为不变。补充 D-113 的 pi 模型说明，并记录 `role.harness` 目前只做注册校验与模型归属、不直接选择执行器（`[harness] default` 是唯一开关）。
+- 决策：`se.run` 只在角色声明的 `harness` 与 `[harness] default` 选中的 harness 一致时，把 `role.model.cli` 注入 `--model`；不一致时不注入——如 default=pi 而 coder 仍声明 `harness: claude` 时，pi 不收到 `--model deepseek-v4.1-flash`，改用 pi 自身的默认模型（本机为 `deepseek-flash`），operator 可用 `<name>_args` 的 `--model` 覆盖（`pi_args = ["--model", "deepseek-flash"]`）。`CliAgentExecutor(model=...)` 直接构造时仍按传入值注入（原契约不变）；claude 默认路径（`role.harness == default`）行为不变。补充 D-114 的 pi 模型说明，并记录 `role.harness` 目前只做注册校验与模型归属、不直接选择执行器（`[harness] default` 是唯一开关）。
 - 背景：QA 审计 B1；真实 pi 1.8.0 拒绝 `--model deepseek-v4.1-flash`（跨 provider 歧义、本机未绑定该模型），按文档只设 `default="pi"` + `pi_bin` 会连续 3 次 `FAIL_CONTRACT` → `needs_human`；首轮 live 验收全部借 `pi_args --model deepseek-flash` 覆盖，默认路径未被验证。
 - 放弃方案：① 只写文档要求覆盖（默认路径仍坏，切 harness 的体验差）；② 改 `roles/*/role.yaml` 的 `model.cli` 为 pi 模型（破坏 claude 基线、越权改角色配置）；③ pi 侧做模型别名映射（猜 provider，不可靠）。
 - 影响：`src/se/__init__.py` 的 `_harness_executor`；`docs/harness-adapters.md` §2 模型行 / §5 已知边界；`tests/unit/test_se_run_wiring.py`（pi 默认不再有 `--model`；新增 `pi_args` 覆盖用例）、`tests/e2e/test_harness_adapters_e2e.py`；153f 离线与 live 的 pi 最小配置验证（verify-author 更新）。
 - 状态：accepted
 
-## D-115 stdout 回退只认最终消息/最终事件，且必须四键完整信封
+## D-116 stdout 回退只认最终消息/最终事件，且必须四键完整信封
 - 日期：2026-12-17
 - 域：B 运行时骨架 / E 执行层
-- 决策：`result.json` 缺失时的 stdout 回退：pi 只取事件流中**最后一条 assistant 消息**的文本（`message_end` / `turn_end` 与 `agent_end.messages` 按流顺序计入、后者覆盖前者；真实 pi 流里 `agent_end` 最后一条 assistant 与最后 `message_end` 一致）；DSH 只在没有 `final` 事件时才拼接 `text` 事件，否则只取最后一个 `final.text`。`extract_envelope()` 要求 `files_modified` / `evidence` / `payload` / `self_report` 四键齐全；部分信封仅 `result.json` 路径接受（以便状态派生报缺键 → `FAIL_CONTRACT`）。`claude` 的 stdout 解析沿用 v1 语义（`envelope` / `result` 原样接受）不变，不纳入本次收紧，以 D-010 的 claude 逐字节兼容为准。补充 D-113。
+- 决策：`result.json` 缺失时的 stdout 回退：pi 只取事件流中**最后一条 assistant 消息**的文本（`message_end` / `turn_end` 与 `agent_end.messages` 按流顺序计入、后者覆盖前者；真实 pi 流里 `agent_end` 最后一条 assistant 与最后 `message_end` 一致）；DSH 只在没有 `final` 事件时才拼接 `text` 事件，否则只取最后一个 `final.text`。`extract_envelope()` 要求 `files_modified` / `evidence` / `payload` / `self_report` 四键齐全；部分信封仅 `result.json` 路径接受（以便状态派生报缺键 → `FAIL_CONTRACT`）。`claude` 的 stdout 解析沿用 v1 语义（`envelope` / `result` 原样接受）不变，不纳入本次收紧，以 D-010 的 claude 逐字节兼容为准。补充 D-114。
 - 背景：QA 审计 B2；原实现会采用"更早消息里的信封"（如中间计划/示例），即使最终回答明确说没完成，可能把应 `FAIL_CONTRACT` 的票判成 DONE。
 - 放弃方案：① "最后一个含信封的任意消息"（易被早期草稿/示例误导）；② stdout 保持宽松（`payload` 单键即算）——同样扩大误判面；③ 改变 `result.json` 的 partial 语义——会让缺键诊断失效。
 - 影响：`harness_registry.py` 的 `result_from_pi_stdout` / `result_from_dsh_stdout` / `_envelope_of`；`tests/unit/test_harness_adapters.py`（早期信封反例 / `agent_end` / dsh `final` 无信封 / `text` only / partial 拒绝 / `result.json` partial 保留）；`docs/harness-adapters.md` §2/§3/§5；verify-author 补 153b/153c 反例。
@@ -1189,5 +1198,5 @@
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |
-| 2026-12-17 | 新增 D-110 ~ D-113（harness 适配器注册表、能力映射、安装前检与版本记录、真实 harness 基线 pi 1.8.0 / DSH 0.3.0-rc.3）；glossary 登记 G-101 ~ G-104；新增 `docs/harness-adapters.md` 与 #153 六张票（153a–153f） |
-| 2026-12-17 | QA 审计后新增 D-114（角色 model.cli 仅在 role.harness == default harness 时注入；切 harness 用目标 harness 默认模型 / operator override）与 D-115（stdout 回退只认最终消息/最终事件 + 四键完整信封）；docs/harness-adapters.md 增 §7 live/CI；D-113 注 claude 基线未本机复验 |
+| 2026-12-17 | 新增 D-111 ~ D-114（harness 适配器注册表、能力映射、安装前检与版本记录、真实 harness 基线 pi 1.8.0 / DSH 0.3.0-rc.3）；glossary 登记 G-102 ~ G-105；新增 `docs/harness-adapters.md` 与 #153 六张票（153a–153f） |
+| 2026-12-17 | QA 审计后新增 D-115（角色 model.cli 仅在 role.harness == default harness 时注入；切 harness 用目标 harness 默认模型 / operator override）与 D-116（stdout 回退只认最终消息/最终事件 + 四键完整信封）；docs/harness-adapters.md 增 §7 live/CI；D-114 注 claude 基线未本机复验 |

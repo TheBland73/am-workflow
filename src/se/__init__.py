@@ -78,7 +78,7 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
     # invalid coder capability must raise here instead of being mistaken for the
     # explicit-argv branch below.
     capabilities_to_harness_args(harness.default, capabilities)
-    # #153 / D-114: ``role.model.cli`` is namespaced by the harness the role
+    # #153 / D-115: ``role.model.cli`` is namespaced by the harness the role
     # declares (``coder.harness``). When ``[harness] default`` switches the CLI
     # carrier to another harness (e.g. pi while the roles still declare claude),
     # the other harness' model name must not be injected: the target harness

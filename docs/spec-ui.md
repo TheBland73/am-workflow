@@ -39,7 +39,7 @@
 | 3 | `task_created` | 任务项被创建（规划期或 `task.md` 校验后追加） | `task_id`、`phase`、`kind`、`deps[]`、`playbook` | 左树插入任务项；更新 phase 进度分母；追加时间线 |
 | 4 | `ticket_selected` | 调度器从 ready 集选出下一张票 | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`reason` | 高亮“已选待派发”；展示确定性选票理由 |
 | 5 | `ticket_dispatched` | 子进程启动（`direct` 票 pid 为 null，D-092） | `task_id`、`ticket`、`node`、`kind`、`role`、`executor`、`attempt`、`pid`、`input_hash`、`worktree?` | 票进入 `RUNNING`；任务进入 `RUNNING`；日志面板绑定 `logs/<ticket>/` |
-| 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误 |
+| 6 | `ticket_finished` | 子进程结束、结果回收完成 | `task_id`、`ticket`、`node`、`status`（7 值）、`attempt`、`exit_code?`、`duration_ms?`、`error?`、`provider_error?` | 票状态落定；日志面板显示退出码 / 耗时；失败时展开错误（provider_error 保留 kind/status_code/message/attempts/finish_reason） |
 | 7 | `outcome_derived` | 本次尝试的 `outcome` 算出后 | `task_id`、`attempt`、`outcome`（9 值，含阶段 3.2 新增的 `NEEDS_HUMAN`）、`ticket?`、`reason?` | 任务状态刷新；尝试历史写入一条；显示门 / 审查 / 契约结论 |
 | 8 | `retry_scheduled` | 还有预算、安排下一次尝试 | `task_id`、`attempt`（下一次）、`reason`、`retry_limit` | 左树显示 attempt `n/N`；时间线标记“将重试” |
 | 9 | `quarantine_created` | 尝试耗尽，最后一次失败 worktree 转入隔离区 | `task_id`、`attempt`、`quarantine_path`、`outcome` | 任务进入 `NEEDS_HUMAN`；隔离区面板出现条目 |
@@ -100,7 +100,7 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 | `manifest.json` | `roles[]` 每项 `role`、`model`、`executor`；`versions.*`；`evaluation`（策略/模板/检查表版本与 `max_revisions`，阶段 3.2） | 角色 / 版本面板显示 `manifest unavailable`；不影响图与状态 | 缺 `roles` → 角色表空；缺 `model` / `executor` → `—`；未知 `role` 代码 → 跳过该行；`versions` 缺失 → 版本表空；`evaluation` 缺失 → 评价面板版本信息显示 `—`（不回读 `se.toml`）。字段名固定，见 §2.3 |
 | `artifacts/` | 九类产物 + `review/<task-id>.md`；frontmatter 的 `doc_status` / `version` / `type` / `doc_id` / `created_at` / `depends_on`。`proposal.md` 仅当前可读副本 | 对应产物显示 `not produced`；不创建占位文件 | 缺 `doc_status` → `—`；`doc_status` 不在 `draft/approved/frozen` → `—` + 警告，**不发明第四态**；未知文件 / 未知子目录不读取；不得把 `proposal.md` 当冻结方案真源 |
 | `targets/` | `goal.json`（`GoalSnapshot`）；`proposal-<id>-r<N>.md` 冻结快照及其哈希 | 对应目标/方案显示 `not produced`；不创建占位文件 | 缺文件 → `—`；JSON/哈希非法 → 显示 `unreadable`，不推测内容；未知文件不读取；只读 |
-| `evaluations/` | `evaluations/<eval-id>/` 下 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md` | 评价节点显示 `not evaluated`；不创建占位文件 | 缺某文件 → 对应卡片显示 `—`，不补造结论；`decision.json` 缺失不解释为通过；未知文件 / 未知子目录不读取；报告模板版本不符 → 显示错误提示，不改写报告 |
+| `evaluations/` | `evaluations/<eval-id>/` 下 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md` | 评价节点显示 `not evaluated`；不创建占位文件 | 缺某文件 → 对应卡片显示 `—`，不补造结论；`decision.json` 缺失不解释为通过；未知文件 / 未知子目录（含临时 `author-draft.json`）不读取；报告模板版本不符 → 显示错误提示，不改写报告 |
 | `acceptances/` | `acceptance-NNNN.json`（`AcceptanceRecord`：`acceptance_kind`、`proposal_revision_id`、`proposal_hash`、`waived_blocking_findings`、`conditions`、`advisory_findings`） | 显示“尚无接受记录”；不创建占位文件 | 缺字段 / JSON 非法 → 显示 `unreadable`；哈希与 `targets/` 快照不一致 → 标记失效/不可消费，不展示为已接受；未知文件不读取 |
 | `logs/` | `logs/<ticket>/result.json`；同目录下的 `*.log` / `*.txt` | 选中票无日志 → 隐藏日志标签页 | `result.json` 缺失 → 显示原始日志；解析失败 → 原样展示并标 `unparsed`；不假设其他固定文件名 |
 | `quarantine/` | `quarantine/<task-id>/` 目录存在性；文件列表 | 隐藏隔离区面板 | 目录不可读 → 显示 `quarantine unavailable`；文件内容不解析，只列文件名 |

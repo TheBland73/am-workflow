@@ -134,9 +134,9 @@ skills: [...]               # 可选；缺省为空集
 字段规则：
 
 - **`executor`**：`cli | direct`，必填。角色只能声明一个类别。
-- **`harness`**：自由字符串，cli 角色可选；缺省用全局 `default_harness`（v1 `claude`），direct 角色不得出现。启动时校验 adapter 注册表（`runtime/_internal/harness_registry.py` 的 `HARNESS_SPECS`，公开入口 `se.runtime.harness_names()`）存在该 harness，缺失即拒绝启动（D-110）。新增 harness 只加一条 `HarnessSpec` + 能力映射 + 测试/文档，不改核心代码；注册表只接受通过 D-010 四条验收（非交互、cwd、退出码 + 结果、日志路径；清单与验法见 `docs/harness-adapters.md`）的实现。当前已注册三个真实 harness：`claude`、`pi`（1.8.0 基线）、`dsh`（0.3.0-rc.3 基线）（D-113）。安装/最低兼容版本前检（D-112）在 run 创建前与编码票派发前执行：失败抛 `HarnessError`（`kind` ∈ `not_installed` / `version_incompatible` / `launch_failed`），不建 run、不烧 attempt；版本写入 `manifest.json` 的 `versions.harness` 与 `run_started` 事件的 `harness` 字段。**模型注入按角色声明的 harness 归属**：只有 `role.harness == [harness] default`（执行器实际选中的 harness）时才注入 `role.model.cli`；不一致时用目标 harness 自身默认模型、operator 用 `<name>_args` 覆盖（D-114）。stdout 回退只认最终消息/最终事件并要四键完整信封（D-115）。
+- **`harness`**：自由字符串，cli 角色可选；缺省用全局 `default_harness`（v1 `claude`），direct 角色不得出现。启动时校验 adapter 注册表（`runtime/_internal/harness_registry.py` 的 `HARNESS_SPECS`，公开入口 `se.runtime.harness_names()`）存在该 harness，缺失即拒绝启动（D-111）。新增 harness 只加一条 `HarnessSpec` + 能力映射 + 测试/文档，不改核心代码；注册表只接受通过 D-010 四条验收（非交互、cwd、退出码 + 结果、日志路径；清单与验法见 `docs/harness-adapters.md`）的实现。当前已注册三个真实 harness：`claude`、`pi`（1.8.0 基线）、`dsh`（0.3.0-rc.3 基线）（D-114）。安装/最低兼容版本前检（D-113）在 run 创建前与编码票派发前执行：失败抛 `HarnessError`（`kind` ∈ `not_installed` / `version_incompatible` / `launch_failed`），不建 run、不烧 attempt；版本写入 `manifest.json` 的 `versions.harness` 与 `run_started` 事件的 `harness` 字段。**模型注入按角色声明的 harness 归属**：只有 `role.harness == [harness] default`（执行器实际选中的 harness）时才注入 `role.model.cli`；不一致时用目标 harness 自身默认模型、operator 用 `<name>_args` 覆盖（D-115）。stdout 回退只认最终消息/最终事件并要四键完整信封（D-116）。
 - **`model`**：必填对象，分 `direct` / `cli` 两支。direct 角色只能声明 `model.direct`（模型 id 直传 API）；cli 角色只能声明 `model.cli`（模型名作为参数传给 harness，名字空间由 harness 决定）。另一支出现即拒绝。票级覆盖沿用同一命名空间。
-- **`capabilities`**：默认 `[]`。必须来自封闭能力词表 `fs:read` / `fs:write` / `shell` / `network` / `mcp:<name>`；未知词条启动即拒绝。`direct` 角色必须为 `[]`。v1 所有角色默认不授予 `network`；`coder` / `fixer` 只有 `fs:read` / `fs:write` / `shell`。MCP 只作为 `mcp:<name>` 词条，v1 恒空，删除独立 `mcp:` 字段。各 harness 的映射由 adapter 完成（D-025 / D-111）：`claude` → `--allowedTools`、`pi` → `--tools`（空能力 → `--no-tools`，并固定 `--no-mcp`）、`dsh` → `--permission-mode`（含 `fs:write` 或 `shell` → `workspace-write`，否则 `read-only`）；`skills` 不在能力词表内，v1 不映射成 harness 旗标（D-111，详见 `docs/harness-adapters.md`）。
+- **`capabilities`**：默认 `[]`。必须来自封闭能力词表 `fs:read` / `fs:write` / `shell` / `network` / `mcp:<name>`；未知词条启动即拒绝。`direct` 角色必须为 `[]`。v1 所有角色默认不授予 `network`；`coder` / `fixer` 只有 `fs:read` / `fs:write` / `shell`。MCP 只作为 `mcp:<name>` 词条，v1 恒空，删除独立 `mcp:` 字段。各 harness 的映射由 adapter 完成（D-025 / D-112）：`claude` → `--allowedTools`、`pi` → `--tools`（空能力 → `--no-tools`，并固定 `--no-mcp`）、`dsh` → `--permission-mode`（含 `fs:write` 或 `shell` → `workspace-write`，否则 `read-only`）；`skills` 不在能力词表内，v1 不映射成 harness 旗标（D-112，详见 `docs/harness-adapters.md`）。
 - **`inputs`**：必填。每项 `{name, optional?, only_for?, mode?}`。
   - `name` 必须来自八名封闭词表：`ticket` / `design_section` / `test_cases` / `discussion_transcript` / `prior_diff` / `prior_evidence` / `upstream` / `diff`；未知切片名启动即拒绝。
   - `optional` 默认 `false`；适用票型下切片缺失且未标 `optional` → 拒绝派发。
@@ -220,7 +220,8 @@ skills: [...]               # 可选；缺省为空集
 
 - 信封**不含** `status`，也**不含** `next`。
 - 文档票（`doc` / `discussion`）仍返回完整信封，但 `files_modified` 必须为空数组；非空即契约违约。
-- `payload` 由 `roles/<role>/output.schema.json` 校验；文档票在 payload 校验通过后还要过 C 域写入层校验。
+- `payload` 由 `roles/<role>/output.schema.json` 校验；文档票在 payload 校验通过后还要过 C 域写入校验。
+- 直调模型失败以 `ProviderError` 保留 `kind`、`status_code`、`message`、`attempts`、`finish_reason`；`finish_reason = "length"`（Anthropic `stop_reason = "max_tokens"` 归一为 `length`）表示输出被 `max_tokens` 截断，按 `contract` 失败处理。评价校验将该结构化 `provider_error` 写入票与 `ticket_finished`，并将可区分原因写入 `ticket.error` / `outcome_derived.reason`，不得统一折叠为 `evaluation envelope invalid`。
 - 校验顺序固定：信封 schema → payload schema →（文档票）C 域写入校验 → 落盘。任一步失败即本次尝试失败；**不做“尽力解析”**。
 - `evidence` 分层：信封的 `evidence` 只放客观产物引用；讨论发言的论证证据放在 `payload.evidence`。讨论票的信封 `evidence` 固定为空数组，校验器按层级分别校验，不合并。
 - agent 返回的任何状态/结论字段一律落入 `self_report`，不参与判定。
