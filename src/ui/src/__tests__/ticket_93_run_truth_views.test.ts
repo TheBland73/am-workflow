@@ -29,6 +29,7 @@ describe("#93 closed vocabularies", () => {
     expect(readEnum("runStatus", "NEEDS_HUMAN")).toMatchObject({ state: "unrecognized", value: null, raw: "NEEDS_HUMAN", display: "未识别" });
     expect(readEnum("runStatus", "")).toMatchObject({ state: "unrecognized", value: null, raw: "", display: "未识别" });
     expect(readEnum("runStatus", 42)).toMatchObject({ state: "unrecognized", raw: "42" });
+    expect(readEnum("runStatus", new String("running"))).toMatchObject({ state: "unrecognized", value: null, raw: "running", display: "未识别" });
     expect(readEnum("runStatus", null)).toMatchObject({ state: "missing", value: null, raw: null, display: "—" });
     expect(readEnum("runStatus", undefined)).toEqual({ state: "missing", value: null, raw: null, display: "—" });
     expect(readEnum("docStatus", "approved").display).not.toBe(readEnum("docStatus", "draft").display);

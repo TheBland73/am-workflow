@@ -77,8 +77,8 @@ export function readEnum(kind: EnumKind, raw: unknown): EnumResult {
   }
   const text = rawText(raw);
   const definition = DEFINITIONS[kind];
-  if (definition.values.includes(text)) {
-    return { state: "known", value: text, raw: text, display: definition.displays[text] ?? text };
+  if (typeof raw === "string" && definition.values.includes(raw)) {
+    return { state: "known", value: raw, raw, display: definition.displays[raw] ?? raw };
   }
   return { state: "unrecognized", value: null, raw: text, display: "未识别" };
 }
