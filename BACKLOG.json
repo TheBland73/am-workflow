@@ -1889,8 +1889,8 @@
     "deps": ["89"],
     "estimate": 0,
     "src_files": 0,
-    "status": "doing",
-    "verify_placeholder": true,
+    "status": "done",
+    "verify_placeholder": false,
     "verify": "uv run python tools/verify/ticket_91.py",
     "acceptance": [
       "在 src/ui/src/modules/ 下新增两个互不依赖、id/顺序稳定的无业务示例模块（sample-alpha、sample-beta），各自拥有静态 manifest.ts、至少一个 React.lazy 视图和至少一条命令；示例只在自身目录实现，不发请求、不写文件。",
@@ -1900,6 +1900,6 @@
       "独立 verify-author 编写且实现方只读 tools/verify/ticket_91.py，经公开汇总与真实构建/浏览器确认懒加载网络与故障隔离；记录实现前红、实现后绿及 D-098 变异红/恢复绿，运行完整 UI、Python 与格式门禁（含 e2e，不跳过）。",
       "BACKLOG/PROGRESS/DEVLOG 同步，工单分支与提交推送 GitHub，CI 通过后合入正式 main 并复核正式目录。"
     ],
-    "note": "步骤 03 / V2-03；从 main 6079ecb 的干净 worktree 91 分支 feat/91-module-demo 实现。只做两个无业务示例模块、汇总/评审挂载、契约测试和最小文档；不迁移旧功能页面、不接真实服务或 Electron、不改应用壳。src Python 文件 0 个。"
+    "note": "步骤 03 / V2-03；从 main 6079ecb 的干净 worktree 91 分支 feat/91-module-demo 实现，实现提交 37fa7e8。只做两个无业务示例模块、汇总/评审挂载、契约测试和最小文档；不迁移旧功能页面、不接真实服务或 Electron、不改应用壳。src Python 文件 0 个。独立 verify-author 的最终 tools/verify/ticket_91.py（1677 行，SHA256 9BA63FA54265363F66475D8B3F1541529C35F5B5BA06C482C97B636C8A124859）用真实 Chromium 验证懒加载/切换/命令通知/故障隔离；实现前 git archive 6079ecb 用作者首版探针基线红，实现后首轮行为 75 PASS（余 3 项仅最终文档未收口），最终脚本回归 78 PASS / 0 FAIL；D-098 用最终脚本将 sample-alpha order 100→300 变异后 11 项红、原字节恢复 78 PASS，manifest SHA256 3A13F8D02F2B094E190C711CF3FFBE4D1A90C1B79F9194FC98238946CC399D42（变异 4D96C400347D9F797A18E0F61B920FEBB26E4366B003B4E85AE9DEE2099E74B3）。lead 正式门禁：UI build 67 modules，178 tests passed，tsc exit0，ruff check All checks passed，ruff format 236 files already formatted，mypy 53 files Success，pytest 472 passed / 2 deselected；旧业务页面和 registry 内部未改，仅更新 #89 一条过时断言。"
   }
 ]
