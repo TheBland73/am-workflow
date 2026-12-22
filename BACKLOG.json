@@ -2125,6 +2125,31 @@
     "note": "步骤 16 / V2-16c；集成分支 feat/97-settings-preferences。关于与脱敏诊断导出按任务书可独立验收；真实导出白名单 JSON（最终冒烟 5274 字节，随运行路径长度/时间戳变化），取消与失败均不落盘，禁止读取/打印密钥。最终独立验收 46/46 PASS，真实 IPC 导出与脱敏探针通过；提交与合并见 DEVLOG 与交付报告。"
   },
   {
+    "no": "100",
+    "slug": "flow-workbench",
+    "title": "步骤11 工作流模块：图、树与检查器",
+    "deps": [
+      "96",
+      "97",
+      "98"
+    ],
+    "estimate": 2200,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "python tools/verify/ticket_100.py",
+    "acceptance": [
+      "工作流模块只经注册表进入运行工作台，提供运行内子视图与导航；view=graph|tree 与选中节点写入查询参数，刷新/前进后退恢复同一选中，不直接依赖壳或绕过注册表。",
+      "图视图显示权威节点状态文字/标识和仅来自权威切片的依赖边，支持指针中心缩放、空白平移、节点选择、有界拖拽与重置；未知节点类型保留原始类型并降级，小图和窄屏可用。",
+      "树视图用可访问树/大纲呈现任务项、票、尝试与依赖分组，支持展开/收起、上下左右键盘移动与当前选中标记；无图但 state 有任务项时展示仅任务项列表并明确不是完整依赖图。",
+      "图/树共享同一选中与检查器；外部节点/票意图切到对应视图、在可见区域展示并聚焦检查器；缺失节点明确显示未找到，不静默改选。",
+      "检查器按节点类型展示正式字段、权威状态、角色、依赖/被依赖、所属任务项、尝试与结果、审查/合并、允许修改范围和证据入口；缺失/未知可辨，不把文件存在推断为成功，不出现假控制。",
+      "证据/时间线定位意图提供稳定 URL/状态形状，未接入的时间线明确说明且不留死链；布局只经受控 PUT /api/runs/:id/layout 写 layout.json，封存/坏 manifest/失败不假成功且可重试，服务端保留载荷校验与封存复核。",
+      "单元、契约、真实临时目录/应用服务与浏览器验收覆盖上述行为；独立 verify-author 维护 tools/verify/ticket_100.py，含 D-098 变异红/恢复绿、图/树/检查器真实截图与复现说明；BACKLOG/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤11 / V2-11；分支 feat/100-flow-workbench。DONE：flow 模块经注册表接入运行工作台，图/树/检查器共享选择与 URL，受控 PUT 布局与封存/损坏 manifest 拒绝；独立 tools/verify/ticket_100.py（972 行，SHA256 f1ab1292…f4b062c3a）覆盖构建、12 项聚焦契约、真实 app-service HTTP 与真实 Chromium/CDP，D-098 权威状态变异红→原字节恢复→全绿；全量 UI 304/304、桌面 43/43；截图 docs/assets/flow-workbench-*.png，说明 docs/flow-workbench.md。提交/PR/CI 见统一交付报告。"
+  },
+  {
     "no": "101a",
     "slug": "evaluation-readonly-ledger",
     "title": "V2-13a 评价只读账本的冻结证据契约与白名单装载",

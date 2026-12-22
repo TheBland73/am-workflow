@@ -3,6 +3,7 @@ import { sampleAlphaModule } from "./sample-alpha/manifest";
 import { sampleBetaModule } from "./sample-beta/manifest";
 import { runOverviewModule } from "./run-overview/manifest";
 import { evidenceModule } from "./evidence/manifest";
+import { flowModule } from "./flow/manifest";
 import { evaluationModule } from "./evaluation/manifest";
 import { settingsModule } from "./settings/manifest";
 
@@ -19,6 +20,9 @@ export const builtInModules: readonly ModuleManifest[] = [sampleAlphaModule, sam
  * The standalone demonstration modules above remain unchanged.
  */
 export const runModules: readonly ModuleManifest[] = [runOverviewModule, evaluationModule, evidenceModule];
+
+/** Run workbench contributions mounted by the browser entry; keeps #97's base aggregate contract intact. */
+export const workbenchRunModules: readonly ModuleManifest[] = [...runModules, flowModule];
 
 /**
  * Complete module set mounted by the production workbench. Kept separate from

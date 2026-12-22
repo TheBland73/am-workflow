@@ -118,6 +118,15 @@ export function RunWorkbench({
     setDraftRunId(runId);
     setSwitchError(null);
   }, [runId]);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onPopState = (): void => {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      setLocation(locationFrom(tab));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [locationFrom]);
 
   const resolution = resolveView(registry, location, capabilities);
   const tabs = available.map((module) => {

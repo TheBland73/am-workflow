@@ -71,3 +71,14 @@ export { HttpRunDataPort } from "./http-port.ts";
 export type { HttpRunDataPortOptions } from "./http-port.ts";
 export { locateTargetKey, requestRunLocate, RUN_LOCATE_EVENT } from "./navigation.ts";
 export type { RunLocateDetail, RunLocateTarget } from "./navigation.ts";
+export { HttpRunLayoutPort } from "./layout-port.ts";
+export type {
+  HttpRunLayoutPortOptions,
+  RunLayoutDocument,
+  RunLayoutError,
+  RunLayoutErrorKind,
+  RunLayoutPosition,
+  RunLayoutSaveResult,
+  RunLayoutWriteOptions,
+  RunLayoutWriter,
+} from "./layout-port.ts";
