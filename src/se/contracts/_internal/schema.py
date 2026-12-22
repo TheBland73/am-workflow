@@ -303,6 +303,15 @@ def check_test_syntax(text: str) -> list[dict[str, Any]]:
     return findings
 
 
+def check_test_document(text: str) -> list[dict[str, Any]]:
+    """Run the full C-domain ``test.md`` contract check for the P-TEST gate."""
+    _, body = c.split_frontmatter(text)
+    findings: list[dict[str, Any]] = []
+    _check_test("artifacts/test.md", body, findings)
+    findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
+    return findings
+
+
 def _check_task(rel: str, body: str, result: list[dict[str, Any]]) -> None:
     phase: str | None = None
     seen: set[str] = set()

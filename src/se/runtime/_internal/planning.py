@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ...contracts._internal.schema import check_test_syntax
+from ...contracts._internal.schema import check_test_document
 
 #: task id -> (artifact, doc type, author role, upstream task ids)
 PLANNING_DOCS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
@@ -290,7 +290,7 @@ class PlanningExecutor:
         ]
         if not (text.startswith("---\n") and all(f in text for f in fields) and headings):
             return 1
-        if task_id == "P-TEST" and check_test_syntax(text):
+        if task_id == "P-TEST" and check_test_document(text):
             return 1
         if task_id == "P-TASK":
             sections = re.findall(r"design-section:\s*([^;\s]+)", text)
