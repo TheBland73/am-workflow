@@ -6,6 +6,7 @@ and executes an independent public-boundary probe against the TypeScript
 services (settings store, environment probes, capability refresh, diagnostics,
 and authenticated app-service HTTP). No implementation file is written here.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -31,7 +32,7 @@ REPORT = DESKTOP / "artifacts" / "settings-smoke-report.json"
 EVIDENCE = DESKTOP / "artifacts" / "ticket-97-verify.txt"
 STARTED = time.monotonic()
 
-PROBE_JS = r'''
+PROBE_JS = r"""
 import { createHash, randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -455,7 +456,7 @@ await check('diagnostics.allowlist_bounds_and_sensitive_canaries_removed', async
 });
 
 process.stdout.write(JSON.stringify({ checks }) + '\n');
-'''
+"""
 
 
 class Verifier:
@@ -493,19 +494,28 @@ def main() -> int:
     v.emit(f"repo={REPO}")
 
     # ---- Static runtime prerequisites and genuine build freshness ----
-    built = [DESKTOP / "out/main/index.js", DESKTOP / "out/preload/index.js", REPO / "src/ui/dist/index.html"]
+    built = [
+        DESKTOP / "out/main/index.js",
+        DESKTOP / "out/preload/index.js",
+        REPO / "src/ui/dist/index.html",
+    ]
     freshness_ok = True
     for target in built:
         if not target.is_file():
             freshness_ok = False
             break
-        newest_source = max((p.stat().st_mtime for p in (REPO / "src/desktop/src").rglob("*") if p.is_file()), default=0)
         # Main bundle is compared with desktop sources; UI dist with UI sources.
-        source_root = REPO / "src/ui/src" if target.name == "index.html" else REPO / "src/desktop/src"
+        source_root = (
+            REPO / "src/ui/src" if target.name == "index.html" else REPO / "src/desktop/src"
+        )
         newest = max((p.stat().st_mtime for p in source_root.rglob("*") if p.is_file()), default=0)
         if newest > target.stat().st_mtime + 1.5:
             freshness_ok = False
-    v.assertion(freshness_ok, "build.existing_artifacts_are_fresh", "reuse electron-vite out + ui/dist; all newer-source mtimes checked")
+    v.assertion(
+        freshness_ok,
+        "build.existing_artifacts_are_fresh",
+        "reuse electron-vite out + ui/dist; all newer-source mtimes checked",
+    )
     node_exe = shutil.which("node")
     v.assertion(node_exe is not None, "tool.node_available", str(node_exe or "missing"))
     if node_exe is None or not freshness_ok:
@@ -517,11 +527,20 @@ def main() -> int:
     smoke_started = time.time()
     try:
         completed = subprocess.run(
-            [node_exe, str(SMOKE)], cwd=str(DESKTOP), env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=165,
-            encoding="utf-8", errors="replace",
+            [node_exe, str(SMOKE)],
+            cwd=str(DESKTOP),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=165,
+            encoding="utf-8",
+            errors="replace",
         )
-        smoke_stdout, smoke_stderr, smoke_code = completed.stdout, completed.stderr, completed.returncode
+        smoke_stdout, smoke_stderr, smoke_code = (
+            completed.stdout,
+            completed.stderr,
+            completed.returncode,
+        )
     except subprocess.TimeoutExpired as exc:
         smoke_stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
         smoke_stderr = "TIMEOUT_AFTER_165S"
@@ -532,8 +551,16 @@ def main() -> int:
     if smoke_stderr.strip():
         for line in smoke_stderr.strip().splitlines()[-14:]:
             v.emit(f"  smoke-stderr| {line}")
-    v.assertion(smoke_code == 0, "electron.settings_smoke_exit_zero", f"exit={smoke_code}; elapsed={smoke_elapsed:.2f}s")
-    v.assertion(len([x for x in smoke_stdout.splitlines() if x.startswith("PASS ")]) == 12, "electron.smoke_emitted_twelve_passes", f"stdout_pass_lines={len([x for x in smoke_stdout.splitlines() if x.startswith('PASS ')])}")
+    v.assertion(
+        smoke_code == 0,
+        "electron.settings_smoke_exit_zero",
+        f"exit={smoke_code}; elapsed={smoke_elapsed:.2f}s",
+    )
+    v.assertion(
+        len([x for x in smoke_stdout.splitlines() if x.startswith("PASS ")]) == 12,
+        "electron.smoke_emitted_twelve_passes",
+        f"stdout_pass_lines={len([x for x in smoke_stdout.splitlines() if x.startswith('PASS ')])}",
+    )
 
     report = None
     try:
@@ -542,43 +569,114 @@ def main() -> int:
         v.assertion(False, "electron.report_json_parse", type(exc).__name__)
     if isinstance(report, dict):
         report_mtime = REPORT.stat().st_mtime
-        v.assertion(report_mtime >= smoke_started - 2.0, "electron.report_is_from_this_run", "report mtime is not older than invocation")
+        v.assertion(
+            report_mtime >= smoke_started - 2.0,
+            "electron.report_is_from_this_run",
+            "report mtime is not older than invocation",
+        )
         checks = report.get("checks")
-        check_shape = isinstance(checks, list) and len(checks) == 12 and all(isinstance(c, dict) and c.get("ok") is True and isinstance(c.get("name"), str) and c.get("name") for c in checks)
-        v.assertion(check_shape, "electron.report_checks_12_all_ok", f"count={len(checks) if isinstance(checks, list) else 'invalid'}; passed={report.get('passed')}")
-        v.assertion(report.get("passed") is True, "electron.report_passed_true", "independent report boolean assertion")
+        check_shape = (
+            isinstance(checks, list)
+            and len(checks) == 12
+            and all(
+                isinstance(c, dict)
+                and c.get("ok") is True
+                and isinstance(c.get("name"), str)
+                and c.get("name")
+                for c in checks
+            )
+        )
+        v.assertion(
+            check_shape,
+            "electron.report_checks_12_all_ok",
+            f"count={len(checks) if isinstance(checks, list) else 'invalid'}; passed={report.get('passed')}",
+        )
+        v.assertion(
+            report.get("passed") is True,
+            "electron.report_passed_true",
+            "independent report boolean assertion",
+        )
         names = [c.get("name", "") for c in checks] if isinstance(checks, list) else []
         expected_names = [
-            "全局导航注册设置模块", "立即预览不落盘", "保存写入应用数据目录", "关闭并重启后偏好保留",
-            "跟随系统动态响应并区分预览和保存", "真实环境检查完成", "关于显示真实运行时与应用数据目录",
-            "诊断包经桌面 IPC 写入所选路径", "取消原生保存不写文件", "写入失败显示明确错误",
-            "阻塞态展示与分级提示", "窄窗口无横向溢出",
+            "全局导航注册设置模块",
+            "立即预览不落盘",
+            "保存写入应用数据目录",
+            "关闭并重启后偏好保留",
+            "跟随系统动态响应并区分预览和保存",
+            "真实环境检查完成",
+            "关于显示真实运行时与应用数据目录",
+            "诊断包经桌面 IPC 写入所选路径",
+            "取消原生保存不写文件",
+            "写入失败显示明确错误",
+            "阻塞态展示与分级提示",
+            "窄窗口无横向溢出",
         ]
-        v.assertion(names == expected_names, "electron.report_covers_required_observable_flows", "12 named checks in order")
+        v.assertion(
+            names == expected_names,
+            "electron.report_covers_required_observable_flows",
+            "12 named checks in order",
+        )
 
         root_raw = report.get("tempRoot")
         if isinstance(root_raw, str):
             candidate = Path(root_raw)
-            if candidate.name.startswith("se-settings-smoke-") and candidate.parent.resolve() == Path(tempfile.gettempdir()).resolve():
+            if (
+                candidate.name.startswith("se-settings-smoke-")
+                and candidate.parent.resolve() == Path(tempfile.gettempdir()).resolve()
+            ):
                 smoke_root = candidate
-        v.assertion(smoke_root is not None and smoke_root.is_dir(), "electron.smoke_temp_root_exists_for_audit", str(smoke_root))
+        v.assertion(
+            smoke_root is not None and smoke_root.is_dir(),
+            "electron.smoke_temp_root_exists_for_audit",
+            str(smoke_root),
+        )
         if smoke_root is not None:
             # Independently inspect persisted preferences created through Electron + HTTP IPC.
             settings_path = Path(str(report.get("settingsPath", "")))
-            settings_under_root = settings_path.resolve().is_relative_to(smoke_root.resolve()) if settings_path.exists() else False
-            v.assertion(settings_under_root, "electron.settings_file_inside_isolated_user_data", "actual persisted path stays under isolated temp userData")
+            settings_under_root = (
+                settings_path.resolve().is_relative_to(smoke_root.resolve())
+                if settings_path.exists()
+                else False
+            )
+            v.assertion(
+                settings_under_root,
+                "electron.settings_file_inside_isolated_user_data",
+                "actual persisted path stays under isolated temp userData",
+            )
             persisted = None
             try:
                 persisted = parse_json(settings_path)
             except Exception:
                 pass
-            expected_settings = {"schemaVersion": 1, "theme": "dark", "uiScale": "120", "reduceMotion": "reduce"}
-            v.assertion(persisted == expected_settings, "electron.persisted_preferences_exact", "schema v1 dark/120/reduce; no unknown keys or secrets")
-            v.assertion((list(persisted.keys()) if isinstance(persisted, dict) else []) == list(expected_settings.keys()), "electron.persisted_preferences_key_allowlist", "exactly schemaVersion/theme/uiScale/reduceMotion")
+            expected_settings = {
+                "schemaVersion": 1,
+                "theme": "dark",
+                "uiScale": "120",
+                "reduceMotion": "reduce",
+            }
+            v.assertion(
+                persisted == expected_settings,
+                "electron.persisted_preferences_exact",
+                "schema v1 dark/120/reduce; no unknown keys or secrets",
+            )
+            v.assertion(
+                (list(persisted.keys()) if isinstance(persisted, dict) else [])
+                == list(expected_settings.keys()),
+                "electron.persisted_preferences_key_allowlist",
+                "exactly schemaVersion/theme/uiScale/reduceMotion",
+            )
             # Chromium creates its own profile files; settings must leave no temp/backup or preview file.
             user_data = settings_path.parent
-            settings_related = sorted(p.name for p in user_data.iterdir() if p.name.startswith("settings")) if user_data.is_dir() else []
-            v.assertion(settings_related == ["settings.json"], "electron.no_extra_settings_temp_or_preview_files", f"settings-related entries={settings_related} (normal Chromium profile files ignored)")
+            settings_related = (
+                sorted(p.name for p in user_data.iterdir() if p.name.startswith("settings"))
+                if user_data.is_dir()
+                else []
+            )
+            v.assertion(
+                settings_related == ["settings.json"],
+                "electron.no_extra_settings_temp_or_preview_files",
+                f"settings-related entries={settings_related} (normal Chromium profile files ignored)",
+            )
 
             # Independent file-level checks for successful export, cancel, and failure paths.
             exported = smoke_root / "exported" / "se-diagnostics.json"
@@ -590,52 +688,199 @@ def main() -> int:
             except Exception:
                 pass
             exp_info = report.get("export") if isinstance(report.get("export"), dict) else {}
-            v.assertion(export_exists and exp_info.get("path") is not None and Path(str(exp_info.get("path"))).resolve() == exported.resolve(), "electron.export_file_matches_reported_path", "se-diagnostics.json exists in isolated exported directory")
-            top_keys = ["schemaVersion", "generatedAt", "about", "environment", "capabilities", "recentErrors"]
-            v.assertion(isinstance(bundle, dict) and list(bundle.keys()) == top_keys and bundle.get("schemaVersion") == 1, "electron.exported_bundle_exact_top_level_allowlist", f"keys={list(bundle.keys()) if isinstance(bundle, dict) else 'unparseable'}")
-            v.assertion(export_exists and raw_export.endswith("\n") and isinstance(bundle, dict) and len(raw_export.encode("utf-8")) == exp_info.get("bytes"), "electron.exported_file_complete_and_count_matches", f"bytes={len(raw_export.encode('utf-8'))}")
+            v.assertion(
+                export_exists
+                and exp_info.get("path") is not None
+                and Path(str(exp_info.get("path"))).resolve() == exported.resolve(),
+                "electron.export_file_matches_reported_path",
+                "se-diagnostics.json exists in isolated exported directory",
+            )
+            top_keys = [
+                "schemaVersion",
+                "generatedAt",
+                "about",
+                "environment",
+                "capabilities",
+                "recentErrors",
+            ]
+            v.assertion(
+                isinstance(bundle, dict)
+                and list(bundle.keys()) == top_keys
+                and bundle.get("schemaVersion") == 1,
+                "electron.exported_bundle_exact_top_level_allowlist",
+                f"keys={list(bundle.keys()) if isinstance(bundle, dict) else 'unparseable'}",
+            )
+            v.assertion(
+                export_exists
+                and raw_export.endswith("\n")
+                and isinstance(bundle, dict)
+                and len(raw_export.encode("utf-8")) == exp_info.get("bytes"),
+                "electron.exported_file_complete_and_count_matches",
+                f"bytes={len(raw_export.encode('utf-8'))}",
+            )
             about = bundle.get("about", {}) if isinstance(bundle, dict) else {}
             text_about = str(report.get("about", ""))
-            real_runtime = isinstance(about, dict) and all(isinstance(about.get("runtime", {}).get(k), str) and about["runtime"][k] for k in ("electron", "chromium", "node"))
-            about_matches = real_runtime and all(str(about["runtime"][k]) in text_about for k in ("electron", "chromium", "node")) and "production" == about.get("buildChannel") and "production" in text_about
-            v.assertion(about_matches and about.get("name") == "SE" and about.get("version") == "0.1.0", "electron.about_runtime_and_channel_match_real_ui", f"electron={about.get('runtime', {}).get('electron')}; node={about.get('runtime', {}).get('node')}; channel={about.get('buildChannel')}")
-            paths_real = isinstance(about, dict) and isinstance(about.get("dataDir"), str) and isinstance(about.get("logDir"), str) and about["dataDir"] == str(user_data) and about["logDir"] == str(user_data / "logs")
+            real_runtime = isinstance(about, dict) and all(
+                isinstance(about.get("runtime", {}).get(k), str) and about["runtime"][k]
+                for k in ("electron", "chromium", "node")
+            )
+            about_matches = (
+                real_runtime
+                and all(
+                    str(about["runtime"][k]) in text_about for k in ("electron", "chromium", "node")
+                )
+                and "production" == about.get("buildChannel")
+                and "production" in text_about
+            )
+            v.assertion(
+                about_matches and about.get("name") == "SE" and about.get("version") == "0.1.0",
+                "electron.about_runtime_and_channel_match_real_ui",
+                f"electron={about.get('runtime', {}).get('electron')}; node={about.get('runtime', {}).get('node')}; channel={about.get('buildChannel')}",
+            )
+            paths_real = (
+                isinstance(about, dict)
+                and isinstance(about.get("dataDir"), str)
+                and isinstance(about.get("logDir"), str)
+                and about["dataDir"] == str(user_data)
+                and about["logDir"] == str(user_data / "logs")
+            )
             # Directories may be redacted in exported JSON; acceptance only requires real about page path, so check UI text.
-            v.assertion(paths_real or (str(user_data) in text_about and str(user_data / "logs") in text_about), "electron.about_data_and_log_paths_are_real", "about panel displays actual isolated data/log paths")
+            v.assertion(
+                paths_real
+                or (str(user_data) in text_about and str(user_data / "logs") in text_about),
+                "electron.about_data_and_log_paths_are_real",
+                "about panel displays actual isolated data/log paths",
+            )
             env_export = bundle.get("environment", {}) if isinstance(bundle, dict) else {}
-            env_times = isinstance(env_export, dict) and env_export.get("state") == "checked" and isinstance(env_export.get("checkedAt"), str) and isinstance(env_export.get("checkedAt"), str)
-            v.assertion(env_times and len(env_export.get("checks", [])) == 7, "electron.exported_environment_is_real_checked_snapshot", f"readiness={env_export.get('readiness')}; checks={len(env_export.get('checks', [])) if isinstance(env_export, dict) else 'invalid'}")
-            checks_by_id = {c.get("id"): c for c in env_export.get("checks", []) if isinstance(c, dict)} if isinstance(env_export, dict) else {}
-            v.assertion(checks_by_id.get("project-access", {}).get("detail") == str(REPO) and checks_by_id.get("python-runtime", {}).get("status") == "ready" and checks_by_id.get("loopback-port", {}).get("status") == "ready", "electron.exported_probes_show_real_repo_python_loopback", "project-access detail=D:\\Project\\SE; python-runtime/loopback-port ready")
+            env_times = (
+                isinstance(env_export, dict)
+                and env_export.get("state") == "checked"
+                and isinstance(env_export.get("checkedAt"), str)
+                and isinstance(env_export.get("checkedAt"), str)
+            )
+            v.assertion(
+                env_times and len(env_export.get("checks", [])) == 7,
+                "electron.exported_environment_is_real_checked_snapshot",
+                f"readiness={env_export.get('readiness')}; checks={len(env_export.get('checks', [])) if isinstance(env_export, dict) else 'invalid'}",
+            )
+            checks_by_id = (
+                {c.get("id"): c for c in env_export.get("checks", []) if isinstance(c, dict)}
+                if isinstance(env_export, dict)
+                else {}
+            )
+            v.assertion(
+                checks_by_id.get("project-access", {}).get("detail") == str(REPO)
+                and checks_by_id.get("python-runtime", {}).get("status") == "ready"
+                and checks_by_id.get("loopback-port", {}).get("status") == "ready",
+                "electron.exported_probes_show_real_repo_python_loopback",
+                "project-access detail=D:\\Project\\SE; python-runtime/loopback-port ready",
+            )
             caps = bundle.get("capabilities", []) if isinstance(bundle, dict) else []
-            cap_shapes = isinstance(caps, list) and len(caps) >= 5 and all(isinstance(c, dict) and list(c.keys()) == ["id", "label", "active", "detail"] and isinstance(c.get("active"), bool) for c in caps)
-            cap_map = {c.get("id"): c for c in caps if isinstance(c, dict)} if isinstance(caps, list) else {}
-            base_active = all(cap_map.get(cid, {}).get("active") is True for cid in ("run:read", "settings:read", "environment:probe", "diagnostics:export"))
-            library_truth = cap_map.get("library:read", {}).get("active") is False or "library:read" not in cap_map
-            start_safe = cap_map.get("run:start", {}).get("active") is True and isinstance(env_export, dict) and env_export.get("readiness") == "ready" and cap_map.get("run:control", {}).get("active") is True
-            v.assertion(cap_shapes and base_active and library_truth and start_safe, "electron.exported_capabilities_truthful_ready_supervised_no_fake_library", f"ids={list(cap_map)}; readiness={env_export.get('readiness')}; run:start.active={cap_map.get('run:start', {}).get('active')}; run:control.active={cap_map.get('run:control', {}).get('active')}; library:read.active={cap_map.get('library:read', {}).get('active')}")
+            cap_shapes = (
+                isinstance(caps, list)
+                and len(caps) >= 5
+                and all(
+                    isinstance(c, dict)
+                    and list(c.keys()) == ["id", "label", "active", "detail"]
+                    and isinstance(c.get("active"), bool)
+                    for c in caps
+                )
+            )
+            cap_map = (
+                {c.get("id"): c for c in caps if isinstance(c, dict)}
+                if isinstance(caps, list)
+                else {}
+            )
+            base_active = all(
+                cap_map.get(cid, {}).get("active") is True
+                for cid in ("run:read", "settings:read", "environment:probe", "diagnostics:export")
+            )
+            library_truth = (
+                cap_map.get("library:read", {}).get("active") is False
+                or "library:read" not in cap_map
+            )
+            start_safe = (
+                cap_map.get("run:start", {}).get("active") is True
+                and isinstance(env_export, dict)
+                and env_export.get("readiness") == "ready"
+                and cap_map.get("run:control", {}).get("active") is True
+            )
+            v.assertion(
+                cap_shapes and base_active and library_truth and start_safe,
+                "electron.exported_capabilities_truthful_ready_supervised_no_fake_library",
+                f"ids={list(cap_map)}; readiness={env_export.get('readiness')}; run:start.active={cap_map.get('run:start', {}).get('active')}; run:control.active={cap_map.get('run:control', {}).get('active')}; library:read.active={cap_map.get('library:read', {}).get('active')}",
+            )
             recent = bundle.get("recentErrors", []) if isinstance(bundle, dict) else None
-            err_shape = isinstance(recent, list) and len(recent) <= 20 and all(isinstance(e, dict) and list(e.keys()) == ["at", "scope", "message"] for e in recent)
-            v.assertion(err_shape, "electron.exported_errors_bounded_exact_schema", f"recentErrors={len(recent) if isinstance(recent, list) else 'invalid'}")
+            err_shape = (
+                isinstance(recent, list)
+                and len(recent) <= 20
+                and all(
+                    isinstance(e, dict) and list(e.keys()) == ["at", "scope", "message"]
+                    for e in recent
+                )
+            )
+            v.assertion(
+                err_shape,
+                "electron.exported_errors_bounded_exact_schema",
+                f"recentErrors={len(recent) if isinstance(recent, list) else 'invalid'}",
+            )
             # A real environment secret must never occur in the persisted diode artifact (value is never printed).
-            real_var_match = re.search(r"(?ms)^\[model\]\s*$(.*?)(?=^\[|\Z)", (REPO / "se.toml").read_text(encoding="utf-8"))
-            real_var = re.search(r"api_key_env\s*=\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']", real_var_match.group(1)) if real_var_match else None
+            real_var_match = re.search(
+                r"(?ms)^\[model\]\s*$(.*?)(?=^\[|\Z)",
+                (REPO / "se.toml").read_text(encoding="utf-8"),
+            )
+            real_var = (
+                re.search(
+                    r"api_key_env\s*=\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']", real_var_match.group(1)
+                )
+                if real_var_match
+                else None
+            )
             real_secret = os.environ.get(real_var.group(1), "") if real_var else ""
             no_real_secret = len(real_secret.strip()) < 4 or real_secret not in raw_export
-            v.assertion(no_real_secret, "electron.exported_bundle_excludes_real_env_secret", "checked against current environment value in memory; value never logged")
+            v.assertion(
+                no_real_secret,
+                "electron.exported_bundle_excludes_real_env_secret",
+                "checked against current environment value in memory; value never logged",
+            )
             user_name = Path.home().name
             no_user_name = len(user_name) < 3 or user_name not in raw_export
-            v.assertion(no_user_name, "electron.exported_bundle_contains_no_local_username", "Path.home().name absent from raw exported JSON")
+            v.assertion(
+                no_user_name,
+                "electron.exported_bundle_contains_no_local_username",
+                "Path.home().name absent from raw exported JSON",
+            )
             raw_lower = raw_export.lower()
-            obvious_secret_patterns = [r"sk-[a-z0-9_-]{16,}", r"ghp_[a-z0-9]{20,}", r"-----begin [a-z ]*private key-----"]
-            v.assertion(not any(re.search(pat, raw_lower) for pat in obvious_secret_patterns), "electron.exported_bundle_has_no_secret_like_tokens", "sk-/ghp_/PEM scan of actual exported file")
+            obvious_secret_patterns = [
+                r"sk-[a-z0-9_-]{16,}",
+                r"ghp_[a-z0-9]{20,}",
+                r"-----begin [a-z ]*private key-----",
+            ]
+            v.assertion(
+                not any(re.search(pat, raw_lower) for pat in obvious_secret_patterns),
+                "electron.exported_bundle_has_no_secret_like_tokens",
+                "sk-/ghp_/PEM scan of actual exported file",
+            )
 
             cancel_path = smoke_root / "exported" / "canceled.json"
             failed_dir = smoke_root / "missing-dir"
             failed_path = failed_dir / "fail.json"
-            exported_files = sorted(p.name for p in (smoke_root / "exported").iterdir()) if (smoke_root / "exported").is_dir() else []
-            v.assertion(not cancel_path.exists() and exported_files == ["se-diagnostics.json"], "electron.cancel_wrote_nothing_and_export_not_overwritten", f"exported dir={exported_files}; canceled exists={cancel_path.exists()}")
-            v.assertion(not failed_path.exists() and (not failed_dir.exists() or not any(failed_dir.iterdir())), "electron.failure_wrote_no_file_or_dir", "missing-dir/fail.json absent; failure directory absent or empty")
+            exported_files = (
+                sorted(p.name for p in (smoke_root / "exported").iterdir())
+                if (smoke_root / "exported").is_dir()
+                else []
+            )
+            v.assertion(
+                not cancel_path.exists() and exported_files == ["se-diagnostics.json"],
+                "electron.cancel_wrote_nothing_and_export_not_overwritten",
+                f"exported dir={exported_files}; canceled exists={cancel_path.exists()}",
+            )
+            v.assertion(
+                not failed_path.exists()
+                and (not failed_dir.exists() or not any(failed_dir.iterdir())),
+                "electron.failure_wrote_no_file_or_dir",
+                "missing-dir/fail.json absent; failure directory absent or empty",
+            )
             # Optional preserve run evidence? Cleanup isolated temp here after audit; smoke screenshots/report stay in artifacts.
             try:
                 shutil.rmtree(smoke_root)
@@ -650,14 +895,37 @@ def main() -> int:
                 p = Path(item)
                 names_seen.append(p.name)
                 header = p.read_bytes()[:8] if p.is_file() else b""
-                if not (p.is_file() and p.resolve().is_relative_to((DESKTOP / "artifacts").resolve()) and p.stat().st_size > 1000 and header == b"\x89PNG\r\n\x1a\n" and p.stat().st_mtime >= smoke_started - 2.0):
+                if not (
+                    p.is_file()
+                    and p.resolve().is_relative_to((DESKTOP / "artifacts").resolve())
+                    and p.stat().st_size > 1000
+                    and header == b"\x89PNG\r\n\x1a\n"
+                    and p.stat().st_mtime >= smoke_started - 2.0
+                ):
                     shot_ok = False
-        v.assertion(shot_ok, "electron.real_png_screenshots_generated", f"{len(shots) if isinstance(shots, list) else 0} screenshots: {', '.join(names_seen)}")
+        v.assertion(
+            shot_ok,
+            "electron.real_png_screenshots_generated",
+            f"{len(shots) if isinstance(shots, list) else 0} screenshots: {', '.join(names_seen)}",
+        )
         narrow = report.get("narrow") if isinstance(report.get("narrow"), dict) else {}
         nw, sw = narrow.get("width"), narrow.get("scrollWidth")
-        no_overflow = isinstance(nw, (int, float)) and isinstance(sw, (int, float)) and 760 <= nw <= 900 and sw <= nw + 1
-        v.assertion(no_overflow, "electron.narrow_viewport_no_horizontal_overflow", f"requested=760; measured innerWidth={nw}; scrollWidth={sw}; documentElement matches viewport")
-        v.assertion(nw == 868, "electron.record_actual_min_window_clamp_not_assumed_760", f"Electron clamps requested 760 to actual {nw}; overflow measured at real clamped width")
+        no_overflow = (
+            isinstance(nw, (int, float))
+            and isinstance(sw, (int, float))
+            and 760 <= nw <= 900
+            and sw <= nw + 1
+        )
+        v.assertion(
+            no_overflow,
+            "electron.narrow_viewport_no_horizontal_overflow",
+            f"requested=760; measured innerWidth={nw}; scrollWidth={sw}; documentElement matches viewport",
+        )
+        v.assertion(
+            nw == 868,
+            "electron.record_actual_min_window_clamp_not_assumed_760",
+            f"Electron clamps requested 760 to actual {nw}; overflow measured at real clamped width",
+        )
 
     # ---- Independent behavioral probe against public service boundaries. ----
     probe_path = tmp / "probe.mjs"
@@ -667,8 +935,13 @@ def main() -> int:
     try:
         probe = subprocess.run(
             [node_exe, str(probe_path), str(REPO), str(tmp / "fixtures")],
-            cwd=str(REPO), env=probe_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=80, encoding="utf-8", errors="replace",
+            cwd=str(REPO),
+            env=probe_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=80,
+            encoding="utf-8",
+            errors="replace",
         )
         probe_data = None
         for line in reversed(probe.stdout.splitlines()):
@@ -681,24 +954,50 @@ def main() -> int:
                 continue
         if probe_data is None:
             err_lines = [x.strip() for x in probe.stderr.strip().splitlines() if x.strip()]
-            err_hint = next((x for x in err_lines if x.startswith("Error") or "ERR_" in x), err_lines[-1] if err_lines else "empty")
-            v.assertion(False, "probe.json_result_available", f"exit={probe.returncode}; stdout_lines={len(probe.stdout.splitlines())}; stderr_hint={err_hint[:300]}")
+            err_hint = next(
+                (x for x in err_lines if x.startswith("Error") or "ERR_" in x),
+                err_lines[-1] if err_lines else "empty",
+            )
+            v.assertion(
+                False,
+                "probe.json_result_available",
+                f"exit={probe.returncode}; stdout_lines={len(probe.stdout.splitlines())}; stderr_hint={err_hint[:300]}",
+            )
         else:
-            v.assertion(probe.returncode == 0, "probe.exit_zero", f"exit={probe.returncode}; {len(probe_data['checks'])} independent behavioral checks")
+            v.assertion(
+                probe.returncode == 0,
+                "probe.exit_zero",
+                f"exit={probe.returncode}; {len(probe_data['checks'])} independent behavioral checks",
+            )
             for item in probe_data["checks"]:
                 probe_checks_seen += 1
-                v.assertion(item.get("pass") is True, str(item.get("name", "probe.unnamed")), str(item.get("detail", "")))
+                v.assertion(
+                    item.get("pass") is True,
+                    str(item.get("name", "probe.unnamed")),
+                    str(item.get("detail", "")),
+                )
             expected_probe_groups = [
-                "settings.defaults_do_not_create_file", "settings.preview_is_in_memory_and_save_persists",
-                "settings.concurrent_saves_are_serialized_and_last_wins", "settings.invalid_inputs_rejected_without_modifying_saved_file",
-                "settings.corrupt_file_is_preserved_until_explicit_overwrite", "settings.failed_write_leaves_no_temp_or_partial_target",
-                "settings.null_storage_is_memory_only", "env.real_project_root_and_probes",
-                "env.model_credential_normalization_and_no_secret_echo", "env.missing_tools_block_required_and_warn_optional",
-                "capabilities.start_only_after_ready_and_refresh_is_single_flight", "env.probe_timeout_becomes_unknown_and_stays_bounded",
-                "api.authenticated_about_runtime_capabilities_and_diagnostics", "diagnostics.allowlist_bounds_and_sensitive_canaries_removed",
+                "settings.defaults_do_not_create_file",
+                "settings.preview_is_in_memory_and_save_persists",
+                "settings.concurrent_saves_are_serialized_and_last_wins",
+                "settings.invalid_inputs_rejected_without_modifying_saved_file",
+                "settings.corrupt_file_is_preserved_until_explicit_overwrite",
+                "settings.failed_write_leaves_no_temp_or_partial_target",
+                "settings.null_storage_is_memory_only",
+                "env.real_project_root_and_probes",
+                "env.model_credential_normalization_and_no_secret_echo",
+                "env.missing_tools_block_required_and_warn_optional",
+                "capabilities.start_only_after_ready_and_refresh_is_single_flight",
+                "env.probe_timeout_becomes_unknown_and_stays_bounded",
+                "api.authenticated_about_runtime_capabilities_and_diagnostics",
+                "diagnostics.allowlist_bounds_and_sensitive_canaries_removed",
             ]
             names = [item.get("name") for item in probe_data["checks"]]
-            v.assertion(len(names) == 14 and sorted(names) == sorted(expected_probe_groups), "probe.all_expected_independent_assertion_groups_executed", f"observed={len(names)}; expected={len(expected_probe_groups)}")
+            v.assertion(
+                len(names) == 14 and sorted(names) == sorted(expected_probe_groups),
+                "probe.all_expected_independent_assertion_groups_executed",
+                f"observed={len(names)}; expected={len(expected_probe_groups)}",
+            )
     except subprocess.TimeoutExpired:
         v.assertion(False, "probe.completes_within_80s", "independent probe timed out")
 
@@ -715,7 +1014,9 @@ def finish(v: Verifier, tmp: Path | None = None) -> int:
     failures = [r for r in v.records if not r[0]]
     passed = len(v.records) - len(failures)
     v.emit("")
-    v.emit(f"TICKET_97_VERIFY_SUMMARY total={len(v.records)} passed={passed} failed={len(failures)} elapsed_seconds={elapsed:.2f}")
+    v.emit(
+        f"TICKET_97_VERIFY_SUMMARY total={len(v.records)} passed={passed} failed={len(failures)} elapsed_seconds={elapsed:.2f}"
+    )
     if failures:
         for _, name, detail in failures:
             v.emit(f"FAILED_ASSERTION {name}: {detail}")

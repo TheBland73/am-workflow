@@ -2246,7 +2246,7 @@ SETTINGS_SMOKE_OK (12 checks)
 ```
 
 - 真实桌面冒烟（`src/desktop/scripts/settings-smoke.mjs`）使用真实 Electron 窗口与真实 preload/主进程 IPC，验证：初始浅色/跟随系统/100%；深色/120%/减少动态仅预览不写盘，保存后重启恢复；跟随系统由浅切深；环境检查显示四项必备就绪、Git/uv 就绪、模型凭据 warning 且无秘密；关于页真实运行时；原生保存对话框取消不写、写入失败提示、确认保存成功。最终导出测试包 5274 字节（含生成时间、脱敏路径，字节数会随运行时间/路径轻微变化）。取消/失败路径与合法成功路径均被独立验证。截图见 `docs/assets/settings-01-light-default.png` … `settings-07-narrow.png` 与 `settings-smoke-report.json`（随提交保存；无调试残留。发布到 `docs/assets` 的那一份报告与成功截图把本机用户名路径替换/遮盖为 `<USER_HOME>`，原始真实 Electron 产物保存在被忽略的 `src/desktop/artifacts/`，验收仍针对原始产物）。
-- **独立验收（D-098：实现方未编写 verify）**：`verifier` 在实现完成后从零编写 `tools/verify/ticket_97.py`（735 行），未改被测实现、驱动、配置或文档。其正式运行：`NO_COLOR=1 PYTHONUTF8=1 python tools/verify/ticket_97.py`（exit 0），独立重跑 7 张真实 PNG 再次生成、报告反映本次运行时间，输出：
+- **独立验收（D-098：实现方未编写 verify）**：`verifier` 在实现完成后从零编写 `tools/verify/ticket_97.py`（初稿 735 行；CI lint 清理并按项目 formatter 归一后 1036 行），未改被测实现、驱动、配置或文档。其正式运行：`NO_COLOR=1 PYTHONUTF8=1 python tools/verify/ticket_97.py`（exit 0），独立重跑 7 张真实 PNG 再次生成、报告反映本次运行时间，输出：
   `TICKET_97_VERIFY_SUMMARY total=46 passed=46 failed=0 elapsed_seconds=16.32`
   `RESULT: PASS`
   （中间一次为 16.37s，同样 46/46；最终生效展示修改后重新构建 `out/main/index.js`、`out/preload/index.js`、`src/ui/dist/index.html` 均 20:48:30，独立重跑确认 mtime 链一致，无失败项。）验收覆盖独立公开行为探针 14 项、真实 Electron 桌面 12 项、核心契约/存储/环境/诊断探针、最终构建产物及截图/报告，不只是内部单测。
@@ -2258,3 +2258,4 @@ SETTINGS_SMOKE_OK (12 checks)
   `TICKET_97_VERIFY_SUMMARY total=46 passed=46 failed=0 elapsed_seconds=16.35` / `RESULT: PASS`。原始红/绿完整日志与 SHA256 审计保存在 `src/desktop/artifacts/ticket-97-mutation-{red,green,audit}.txt`（本地验证产物，未纳入代码）。
 - **已知限制与诚实说明**：窄窗口验收曾请求 760px，但受桌面端既有最小窗宽约束，实际内容区/窗口可达最小 868px（`scrollWidth=868`，无横向滚动）；不把未实际测到的更窄布局写成已通过。原生保存框的自动化由冒烟脚本文档化的受控对话框拦截夹具驱动（不伪造成功结果，写入/取消/失败均走真实主进程 IPC 和文件系统）；真实用户手动点击保存框未做人工录像。本机未配置模型密钥，因此真实页面只到 warning；密钥必需性/不泄露/归一化由 22 组受控真实探针及 D-098 变异验证覆盖。运行环境为 Windows，其他 OS 仅依据通用探针代码路径，未实机验收。
 - **收尾**：`PROGRESS.md` 追加 97a/97b/97c 三行 DONE；本段 `DEVLOG.md` 为步骤 16 的证据与限制留痕。提交、PR、CI 与合入正式 main 的结果见最终统一交付报告。
+- **CI lint 补录**：PR #242 首轮 python-ubuntu/windows 在 `uv run --no-sync ruff check .` 报 `tools/verify/ticket_97.py:502:9 F841 Local variable newest_source is assigned to but never used`（死赋值，后续已有正确 freshness 计算），其余 UI/e2e 当时已通过。由 verify 作者仅删除该死赋值并运行 `uv run --no-sync ruff format tools/verify/ticket_97.py`（纯格式，不改断言/逻辑），本地 `ruff check .` → `All checks passed!`、`ruff format --check .` → `242 files already formatted`；重跑真实验收 46/46 PASS exit 0（16.60s，日志 `src/desktop/artifacts/ticket-97-ruff-cleanup-verify.txt`）。实现方未修改 verify 脚本。
