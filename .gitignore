@@ -19,6 +19,8 @@ build/
 node_modules/
 src/ui/dist/
 src/ui/node_modules/
+src/desktop/out/
+src/desktop/artifacts/
 
 # 编辑器 / 系统
 .idea/
