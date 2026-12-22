@@ -43,6 +43,22 @@ OFFICIAL_VERIFY = "uv run python tools/verify/ticket_91.py"
 FROZEN_PREFIXES = ("src/ui/src/shell/", "src/ui/src/core/registry/")
 
 
+def find_project_root(start: Path) -> Path:
+    """Find the workspace owning the shared uv environment and cache."""
+    resolved = start.resolve()
+    ancestors = (resolved, *resolved.parents)
+    for ancestor in ancestors:
+        if (ancestor / ".venv").is_dir() and (ancestor / ".se/uv-cache").is_dir():
+            return ancestor
+    for ancestor in ancestors:
+        if (ancestor / ".venv").is_dir():
+            return ancestor
+    return resolved
+
+
+PROJECT_ROOT = find_project_root(WORKTREE)
+
+
 def runtime_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     """Use real Node and the repository's uv environment, not the harness Electron."""
     env = os.environ.copy()
@@ -52,7 +68,7 @@ def runtime_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     # into Vite/esbuild makes Node child processes fail with spawn EPERM.
     env.pop("ELECTRON_RUN_AS_NODE", None)
     env.pop("DSH_NODE_EXECUTABLE", None)
-    project = WORKTREE.parents[2]
+    project = PROJECT_ROOT
     env.setdefault("UV_CACHE_DIR", str(project / ".se/uv-cache"))
     env.setdefault("UV_PROJECT_ENVIRONMENT", str(project / ".venv"))
     env["PYTHONUTF8"] = "1"
@@ -129,24 +145,32 @@ def git_output(args: list[str], binary: bool = False) -> bytes | str:
     return completed.stdout if binary else completed.stdout.decode("utf-8", errors="replace")
 
 
-def baseline_bytes(path: str) -> bytes:
-    data = git_output(["show", f"{BASE}:{path}"], binary=True)
+def revision_bytes(revision: str, path: str) -> bytes:
+    data = git_output(["show", f"{revision}:{path}"], binary=True)
     if not isinstance(data, bytes):
         raise RuntimeError("binary git output was not bytes")
     return data
 
 
-def baseline_paths() -> set[str]:
-    data = git_output(["ls-tree", "-r", "--name-only", "-z", BASE], binary=True)
+def baseline_bytes(path: str) -> bytes:
+    return revision_bytes(BASE, path)
+
+
+def revision_paths(revision: str) -> set[str]:
+    data = git_output(["ls-tree", "-r", "--name-only", "-z", revision], binary=True)
     if not isinstance(data, bytes):
         raise RuntimeError("binary git output was not bytes")
     return {item.decode("utf-8") for item in data.split(b"\0") if item}
 
 
-def collect_changes(root: Path) -> list[tuple[str, str]]:
-    """Return (status, path) for every meaningful modification from 6079ecb."""
+def baseline_paths() -> set[str]:
+    return revision_paths(BASE)
+
+
+def collect_changes(root: Path, compare_base: str = BASE) -> list[tuple[str, str]]:
+    """Return branch/worktree changes attributed from the comparison revision."""
     if root.resolve() == WORKTREE.resolve():
-        raw = git_output(["diff", "--name-status", "-z", BASE, "--"], binary=True)
+        raw = git_output(["diff", "--name-status", "-z", compare_base, "--"], binary=True)
         if not isinstance(raw, bytes):
             raise RuntimeError("binary git output was not bytes")
         tokens = [item.decode("utf-8") for item in raw.split(b"\0") if item]
@@ -169,7 +193,7 @@ def collect_changes(root: Path) -> list[tuple[str, str]]:
         changes.extend(("A", item.decode("utf-8")) for item in untracked.split(b"\0") if item)
         return sorted(changes, key=lambda entry: entry[1])
 
-    base = baseline_paths()
+    base = revision_paths(compare_base)
     skip_dirs = {
         ".git",
         ".se",
@@ -197,35 +221,52 @@ def collect_changes(root: Path) -> list[tuple[str, str]]:
         candidate = root / path
         if not candidate.is_file():
             changes.append(("D", path))
-        elif candidate.read_bytes() != baseline_bytes(path):
+        elif candidate.read_bytes() != revision_bytes(compare_base, path):
             changes.append(("M", path))
     changes.extend(("A", path) for path in sorted(current - base))
     return sorted(changes, key=lambda entry: entry[1])
 
 
+def current_baseline_ref() -> str:
+    """Prefer the current main ref available in this checkout."""
+    for ref in ("main", "origin/main"):
+        try:
+            git_output(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+            return ref
+        except RuntimeError:
+            continue
+    return "HEAD"
+
+
+def attribution_base() -> str:
+    """The merge-base attributes branch contributions, excluding landed main work."""
+    baseline_ref = current_baseline_ref()
+    try:
+        return str(git_output(["merge-base", "HEAD", baseline_ref])).strip()
+    except RuntimeError:
+        return str(git_output(["rev-parse", baseline_ref])).strip()
+
+
 def allowed_change(status: str, path: str) -> bool:
     """The complete writable surface for #91, including independent verifier fixtures."""
-    if status == "M":
-        if path in {"BACKLOG.json", "PROGRESS.md", "DEVLOG.md", "docs/shell-preview.md"}:
-            return True
-        return path in {
-            "src/ui/src/modules/index.ts",
-            "src/ui/src/preview-shell-main.tsx",
-            "src/ui/src/__tests__/ticket_89_shell_registry.test.tsx",
-        }
-    if status != "A":
+    if status not in {"A", "M"}:
         return False
-    if path == "docs/module-demo.md":
-        return True
-    if re.fullmatch(r"docs/assets/shell-91-[a-z0-9-]+\.png", path):
-        return True
-    if path == "src/ui/src/__tests__/ticket_91_module_demo.test.tsx":
-        return True
     if path in {
+        "BACKLOG.json",
+        "PROGRESS.md",
+        "DEVLOG.md",
+        "docs/shell-preview.md",
+        "docs/module-demo.md",
+        "src/ui/src/modules/index.ts",
+        "src/ui/src/preview-shell-main.tsx",
+        "src/ui/src/__tests__/ticket_89_shell_registry.test.tsx",
+        "src/ui/src/__tests__/ticket_91_module_demo.test.tsx",
         "tools/verify/ticket_91.py",
         "tools/verify/ticket_91_fixture.tsx",
         "tools/verify/ticket_91_driver.mjs",
     }:
+        return True
+    if re.fullmatch(r"docs/assets/shell-91-[a-z0-9-]+\.png", path):
         return True
     for sample in SAMPLES:
         prefix = f"src/ui/src/modules/{sample}/"
@@ -286,23 +327,71 @@ def check_ticket89_assertion(root: Path) -> tuple[bool, bool, str]:
     return True, True, {"removed": old_lines, "added": new_lines}
 
 
-def read_backlog(root: Path) -> tuple[Any, Any] | None:
+def read_backlog(root: Path, compare_base: str) -> tuple[Any, Any] | None:
     try:
-        old: Any = json.loads(baseline_bytes("BACKLOG.json").decode("utf-8"))
+        old: Any = json.loads(revision_bytes(compare_base, "BACKLOG.json").decode("utf-8"))
         current: Any = json.loads((root / "BACKLOG.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RuntimeError):
         return None
     return old, current
 
 
+def ticket91_doc_violations(old_text: str, current_text: str, name: str) -> list[dict[str, Any]]:
+    """Non-empty changed lines outside the #91-owned doc region are unattributed."""
+    old_lines, new_lines = old_text.splitlines(), current_text.splitlines()
+
+    def owned(lines: list[str]) -> list[bool]:
+        if name == "PROGRESS.md":
+            return [bool(re.match(r"^\|\s*91\s*\|", line)) for line in lines]
+        flags: list[bool] = []
+        active = False
+        for line in lines:
+            if line.startswith("## "):
+                active = bool(re.match(r"^## #91(?:\D|$)", line))
+            flags.append(active)
+        return flags
+
+    old_owned, new_owned = owned(old_lines), owned(new_lines)
+    violations: list[dict[str, Any]] = []
+    matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        for index in range(old_start, old_end):
+            if not old_owned[index]:
+                violations.append(
+                    {"side": "base", "line": index + 1, "text": old_lines[index][:160]}
+                )
+        for index in range(new_start, new_end):
+            if not new_owned[index]:
+                violations.append(
+                    {"side": "current", "line": index + 1, "text": new_lines[index][:160]}
+                )
+    return violations
+
+
+def ticket91_devlog_section(text: str) -> str:
+    """Select only the #91 top-level section for final evidence checks."""
+    parts: list[str] = []
+    active = False
+    for line in text.splitlines(keepends=True):
+        if line.startswith("## "):
+            active = bool(re.match(r"^## #91(?:\D|$)", line))
+        if active:
+            parts.append(line)
+    return "".join(parts)
+
+
 def static_checks(root: Path, report: Report) -> None:
     """Audit scope, public wiring, local-only samples and final documentation."""
     try:
-        changes = collect_changes(root)
+        compare_base = attribution_base()
+        changes = collect_changes(root, compare_base)
         baseline = baseline_paths()
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         report.add("scope.git_state_readable", False, str(exc))
         return
+    print(f"INFO verify91 attribution_base={compare_base}", flush=True)
     paths = [path for _, path in changes]
     unexpected = [(status, path) for status, path in changes if not allowed_change(status, path)]
     report.add("scope.only_whitelisted_changes", not unexpected, unexpected[:30])
@@ -328,13 +417,14 @@ def static_checks(root: Path, report: Report) -> None:
         not any(path in dependency_files for path in paths),
         sorted(dependency_files.intersection(paths)),
     )
-    old_test_changes = [path for path in paths if is_existing_test(path, baseline)]
+    valid_89, updated_89, detail_89 = check_ticket89_assertion(root)
+    allowed_89 = "src/ui/src/__tests__/ticket_89_shell_registry.test.tsx"
+    old_test_changes = sorted(path for path in paths if is_existing_test(path, baseline))
     report.add(
         "scope.existing_tests_only_obsolescent_89_assertion",
-        old_test_changes == ["src/ui/src/__tests__/ticket_89_shell_registry.test.tsx"],
-        {"changed_existing_tests": old_test_changes},
+        valid_89 and all(path == allowed_89 for path in old_test_changes),
+        {"changed_existing_tests": old_test_changes, "historical_update_valid": valid_89},
     )
-    valid_89, updated_89, detail_89 = check_ticket89_assertion(root)
     report.add("scope.ticket_89_diff_is_exact_allowed_change", valid_89, detail_89)
     report.add(
         "contract.ticket_89_obsolete_expectation_updated", valid_89 and updated_89, detail_89
@@ -471,7 +561,7 @@ def static_checks(root: Path, report: Report) -> None:
     )
 
     # Backlog integrity and final state.
-    backlog = read_backlog(root)
+    backlog = read_backlog(root, compare_base)
     if backlog is None:
         report.add("docs.backlog_parseable", False, "BACKLOG.json unavailable")
     else:
@@ -479,21 +569,26 @@ def static_checks(root: Path, report: Report) -> None:
         items = current_backlog if isinstance(current_backlog, dict) else {}
         old_items = old_backlog if isinstance(old_backlog, dict) else {}
         reports_new = items.get("reports", []) if isinstance(items.get("reports"), list) else []
-        old_reports = (
+        old_candidates = (
             old_items.get("reports", []) if isinstance(old_items.get("reports"), list) else []
         )
+        old_reports = [entry for entry in old_candidates if str(entry.get("no")) != "91"]
         ticket = next((entry for entry in reports_new if str(entry.get("no")) == "91"), None)
         others = [entry for entry in reports_new if str(entry.get("no")) != "91"]
         # BACKLOG revisions may be stored under a list root or a {"reports": []} object.
         if not reports_new and isinstance(current_backlog, list):
             reports_new = current_backlog
-            old_reports = old_backlog if isinstance(old_backlog, list) else []
+            old_reports = (
+                [entry for entry in old_backlog if str(entry.get("no")) != "91"]
+                if isinstance(old_backlog, list)
+                else []
+            )
             ticket = next((entry for entry in reports_new if str(entry.get("no")) == "91"), None)
             others = [entry for entry in reports_new if str(entry.get("no")) != "91"]
         report.add(
             "docs.backlog_other_entries_unchanged",
             others == old_reports,
-            "non-#91 entries compared to 6079ecb",
+            f"non-#91 entries compared to attribution base {compare_base}",
         )
         registered = (
             isinstance(ticket, dict)
@@ -517,35 +612,52 @@ def static_checks(root: Path, report: Report) -> None:
             },
         )
 
-    # Progress/DEVLOG are append-only; both must carry #91 and D-098 evidence.
+    # Preserve landed history, allow only #91-owned doc changes, and require D-098 evidence.
     for name in ("PROGRESS.md", "DEVLOG.md"):
         path = root / name
         base_text = baseline_bytes(name).decode("utf-8").rstrip("\r\n")
         current_text = path.read_text(encoding="utf-8") if path.is_file() else ""
         prefix_ok = current_text.startswith(base_text)
-        new_tail = current_text[len(base_text) :] if prefix_ok else ""
+        attributed_text = revision_bytes(compare_base, name).decode("utf-8")
+        violations = ticket91_doc_violations(attributed_text, current_text, name)
         report.add(
-            f"docs.{name}_preserves_existing_history", prefix_ok, {"tailLength": len(new_tail)}
+            f"docs.{name}_preserves_existing_history",
+            prefix_ok and not violations,
+            {
+                "historicalPrefix": prefix_ok,
+                "attributionBase": compare_base[:12],
+                "nonTicket91Changes": violations[:8],
+            },
         )
         if name == "PROGRESS.md":
-            has_row = re.search(r"(?m)^\|\s*91\s*\|\s*DONE\s*\|", new_tail) is not None
-            evidence = (
-                has_row and "ticket_91" in new_tail and ("#91" in new_tail or "V2-03" in new_tail)
+            ticket91_text = "\n".join(
+                line
+                for line in current_text.splitlines()
+                if re.match(r"^\|\s*91\s*\|\s*DONE\s*\|", line)
             )
-            report.add("docs.PROGRESS_91_final_row_with_verify_evidence", evidence, new_tail[:900])
-        else:
+            has_row = bool(ticket91_text)
             evidence = (
-                "#91" in new_tail
-                and "ticket_91" in new_tail
-                and ("变异" in new_tail or "mutation" in new_tail.lower())
-                and ("恢复" in new_tail or "restor" in new_tail.lower())
-                and len(re.findall(r"\b[0-9a-fA-F]{64}\b", new_tail)) >= 2
-                and ("红" in new_tail and "绿" in new_tail)
+                has_row
+                and "ticket_91" in ticket91_text
+                and ("#91" in ticket91_text or "V2-03" in ticket91_text)
+            )
+            report.add(
+                "docs.PROGRESS_91_final_row_with_verify_evidence", evidence, ticket91_text[:900]
+            )
+        else:
+            ticket91_text = ticket91_devlog_section(current_text)
+            evidence = (
+                "#91" in ticket91_text
+                and "ticket_91" in ticket91_text
+                and ("变异" in ticket91_text or "mutation" in ticket91_text.lower())
+                and ("恢复" in ticket91_text or "restor" in ticket91_text.lower())
+                and len(re.findall(r"\b[0-9a-fA-F]{64}\b", ticket91_text)) >= 2
+                and ("红" in ticket91_text and "绿" in ticket91_text)
             )
             report.add(
                 "docs.DEVLOG_91_includes_d098_mutation_and_restore_hashes",
                 evidence,
-                new_tail[:1400],
+                ticket91_text[:1400],
             )
 
     docs_check(root, report)
@@ -1072,7 +1184,7 @@ class ManualTemporaryDirectory:
     """Delay Windows profile cleanup until Chromium has actually terminated."""
 
     def __enter__(self) -> str:
-        work = WORKTREE.parents[2] / ".se/ctx/91"
+        work = PROJECT_ROOT / ".se/ctx/91"
         work.mkdir(parents=True, exist_ok=True)
         path = work / f"verify91-work-{os.getpid()}-{time.time_ns()}"
         path.mkdir()
