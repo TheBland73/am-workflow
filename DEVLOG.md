@@ -1182,3 +1182,44 @@ MUTATION_B_RED_EXIT=1
 
 **worktree 门禁（先 build）**：`npm --prefix src/ui run build` → `✓ built in 380ms` / exit 0；`uv run ruff check .` → `All checks passed!` / exit 0；`uv run ruff format --check .` → `114 files already formatted` / exit 0；`uv run mypy src/se` → `Success: no issues found in 29 source files` / exit 0；`uv run pytest -q` → `269 passed, 2 deselected in 64.80s` / exit 0。生产代码改动 0（verify-only）；verify 脚本 649 行不计入 D-096 的 `src/` 生产行数预算（D-089），规模与 #30（830 行）/ #31（750 行）同一验收脚本模式。**Reviewer / QA Auditor（只读独立子代理）**：审计通过，BLOCKING 无；文档追加且旧行未改；未 push。**记录**：本段随 `feat/32-closed-loop-verify` 提交并 squash 合入 main。
 
+## #145 精确重跑单轮或单节点 / 可控重放（feat/145-targeted-replay）
+
+**交付**：
+- ADR [docs/adr/ADR-145-targeted-replay.md](docs/adr/ADR-145-targeted-replay.md:1)：粒度 = 单张终态票 + 指定 attempt；定义源 run 只读 + 新 run 目录派生落盘、来源链、四类前置校验、下游 stale 标记与新旧对比摘要。
+- 新内部模块 `src/se/orchestrator/_internal/replay.py`（456 行）：`replay_ticket`（`:266`）、`ReplayError`（`:42`）、`_validate`（`:144`）；输入哈希（`:166`）、上游文档版本/依赖哈希（`:205`/`:209`/`:218`）、配置快照（`:171`/`:174`）、git base（`:180`/`:184`）任一不一致即拒绝并返回 `code` + `expected/actual` 结构化 details；新 run 由 `RunStore.create_run` 分配新 run-id，复制 artifacts/graph/project（编码票只读复制后 reset 到票级 `git_base` 再切 worktree），写 `replay.json`（`:447`）、`state.json`、`manifest.json` 并封存；新结果带 `source_run_id`/`source_ticket_id`/`source_attempt`/`replay_id`；下游传递依赖标 `stale=true`/`stale_reason`/`stale_source_task_id`/`status=TODO`（`:416`），`graph.json` 冻结复制不改写。
+- 编排器补记录只读校验基线：票级 `git_base`（`src/se/orchestrator/_internal/orchestrator.py:997`）与封存 `manifest.git_base`（`:1299`/`:1303`）。
+- 公开 API 仅在包根：`src/se/orchestrator/__init__.py:5,8`、`src/se/__init__.py:11,178`；CLI `se replay <run-id> --ticket <id> [--attempt <n>] [--runs-dir <path>]`（`src/se/cli/__init__.py:17-21`，成功/拒绝均打印 JSON，退出码 0/1，handler `:32-45`）。
+- 术语登记：`docs/glossary.md` G-82 精确重放、G-83 重放派生 run、G-84 下游失效标记；`docs/CONTEXT.md` 模块索引同步。
+
+**离线测试（`tests/unit/test_replay.py`）**：
+- `test_replay_completed_ticket_creates_new_sealed_run_with_provenance`（`:138`）：成功重跑 `P-PROPOSAL`，新 run 独立封存，manifest/replay.json/ticket/attempt 来源链齐全，源 run 逐文件 sha256 不变。
+- `test_replay_failed_ticket_produces_new_result_keeping_source_bytes`（`:184`）：失败编码票 `T1.1-a1-N_code` 用注入成功执行器重放得到 `DONE/PASS`，旧票保持 `FAILED`，源 run 字节级不变。
+- `test_replay_refuses_when_input_upstream_config_or_git_base_changed`（`:215`）：分别篡改 input_hash、design.md 内容、传入漂移配置、源 project 追加 commit，断言四种拒绝 code（`input_hash_mismatch` / `upstream_version_mismatch` / `config_snapshot_mismatch` / `git_base_mismatch`）及 details，原 run 不变。
+- `test_replay_marks_downstream_tasks_stale_with_comparison_summary`（`:288`）：重放 `P-SPEC` 后 `P-DESIGN`/`P-TEST`/`P-TASK` 标 stale + `TODO`，目标任务保持 `DONE`，非下游不受影响，对比摘要含 artifact old/new sha256/version，graph 冻结复制。
+- `test_cli_replay_prints_structured_result_and_refusal`（`:323`）：通过 `se.cli.main` 验证 `se replay` JSON 成功输出、`--attempt 2` 返回 `attempt_mismatch`、篡改源返回 `input_hash_mismatch` 且退出码 1。
+
+**原始输出摘要**：
+```text
+$ uv run pytest -q tests/unit/test_replay.py
+5 passed in 9.92s
+
+$ npm --prefix src/ui run build
+✓ built in 565ms
+
+$ uv run ruff check .
+All checks passed!
+
+$ uv run ruff format --check .
+117 files already formatted
+
+$ uv run mypy src
+Success: no issues found in 30 source files
+
+$ uv run pytest -q
+274 passed, 2 deselected in 130.28s (0:02:10)
+
+$ uv run python tools/doc_check.py
+结论：0 个 ERROR，1 个 WARN
+```
+**预算与离线声明**：`src/` 改动 5 个 `.py` 文件（`replay.py` + 2 个包根 `__init__.py` + `cli/__init__.py` + `orchestrator.py`），+487/−4（净 483 ≤500，D-096/D-102）；`replay.py` 顶部 `# fmt: off` 为在 500 行预算内保持紧凑布局，`ruff format --check` 仍通过；`# type: ignore` 0 处；测试用假 harness + `PlanningExecutor`，显式 `SE_PROVIDER` 未设置，未配置或调用任何外部付费 API。worktree 内 `pytest-of-*` 临时目录已清理、未提交。**记录**：实现与测试随 `feat/145-targeted-replay` 提交 `f869772`（关联 #145），本段证据随同分支 docs 提交；未合并/推送到 main。
+
