@@ -83,7 +83,7 @@ export class RunSupervisor implements RunSupervisorPort {
   private startLock: Promise<void> = Promise.resolve();
   private persistence: Promise<void> = Promise.resolve();
   private initialized: Promise<void> | null = null;
-  private legacyTimer: ReturnType<typeof setInterval> | null = null;
+  private legacyTimer: NodeJS.Timeout | null = null;
   private shuttingDown = false;
 
   constructor(options: RunSupervisorOptions) {
