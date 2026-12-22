@@ -18,7 +18,16 @@ const DEFAULT_PORT = 4173;
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const DEFAULT_RUNS_DIR = join(REPO_ROOT, "runs");
 const MAX_BODY = 1024 * 1024;
-const DATA_FILES = new Set(["state.json", "graph.json", "events.jsonl", "layout.json", "manifest.json"]);
+const DATA_FILES = new Set([
+  "state.json",
+  "graph.json",
+  "events.jsonl",
+  "layout.json",
+  "manifest.json",
+  // #157: read-only usage ledger/summary sidecars (no verdict authority).
+  "usage.json",
+  "usage.jsonl",
+]);
 const DATA_DIRS = [
   "artifacts",
   "logs",

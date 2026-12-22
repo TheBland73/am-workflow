@@ -17,6 +17,8 @@ import pytest
 from se.config import load_config
 from se.orchestrator import Orchestrator
 from se.runtime import CliAgentExecutor, PlanningExecutor
+import se.usage as usage_module
+from se.usage import load_usage
 
 pytestmark = pytest.mark.unit
 
@@ -403,7 +405,9 @@ class _RejectDuringRunExecutor:
         }
 
 
-def test_reject_during_active_child_cancels_then_cleans_before_seal(tmp_path: Path) -> None:
+def test_reject_during_active_child_cancels_then_cleans_before_seal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     worktree = tmp_path / "worktrees" / "T2.1-a1-N_code"
     worktree.mkdir(parents=True)
     (worktree / "marker.txt").write_text("keep", encoding="utf-8")
@@ -429,6 +433,17 @@ def test_reject_during_active_child_cancels_then_cleans_before_seal(tmp_path: Pa
     )
     run_dir = orchestrator.start("deferred reject", tickets=[t1, t2])
     git._manifest_path = run_dir / "manifest.json"
+    # #157 QA: observe whether the usage record is written before the run seals.
+    sealed_at_at_record: list[str | None] = []
+    real_record_usage = usage_module.record_usage
+
+    def spy_record_usage(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        record = real_record_usage(*args, **kwargs)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        sealed_at_at_record.append(manifest.get("sealed_at"))
+        return record
+
+    monkeypatch.setattr(usage_module, "record_usage", spy_record_usage)
     assert orchestrator.run_once() is not None
     error: Exception | None = None
     try:
@@ -460,6 +475,66 @@ def test_reject_during_active_child_cancels_then_cleans_before_seal(tmp_path: Pa
         and event.get("event") == "ticket_finished"
         and event.get("status") == "DONE"
         for event in events
+    )
+    # #157: the interrupted T2.1 execution must still get its one usage record.
+    records = load_usage(run_dir)
+    assert len(records) == executor.calls == 2
+    assert [record["ticket"] for record in records] == [t1["id"], t2["id"]]
+    assert records[1]["error_code"] == "interrupted"
+    assert records[1]["status"] == "unavailable"
+    # Both records (including the interrupted T2.1) were written while the run
+    # was still unsealed; a further run_once() after the seal writes nothing.
+    assert sealed_at_at_record == [None, None]
+    assert json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["sealed_at"]
+    sealed_bytes = {name: (run_dir / name).read_bytes() for name in ("usage.jsonl", "usage.json")}
+    assert orchestrator.run_once() is None
+    assert {
+        name: (run_dir / name).read_bytes() for name in ("usage.jsonl", "usage.json")
+    } == sealed_bytes
+
+
+def test_control_consumption_failure_still_records_the_interrupted_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#157 QA B1 residue: a raising ``_consume_control`` must not lose the record."""
+    worktree = tmp_path / "worktrees" / "T2.1-a1-N_code"
+    worktree.mkdir(parents=True)
+    (worktree / "marker.txt").write_text("keep", encoding="utf-8")
+    t1 = {
+        "id": "T1.1-a1-N_code",
+        "task_id": "T1.1",
+        "attempt_no": 1,
+        "node_id": "N_code",
+        "kind": "doc",
+        "role": "pm",
+        "executor": "cli",
+    }
+    t2 = dict(TICKET, id="T2.1-a1-N_code", task_id="T2.1", worktree=str(worktree))
+    executor = _RejectDuringRunExecutor()
+    runs_dir = tmp_path / "runs"
+    git = _TrackingGit(runs_dir)
+    orchestrator = Orchestrator(
+        runs_dir,
+        config=load_config(tmp_path / "missing.toml"),
+        executor=executor,
+        probe=lambda ticket, run_dir: 0,
+        git=git,
+    )
+    run_dir = orchestrator.start("reject seal error", tickets=[t1, t2])
+    git._manifest_path = run_dir / "manifest.json"
+    assert orchestrator.run_once() is not None
+
+    def boom(self: Any, run_dir: Path, sealed_at: str) -> None:
+        raise OSError("seal exploded 157")
+
+    monkeypatch.setattr(Orchestrator, "_seal", boom)
+    with pytest.raises(OSError, match="seal exploded 157"):
+        orchestrator.run_once()
+    records = load_usage(run_dir)
+    assert [record["ticket"] for record in records] == [t1["id"], t2["id"]]
+    assert records[1]["error_code"] == "interrupted"
+    assert (
+        json.loads((run_dir / "manifest.json").read_text(encoding="utf-8")).get("sealed_at") is None
     )
 
 

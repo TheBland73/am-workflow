@@ -25,8 +25,7 @@
 | 本地页面服务 | 实现 / 构建归 F；`src/ui/server/index.ts` 用 Node `node:http`，只服务静态文件 + 两个窄写端点；G 只定启动、端口、生命周期、安全边界 | 与 UI 同语言、同构建；路由白名单显式；不引入 G 侧服务 | G 侧 Python 服务（与 F 端点双实现，违反 D-019 / D-074）；Express / Fastify（两个路由不值得加依赖）；编排器同进程（UI 崩溃带崩编排器） | D-083 |
 | 页面服务写端点 | 不设 token；仅 loopback + Origin 检查；`POST /control` 形状校验、`PUT /layout` schema 校验；命令文件即审计 | 本机任意进程本来就能直接写 `control/`，token 不构成安全边界；与 D-074 一致 | token / 登录（防不住同机进程，增加配置）；绑定 `0.0.0.0`（暴露到局域网）；服务端做命令语义判断（越界） | D-084 |
 | 封存 | `manifest.sealed_at` 非空即封存；UI 写盘前检查并返回 `409 RUN_SEALED`；编排器拒绝启动已封存 run；再跑开新 run | Windows 目录只读属性不阻止新建文件，必须有显式门；manifest 在 F 只读清单内（A11） | 只靠文件系统只读（Windows 不可靠）；UI 读 `state.json` 判断（越过 D-074）；允许解封复用 run-id（违反 D-015） | D-086 |
-| 清理 | `se gc` 只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；参数见 §1.4 | 审计与封存按整 run 保留；不做按文件裁剪 | 定时自动清理（丢审计）；按条数裁剪（静默截断）；按文件删除（破坏封存语义） | D-085、D-106 |
-
+| 清理 | `se gc` 只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；参数见 §1.4 | 审计与封存按整 run 保留；不做按文件裁剪（唯一例外：`se usage prune` 仅删已封存 run 的 usage 侧车，D-114） | 定时自动清理（丢审计）；按条数裁剪（静默截断）；按文件删除（破坏封存语义） | D-085、D-106 |
 ### 1.2 F 域交接：本地页面服务
 
 | 项 | 结论 |
@@ -72,6 +71,8 @@
 | `harness.default` | `claude` | cli 角色缺省 harness（D-010 / D-041） |
 | `harness.claude_bin` | `claude` | Claude Code 可执行名 |
 | `harness.pi_bin` | `pi` | Pi 可执行名 |
+| `usage.enabled` | `true` | usage 旁路账本开关（bool）；`false` 不写 `usage.jsonl`/`usage.json`，查询提示无 usage 记录（D-115） |
+| `usage.retention_days` | `30` | 正整数；`usage.json.retention.expires_at = 最后 recorded_at + days`；`se usage prune` 的默认保留期（D-114） |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
 
@@ -89,6 +90,7 @@ v1 的 CLI 入口是 `se`（Python 包 `src/se/cli/`）。`se gc` 是本项目�
 | `se seal <run-id>` | 幂等补写封存 | 只对 `completed` / `failed` 生效；写 `sealed_at`、生成 `CHANGELOG.md`、文档转 `frozen`；已 sealed 为 no-op |
 | `se check <run-id>` | 跑 C 域三个检查器 | `check-schema` / `check-vocab` / `check-refs`；退出码 0/1；输出 `{file, rule, path, message}` |
 | `se gc [options]` | 删除已 sealed 的整 run | 参数与安全边界见下 |
+| `se usage show/export/prune` | 查询 / 导出 / 清理用量账本 | `show --run <dir\|id> [--runs-dir DIR] [--json]`、`export --run <...> [--records]`、`prune --runs-dir DIR [--days N] [--apply] [--json]`（默认 dry-run）；见 `docs/usage-observability.md`（D-113 / D-114） |
 
 **`se gc` 参数**
 
@@ -111,8 +113,7 @@ se gc [--runs-dir <path>] (--older-than <duration> | --all-sealed) [--dry-run] [
 - 删除条件必须全部满足：`manifest.json` 可解析；`manifest.sealed_at` 是非空 ISO-8601；`state.json.status` ∈ `completed` / `failed`；若给了 `--older-than`，`sealed_at` 早于截止时间。
 - `sealed_at` 非空但 `state.json.status` 仍为 `running` / `paused` / `needs_human` → 视为损坏，跳过并报错，退出码 `1`。
 - 任一条件不满足 → 跳过并报告，不删除；**未 sealed 的 run 永远不删**，即使给了 `--all-sealed`。
-- 删除单位是整 run 目录（含 `targets/`、`evaluations/`、`acceptances/` 等全部子目录）；不做按文件清理、不裁剪历史评价轮次；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。
-- 退出码：`0` 成功 / dry-run；`1` 删除失败或发现损坏 run；`2` 缺少 `--yes`。
+- 删除单位是整 run 目录（含 `targets/`、`evaluations/`、`acceptances/` 等全部子目录）；不做按文件清理、不裁剪历史评价轮次（唯一例外：`se usage prune` 仅删已封存 run 的 `usage.jsonl` / `usage.json` 两个 usage 侧车，D-114）；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。- 退出码：`0` 成功 / dry-run；`1` 删除失败或发现损坏 run；`2` 缺少 `--yes`。
 
 ### 1.5 真跑一个 run（真实 provider）
 
@@ -170,6 +171,7 @@ se/
 │  │  ├─ __main__.py               # python -m se
 │  │  ├─ cli/                      # 公开：main()
 │  │  ├─ config/                   # 公开：Config、load_config()
+│  │  ├─ usage/                   # 公开：usage 契约 / 账本 / 查询 / 保留（#157 / D-111 ~ D-116）
 │  │  ├─ contracts/                # 公开：models、check_*、validate_*、version_hash
 │  │  ├─ orchestrator/             # 公开：Orchestrator、RunStore、GraphBuilder
 │  │  ├─ agents/                   # 公开：RoleRegistry、InputAssembler、ContractValidator
@@ -206,6 +208,8 @@ se/
 │     ├─ events.jsonl
 │     ├─ graph.json
 │     ├─ layout.json
+│     ├─ usage.jsonl               # D-111：usage 账本（usage-record/1，append-only，每执行一条）
+│     ├─ usage.json                # D-111：usage 摘要（usage-summary/1）+ retention（D-113）
 │     ├─ artifacts/                # D-063：九类 + review/<task-id>.md；proposal.md 仅当前可读副本
 │     ├─ targets/                  # D-106：goal.json + 不可变 proposal-0001-rN.md 快照
 │     ├─ evaluations/              # D-106：eval-NNNN/{plan,request,input-snapshot,reviews/,decision,evaluation.md,...}
@@ -229,6 +233,7 @@ se/
 | `src/se` | `__init__.py` | `__version__`、`run()` |
 | `src/se/cli` | `__init__.py` | `main()` |
 | `src/se/config` | `__init__.py` | `Config`、`load_config()` |
+| `src/se/usage` | `__init__.py` | `USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`、`USAGE_RECORD_SCHEMA_VERSION`、`USAGE_SUMMARY_SCHEMA_VERSION`、`validate_usage_record`、`validate_usage_summary`、`summarize_usage`、`load_usage`、`load_usage_summary`、`record_usage`、`summary_for_run`、`render_usage_summary`、`prune_usage` |
 | `src/se/contracts` | `__init__.py` | `check_schema`、`check_vocab`、`check_refs`、`validate_envelope`、`validate_payload`、`version_hash` |
 | `src/se/orchestrator` | `__init__.py` | `Orchestrator`、`RunStore`、`GraphBuilder`、`ControlConsumer`、`DocArtifactWriter`、`Sealer` |
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |

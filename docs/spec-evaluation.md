@@ -2,7 +2,7 @@
 
 > 状态：定稿（阶段 3.2 #42，规格先行）｜ 依据：`.se/ctx/evaluation/DESIGN.md`、`.se/ctx/stage3.2/CONTRACT.md`、`docs/DECISIONS.md` D-105 ~ D-109
 > 范围：在建设方案（proposal）之后、需求规格（requirement）之前新增一道独立多智能体评价门；v1 只评价 `proposal → requirement` 这一道门。
-> 原则：**规格先行（spec-first）**——本文件是实现与验证的唯一权威；实现代码、verify 脚本与后续页面若与本文件冲突，以本文件为准并先修规格。
+> 原则：**规格先行**——本文件是实现与验证的唯一权威；实现代码、verify 脚本与后续页面若与本文件冲突，以本文件为准并先修规格。
 > 术语：以 [glossary.md](glossary.md) 为准；新增术语 G-83 ~ G-100 见 glossary。
 
 ## 1. 范围、定位与目标

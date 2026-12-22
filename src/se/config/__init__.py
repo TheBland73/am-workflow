@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ..usage import MAX_RETENTION_DAYS
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _RunConfig:
@@ -95,6 +97,18 @@ class _LogConfig:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class _UsageConfig:
+    """Usage-observability ledger settings (#157 / D-114, D-115)."""
+
+    #: When false no ``usage.jsonl`` / ``usage.json`` is written; scheduling and
+    #: sealing are unaffected and queries degrade to "no usage records".
+    enabled: bool = True
+    #: Retention window recorded in ``usage.json.retention`` and used by
+    #: ``se usage prune``; ``expires_at = last recorded_at + retention_days``.
+    retention_days: int = 30
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Config:
     """``se.toml`` 的只读视图；每个配置节对应一个子对象。"""
 
@@ -108,6 +122,7 @@ class Config:
     harness: _HarnessConfig = dataclasses.field(default_factory=_HarnessConfig)
     git: _GitConfig = dataclasses.field(default_factory=_GitConfig)
     log: _LogConfig = dataclasses.field(default_factory=_LogConfig)
+    usage: _UsageConfig = dataclasses.field(default_factory=_UsageConfig)
 
 
 _SECTIONS: dict[str, type[Any]] = {
@@ -121,6 +136,7 @@ _SECTIONS: dict[str, type[Any]] = {
     "harness": _HarnessConfig,
     "git": _GitConfig,
     "log": _LogConfig,
+    "usage": _UsageConfig,
 }
 
 
@@ -168,6 +184,7 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         harness=_HarnessConfig(**harness_data),
         git=_GitConfig(**data["git"]),
         log=_LogConfig(**data["log"]),
+        usage=_UsageConfig(**data["usage"]),
     )
     _validate_values(config)
     if config.model.provider not in {"anthropic", "openai"}:
@@ -176,6 +193,11 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         )
     if config.ui.port > 65535:
         raise ValueError(f"配置项 ui.port 必须在 1..65535，当前为 {config.ui.port}")
+    if config.usage.retention_days > MAX_RETENTION_DAYS:
+        raise ValueError(
+            f"配置项 usage.retention_days 必须在 1..{MAX_RETENTION_DAYS}，"
+            f"当前为 {config.usage.retention_days}"
+        )
     _check_loopback_host(config.ui.host)
     return config
 
@@ -219,6 +241,9 @@ def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
         for item in value:
             if type(item) is not str or not item.strip():
                 raise ValueError(f"配置项 {name} 的数组元素必须是非空字符串，当前为 {item!r}")
+    elif type(template) is bool:
+        if type(value) is not bool:
+            raise TypeError(f"配置项 {name} 必须是布尔值，当前为 {value!r}")
     elif template is None:
         # Optional string field: unset (None) or a non-empty string.
         if value is not None and type(value) is not str:
