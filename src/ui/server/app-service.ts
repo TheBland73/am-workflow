@@ -29,6 +29,7 @@ import {
   isRunsList,
   makeApiError,
   makeApiSuccess,
+  parseStartRunRequest,
   type ApiResult,
   type AppErrorCode,
   type AppInfo,
@@ -53,6 +54,8 @@ import {
   readSealState,
   stripBom,
 } from './run-access.ts';
+import { SupervisorError, parseSupervisorPauseRequest, parseSupervisorStopRequest, type SupervisorSnapshot } from '../../shared/supervisor-contract.ts';
+import type { RunSupervisorPort } from './run-supervisor.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -89,6 +92,16 @@ const REVIEW_SEATS = new Set(['requirement.json', 'feasibility.json', 'delivery.
 const UUID_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SUMMARY_BYTES = 2 * 1024 * 1024;
 const SAFE_METHODS = new Set(['GET', 'HEAD']);
+// Fetch/XHR reject these ports even on loopback; an OS ephemeral assignment
+// can land on one of them, so retry before exposing an unusable origin.
+const FETCH_BLOCKED_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95,
+  101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161,
+  179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563,
+  587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060,
+  5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080,
+]);
+const MAX_PORT_ATTEMPTS = 16;
 
 interface Headers { [name: string]: string }
 
@@ -102,6 +115,8 @@ export interface AppServiceOptions {
   readonly secureCookies?: boolean;
   readonly bodyLimitBytes?: number;
   readonly now?: () => number;
+  /** Trusted main-process supervisor; absent in read-only V2-05 deployments. */
+  readonly supervisor?: RunSupervisorPort;
 }
 
 export interface AppServiceAddress {
@@ -479,6 +494,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   const bodyLimit = options.bodyLimitBytes ?? APP_WRITE_BODY_LIMIT_BYTES;
   const secureCookies = options.secureCookies ?? true;
   const now = options.now ?? Date.now;
+  const supervisor = options.supervisor;
   const sessions = new Map<string, Session>();
   let ticket: BootstrapTicket | null = null;
   let origin = '';
@@ -500,6 +516,58 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       return 'ok';
     }
     return expired ? 'expired' : 'missing';
+  }
+
+  function supervisorFailure(res: ServerResponse, error: unknown): void {
+    if (error instanceof SupervisorError) {
+      const code: AppErrorCode = error.code === 'SUPERVISOR_BAD_REQUEST' ? 'BAD_REQUEST' : error.code;
+      sendError(res, code, error.message);
+      return;
+    }
+    sendError(res, 'INTERNAL_ERROR', 'supervisor operation failed');
+  }
+
+  async function handleSupervisorWrite(res: ServerResponse, rawParts: readonly string[], parsedBody: unknown): Promise<void> {
+    if (supervisor === undefined) {
+      sendError(res, 'NOT_FOUND', 'write capability is not available in this step');
+      return;
+    }
+    try {
+      let parts: string[];
+      try {
+        const decoded = rawParts.map(decodeSegment);
+        if (decoded.some((part) => part === null)) { sendError(res, 'FORBIDDEN', 'invalid supervisor path'); return; }
+        parts = decoded as string[];
+      } catch { sendError(res, 'BAD_REQUEST', 'invalid supervisor path encoding'); return; }
+      if (parts.length === 2 && parts[0] === 'supervisor' && parts[1] === 'runs') {
+        const parsed = parseStartRunRequest(parsedBody);
+        if (!parsed.ok) { sendError(res, 'BAD_REQUEST', 'projectPath and idea are required'); return; }
+        const data = await supervisor.startNewRun(parsed.value);
+        sendJson(res, 202, makeApiSuccess(data));
+        return;
+      }
+      if (parts.length === 4 && parts[0] === 'supervisor' && parts[1] === 'runs' && parts[3] === 'resume') {
+        if (!isPlainObject(parsedBody) || Object.keys(parsedBody).length !== 0) { sendError(res, 'BAD_REQUEST', 'resume expects an empty JSON object'); return; }
+        const data = await supervisor.resumeExistingRun(parts[2] as string);
+        sendJson(res, 200, makeApiSuccess(data));
+        return;
+      }
+      if (parts.length === 4 && parts[0] === 'supervisor' && parts[1] === 'processes' && parts[3] === 'stop') {
+        const parsed = parseSupervisorStopRequest(parsedBody);
+        if (!parsed.ok) { sendError(res, 'BAD_REQUEST', 'stop expects {force: boolean}'); return; }
+        const data = await supervisor.stop(parts[2] as string, parsed.value);
+        sendJson(res, 200, makeApiSuccess(data));
+        return;
+      }
+      if (parts.length === 4 && parts[0] === 'supervisor' && parts[1] === 'processes' && parts[3] === 'pause') {
+        const parsed = parseSupervisorPauseRequest(parsedBody);
+        if (!parsed.ok) { sendError(res, 'BAD_REQUEST', 'pause expects {kill_running: false}'); return; }
+        const data = await supervisor.pause(parts[2] as string);
+        sendJson(res, 200, makeApiSuccess(data));
+        return;
+      }
+      sendError(res, 'NOT_FOUND', 'unknown supervisor operation');
+    } catch (error) { supervisorFailure(res, error); }
   }
 
   async function handleBootstrap(req: IncomingMessage, res: ServerResponse, rawUrl: string): Promise<void> {
@@ -563,14 +631,19 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         sendError(res, body.code, body.code === 'PAYLOAD_TOO_LARGE' ? 'request body exceeds the configured limit' : 'request body is invalid');
         return;
       }
+      let parsedBody: unknown;
       try {
-        JSON.parse(body.body.toString('utf8'));
+        parsedBody = JSON.parse(body.body.toString('utf8'));
       } catch {
         sendError(res, 'BAD_REQUEST', 'request body must be valid JSON');
         return;
       }
       const rawRest = rawPath.slice(APP_API_PREFIX.length);
       const rawParts = rawRest.split('/').slice(1);
+      if (rawParts[0] === 'supervisor') {
+        await handleSupervisorWrite(res, rawParts, parsedBody);
+        return;
+      }
       const runId = rawParts[0] === 'runs' && rawParts[1] !== undefined ? decodeSegment(rawParts[1]) : null;
       if (runId !== null && isRunId(runId)) {
         const seal = await readSealState(join(runsDir, runId)).catch(() => ({ kind: 'invalid' as const }));
@@ -608,6 +681,12 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         return;
       }
       segments.push(decoded);
+    }
+    if (segments.length === 1 && segments[0] === 'supervisor') {
+      if (supervisor === undefined) { sendError(res, 'NOT_FOUND', 'supervisor is not attached to this service'); return; }
+      const snapshot: SupervisorSnapshot = supervisor.snapshot();
+      sendJson(res, 200, makeApiSuccess(snapshot));
+      return;
     }
     if (segments.length === 2 && segments[0] === 'app' && segments[1] === 'info') {
       sendJson(res, 200, makeApiSuccess(assertContract(appInfo, isAppInfo, 'app info')));
@@ -764,6 +843,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       if (closed) return Promise.reject(new Error('App service is already closed.'));
       started = true;
       return new Promise<AppServiceAddress>((done, reject) => {
+        let attempts = 0;
         const onError = (error: Error): void => {
           server.off('listening', onListening);
           reject(error);
@@ -773,6 +853,20 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
           const address = server.address();
           if (address === null || typeof address === 'string') {
             reject(new Error('App service did not receive a TCP address.'));
+            return;
+          }
+          attempts += 1;
+          if (FETCH_BLOCKED_PORTS.has(address.port)) {
+            if (attempts >= MAX_PORT_ATTEMPTS) {
+              reject(new Error('App service could not acquire a fetch-compatible loopback port.'));
+              return;
+            }
+            server.close(() => {
+              if (closed) { reject(new Error('App service closed while selecting a port.')); return; }
+              server.once('error', onError);
+              server.once('listening', onListening);
+              server.listen(0, HOST);
+            });
             return;
           }
           port = address.port;

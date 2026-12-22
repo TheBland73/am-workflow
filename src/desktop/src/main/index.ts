@@ -14,11 +14,24 @@ import {
 } from '../../../ui/server/app-service.ts';
 import { createDesktopAppInfo } from './app-info';
 import {
+  createNodeSeRuntimeAdapter,
+  createRunSupervisor,
+  type RunSupervisor,
+} from '../../../ui/server/run-supervisor.ts';
+import {
   createControlledNavigationPolicy,
 } from './navigation-policy';
 import { installWindowSecurity } from './window-security';
 import { buildWindowOptions } from './window-options';
 import { resolveDesktopRuntimePaths } from './runtime-paths';
+
+// Remote/headless Windows launchers can disallow Chromium child sandboxes.
+// Keep the default hardened launch, with an explicit software-rendering path
+// for those constrained sessions.
+if (process.env.SE_DESKTOP_SOFTWARE_RENDERING === '1') {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('no-sandbox');
+}
 
 let mainWindow: BrowserWindow | null = null;
 let disposeWindowSecurity: (() => void) | null = null;
@@ -28,6 +41,9 @@ let appServiceAddress: AppServiceAddress | null = null;
 let startingService: Promise<AppServiceAddress> | null = null;
 let serviceEpoch = 0;
 let windowCreation: Promise<void> | null = null;
+let runSupervisor: RunSupervisor | null = null;
+let quitInProgress = false;
+let quitReady = false;
 
 function runtimeMode(): DesktopRuntimeMode {
   return process.env.NODE_ENV_ELECTRON_VITE === 'development'
@@ -79,27 +95,41 @@ function ensureAppService(): Promise<AppServiceAddress> {
   if (appService !== null && appServiceAddress !== null) return Promise.resolve(appServiceAddress);
   if (startingService !== null) return startingService;
   const { runsDir, assetsDir } = resolveDesktopRuntimePaths(__dirname, process.env.SE_DESKTOP_RUNS_DIR);
-  const instance = createAppService({
-    appInfo: {
-      name: app.getName(),
-      version: app.getVersion(),
-      platform: process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux' ? process.platform : 'other',
-    },
-    runsDir,
-    assetsDir,
-    secureCookies: runtimeMode() === 'production',
-  });
   const epoch = serviceEpoch;
   let attempt: Promise<AppServiceAddress> | undefined;
   const operation = (async (): Promise<AppServiceAddress> => {
+    let instance: AppServiceInstance | null = null;
+    let supervisor: RunSupervisor | null = null;
     try {
+      const adapter = await createNodeSeRuntimeAdapter({ cwd: resolve(process.cwd()) });
+      supervisor = await createRunSupervisor({
+        adapter,
+        userDataDir: app.getPath('userData'),
+        // The published-runs override controls what the shell reads, not where
+        // a newly supervised formal run writes: that belongs to its project.
+        runsResolver: (projectPath) => join(resolve(projectPath), 'runs'),
+      });
+      if (epoch !== serviceEpoch) throw new Error('Supervisor startup was superseded by shutdown.');
+      instance = createAppService({
+        appInfo: {
+          name: app.getName(),
+          version: app.getVersion(),
+          platform: process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux' ? process.platform : 'other',
+        },
+        runsDir,
+        assetsDir,
+        secureCookies: runtimeMode() === 'production',
+        supervisor,
+      });
       const started = await instance.start();
       if (epoch !== serviceEpoch) throw new Error('App service startup was superseded by shutdown.');
       appService = instance;
+      runSupervisor = supervisor;
       appServiceAddress = started;
       return started;
     } catch (error) {
-      await instance.close().catch(() => undefined);
+      if (instance !== null) await instance.close().catch(() => undefined);
+      if (supervisor !== null) await supervisor.shutdown().catch(() => undefined);
       throw error;
     } finally {
       if (startingService === attempt) startingService = null;
@@ -115,10 +145,43 @@ async function stopAppService(): Promise<void> {
   const pending = startingService;
   startingService = null;
   const current = appService;
+  const supervisor = runSupervisor;
   appService = null;
+  runSupervisor = null;
   appServiceAddress = null;
   if (current !== null) await current.close();
   if (pending !== null) await pending.catch(() => undefined);
+  if (supervisor !== null) await supervisor.shutdown().catch(() => undefined);
+}
+
+function activeSupervisions() {
+  return runSupervisor?.snapshot().records.filter((record) => ['starting', 'alive', 'stopping'].includes(record.processState)) ?? [];
+}
+
+/** One shutdown path for the close dialog, second-instance quit, and explicit stop. */
+async function stopAndQuit(): Promise<void> {
+  if (quitInProgress) return;
+  quitInProgress = true;
+  try {
+    const supervisor = runSupervisor;
+    if (supervisor !== null) {
+      for (const record of activeSupervisions()) {
+        const result = await supervisor.stop(record.supervisionId, { force: false });
+        if (!result.confirmed) {
+          dialog.showErrorBox('未能确认运行已停止', '受监督进程仍在运行或无法确认退出，SE 将保持打开。请查看运行状态后重试。');
+          quitInProgress = false;
+          return;
+        }
+      }
+      await supervisor.shutdown({ terminate: false });
+    }
+    await stopAppService();
+    quitReady = true;
+    app.quit();
+  } catch {
+    quitInProgress = false;
+    dialog.showErrorBox('退出前清理失败', 'SE 未能完成运行清理，将保持打开。');
+  }
 }
 
 function disposeSecurity(): void {
@@ -163,6 +226,25 @@ async function createMainWindow(): Promise<void> {
     }
     // macOS may recreate a window later; a fresh service issues a fresh ticket.
     if (BrowserWindow.getAllWindows().length === 0) void stopAppService().catch(() => undefined);
+  });
+  window.on('close', (event) => {
+    if (quitReady || quitInProgress || activeSupervisions().length === 0) return;
+    event.preventDefault();
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question',
+      title: '仍有运行正在进行',
+      message: '关闭窗口前，请选择如何处理正在运行的任务。',
+      detail: '最小化到后台后仍可继续运行；从任务栏或再次启动 SE 可恢复窗口。',
+      buttons: ['最小化到后台', '停止运行并退出', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (choice === 0) {
+      window.hide();
+    } else if (choice === 1) {
+      void stopAndQuit();
+    }
   });
 
   try {
@@ -221,10 +303,9 @@ if (!hasSingleInstanceLock) {
     }
   });
   app.on('before-quit', (event) => {
-    if (appService !== null || startingService !== null) {
-      event.preventDefault();
-      void stopAppService().finally(() => app.quit());
-    }
+    if (quitReady) return;
+    event.preventDefault();
+    void stopAndQuit();
   });
   app.on('will-quit', () => {
     disposeSecurity();

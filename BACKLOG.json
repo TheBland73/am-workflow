@@ -1881,5 +1881,30 @@
       "独立 verify-author 编写 tools/verify/ticket_90.py，实现方只读，记录 D-098 变异红/恢复绿；BACKLOG、PROGRESS、DEVLOG 同步，集成回正式目录并推送工单分支与提交 GitHub。"
     ],
     "note": "步骤 05 / V2-05；从 main 7683357 的 worktree 90 分支 feat/90-app-service-session 实现；仅本票应用服务、会话、只读运行快照与受控桌面接入，不接 Python 进程或真实运行控制。DONE：独立 tools/verify/ticket_90.py（1766 行，SHA256 629D79CE…5EF1D）exit0，VERIFY_90_OK elapsed=201.7s；运行时真实 HTTP 4435 断言、UI 11 files/162 tests、desktop 6 files/32 tests、真实 Electron smoke 47/47（浅/深截图实不同，2077x1341）、ruff/format/mypy、pytest 472 passed,2 deselected 全绿。D-098 会话 TTL 变异红 exit1，原字节恢复后复绿；真实 smoke 明暗同图缺口已修复并纳入最终验收。"
+  },
+  {
+    "no": "233",
+    "slug": "run-supervisor",
+    "title": "V2-06 运行适配器、运行监督与 Restart 语义",
+    "deps": [
+      "88",
+      "90"
+    ],
+    "estimate": 1800,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_233.py",
+    "acceptance": [
+      "主进程能用参数数组拉起现有新建运行入口并持续跟踪；只有真实运行目录和状态出现后才被认定已启动。",
+      "同一项目重复启动被拒绝；进程退出不会把任务误标为完成或失败，只重新读正式状态。",
+      "停止操作先走受控停止、超时再终止验证归属的进程树；暂停不被误当成强杀。",
+      "关闭窗口有保留后台/停止退出/取消三条真实路径；后台保留后再次启动能恢复窗口。",
+      "遗留记录校验进程身份，不误杀复用 PID；监督记录不在 run 目录，也不作为运行事实源。",
+      "继续已有运行严格按能力开关；当前无可用的运行层能力时如实显示不可用，假适配器测试两条路径均过。",
+      "桌面/UI/Python 既有门禁通过；有监督状态和进程清理的测试证据与关键行号。",
+      "已更新工单、PROGRESS.md、DEVLOG.md。"
+    ],
+    "note": "步骤 06 / V2-06；从 main 6079ecb 的干净 worktree 233、分支 feat/233-run-supervisor 实现；src/**/*.py 修改 0 个（D-102）；不实现继续运行层、预检页面、托盘或安装包，不改正式 run 的事实文件。DONE：独立 verify-author-91 持有 tools/verify/ticket_233.py（仅纯格式化，1142 行，SHA256 B2F9EFE7F8096E34FE989DC4F4140ECA90C5F5F6B2CD62759967FA06ACBB6CE6）；D-098 将 HTTP stop 路由的 parts.length===4 改坏为 5，真实 HTTP 探针 exit1（expected 400, got 404），原字节恢复后 131 项检查绿。宿主最终完整独立命令 exit0：node-probe 156 checks、electron-probe 25 checks、desktop 8 files/43 tests、UI 12 files/173 tests、UI/desktop build/typecheck、ruff/mypy、全量 pytest 472 passed/2 deselected，VERIFY PASS ticket #233 / GREEN。真实能力 startNewRun=true、resumeExistingRun=false、submitControlledCommand=false、terminateProcessTree=true；监督记录位于 Electron userData/supervisor/supervisor.json；阶段 3 继续/受控命令运行层能力未实现，交接与证据见 DEVLOG。"
   }
 ]
