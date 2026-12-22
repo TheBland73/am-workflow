@@ -1,6 +1,6 @@
-import { ENVIRONMENT_CHECK_IDS } from './environment-contract';
-import type { EnvironmentSnapshot } from './environment-contract';
-import type { CapabilityItem } from './environment-contract';
+import { ENVIRONMENT_CHECK_IDS } from './environment-contract.ts';
+import type { EnvironmentSnapshot } from './environment-contract.ts';
+import type { CapabilityItem } from './environment-contract.ts';
 
 /** Allow-listed, already sanitized diagnostic bundle. Nothing else may leave the app. */
 export const DIAGNOSTICS_SCHEMA_VERSION = 1 as const;

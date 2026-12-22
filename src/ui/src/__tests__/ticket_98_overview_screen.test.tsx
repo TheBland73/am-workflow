@@ -1,0 +1,119 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { projectState, type RunSnapshot } from "../core/run";
+import { projectRunOverview } from "../modules/run-overview";
+import { RunOverviewScreen } from "../modules/run-overview/RunOverviewView";
+
+const RUN = "20261222T120000000000Z-fixture01";
+const GOAL = "把一份需要多人协作的长篇产品规划，变成可追踪、可验证、可回到证据的交付过程";
+const richState = {
+  run_id: RUN, seq: 42, status: "needs_human",
+  tasks: [
+    { id: "P-DISCUSSION", status: "DONE" }, { id: "T-1", status: "RUNNING" },
+    { id: "T-2", status: "NEEDS_HUMAN" }, { id: "T-3", status: "MIGRATING" },
+  ],
+  tickets: [
+    { id: "TCK-1", task_id: "T-1", status: "RUNNING" }, { id: "TCK-2", task_id: "T-2", status: "NEEDS_HUMAN" },
+    { id: "TCK-3", task_id: "T-1", status: "DONE" }, { id: "TCK-4", task_id: "T-2", status: "LOST" },
+  ],
+  running: ["TCK-1", "TCK-5"], queue: ["T-4"], quarantine: ["T-2"],
+  evaluation: { status: "waiting_human", current_round: 2, revisions_used: 1, max_revisions: 3 },
+};
+const ready = (value: Record<string, unknown> = {}) => ({ status: "ready", data: null, raw: null, source: null, error: null, ...value });
+
+function projected(mode: "rich" | "degraded" = "rich") {
+  const rawState = mode === "rich" ? richState : { run_id: RUN };
+  const state = projectState(rawState);
+  const snapshot = {
+    runId: RUN, generation: 1, visible: true, phase: mode === "rich" ? "ready" : "partial",
+    summary: ready({ data: { runId: RUN, projectName: "Atlas / 交付工作台", createdAt: "2026-12-22T08:00:00Z", updatedAt: "2026-12-22T10:20:00Z", sealed: false } }),
+    state: ready({ data: state, raw: rawState }),
+    graph: ready({ status: mode === "rich" ? "ready" : "missing" }),
+    layout: ready(), acceptance: ready({ acceptanceId: null, record: null, warnings: [] }),
+    events: ready({ status: mode === "rich" ? "ready" : "missing", confirmed: [
+      { seq: 41, raw: { event: "ticket_finished", ticket_id: "TCK-3", ts: "2026-12-22T10:10:00Z" } },
+      { seq: 43, raw: { event: "human_accept", ts: "2026-12-22T10:20:00Z" } },
+    ], parseErrorCount: 0 }),
+    evaluation: ready({ status: mode === "rich" ? "ready" : "missing", goal: { idea: GOAL }, warnings: [] }),
+    capabilities: ready({ capabilities: { flags: {} } }),
+  } as unknown as RunSnapshot;
+  const manifest = { idea: GOAL, evaluation: { max_revisions: 3 } };
+  return projectRunOverview(snapshot, mode === "rich" ? manifest : null);
+}
+
+describe("#98 evidence-first run overview", () => {
+  it("does not publish a health conclusion while the first durable slices are loading", () => {
+    render(<RunOverviewScreen overview={projected()} loading />);
+    expect(screen.getByRole("status")).toHaveTextContent("正在读取运行概览");
+    expect(screen.queryByRole("heading", { name: GOAL })).toBeNull();
+    expect(screen.queryByRole("button", { name: /运行健康轨道/ })).toBeNull();
+  });
+
+  it("shows the goal, authoritative status, five declared stages and raw evidence on demand", () => {
+    render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
+    expect(screen.getByRole("heading", { level: 1, name: GOAL })).toBeInTheDocument();
+    expect(screen.getByText("Atlas / 交付工作台")).toBeInTheDocument();
+    expect(screen.getByText("等待人工处理", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "运行关注信号" })).toHaveTextContent("有事项需要关注");
+    expect(screen.getByRole("status", { name: "运行关注信号" })).toHaveTextContent("T-2 NEEDS_HUMAN");
+    const rail = screen.getByRole("heading", { name: "运行健康轨道" }).closest("section")!;
+    const stages = within(rail).getAllByRole("button");
+    expect(stages.map((node) => node.querySelector("strong")?.textContent)).toEqual(["讨论收敛", "任务规划", "执行与验证", "评价", "验收与封存"]);
+    for (const stage of stages) expect(stage).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(stages[3]!);
+    expect(stages[3]).toHaveAttribute("aria-pressed", "true");
+    const evidence = screen.getByRole("region", { name: "评价依据" });
+    expect(evidence).toHaveAttribute("id", "stage-evaluate");
+    expect(evidence).toHaveTextContent("waiting_human");
+    expect(evidence).toHaveTextContent("当前轮次 2");
+    expect(evidence).toHaveTextContent("evaluation slice");
+    expect(evidence).toHaveTextContent("当前轮次 2");
+    fireEvent.click(stages[1]!);
+    expect(screen.getByRole("region", { name: "任务规划依据" })).toHaveTextContent("匹配任务：无");
+  });
+
+  it("keeps unknown tally labels raw and distinguishes durable counts from cumulative ticket attempts", () => {
+    render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
+    const tasks = screen.getByRole("heading", { name: "任务" }).closest("article")!;
+    const tickets = screen.getByRole("heading", { name: "工单" }).closest("article")!;
+    expect(tasks).toHaveTextContent("未识别状态 · 保留原文");
+    expect(tasks).toHaveTextContent("MIGRATING");
+    expect(tasks).toHaveTextContent("× 1");
+    expect(tickets).toHaveTextContent("LOST");
+    const queue = screen.getByRole("heading", { name: "执行队列" }).closest("article")!;
+    expect(within(queue).getByText("运行中").closest("div")).toHaveTextContent("2");
+    expect(within(queue).getByText("排队中").closest("div")).toHaveTextContent("1");
+    expect(within(queue).getByText("隔离中").closest("div")).toHaveTextContent("1");
+    expect(screen.getByRole("heading", { name: "正在执行" }).closest("article")).toHaveTextContent("TCK-1");
+    const focus = screen.getByRole("heading", { name: "待处理与异常" }).closest("article")!;
+    expect(focus).toHaveTextContent("T-2");
+    expect(focus).toHaveTextContent("NEEDS_HUMAN");
+    const notes = screen.getByRole("heading", { name: "数据边界与投影提示" }).closest("section")!;
+    expect(notes).toHaveTextContent("状态投影提示");
+    expect(notes).toHaveTextContent("MIGRATING");
+    expect(notes).toHaveTextContent("LOST");
+  });
+
+  it("aligns recent activity to the durable cutoff and reports absent evidence without inventing progress", () => {
+    const { rerender } = render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
+    const recent = screen.getByRole("heading", { name: "最近事件" }).closest("article")!;
+    expect(recent).toHaveTextContent("对齐至 #42");
+    expect(recent).toHaveTextContent("工单结束");
+    expect(recent).toHaveTextContent("ticket_id=TCK-3");
+    expect(recent).not.toHaveTextContent("人工接受");
+    expect(recent).toHaveTextContent("只显示 seq ≤ 42 的最近 1 条已确认事件");
+
+    rerender(<RunOverviewScreen overview={projected("degraded")} goal={GOAL} />);
+    expect(screen.getByRole("status", { name: "运行关注信号" })).toHaveTextContent("状态尚未完整对齐");
+    const degradedStages = screen.getAllByRole("button").filter((node) => node.classList.contains("ov-stage"));
+    expect(degradedStages).toHaveLength(5);
+    expect(degradedStages.every((node) => node.getAttribute("data-tone") === "unknown")).toBe(true);
+    expect(degradedStages[0]).toHaveTextContent("任务数据不可用");
+    expect(screen.getByRole("heading", { name: "最近事件" }).closest("article")).toHaveTextContent("事件流暂不可用");
+    const notes = screen.getByRole("heading", { name: "数据边界与投影提示" }).closest("section")!;
+    expect(notes).toHaveTextContent("state.json");
+    expect(notes).toHaveTextContent("缺失");
+    expect(notes).toHaveTextContent("无法确认评价配置");
+    expect(screen.queryByText("已验收封存")).toBeNull();
+  });
+});

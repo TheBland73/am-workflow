@@ -19,6 +19,8 @@ export interface AppShellProps {
   readonly navigation: NavigationContext;
   readonly capabilities: CapabilityContext;
   readonly toolbar?: ShellToolbarSlots;
+  /** Optional host-owned strip between the top bar and the active view. */
+  readonly subnav?: ReactNode;
   readonly appName?: string;
   readonly subtitle?: string;
   readonly defaultInspectorOpen?: boolean;

@@ -861,7 +861,11 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       sendError(res, 'BAD_REQUEST', 'invalid path encoding');
       return;
     }
-    if (decoded === '/') decoded = '/index.html';
+    // `/runs/:runId` and its `/run/:runId` alias are client-side workbench entries, not run files.
+    // Serve the built SPA document for canonical run routes only; keep malformed
+    // or unrelated paths as static 404s instead of a catch-all history fallback.
+    const runEntry = /^\/runs?\/([^/]+)\/?$/.exec(decoded);
+    if (decoded === '/' || (runEntry !== null && isRunId(runEntry[1]))) decoded = '/index.html';
     if (decoded.includes('\\') || decoded.includes('\0')) {
       sendError(res, 'FORBIDDEN', 'path outside the static root');
       return;
@@ -932,7 +936,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         await handleApi(req, res, pathWithoutQuery);
         return;
       }
-      await serveStatic(req, res, rawUrl);
+      await serveStatic(req, res, pathWithoutQuery);
     })().catch((error: unknown) => {
       errorLog.record(`${req.method ?? '?'} ${(req.url ?? '/').split('?')[0] ?? '/'}`, error);
       console.error(`app service: ${req.method ?? '?'} request failed: ${errorMessage(error)}`);
