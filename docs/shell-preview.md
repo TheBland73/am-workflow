@@ -12,6 +12,8 @@ npm --prefix src/ui run preview:shell
 
 打开 <http://127.0.0.1:5188/>。命令先用独立的 Vite 配置构建评审入口，再启动只监听本机的静态预览；看完在终端按 `Ctrl+C` 停止。评审构建输出在 `src/ui/.shell-preview-build`，不进版本库。构建只读取壳、注册表、共享组件和评审夹具，不执行产品生产构建。
 
+只看模块注册表的两份内置示例样张：打开 <http://127.0.0.1:5188/?suite=builtin>（默认入口仍保留下面的评审夹具）。交互步骤、扩展说明和截图见 [模块演示与扩展指南](module-demo.md)。
+
 主题入口：`?theme=light`、`?theme=dark` 或 `?theme=system`；页眉也可直接切换浅色、系统、深色。
 
 ## 样张
