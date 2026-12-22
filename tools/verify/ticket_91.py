@@ -1608,7 +1608,7 @@ def run_gates(root: Path, report: Report) -> None:
     gates: list[tuple[str, list[str], int]] = [
         ("gate.ui.build", [npm, "--prefix", "src/ui", "run", "build"], 240),
         ("gate.ui.test", [npm, "--prefix", "src/ui", "test"], 420),
-        ("gate.ui.tsc", [npx, "--prefix", "src/ui", "tsc", "--noEmit"], 240),
+        ("gate.ui.tsc", [npx, "tsc", "--noEmit"], 240),
         ("gate.ruff.check", [uv, "run", "ruff", "check", "."], 180),
         ("gate.ruff.format", [uv, "run", "ruff", "format", "--check", "."], 180),
         ("gate.mypy", [uv, "run", "mypy", "src/se"], 300),
@@ -1618,8 +1618,9 @@ def run_gates(root: Path, report: Report) -> None:
     for gate_id, command, timeout in gates:
         print(f"\n===== {gate_id}: {' '.join(command)} =====", flush=True)
         started = time.monotonic()
+        gate_cwd = root / "src/ui" if gate_id == "gate.ui.tsc" else root
         try:
-            code, output = run_command(command, root, timeout, env)
+            code, output = run_command(command, gate_cwd, timeout, env)
         except OSError as exc:
             code, output = 127, f"{type(exc).__name__}: {exc}"
         elapsed = time.monotonic() - started
