@@ -2,13 +2,13 @@ import { isRunId } from "../../../../shared/app-contract.ts";
 import type { RunDataError } from "./types.ts";
 
 /** The published run files, mirrored without any Node/filesystem dependency. */
-export const RUN_DATA_TOP_FILES: ReadonlySet<string> = new Set([
+export const RUN_DATA_TOP_FILES: ReadonlySet<string> = Object.freeze(new Set([
   "state.json",
   "graph.json",
   "events.jsonl",
   "layout.json",
   "manifest.json",
-]);
+]));
 
 export const RUN_DATA_DIRECTORIES: readonly string[] = Object.freeze([
   "artifacts",
