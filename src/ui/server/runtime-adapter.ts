@@ -235,7 +235,7 @@ function runFile(executable: string, args: readonly string[], options: { cwd?: s
       maxBuffer: 1024 * 1024,
       encoding: 'utf8',
     }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null;
+      const code = error === null ? 0 : typeof error.code === 'number' ? error.code : null;
       done({ code, stdout: String(stdout), stderr: String(stderr), ...(error === null ? {} : { error }) });
     });
   });
