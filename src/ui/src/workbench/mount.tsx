@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "../app";
-import { runModules } from "../modules";
+import { workbenchRunModules } from "../modules";
 import { runIdFromPath } from "./run-route";
 import { RunWorkbench } from "./RunWorkbench";
 import type { ThemePreference } from "../shared/ui";
@@ -27,7 +27,7 @@ export function mountRunRoute(container: HTMLElement, options: MountRunRouteOpti
     <ErrorBoundary>
       <RunWorkbench
         runId={runId}
-        modules={runModules}
+        modules={workbenchRunModules}
         initialTheme={initialTheme()}
         activeCapabilities={options.activeCapabilities ?? HOST_RUN_CAPABILITIES}
       />

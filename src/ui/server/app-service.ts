@@ -61,6 +61,7 @@ import { createDiagnosticsExporter, createErrorLog, type ErrorLog } from './diag
 import { createEnvironmentService, type EnvironmentProbe, type EnvironmentService } from './environment-service.ts';
 import type { EnvironmentCheckId } from '../../shared/environment-contract.ts';
 import { createSettingsStore, settingsFilePath, SettingsValidationError } from './settings-store.ts';
+import { LayoutWriteError, writeRunLayout } from './layout-store.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -730,6 +731,27 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         const seal = await readSealState(join(runsDir, runId)).catch(() => ({ kind: 'invalid' as const }));
         if (seal.kind === 'sealed') {
           sendError(res, 'RUN_SEALED', 'run is sealed and read-only');
+          return;
+        }
+        if (rawParts.length === 3 && rawParts[2] === 'layout') {
+          if (method !== 'PUT') {
+            sendError(res, 'NOT_FOUND', 'layout writes require PUT');
+            return;
+          }
+          try {
+            await writeRunLayout(runsDir, runId, parsedBody);
+          } catch (error) {
+            if (error instanceof LayoutWriteError) {
+              if (error.code === 'INVALID') sendError(res, 'BAD_REQUEST', error.message);
+              else if (error.code === 'SEALED') sendError(res, 'RUN_SEALED', error.message);
+              else sendError(res, 'INTERNAL_ERROR', error.message);
+              return;
+            }
+            sendError(res, 'INTERNAL_ERROR', 'layout write failed');
+            return;
+          }
+          res.writeHead(204, { 'Cache-Control': 'no-store' });
+          res.end();
           return;
         }
       }
