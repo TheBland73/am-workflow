@@ -84,6 +84,11 @@ declare var process: {
   readonly argv: string[];
   readonly env: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
+  readonly versions: {
+    readonly electron?: string;
+    readonly chrome?: string;
+    readonly node: string;
+  };
   cwd(): string;
   kill(pid: number, signal?: NodeJS.Signals | number): boolean;
   exit(code?: number): never;
@@ -107,6 +112,7 @@ declare module "node:crypto" {
 }
 
 declare module "node:fs" {
+  export const constants: { readonly R_OK: number; readonly W_OK: number; readonly X_OK: number };
   export function existsSync(path: string): boolean;
   export function readFileSync(path: string, encoding: string): string;
   export function readFileSync(path: string): any;
@@ -136,6 +142,7 @@ declare module "node:fs/promises" {
   export function realpath(path: string): Promise<string>;
   export function rename(oldPath: string, newPath: string): Promise<void>;
   export function stat(path: string): Promise<NodeStat>;
+  export function access(path: string, mode?: number): Promise<void>;
   export function unlink(path: string): Promise<void>;
 }
 
@@ -148,6 +155,7 @@ declare module "node:child_process" {
     readonly exitCode: number | null;
     kill(signal?: NodeJS.Signals | number): boolean;
     once(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+    once(event: 'close', listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
     once(event: 'error', listener: (error: Error) => void): this;
   }
   export interface ExecFileOptions {
@@ -207,4 +215,11 @@ declare module "node:url" {
 
 declare module "node:os" {
   export function tmpdir(): string;
+  export function arch(): string;
+  export function platform(): NodeJS.Platform;
+  export function release(): string;
+}
+
+declare module "node:net" {
+  export function createServer(listener?: (socket: any) => void): NodeServer;
 }

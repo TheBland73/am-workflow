@@ -336,8 +336,8 @@
   .se-shell__toasts { right: var(--se-space-3); bottom: var(--se-space-3); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .se-shell *, .se-shell *::before, .se-shell *::after,
-  .se-command-layer, .se-command-layer *, .se-command-layer *::before, .se-command-layer *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  :root[data-motion="system"] .se-shell *, :root[data-motion="system"] .se-shell *::before, :root[data-motion="system"] .se-shell *::after,
+  :root[data-motion="system"] .se-command-layer, :root[data-motion="system"] .se-command-layer *, :root[data-motion="system"] .se-command-layer *::before, :root[data-motion="system"] .se-command-layer *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .se-shell__topbar { background: var(--se-color-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }

@@ -2225,7 +2225,7 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 
 - **工单与范围**：三票同属步骤 10，由 `feat/96-run-health-projection` 的分层提交交付：`#96` V2-10a 健康投影 → `#97` V2-10b 运行工作台与路由 → `#98` V2-10c 概览屏幕与真实浏览器验收；BACKLOG 中 #96/#97/#98 均为 `done`、`verify_placeholder:false`、`verify:"python tools/verify/ticket_NN.py"`。`src/` 下 Python 零改动、零新增依赖、零 `# type: ignore`；验证脚本由独立 verify-author-96/97/98 编写维护，实现方只读。最终功能提交为 `21f8e80`，之后仅更新记录与独立脚本的纯格式收尾（作者重跑）。
 - **#96 权威投影**：新增 `src/ui/src/modules/run-overview/health.ts`（415 行）、`index.ts`（5 行）及包内测试 `health.test.ts`（225 行）。包根仅导出 `projectRunOverview(snapshot: RunSnapshot, rawManifest?: unknown): RunOverview` 与只读视图类型。五阶段固定为讨论收敛、任务规划、执行与验证、评价、验收与封存；逐项依据见下表。权威 state 缺失时即使 summary 写 completed/sealed 也只给“状态不可用”、计数 `total:null`，不能冒充成功；坏 graph/坏验收/缺失评价/未知枚举/缺失 tasks 或 tickets 均降级并保留原因或原文，输入深冻结且调用前后哈希一致。独立 `tools/verify/ticket_96.py`（981 行，SHA256 `64e81ab6a68df8d9518cbb9e5449f47cefb82eeebe72600793357ec4c1b95ae3`）最终 exit 0：`[probe96] PASS independent run-overview checks=1364 realStoreSnapshots=13`、type-probe/UI tsc/focused health `8 passed (8)`/UI build 全通过、`VERIFY_96_OK independent ticket 96 verification passed`；证据 `D:/Project/SE/.se/ctx/96/verify96-lead-final.log`。
-- **#97 工作台、子导航与能力门禁**：新增 `src/ui/src/workbench/{mount.tsx,run-route.ts,RunWorkbench.tsx,workbench.css}`（37/18/206/94 行）、`src/__tests__/ticket_97_run_workbench.test.tsx`（142 行）；接入 `main.tsx`、`registry/types.ts`、`modules/index.ts`、`AppShell.tsx`、`shell/types.ts`、`app-service.ts`。真实 `/runs/:runId` 经 app-service 静态入口挂载工作台，保留 `/run/:runId` 历史别名；不 catch-all，其他路径仍走旧页。壳保持纯壳，由宿主通过 `runModules` 注册贡献运行内导航；`HOST_RUN_CAPABILITIES` 显式授权 `run:read`，无能力显示禁用原因，不把 manifest 声明当授权；`?tab=` 仅接受已启用模块的已知视图，缺省/未知/未授权时回退可用默认视图，运行身份切换用真实表单/路由。独立 `tools/verify/ticket_97.py`（1556 行，SHA256 `d33a1814f76274037d2549b81601f352ec29a55ef4aa2d6bc2ca2adf6e976998`）最终 exit 0：运行时 90 + app-service 15 + 构建图 5 + 真实 Chromium 21 = 131 checks、Vitest 10/10 通过、`VERIFY_97_OK`，临时 spec 清理确认；证据 `D:/Project/SE/.se/ctx/96/verify97-lead-final.log`、`verify97-evidence.txt`。
+- **#97 工作台、子导航与能力门禁**：新增 `src/ui/src/workbench/{mount.tsx,run-route.ts,RunWorkbench.tsx,workbench.css}`（37/18/206/94 行）、`src/__tests__/ticket_97_run_workbench.test.tsx`（142 行）；接入 `main.tsx`、`registry/types.ts`、`modules/index.ts`、`AppShell.tsx`、`shell/types.ts`、`app-service.ts`。真实 `/runs/:runId` 经 app-service 静态入口挂载工作台，保留 `/run/:runId` 历史别名；不 catch-all，其他路径仍走主壳。壳保持纯壳，由宿主通过 `runModules` 注册贡献运行内导航；`HOST_RUN_CAPABILITIES` 显式授权 `run:read`，无能力显示禁用原因，不把 manifest 声明当授权；`?tab=` 仅接受已启用模块的已知视图，缺省/未知/未授权时回退可用默认视图，运行身份切换用真实表单/路由。独立 `tools/verify/ticket_97_run_workbench.py`（1556 行，SHA256 `d33a1814f76274037d2549b81601f352ec29a55ef4aa2d6bc2ca2adf6e976998`；因并行设置票占用原文件名 `ticket_97.py`，集成时只重命名脚本、内容与断言未改）最终 exit 0：运行时 90 + app-service 15 + 构建图 5 + 真实 Chromium 21 = 131 checks、Vitest 10/10 通过、`VERIFY_97_OK`，临时 spec 清理确认；证据 `D:/Project/SE/.se/ctx/96/verify97-lead-final.log`、`verify97-evidence.txt`。
 - **#98 概览屏幕**：新增 `src/ui/src/modules/run-overview/RunOverviewView.tsx`（278 行）、`manifest.ts`（24 行）、`overview.css`（222 行）与 `src/__tests__/ticket_98_overview_screen.test.tsx`（119 行）。模块经 registry 懒加载，唯一 `run-overview` 模块/视图 `run-overview.overview`，壳不 import 业务；真实 `RunStore → HttpRunDataPort → app-service` 只读取数并投影。页头显示原始标题/目标（长目标可辨）、项目/run ID/正式状态/最近更新/待处理信号；五阶段轨道用文字、符号与颜色，可点击/Enter 展开内联证据或进入可用子视图；尚未实现的详情/历史视图明确告知不可用，不造假链接。窄 390px 下轨道单列且无横向溢出；加载、缺 state、坏 JSON、503、未知枚举有独立可见降级，页面无写入口。独立 `tools/verify/ticket_98.py`（2500 行，SHA256 `fb18e99f8a90ff7f175634e8930aa323370657f114d43301aff67cdb28904f76`）最终 exit 0：`[ticket_98] PASS: 740 real assertions; runtimeExceptions=0`、`elapsed 18.9s`，真实 Chromium/CDP 与真实 app-service 覆盖 27 次请求及 11 张过程截图；证据 `D:/Project/SE/.se/ctx/96/verify98-evidence.txt`、`verify98-green.log`。
 - **阶段投影规则表（`health.ts:125-365`）**：总体关注优先级 `human > blocked > active > unknown > done/pending`（无项待处理）。① **讨论收敛**：P-DISCUSSION/P-GOAL 等正式任务与 state 证据；有 tasks 但无法归属时明确未知，不凭方案文件存在补绿。② **任务规划**：P-* 非讨论任务聚合，P-PROPOSAL 的阻塞/待人工/运行态进入判断；历史 FAILED 票只列计数，不压当前任务。③ **执行与验证**：排除规划 P-* 的当前任务；从 state 当前队列/隔离计数投影，全完成但隔离非零仍受阻，不把旧失败票当当前失败。④ **评价**：manifest 是否启用 + 评价切片/正式 raw 状态，区分等待人工、终止、执行失败、有效接受、不可用/未知；细节切片非 ready 不宣称成功。⑤ **验收与封存**：旧流程仅在正式摘要封存时完成；评价流程要求有效且指针匹配的验收记录且 summary.sealed 才完成，有效记录仅能证明验收事实，未封存为进行中，无效/缺失/错配为不可用/未知，不自动补绿。计数只认实际数组与已知枚举，缺失为 `null/—`；事件只取 confirmed 且 `seq ≤ state.seq` 的最近 5 条，未来/待确认事件不进流程。
 - **阶段跳转与尚未实现去向**：五段生成真实键盘/指针可达的 `stage-discuss`/`stage-plan`/`stage-execute`/`stage-evaluate`/`stage-accept` 控件，点击展开对应投影依据，执行段可进入运行内子视图；后续步骤 11–13 专属图/完整时间线/完整评价视图尚未实现时只提供已存在证据落点与“尚未提供对应视图”的就近说明，不产生死链；步骤 11–13 可沿用模块注册、run-scoped 导航槽与 `stage-*` 证据锚点接入。
@@ -2235,3 +2235,77 @@ OK #37 HITL integration planning_requests=42 review_requests=9
 - **最终门禁（生产提交 `21f8e80` 后，全部 exit 0）**：`npm --prefix src/ui run build` → `✓ 106 modules transformed` / `✓ built`；`npm --prefix src/ui run test` → `Test Files 20 passed (20)` / `Tests 267 passed (267)`；`npx tsc --noEmit`（src/ui）无输出 exit 0；desktop build、test `Test Files 8 passed (8)` / `Tests 43 passed (43)`、typecheck 均过；`uv run ruff check .` → `All checks passed!`；`uv run ruff format --check .` → `244 files already formatted`；`uv run mypy src/se` → `Success: no issues found in 53 source files`；`uv run pytest -q` → `472 passed, 2 deselected in 157.08s`（包含 e2e，未用 marker 排除）。最终日志位于 `D:/Project/SE/.se/tmp/step10-final-*.log`。首轮全量 pytest 只有既有 `test_leader_exit_with_live_grandchild_times_out_and_kills_tree` 与其他 worktree 收尾争用 `grandchild.pid` 的瞬时 FileNotFoundError，单独及空闲串行重跑均绿；未改旧测试断言。独立脚本早期 lint 问题只由各作者格式化/清理无语义变量名后原验收重跑绿。
 - **截图与复现**：生产证据图由真实临时 run 经真实 app-service/Chromium 取得，省略号不是截图拼接：`docs/assets/overview-health-light.png`（411484 B，SHA256 `b18a46ba…5ea2c` 见提交记录）、`overview-health-dark.png`（390968 B，SHA256 `d8401c67…b1eda`）、`overview-health-narrow.png`（332040 B，SHA256 `f7f3b765…c2c7a40`）；浅/深/390px均真实、至少含等待人工与阻塞状态。独立浏览器脚本亦把 11 张原始过程图留在 ignored `D:/Project/SE/.se/ctx/96/ticket_98_*.png`。复现：在工作树执行 `python tools/verify/ticket_98.py` 会自动构建 UI、起真实 app-service/Chromium；或用 taskbook 的 build→test 门禁命令及真实样例 `run-98-review` 在本地服务查看。截图不是生产运行状态，不写回任何权威文件。
 - **交付与证据边界**：源码、测试、3 张截图、3 个独立验证脚本、BACKLOG/PROGRESS/DEVLOG 记录一并提交到工单分支并推送，经 PR/CI 自动合入正式 `main`；最终 PR 号、合并 SHA、正式目录复核结果与 CI 原始状态以统一交付报告为准。`.se/ctx/96`、临时变异件与日志均为 ignored 证据目录，不随源码分发；verify 可独立重跑。未开始步骤 11–14、未新增 Python 权威字段/写 API、未请求真实 provider、未改旧 run 数据、未触碰非本步 range。
+
+### 步骤 16 / #97 设置、诊断与本机环境（V2-16a / V2-16b / V2-16c，2026-12-22）
+
+- **范围与分支**：三项同属 V2-16 设置页因果单元，在正式工作目录 `D:\Project\SE` 的集成分支 `feat/97-settings-preferences` 完成（源分支 `feat/97a-appearance-preferences`、`feat/97b-environment-check`、`feat/97c-about-diagnostics`，快速前向合入；未改 `src/**/*.py`，未带任何旧分支改动）。涉及 `src/ui`（React 壳、设置模块、Node 应用服务）、`src/shared`（契约）、`src/desktop`（Electron 主进程/预加载/冒烟）。#97 的 BACKLOG 三条均 `DONE`、`verify: placeholder: false`，使用 `uv run python tools/verify/ticket_97.py`。
+- **外观与交互偏好（V2-16a）**：内置 `settings` 模块通过统一模块清单注册，侧栏导航、命令/视图均有入口。`shell/preferences.tsx` 提供共享偏好上下文，以根节点 data 属性立即预览主题/缩放/动效；选项只在点击保存时经受控桥接持久化，取消/恢复默认只回到未保存预览状态。`AppearancePanel` 显示当前生效值（含跟随系统在 OS 媒体偏好变化时的实时更新，且只展示真实生效的减少动态）。主题为 `system/light/dark`、缩放 `90/100/110/120`（紧凑/标准/宽松/特大）、动效 `system/reduce/allow`；过渡克制，仅做即时、低干扰的状态变化。`settings-store.ts` 做版本化 JSON 校验、损坏文件保留并明确提示、串行原子写入本机源目录；不涉及云同步。
+- **本机环境检查与能力联动（V2-16b）**：`environment-service.ts` 在真实应用服务内按项目工作目录检查 OS/架构、项目 Python 运行层、项目目录、回环端口、Git、uv、模型凭据共七项只读探针；逐项超时/异常隔离、并发去重、重新检查不继承旧结果。真实本机：四项必备就绪、Git/uv 就绪、模型凭据未配置显示 warning，不读取或回显密钥值。环境页按“检查中/就绪/留意/不可用”展示时间与依据；完成后广播 `se:capabilities-changed`，应用壳重新拉取能力，只允许 `ready` 的启动能力暴露 `run:start`。凭据支持 `required/optional/not-required` 归一化（`SE_PROVIDER` 真值 `1/true/yes/on` 等）且报错永不包含秘密。
+- **关于与脱敏诊断导出（V2-16c）**：关于页显示真实 Electron/Chromium/Node、渠道、版本、本机数据与日志目录；诊断包是固定顶层键白名单（schemaVersion/generatedAt/about/environment/capabilities/recentErrors），不含设置原文、聊天内容、API Key、Authorization、Cookie 等；路径/用户名及多类秘密模式脱敏，最近错误只保留受控摘要。服务端导出接口要求会话保护；桌面端只能经 preload 暴露的受控保存方法打开原生保存框，确认后才写入用户选择的位置，取消、写入失败和权限错误返回可区分提示且不落盘。
+- **验证阶段补强**：复核“跟随系统展示当前生效值”时，在 `AppearancePanel.tsx` 增加显式 `effective-appearance` 汇总；`useSystemMediaRevision` 监听并与 `resolveTheme` 一致计算实际主题/动效，补 UI 回归（初值、手动深色/110%/减少、跟随系统实时变化与监听清理），同步更新 `settings.css` 语义 token。未改任何既有测试断言。
+
+#### 本轮真实命令与原始输出摘要
+
+```text
+npm --prefix src/ui run build
+✓ built in ... (最终成功；含 settings 模块与最新 effective 展示)
+npx tsc --noEmit (src/ui)                         -> exit 0
+npm --prefix src/ui run test                     -> Test Files 19 passed (19) / Tests 273 passed (273), Duration 12.08s
+npm --prefix src/desktop run build               -> exit 0
+npm --prefix src/desktop test                    -> 8 files / 43 tests passed
+npm --prefix src/desktop run typecheck           -> exit 0
+# 注：改完 effective 展示后首次全量 UI 曾出现无关 ticket_48a 单次超时；隔离与重跑全量均绿，未修改该测试
+Set-Location src/desktop; node scripts/settings-smoke.mjs
+SETTINGS_SMOKE_OK (12 checks)
+```
+
+- 真实桌面冒烟（`src/desktop/scripts/settings-smoke.mjs`）使用真实 Electron 窗口与真实 preload/主进程 IPC，验证：初始浅色/跟随系统/100%；深色/120%/减少动态仅预览不写盘，保存后重启恢复；跟随系统由浅切深；环境检查显示四项必备就绪、Git/uv 就绪、模型凭据 warning 且无秘密；关于页真实运行时；原生保存对话框取消不写、写入失败提示、确认保存成功。最终导出测试包 5274 字节（含生成时间、脱敏路径，字节数会随运行时间/路径轻微变化）。取消/失败路径与合法成功路径均被独立验证。截图见 `docs/assets/settings-01-light-default.png` … `settings-07-narrow.png` 与 `settings-smoke-report.json`（随提交保存；无调试残留。发布到 `docs/assets` 的那一份报告与成功截图把本机用户名路径替换/遮盖为 `<USER_HOME>`，原始真实 Electron 产物保存在被忽略的 `src/desktop/artifacts/`，验收仍针对原始产物）。
+- **独立验收（D-098：实现方未编写 verify）**：`verifier` 在实现完成后从零编写 `tools/verify/ticket_97.py`（初稿 735 行；CI lint 清理并按项目 formatter 归一后 1036 行），未改被测实现、驱动、配置或文档。其正式运行：`NO_COLOR=1 PYTHONUTF8=1 python tools/verify/ticket_97.py`（exit 0），独立重跑 7 张真实 PNG 再次生成、报告反映本次运行时间，输出：
+  `TICKET_97_VERIFY_SUMMARY total=46 passed=46 failed=0 elapsed_seconds=16.32`
+  `RESULT: PASS`
+  （中间一次为 16.37s，同样 46/46；最终生效展示修改后重新构建 `out/main/index.js`、`out/preload/index.js`、`src/ui/dist/index.html` 均 20:48:30，独立重跑确认 mtime 链一致，无失败项。）验收覆盖独立公开行为探针 14 项、真实 Electron 桌面 12 项、核心契约/存储/环境/诊断探针、最终构建产物及截图/报告，不只是内部单测。
+- **D-098 变异验证（真实红→恢复→绿）**：由 verify 作者临时将 `src/ui/server/environment-service.ts` 的 `SE_PROVIDER` 真值表删去 `'yes'`（19216→19209 字节），运行 `python tools/verify/ticket_97.py`（NO_COLOR=1、PYTHONUTF8=1）原始退出码 1，耗时 16.47s：
+  `FAIL [env.model_credential_normalization_and_no_secret_echo] truthy-missing-4`
+  `FAILED_ASSERTION env.model_credential_normalization_and_no_secret_echo: truthy-missing-4`
+  `TICKET_97_VERIFY_SUMMARY total=46 passed=45 failed=1 elapsed_seconds=16.47` / `RESULT: FAIL`
+  （回归：`SE_PROVIDER=yes` 少密钥时应 `required=true,status=fail`，变异后错误为 `required=false,warning`）。按原字节恢复并还原修改时间，SHA256 `015d26de2947b295e385314d49a07f8f3c1aa6f3bdc9ee7abbe024c90a151bc1` → 变异 `2b1c6a53a61bc4737ef3e47c93bd03f9f261b35651cc96a9ab22d26433368d63` → 恢复 `015d26de…51bc1`（一致），`git diff -- src/ui/server/environment-service.ts` 空。恢复后再跑退出码 0：
+  `TICKET_97_VERIFY_SUMMARY total=46 passed=46 failed=0 elapsed_seconds=16.35` / `RESULT: PASS`。原始红/绿完整日志与 SHA256 审计保存在 `src/desktop/artifacts/ticket-97-mutation-{red,green,audit}.txt`（本地验证产物，未纳入代码）。
+- **已知限制与诚实说明**：窄窗口验收曾请求 760px，但受桌面端既有最小窗宽约束，实际内容区/窗口可达最小 868px（`scrollWidth=868`，无横向滚动）；不把未实际测到的更窄布局写成已通过。原生保存框的自动化由冒烟脚本文档化的受控对话框拦截夹具驱动（不伪造成功结果，写入/取消/失败均走真实主进程 IPC 和文件系统）；真实用户手动点击保存框未做人工录像。本机未配置模型密钥，因此真实页面只到 warning；密钥必需性/不泄露/归一化由 22 组受控真实探针及 D-098 变异验证覆盖。运行环境为 Windows，其他 OS 仅依据通用探针代码路径，未实机验收。
+- **收尾**：`PROGRESS.md` 追加 97a/97b/97c 三行 DONE；本段 `DEVLOG.md` 为步骤 16 的证据与限制留痕。提交、PR、CI 与合入正式 main 的结果见最终统一交付报告。
+- **CI lint 补录**：PR #242 首轮 python-ubuntu/windows 在 `uv run --no-sync ruff check .` 报 `tools/verify/ticket_97.py:502:9 F841 Local variable newest_source is assigned to but never used`（死赋值，后续已有正确 freshness 计算），其余 UI/e2e 当时已通过。由 verify 作者仅删除该死赋值并运行 `uv run --no-sync ruff format tools/verify/ticket_97.py`（纯格式，不改断言/逻辑），本地 `ruff check .` → `All checks passed!`、`ruff format --check .` → `242 files already formatted`；重跑真实验收 46/46 PASS exit 0（16.60s，日志 `src/desktop/artifacts/ticket-97-ruff-cleanup-verify.txt`）。实现方未修改 verify 脚本。
+
+### 步骤 10b / #97 通用运行工作台合并设置基线后的独立复核（2026-12-22）
+
+- **复核范围**：仅验证作者维护 `tools/verify/ticket_97_run_workbench.py`，对照合并后的公开产品契约修正过时断言；未改生产实现、其他正式测试或 `verify97` 证据脚本。最终脚本 1619 行（`splitlines()` / LF 计数）、81059 字节，SHA256 `4322a302383bc1de19c3934758e1a91b7f1fcb16a4ad56a46c252c87c5559da6`；相对已暂存版本 82 insertions(+)、19 deletions(-)。
+- **合并后公开契约（独立读当前打包入口与真实服务响应）**：`main.tsx` 先尝试通用运行工作台，仅在未命中运行路由时加载默认宿主；默认宿主现为设置应用（`.se-shell` 内实际渲染 `.se-settings`、标题与激活导航均为“设置与诊断”，由 `/api/capabilities` 与 `/api/settings` 驱动）。运行路由仍精确匹配 `/runs/:runId` 与 `/run/:runId`，仍以运行内导航、运行切换表单与 `.se-shell__subnav-slot` 为可见锚点；因此非运行/畸形路径断言从旧 `.se-app` 改为真实设置应用正向契约，运行路由也改为断言不得挂载设置应用，不保留旧的壳类名假设。
+- **保留的验收范围**：修正仅针对上述正式基线改名；真实 `/runs`、`/run` 挂载与身份传递、懒加载按需装载、稳定子导航顺序、`run:read` 能力门禁及未授权回退、全部禁用/空贡献/未知页签显式恢复、异常隔离、真实文本输入校验与整页导航、主题应用与系统监听清理、非运行/畸形路径保留宿主入口、构建模块图不引入业务模块等断言全部保留。真实浏览器仍观测到页面导航计数增长、执行上下文替换及切换后懒视图以新 runId 请求数据。
+- **恢复后最终绿（真实命令）**：`NO_COLOR=1 PYTHONUTF8=1 uv run --no-sync python tools/verify/ticket_97_run_workbench.py`（工作目录 `D:\Project\SE\.se\worktrees\96`，exit 0）。原始输出关键段：
+
+```text
+VERIFY_97_SUMMARY RESULT=GREEN RUNTIME_CHECKS=98 APP_SERVICE_CHECKS=15 BUILD_GRAPH_CHECKS=5 REAL_BROWSER_CHECKS=22 TOTAL_CHECKS=140 VITEST_TESTS=10 APP_SERVICE_EXIT=0 VITEST_EXIT=0 BUILD_EXIT=0 BROWSER_EXIT=0
+VERIFY_97_OK ticket=97 checks=140 runtime_tests=10 nonce=59bdb51c5bbc
+VERIFY_97_CLEANUP temporary_spec_removed=True
+```
+
+- **D-098 本次变异红**：验证作者临时将 `src/ui/src/main.tsx` 的宿主回退分支 `if (container !== null && mountRunRoute(container)) return;` 改为 `if (container !== null) { mountRunRoute(container); return; }`，使未命中运行路由时不再交给默认设置宿主；由独立驱动的 `try/finally` 按原字节恢复。变异后运行同一 verifier，原始退出码 1，关键红输出：
+
+```text
+[FAIL] bootstrap.non_run_host_settings_rendered_0 :: / -> settings view and active 设置与诊断 navigation
+FAIL  src/__tests__/ticket_97_verify_2f27f1ffec7e.test.tsx > ticket_97 independent runtime acceptance > ticket_97_verify_2f27f1ffec7e: non-run and malformed run paths retain the host settings flow
+Error: [FAIL] bootstrap.non_run_host_settings_rendered_0 :: / -> settings view and active 设置与诊断 navigation
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+  [vitest-runtime] exit=1 elapsed=10.51s
+VERIFY_97_SUMMARY STAGE=vitest EXIT=1 RESULT=RED
+VERIFY_97_CLEANUP temporary_spec_removed=True
+```
+
+- **变异字节审计与恢复后绿**：`src/ui/src/main.tsx` 原 SHA256 `99951b5a88773df0f3c7d6eadc93913b40f1f7dee4f3472e09d72420a91425b3`（262 字节）→ 变异 SHA256 `a9d548af522a2ba1ae7aacbed79ad8b1895738843270ed416699cff18f1dc655` → 恢复 SHA256 `99951b5a88773df0f3c7d6eadc93913b40f1f7dee4f3472e09d72420a91425b3`（逐字节相等，`git diff -- src/ui/src/main.tsx` 空）。恢复后完整重跑 exit 0（上面最终绿，140/140）；原始红/绿日志、基线与变异审计保存在 `.se/ctx/96/verify97-recheck-{baseline-updated,mutated-red,restored-green}.log`、`verify97-recheck-mutation-meta.json` 与统一证据 `verify97-evidence.txt`（本地验证产物，不入提交）。
+
+### 步骤 10 / #96–#98 与最新 main 的集成收尾（2026-12-22）
+
+- **合并集成**：在分支 `feat/96-run-health-projection` 合并最新 `origin/main`，保留设置应用（#97a/#97b/#97c）、通用运行工作台与健康投影的全部改动。解决 `BACKLOG.json`、`DEVLOG.md`、`PROGRESS.md`、`src/ui/src/main.tsx`、`src/ui/src/modules/index.ts` 和 `tools/verify/ticket_97.py` 的并发冲突；我们的独立运行工作台验收改为 `tools/verify/ticket_97_run_workbench.py`，main 的设置验收继续由 `tools/verify/ticket_97.py` 承担。三个聚合仍分别保留：`builtInModules`（两个内置示例）、`runModules`（`runOverviewModule`）、`workbenchModules`（示例 + 设置）。
+- **入口与路由**：`src/ui/src/main.tsx` 先按精确运行路由尝试 `mountRunRoute`；命中 `/runs/:runId` 或 `/run/:runId` 时由宿主授予 `run:read` 并挂载通用运行工作台，非运行或畸形路径返回 `false`，随即加载正式默认宿主 `shell-main`（设置与诊断）。没有按测试环境、浏览器历史或持久化偏好分流。
+- **独立 Node 加载兼容**：集成后独立 `ticket_97_run_workbench.py` 的真实 app-service 探针首次报 `ERR_MODULE_NOT_FOUND`，原因是 Vite 能解析的并行新增 `src/shared/diagnostics-contract.ts` 使用无扩展名相对导入，而独立探针用 Node 原生 TS 剥离直接加载服务。将该契约的三条 `./environment-contract` 导入规范为 `./environment-contract.ts`；UI 与桌面 node tsconfig 已启用 `allowImportingTsExtensions`，同时给包含该共享契约的 `src/desktop/tsconfig.web.json` 补上同一选项，保证 Electron 渲染进程类型检查也通过。随后 15 项 app-service 检查、真实 HTTP 与 Chromium 验收均通过；未修改任何断言来绕过故障。
+- **基线更新证据**：main 的新默认首页是设置应用，旧 verifier 对 `/` 等非运行路径要求旧 `.se-app` 的断言已过时。由脚本原作者独立复核当前公开入口并更新为真实设置页面正向断言，同时继续断言非运行路径无运行导航、无切换器、无运行数据请求；运行路由、能力门禁与回退、懒加载、异常隔离、整页切换等原断言保留。作者记录的 140/140 全绿与“错误回退分支变异红→字节恢复→全绿”证据见上一节及 `.se/ctx/96/verify97-*`。
+- **集成后验证（工作目录 `D:\Project\SE\.se\worktrees\96`）**：`npm --prefix src/ui run build` → `✓ built in 730ms`；`npm --prefix src/ui exec -- tsc --noEmit -p src/ui/tsconfig.json` → exit 0；`npm --prefix src/ui run test -- --run` → `Test Files 22 passed (22)` / `Tests 292 passed (292)`；`uv run --no-sync mypy src` → `Success: no issues found in 53 source files`；全量前置 UI 构建后 `uv run --no-sync pytest -q` → `472 passed, 2 deselected in 153.86s`；`npm --prefix src/desktop run build` → exit 0；`npm --prefix src/desktop run typecheck` → exit 0；`npm --prefix src/desktop test` → `Test Files 8 passed (8)` / `Tests 43 passed (43)`；`uv run --no-sync ruff check .` → `All checks passed!`，`uv run --no-sync ruff format --check .` → `245 files already formatted`。合并后的 140 项独立运行工作台验收详见作者日志 `.se/ctx/96/verify97-recheck-restored-green.log`。没有以 `-m` 排除 e2e，也没有放松既有断言。

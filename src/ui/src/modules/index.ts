@@ -2,6 +2,7 @@ import type { ModuleManifest } from "../core/registry";
 import { sampleAlphaModule } from "./sample-alpha/manifest";
 import { sampleBetaModule } from "./sample-beta/manifest";
 import { runOverviewModule } from "./run-overview/manifest";
+import { settingsModule } from "./settings/manifest";
 
 /**
  * Production module aggregation entry.
@@ -16,3 +17,9 @@ export const builtInModules: readonly ModuleManifest[] = [sampleAlphaModule, sam
  * The standalone demonstration modules above remain unchanged.
  */
 export const runModules: readonly ModuleManifest[] = [runOverviewModule];
+
+/**
+ * Complete module set mounted by the production workbench. Kept separate from
+ * the two-specimen aggregate so existing #89/#91 registry contracts stay exact.
+ */
+export const workbenchModules: readonly ModuleManifest[] = [...builtInModules, settingsModule];

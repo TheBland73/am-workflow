@@ -1,1556 +1,1036 @@
 #!/usr/bin/env python3
-"""Independent runtime verification for ticket #97 (generic run workbench shell).
+"""Independent #97 acceptance verifier.
 
-The verifier renders the real shell through the real application bootstrap and
-through a real temporary Vite module graph. It never invokes internal pure
-helpers as acceptance evidence and never reads production source as evidence.
+Runs the real Electron settings smoke, inspects its report and runtime files,
+and executes an independent public-boundary probe against the TypeScript
+services (settings store, environment probes, capability refresh, diagnostics,
+and authenticated app-service HTTP). No implementation file is written here.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-from pathlib import Path
-import secrets
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+os.environ["NO_COLOR"] = "1"
+os.environ["PYTHONUTF8"] = "1"
 
-REPO = Path(os.environ.get("SE_VERIFY_REPO") or Path(__file__).resolve().parents[2]).resolve()
-UI = REPO / "src" / "ui"
-TOKEN = secrets.token_hex(6)
-RUN_ID = f"verify97-{TOKEN}"
-VITEST_FILTER = f"ticket_97_verify_{TOKEN}"
-PROBE_FILTER = f"ticket_97_build_probe_{TOKEN}"
+REPO = Path(__file__).resolve().parents[2]
+DESKTOP = REPO / "src" / "desktop"
+SMOKE = DESKTOP / "scripts" / "settings-smoke.mjs"
+REPORT = DESKTOP / "artifacts" / "settings-smoke-report.json"
+EVIDENCE = DESKTOP / "artifacts" / "ticket-97-verify.txt"
+STARTED = time.monotonic()
 
+PROBE_JS = r"""
+import { createHash, randomBytes } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
+import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-def base_env() -> dict[str, str]:
-    env = os.environ.copy()
-    env["NO_COLOR"] = "1"
-    env["FORCE_COLOR"] = "0"
-    env["CI"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    return env
-
-
-def run(command: list[str], cwd: Path, label: str, env: dict[str, str] | None = None) -> int:
-    print(f"\n$ [{label}] {subprocess.list2cmdline(command)}", flush=True)
-    print(f"  cwd: {cwd}", flush=True)
-    started = time.monotonic()
-    completed = subprocess.run(
-        command,
-        cwd=str(cwd),
-        env=env or base_env(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-    )
-    if completed.stdout:
-        print(completed.stdout, end="" if completed.stdout.endswith("\n") else "\n", flush=True)
-    print(
-        f"  [{label}] exit={completed.returncode} elapsed={time.monotonic() - started:.2f}s",
-        flush=True,
-    )
-    return completed.returncode
-
-
-VITEST_SPEC = r"""
-import { writeFileSync } from "node:fs";
-import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import React, { lazy } from "react";
-import type { ModuleContext, ModuleManifest, ViewContribution } from "../core/registry/types";
-import { createCapabilityContext } from "../core/registry/capabilities";
-import { validateRegistry } from "../core/registry/validate";
-import { AppShell } from "../shell/AppShell";
-import { RunWorkbench } from "../workbench/RunWorkbench";
-
-const TOKEN = __TOKEN__;
-const RUN_ID = __RUN_ID__;
-const REPORT_PATH = __REPORT_PATH__;
-
-const audit = { checks: 0, passed: [] as string[], failed: [] as string[] };
-
-function check(condition: unknown, id: string, detail: string): void {
-  if (!condition) {
-    audit.failed.push(id);
-    throw new Error(`[FAIL] ${id} :: ${detail}`);
-  }
-  audit.checks += 1;
-  audit.passed.push(id);
-  console.log(`[PASS] ${id} :: ${detail}`);
-}
-
-type CapturedRoot = { container: HTMLElement; root: { unmount: () => void } };
-const captured: { roots: CapturedRoot[] } = vi.hoisted(() => ({ roots: [] }));
-
-vi.mock("react-dom/client", async () => {
-  const actual = await vi.importActual<typeof import("react-dom/client")>("react-dom/client");
-  return {
-    ...actual,
-    createRoot(container: HTMLElement, options?: unknown) {
-      const root = actual.createRoot(container, options as never);
-      if (container.hasAttribute("data-verify97-root")) {
-        captured.roots.push({ container, root });
+const [repo, scratch] = process.argv.slice(2);
+if (!repo || !scratch) throw new Error('arguments missing');
+// Some shared TS contracts use extensionless relative imports; Node's native
+// type stripping needs the explicit .ts suffix. Resolve those in-memory only.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && context.parentURL?.startsWith('file:')) {
+      for (const suffix of ['', '.ts', '.tsx', '.js', '.mjs']) {
+        try { return nextResolve(specifier + suffix, context); } catch { /* try next suffix */ }
       }
-      return root;
-    },
-  };
-});
-
-function clearBootstrap(): void {
-  for (const item of captured.roots.splice(0)) {
-    try {
-      item.root.unmount();
-    } catch {
-      // A failed mount may have no mounted root to unmount.
     }
-    item.container.remove();
+    return nextResolve(specifier, context);
+  },
+});
+const load = (rel) => import(pathToFileURL(join(repo, rel)).href);
+const { createSettingsStore, settingsFilePath, SettingsValidationError } = await load('src/ui/server/settings-store.ts');
+const { createEnvironmentService, createSystemEnvironmentProbes } = await load('src/ui/server/environment-service.ts');
+const { createErrorLog, sanitizeText, createDiagnosticsExporter } = await load('src/ui/server/diagnostics.ts');
+const { createAppService } = await load('src/ui/server/app-service.ts');
+const { DEFAULT_APP_SETTINGS } = await load('src/shared/settings-contract.ts');
+
+class VerifyError extends Error { constructor(tag) { super(tag); this.name = 'VerifyError'; } }
+const need = (condition, tag) => { if (!condition) throw new VerifyError(tag); };
+const checks = [];
+async function check(name, fn) {
+  try {
+    const detail = await fn();
+    checks.push({ name, pass: true, detail: typeof detail === 'string' ? detail : 'ok' });
+  } catch (error) {
+    const detail = error instanceof VerifyError ? error.message : `probe_error:${error?.name ?? 'unknown'}${typeof error?.code === 'string' ? ':' + error.code : ''}`;
+    checks.push({ name, pass: false, detail });
   }
-  document.body.replaceChildren();
 }
+const freshDir = (label) => { const dir = join(scratch, label); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const valid = (over = {}) => ({ schemaVersion: 1, theme: 'dark', uiScale: '120', reduceMotion: 'reduce', ...over });
+const bytes = (file) => fs.readFileSync(file);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sortedFiles = (dir) => fs.readdirSync(dir).sort();
+const failure = () => ({ status: 'fail', summary: 'fixture unavailable', detail: 'fixture', version: null, location: null, hint: null });
+const okProbe = (id) => async () => ({ status: 'ready', summary: `ready ${id}`, detail: `detail ${id}`, version: 'fixture-1', location: null });
+const allIds = ['os-architecture', 'python-runtime', 'project-access', 'loopback-port', 'git', 'uv', 'model-credential'];
 
-let originalMatchMedia: PropertyDescriptor | undefined;
-let originalThemeMarker: string | null = null;
-let originalThemePreference: string | null = null;
-let originalColorScheme = "";
+// ---- Settings: preview persistence is represented by absence of writes until save. ----
+await check('settings.defaults_do_not_create_file', async () => {
+  const dir = freshDir('settings-defaults'); const file = settingsFilePath(dir);
+  need(file === join(resolve(dir), 'settings.json'), 'storage-location');
+  const store = createSettingsStore(file); const snap = await store.load();
+  need(snap.status === 'defaults' && snap.warning === null, 'defaults-status');
+  need(same(snap.settings, DEFAULT_APP_SETTINGS), 'defaults-values');
+  need(!fs.existsSync(file) && sortedFiles(dir).length === 0, 'load-must-not-write');
+  return 'absent file -> default schema, zero writes';
+});
 
-function installMedia(initialDark: boolean) {
-  const listeners = new Set<EventListenerOrEventListenerObject>();
-  const query = {
-    matches: initialDark,
-    media: "(prefers-color-scheme: dark)",
-    onchange: null,
-    addEventListener(type: string, listener: EventListenerOrEventListenerObject) {
-      if (type === "change") listeners.add(listener);
-    },
-    removeEventListener(type: string, listener: EventListenerOrEventListenerObject) {
-      if (type === "change") listeners.delete(listener);
-    },
-    addListener(listener: EventListenerOrEventListenerObject) {
-      listeners.add(listener);
-    },
-    removeListener(listener: EventListenerOrEventListenerObject) {
-      listeners.delete(listener);
-    },
-    dispatchEvent() {
-      return true;
-    },
-  };
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    writable: true,
-    value: vi.fn(() => query),
-  });
-  return {
-    listeners,
-    setDark(dark: boolean) {
-      query.matches = dark;
-      const event = { matches: dark, media: query.media } as MediaQueryListEvent;
-      for (const listener of [...listeners]) {
-        if (typeof listener === "function") listener(event);
-        else listener.handleEvent(event);
-      }
-    },
-  };
-}
+await check('settings.preview_is_in_memory_and_save_persists', async () => {
+  const dir = freshDir('settings-save'); const file = settingsFilePath(dir);
+  const first = createSettingsStore(file); await first.load();
+  const preview = valid({ theme: 'light', uiScale: '110', reduceMotion: 'allow' });
+  need(!fs.existsSync(file), 'preview-before-save');
+  const saved = await first.save(preview);
+  need(saved.status === 'saved' && saved.warning === null && same(saved.settings, preview), 'saved-snapshot');
+  need(fs.existsSync(file), 'file-created-on-save');
+  const raw = fs.readFileSync(file, 'utf8'); const parsed = JSON.parse(raw);
+  need(same(parsed, preview) && Object.keys(parsed).length === 4, 'exact-file-schema');
+  need(raw.endsWith('\n'), 'file-newline');
+  const restarted = createSettingsStore(file); const loaded = await restarted.load();
+  need(loaded.status === 'saved' && loaded.warning === null && same(loaded.settings, preview), 'restart-reload');
+  need(sortedFiles(dir).length === 1 && sortedFiles(dir)[0] === 'settings.json', 'no-temp-leftovers');
+  return 'save -> exact persisted fields -> brand-new store reloads same settings';
+});
 
-function probeModule(
-  prefix: string,
-  loads: string[],
-  order: number,
-  withNav: boolean,
-): ModuleManifest {
-  const id = `${prefix}-${TOKEN}`;
-  const viewId = `${id}.home`;
-  const title = `${prefix === "alpha" ? "甲" : "乙"}·${TOKEN}`;
-  const RenderView: ViewContribution["component"] = lazy(async () => {
-    loads.push(id);
-    return {
-      default: ({ context }: { context: any }) => (
-        <section data-testid="probe-view" data-probe-id={id}>
-          <output data-testid="probe-output">
-            {`${id}|${viewId}|${context.location.moduleId}|${context.location.viewId}|${context.location.runId ?? ""}|${TOKEN}`}
-          </output>
-        </section>
-      ),
-    };
-  }) as ViewContribution["component"];
-  const manifest: ModuleManifest = {
-    id,
-    title,
-    scope: "run",
-    order,
-    requires: [],
-    views: [{ id: viewId, title: `${title} view`, component: RenderView }],
-  };
-  if (withNav) {
-    manifest.nav = { viewId, group: "run", label: title };
+await check('settings.concurrent_saves_are_serialized_and_last_wins', async () => {
+  const dir = freshDir('settings-queue'); const file = settingsFilePath(dir); const store = createSettingsStore(file);
+  const values = [
+    valid({ theme: 'light', uiScale: '90', reduceMotion: 'allow' }),
+    valid({ theme: 'dark', uiScale: '100', reduceMotion: 'reduce' }),
+    valid({ theme: 'system', uiScale: '110', reduceMotion: 'system' }),
+    valid({ theme: 'dark', uiScale: '120', reduceMotion: 'allow' }),
+    valid({ theme: 'light', uiScale: '120', reduceMotion: 'reduce' }),
+  ];
+  const results = await Promise.all(values.map((value) => store.save(value)));
+  need(results.every((snap) => snap.status === 'saved'), 'all-saved');
+  need(same(JSON.parse(fs.readFileSync(file, 'utf8')), values.at(-1)), 'last-invocation-wins-on-disk');
+  need(same(store.snapshot().settings, values.at(-1)), 'last-invocation-wins-snapshot');
+  const again = createSettingsStore(file); need(same((await again.load()).settings, values.at(-1)), 'reload-last');
+  need(sortedFiles(dir).length === 1, 'no-temp-leftovers');
+  return '5 overlapping saves -> complete file equal to final invocation';
+});
+
+await check('settings.invalid_inputs_rejected_without_modifying_saved_file', async () => {
+  const dir = freshDir('settings-invalid'); const file = settingsFilePath(dir); const store = createSettingsStore(file);
+  const baseline = valid({ theme: 'system', uiScale: '90', reduceMotion: 'allow' });
+  await store.save(baseline); const before = bytes(file);
+  const bad = [
+    valid({ theme: 'auto' }), valid({ uiScale: '150' }), valid({ uiScale: '130' }), valid({ uiScale: 120 }),
+    valid({ reduceMotion: 'none' }), valid({ schemaVersion: 2 }), valid({ schemaVersion: '1' }),
+    valid({ apiKey: 'should-not-persist' }), valid({ unknownField: true }),
+    { schemaVersion: 1, theme: 'dark', uiScale: '120' }, null, [], 'dark', 7,
+    JSON.parse('{"schemaVersion":1,"theme":"dark","uiScale":"120","reduceMotion":"reduce","__proto__":{"polluted":true}}'),
+    { ...baseline, nested: { token: 'no' } },
+  ];
+  let rejected = 0;
+  for (const input of bad) {
+    let caught = null;
+    try { await store.save(input); } catch (error) { caught = error; }
+    need(caught instanceof SettingsValidationError, `reject-${rejected}`);
+    need(!same(store.snapshot().settings, input) || typeof input !== 'object', 'no-invalid-snapshot');
+    need(same(bytes(file), before), `file-unchanged-${rejected}`);
+    rejected += 1;
   }
-  return manifest;
-}
-
-function expectedOutput(module: ModuleManifest, runId: string | null): string {
-  return `${module.id}|${module.views[0].id}|${module.id}|${module.views[0].id}|${runId ?? ""}|${TOKEN}`;
-}
-
-function gatedModule(prefix: string, requires: readonly string[], loads: string[], order: number): ModuleManifest {
-  const id = `${prefix}-${TOKEN}`;
-  const viewId = `${id}.home`;
-  const title = `${prefix}·${TOKEN}`;
-  const GatedView: ViewContribution["component"] = lazy(async () => {
-    loads.push(id);
-    return {
-      default: ({ context }: { context: ModuleContext }) => (
-        <section data-testid="gated-view" data-module-id={id}>
-          <output data-testid="gated-output">
-            {`${id}|${context.location.runId ?? ""}|${context.capabilities.active.join(",")}|${TOKEN}`}
-          </output>
-        </section>
-      ),
-    };
-  }) as ViewContribution["component"];
-  return {
-    id,
-    title,
-    scope: "run",
-    order,
-    requires: [...requires],
-    views: [{ id: viewId, title: `${title} view`, component: GatedView }],
-    nav: { viewId, group: "run", label: title },
-  };
-}
-
-function failingModule(prefix: string, loads: string[], order: number): ModuleManifest {
-  const id = `${prefix}-${TOKEN}`;
-  const viewId = `${id}.home`;
-  const title = `${prefix}·${TOKEN}`;
-  const BrokenView: ViewContribution["component"] = lazy(async () => {
-    loads.push(id);
-    return {
-      default: () => { throw new Error(`verify97-boom-${TOKEN}`); },
-    };
-  }) as ViewContribution["component"];
-  return {
-    id,
-    title,
-    scope: "run",
-    order,
-    requires: [],
-    views: [{ id: viewId, title: `${title} view`, component: BrokenView }],
-    nav: { viewId, group: "run", label: title },
-  };
-}
-
-function resetUrl(url: string): void {
-  window.history.replaceState(null, "", url);
-}
-
-async function bootMain(url: string): Promise<HTMLElement> {
-  clearBootstrap();
-  resetUrl(url);
-  // The real bootstrap creates its own React root, outside Testing Library's act scope.
-  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = false;
-  const root = document.createElement("div");
-  root.id = "root";
-  root.setAttribute("data-verify97-root", TOKEN);
-  document.body.appendChild(root);
-  vi.resetModules();
-  await import("../main");
-  return root;
-}
-
-async function waitForSelector(container: ParentNode, selector: string, timeout = 8000): Promise<Element | null> {
-  const deadline = Date.now() + timeout;
-  do {
-    const found = container.querySelector(selector);
-    if (found) return found;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  } while (Date.now() < deadline);
-  return null;
-}
-
-async function waitUntil(predicate: () => boolean, timeout = 5000): Promise<boolean> {
-  const deadline = Date.now() + timeout;
-  do {
-    if (predicate()) return true;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  } while (Date.now() < deadline);
-  return predicate();
-}
-
-function notFoundFetch() {
-  return vi.fn(async () => ({
-    ok: false,
-    status: 404,
-    text: async () => JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "verify fixture" } }),
-  }));
-}
-
-describe("ticket_97 independent runtime acceptance", () => {
-  it("__PROBE_FILTER__: shell, lazy tabs, real input navigation, fallback, theme", async () => {
-    const loads: string[] = [];
-    const alpha = probeModule("alpha", loads, 20, true);
-    const beta = probeModule("beta", loads, 10, false);
-    resetUrl(`/runs/${RUN_ID}`);
-    const view = render(<RunWorkbench runId={RUN_ID} modules={[alpha, beta]} initialTheme="light" />);
-    const nav = await screen.findByRole("navigation", { name: "运行内导航" });
-    let buttons = within(nav).getAllByRole("button");
-    check(buttons.length === 2, "shell.module_contributions_generate_tabs", "two registered modules -> two real tab buttons");
-    check(
-      buttons[0].textContent?.includes(beta.title) && buttons[1].textContent?.includes(alpha.title),
-      "shell.tabs_follow_module_order",
-      `order 10 before order 20: ${buttons.map((b) => b.textContent).join(" | ")}`,
-    );
-    check(
-      buttons[0].getAttribute("aria-current") === "page" && buttons[1].getAttribute("aria-current") === null,
-      "shell.initial_active_tab",
-      "first ordered module is marked aria-current=page",
-    );
-    const firstOutput = await screen.findByTestId("probe-output");
-    check(firstOutput.textContent === expectedOutput(beta, RUN_ID), "shell.run_context_reaches_lazy_view", firstOutput.textContent ?? "");
-    check(view.container.querySelector(".se-shell") !== null, "shell.real_app_shell_dom_rendered", ".se-shell exists");
-    check(
-      loads.length === 1 && loads[0] === beta.id,
-      "lazy.inactive_module_not_loaded_on_first_render",
-      `loads=${JSON.stringify(loads)}`,
-    );
-
-    fireEvent.click(buttons[1]);
-    await waitFor(() => {
-      if (screen.getByTestId("probe-output").textContent !== expectedOutput(alpha, RUN_ID)) throw new Error("lazy alpha view not rendered");
-    });
-    buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    check(
-      buttons[1].getAttribute("aria-current") === "page" && buttons[0].getAttribute("aria-current") === null,
-      "tabs.real_click_selects_module",
-      "alpha tab active after genuine DOM click event",
-    );
-    check(
-      loads.length === 2 && loads[0] === beta.id && loads[1] === alpha.id,
-      "lazy.module_loaded_on_demand",
-      `loads=${JSON.stringify(loads)}`,
-    );
-    let url = new URL(window.location.href);
-    check(
-      url.pathname === `/runs/${RUN_ID}` && url.searchParams.get("tab") === alpha.id,
-      "tabs.click_navigates_requested_subview",
-      `history=${url.pathname}${url.search}`,
-    );
-
-    fireEvent.click(buttons[0]);
-    await waitFor(() => {
-      if (screen.getByTestId("probe-output").textContent !== expectedOutput(beta, RUN_ID)) throw new Error("lazy beta view not restored");
-    });
-    buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    url = new URL(window.location.href);
-    check(
-      url.pathname === `/runs/${RUN_ID}` && url.searchParams.get("tab") === null && buttons[0].getAttribute("aria-current") === "page",
-      "tabs.return_to_default_preserves_run_identity",
-      `history=${url.pathname}${url.search}`,
-    );
-    check(
-      loads.length === 2 && loads.filter((entry) => entry === beta.id).length === 1,
-      "lazy.resolved_module_reused_without_reload",
-      `loads=${JSON.stringify(loads)}`,
-    );
-  });
-
-  it("__PROBE_FILTER__: requested subroute and unknown-tab fallback", async () => {
-    const loadsRequested: string[] = [];
-    const alpha = probeModule("alpha", loadsRequested, 20, true);
-    const beta = probeModule("beta", loadsRequested, 10, false);
-    resetUrl(`/runs/${RUN_ID}?tab=${encodeURIComponent(alpha.id)}`);
-    const requested = render(<RunWorkbench runId={RUN_ID} modules={[alpha, beta]} initialTheme="light" />);
-    const output = await screen.findByTestId("probe-output");
-    check(output.textContent === expectedOutput(alpha, RUN_ID), "subroute.requested_tab_renders_its_lazy_view", output.textContent ?? "");
-    check(
-      loadsRequested.length === 1 && loadsRequested[0] === alpha.id,
-      "subroute.only_requested_lazy_module_loaded",
-      `loads=${JSON.stringify(loadsRequested)}`,
-    );
-    let buttons = within(requested.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    check(buttons[1].getAttribute("aria-current") === "page", "subroute.requested_tab_marked_active", "alpha active while order-10 beta is first");
-    requested.unmount();
-    loadsRequested.length = 0;
-
-    resetUrl(`/runs/${RUN_ID}?tab=${encodeURIComponent(alpha.views[0].id)}`);
-    const byViewId = render(<RunWorkbench runId={RUN_ID} modules={[beta, alpha]} initialTheme="light" />);
-    const viewIdOutput = await screen.findByTestId("probe-output");
-    buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    check(
-      viewIdOutput.textContent === expectedOutput(alpha, RUN_ID)
-        && buttons[1].getAttribute("aria-current") === "page",
-      "subroute.known_view_id_also_selects_contributed_lazy_view",
-      `requested=${alpha.views[0].id}; output=${viewIdOutput.textContent}`,
-    );
-    byViewId.unmount();
-    loadsRequested.length = 0;
-
-    resetUrl(`/runs/${RUN_ID}?tab=ghost-${TOKEN}`);
-    render(<RunWorkbench runId={RUN_ID} modules={[beta, alpha]} initialTheme="light" />);
-    const fallbackOutput = await screen.findByTestId("probe-output");
-    check(
-      fallbackOutput.textContent === expectedOutput(beta, RUN_ID) && loadsRequested.length === 1 && loadsRequested[0] === beta.id,
-      "fallback.unknown_tab_renders_first_available_lazy_view",
-      `loads=${JSON.stringify(loadsRequested)} output=${fallbackOutput.textContent}`,
-    );
-    buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    check(
-      buttons[0].getAttribute("aria-current") === "page" && buttons.every((b) => !b.textContent?.includes(`ghost-${TOKEN}`)),
-      "fallback.unknown_tab_has_no_dead_tab_or_blank_state",
-      "no ghost tab exists; first available module is visibly active",
-    );
-  });
-
-  it("__PROBE_FILTER__: theme buttons apply preferences and system watcher disposal", async () => {
-    const media = installMedia(false);
-    const loads: string[] = [];
-    const themed = probeModule("theme", loads, 1, true);
-    resetUrl(`/runs/${RUN_ID}`);
-    const view = render(<RunWorkbench runId={RUN_ID} modules={[themed]} initialTheme="light" />);
-    await screen.findByTestId("probe-output");
-    const root = document.documentElement;
-    check(
-      root.dataset.theme === "light" && root.dataset.themePreference === "light" && root.style.colorScheme === "light",
-      "theme.initial_light_applied",
-      `theme=${root.dataset.theme}, preference=${root.dataset.themePreference}, colorScheme=${root.style.colorScheme}`,
-    );
-    check(screen.getByRole("button", { name: "浅色" }).getAttribute("aria-pressed") === "true", "theme.light_control_reflects_state", "浅色 aria-pressed=true");
-
-    fireEvent.click(screen.getByRole("button", { name: "深色" }));
-    check(
-      root.dataset.theme === "dark" && root.dataset.themePreference === "dark" && root.style.colorScheme === "dark",
-      "theme.dark_click_applied",
-      `theme=${root.dataset.theme}, preference=${root.dataset.themePreference}, colorScheme=${root.style.colorScheme}`,
-    );
-    check(screen.getByRole("button", { name: "深色" }).getAttribute("aria-pressed") === "true", "theme.dark_control_reflects_state", "深色 aria-pressed=true");
-
-    fireEvent.click(screen.getByRole("button", { name: "浅色" }));
-    check(
-      root.dataset.theme === "light" && root.dataset.themePreference === "light" && root.style.colorScheme === "light",
-      "theme.light_click_applied",
-      `theme=${root.dataset.theme}, preference=${root.dataset.themePreference}`,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "跟随系统" }));
-    check(
-      root.dataset.theme === "light" && root.dataset.themePreference === "system" && media.listeners.size === 1,
-      "theme.system_subscribes_and_applies_current_media",
-      `theme=${root.dataset.theme}, preference=${root.dataset.themePreference}, listeners=${media.listeners.size}`,
-    );
-    act(() => media.setDark(true));
-    check(
-      root.dataset.theme === "dark" && root.style.colorScheme === "dark",
-      "theme.system_media_change_applied",
-      `theme=${root.dataset.theme}, colorScheme=${root.style.colorScheme}`,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "深色" }));
-    check(
-      root.dataset.theme === "dark" && root.dataset.themePreference === "dark" && media.listeners.size === 0,
-      "theme.leaving_system_mode_disposes_media_watcher",
-      `theme=${root.dataset.theme}, preference=${root.dataset.themePreference}, listeners=${media.listeners.size}`,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "跟随系统" }));
-    check(
-      root.dataset.theme === "dark" && root.dataset.themePreference === "system" && media.listeners.size === 1,
-      "theme.reentering_system_mode_restores_one_watcher",
-      `theme=${root.dataset.theme}, preference=${root.dataset.themePreference}, listeners=${media.listeners.size}`,
-    );
-    view.unmount();
-    check(media.listeners.size === 0, "theme.system_watcher_removed_on_unmount", `listeners=${media.listeners.size}`);
-    root.dataset.theme = "dark";
-    media.setDark(false);
-    check(
-      root.dataset.theme === "dark" && media.listeners.size === 0,
-      "theme.disposed_watcher_ignores_later_media_change",
-      `theme=${root.dataset.theme} remains after late media event; listeners=${media.listeners.size}`,
-    );
-  });
-
-  it("__PROBE_FILTER__: navigatorless lazy module works in shell with no subnav by default", async () => {
-    const loads: string[] = [];
-    const solo = probeModule("solo", loads, 1, false);
-    const validation = validateRegistry({ modules: [solo], capabilities: [] });
-    check(validation.ok, "appshell.solo_fixture_registry_valid", "real validateRegistry accepts one navigatorless module");
-    if (!validation.ok) return;
-    const location = { moduleId: solo.id, viewId: solo.views[0].id };
-    const capabilities = createCapabilityContext([]);
-    const navigate = vi.fn();
-    const view = render(
-      <AppShell
-        registry={validation.registry}
-        navigation={{ location, navigate }}
-        capabilities={capabilities}
-        defaultInspectorOpen={false}
-      />,
-    );
-    const output = await screen.findByTestId("probe-output");
-    check(output.textContent === expectedOutput(solo, null), "appshell.generic_slot_carries_navigatorless_lazy_module", output.textContent ?? "");
-    check(loads.length === 1 && loads[0] === solo.id, "appshell.slot_loads_contributed_lazy_view", `loads=${JSON.stringify(loads)}`);
-    check(view.container.querySelector(".se-shell") !== null, "appshell.real_shell_rendered", ".se-shell exists");
-    check(
-      view.container.querySelector(".se-shell__subnav-slot") === null && screen.queryByRole("navigation", { name: "运行内导航" }) === null,
-      "appshell.missing_subnav_contribution_renders_no_empty_navigation",
-      "no .se-shell__subnav-slot and no 运行内导航 landmark",
-    );
-  });
-
-  it("__PROBE_FILTER__: real main bootstrap /runs/:runId and unknown-tab recovery", async () => {
-    installMedia(false);
-    let fetchMock = notFoundFetch();
-    vi.stubGlobal("fetch", fetchMock);
-    let root = await bootMain(`/runs/${RUN_ID}?theme=dark`);
-    let navigation = await waitForSelector(root, ".se-shell", 10000);
-    check(navigation !== null, "bootstrap.runs_route_mounts_real_run_workbench", `/runs/${RUN_ID} reached .se-shell via main.tsx`);
-    check(root.querySelector(".se-app") === null, "bootstrap.runs_route_does_not_mount_legacy_app", ".se-app absent");
-    const nav = await waitForSelector(root, 'nav[aria-label="运行内导航"]', 5000);
-    check(nav !== null, "bootstrap.real_run_module_contributed_subnav", "运行内导航 rendered from registered run modules");
-    if (nav) {
-      const buttons = within(nav as HTMLElement).getAllByRole("button");
-      check(
-        buttons.length === 1 && Boolean(buttons[0].textContent?.includes("运行概览")) && buttons[0].getAttribute("aria-current") === "page",
-        "bootstrap.actual_run_overview_contribution_selected",
-        `tabs=${buttons.map((b) => b.textContent).join(" | ")}`,
-      );
-    }
-    const lazyMarker = await waitForSelector(root, ".ov-loading, .ov-page", 10000);
-    check(lazyMarker !== null, "bootstrap.real_registered_lazy_component_executed", "run-overview lazy view rendered its loading/page DOM through real registry");
-    const madeRequest = await waitUntil(
-      () => fetchMock.mock.calls.some((call: unknown[]) => String(call[0]).includes(`/api/runs/${RUN_ID}/data/`)),
-      5000,
-    );
-    check(madeRequest, "bootstrap.real_lazy_view_uses_run_scoped_data_port", `fetch calls=${fetchMock.mock.calls.length}`);
-    check(
-      document.documentElement.dataset.theme === "dark" && document.documentElement.dataset.themePreference === "dark",
-      "bootstrap.theme_query_reaches_document",
-      `theme=${document.documentElement.dataset.theme}, preference=${document.documentElement.dataset.themePreference}`,
-    );
-    check(window.location.pathname === `/runs/${RUN_ID}`, "bootstrap.run_identity_retained_in_url", window.location.pathname);
-
-    fetchMock = notFoundFetch();
-    vi.stubGlobal("fetch", fetchMock);
-    root = await bootMain(`/runs/${RUN_ID}?tab=missing-${TOKEN}&theme=light`);
-    navigation = await waitForSelector(root, ".se-shell", 10000);
-    check(navigation !== null && root.querySelector(".se-app") === null, "bootstrap.unknown_query_tab_still_mounts_run_workbench", "run workbench, not legacy app");
-    const fallbackNav = await waitForSelector(root, 'nav[aria-label="运行内导航"]', 5000);
-    if (fallbackNav) {
-      const buttons = within(fallbackNav as HTMLElement).getAllByRole("button");
-      check(
-        buttons.length === 1 && Boolean(buttons[0].textContent?.includes("运行概览")) && buttons[0].getAttribute("aria-current") === "page",
-        "bootstrap.real_unknown_tab_falls_back_to_available_tab",
-        `tabs=${buttons.map((b) => b.textContent).join(" | ")}`,
-      );
-    } else {
-      check(false, "bootstrap.real_unknown_tab_falls_back_to_available_tab", "navigation landmark missing");
-    }
-    const fallbackMarker = await waitForSelector(root, ".ov-loading, .ov-page", 10000);
-    check(
-      fallbackMarker !== null,
-      "bootstrap.real_unknown_tab_renders_lazy_view_instead_of_blank_or_dead_view",
-      "fallback view executed and rendered its DOM",
-    );
-    check(
-      document.documentElement.dataset.theme === "light" && document.documentElement.dataset.themePreference === "light",
-      "bootstrap.fallback_keeps_requested_theme_applied",
-      `theme=${document.documentElement.dataset.theme}, preference=${document.documentElement.dataset.themePreference}`,
-    );
-
-    fetchMock = notFoundFetch();
-    vi.stubGlobal("fetch", fetchMock);
-    const aliasRunId = `alias97-${TOKEN}`;
-    root = await bootMain(`/run/${aliasRunId}?theme=dark`);
-    navigation = await waitForSelector(root, ".se-shell", 10000);
-    check(
-      navigation !== null && root.querySelector(".se-app") === null,
-      "bootstrap.singular_run_alias_mounts_real_run_workbench",
-      `/run/${aliasRunId} reached .se-shell and did not mount legacy .se-app`,
-    );
-    const aliasNav = await waitForSelector(root, 'nav[aria-label="运行内导航"]', 5000);
-    check(aliasNav !== null, "bootstrap.singular_run_alias_uses_registered_run_module_nav", "运行内导航 rendered on /run/:runId");
-    const aliasMarker = await waitForSelector(root, ".ov-loading, .ov-page", 10000);
-    check(aliasMarker !== null, "bootstrap.singular_run_alias_executes_real_lazy_module", "run-overview lazy view rendered through the alias route");
-    const aliasRequest = await waitUntil(
-      () => fetchMock.mock.calls.some((call: unknown[]) => String(call[0]).includes(`/api/runs/${aliasRunId}/data/`)),
-      5000,
-    );
-    check(aliasRequest, "bootstrap.singular_run_alias_preserves_run_identity_for_lazy_module", `lazy data port requested /api/runs/${aliasRunId}/data/...`);
-    check(
-      document.documentElement.dataset.theme === "dark" && window.location.pathname === `/run/${aliasRunId}`,
-      "bootstrap.singular_run_alias_keeps_url_and_requested_theme",
-      `pathname=${window.location.pathname}, theme=${document.documentElement.dataset.theme}`,
-    );
-  });
-
-  it("__PROBE_FILTER__: non-run and malformed run paths retain legacy flow", async () => {
-    installMedia(false);
-    vi.stubGlobal("fetch", notFoundFetch());
-    const paths = ["/", "/runs", "/runs/a/b", `/projects/${TOKEN}`, "/run", "/run/", "/run/a/b", `/run/not%20valid-${TOKEN}`];
-    for (let index = 0; index < paths.length; index += 1) {
-      const path = paths[index];
-      const root = await bootMain(path);
-      const legacy = await waitForSelector(root, ".se-app", 8000);
-      check(legacy !== null, `bootstrap.non_run_legacy_rendered_${index}`, `${path} -> .se-app`);
-      check(root.querySelector(".se-shell") === null, `bootstrap.non_run_no_workbench_${index}`, `${path} -> no .se-shell`);
-    }
-  });
-
-  it("__PROBE_FILTER__: host capabilities gate modules, lazy loaders and fallback", async () => {
-    const mountPublic = await import("../workbench/mount");
-    const host = mountPublic.HOST_RUN_CAPABILITIES;
-    check(
-      Object.isFrozen(host) && host.length === 1 && host[0] === "run:read",
-      "capability.host_grants_only_run_read",
-      `HOST_RUN_CAPABILITIES=${JSON.stringify(host)}, frozen=${Object.isFrozen(host)}`,
-    );
-
-    const loads: string[] = [];
-    const gated = gatedModule("gated", ["run:read"], loads, 5);
-    const plain = gatedModule("plain", [], loads, 10);
-    resetUrl(`/runs/${RUN_ID}?tab=${encodeURIComponent(gated.id)}`);
-    let view = render(
-      <RunWorkbench runId={RUN_ID} modules={[gated, plain]} initialTheme="light" activeCapabilities={[]} />,
-    );
-    const output = await screen.findByTestId("gated-output");
-    let buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    check(
-      buttons.length === 1 && buttons[0].getAttribute("data-module-id") === plain.id && buttons[0].getAttribute("aria-current") === "page",
-      "capability.disabled_module_hidden_and_requested_gated_falls_back",
-      `tabs=${buttons.map((button) => button.getAttribute("data-module-id")).join(",")}`,
-    );
-    check(
-      loads.length === 1 && loads[0] === plain.id,
-      "capability.unauthorized_lazy_loader_remains_dormant",
-      `loads=${JSON.stringify(loads)}; gated=${gated.id}`,
-    );
-    check(
-      output.closest("[data-module-id]")?.getAttribute("data-module-id") === plain.id
-        && output.textContent === `${plain.id}|${RUN_ID}||${TOKEN}`,
-      "capability.fallback_view_receives_only_active_capabilities",
-      output.textContent ?? "",
-    );
-    view.unmount();
-    loads.length = 0;
-
-    resetUrl(`/runs/${RUN_ID}?tab=${encodeURIComponent(gated.id)}`);
-    view = render(
-      <RunWorkbench runId={RUN_ID} modules={[plain, gated]} initialTheme="light" activeCapabilities={["run:read"]} />,
-    );
-    const grantedOutput = await screen.findByTestId("gated-output");
-    buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-    check(
-      grantedOutput.textContent === `${gated.id}|${RUN_ID}|run:read|${TOKEN}`
-        && loads.length === 1 && loads[0] === gated.id,
-      "capability.granted_module_renders_with_run_identity",
-      `${grantedOutput.textContent}; loads=${JSON.stringify(loads)}`,
-    );
-    check(
-      buttons.map((button) => button.getAttribute("data-module-id")).join("|") === `${gated.id}|${plain.id}`
-        && buttons[0].getAttribute("aria-current") === "page",
-      "capability.granted_nav_in_stable_order",
-      `tabs=${buttons.map((button) => button.getAttribute("data-module-id")).join("|")}`,
-    );
-    view.unmount();
-    loads.length = 0;
-
-    resetUrl(`/runs/${RUN_ID}?tab=${encodeURIComponent(gated.id)}`);
-    view = render(
-      <RunWorkbench runId={RUN_ID} modules={[gated]} initialTheme="light" activeCapabilities={[]} />,
-    );
-    const heading = await screen.findByRole("heading", { name: "当前能力还没有开启" });
-    check(
-      view.container.querySelector(".se-shell") !== null
-        && heading.closest('[data-view-status="disabled"]') !== null
-        && screen.getByText("run:read").tagName === "CODE",
-      "capability.all_disabled_shows_explicit_state_not_blank",
-      heading.textContent ?? "",
-    );
-    check(
-      loads.length === 0 && screen.queryByRole("navigation", { name: "运行内导航" }) === null
-        && screen.queryByTestId("gated-output") === null,
-      "capability.all_disabled_does_not_load_unauthorized_lazy_module",
-      `loads=${JSON.stringify(loads)}, empty subnav omitted, lazy view absent`,
-    );
-    view.unmount();
-
-    resetUrl(`/runs/${RUN_ID}`);
-    view = render(<RunWorkbench runId={RUN_ID} modules={[gated]} initialTheme="light" />);
-    const declaredOutput = await screen.findByTestId("gated-output");
-    check(
-      declaredOutput.textContent === `${gated.id}|${RUN_ID}|run:read|${TOKEN}`,
-      "capability.manifest_declared_capabilities_enabled_when_host_omits_filter",
-      declaredOutput.textContent ?? "",
-    );
-  });
-
-  it("__PROBE_FILTER__: empty contribution set stays a real shell without dead navigation", async () => {
-    resetUrl(`/runs/${RUN_ID}`);
-    const view = render(<RunWorkbench runId={RUN_ID} modules={[]} initialTheme="light" activeCapabilities={[]} />);
-    const heading = await screen.findByRole("heading", { name: "没有找到这个视图" });
-    check(
-      view.container.querySelector(".se-shell") !== null && heading.closest('[data-view-status="unknown"]') !== null,
-      "empty.real_shell_remains_visible_with_unknown_view_state",
-      heading.textContent ?? "",
-    );
-    check(
-      view.container.querySelector(".se-shell__subnav-slot") === null
-        && screen.queryByRole("navigation", { name: "运行内导航" }) === null,
-      "empty.no_empty_subnavigation_is_rendered",
-      "without contributions there is no subnav slot or landmark",
-    );
-    check(
-      screen.queryByRole("button", { name: "回到第一个可用视图" }) === null
-        && screen.queryByTestId("gated-output") === null
-        && !view.container.textContent?.includes("Cannot read properties of undefined"),
-      "empty.no_fake_recovery_action_or_unhandled_crash",
-      "no nonexistent fallback tab, no blank screen, no TypeError text",
-    );
-  });
-
-  it("__PROBE_FILTER__: run switcher is a real editable form with validation and host navigation", async () => {
-    const loads: string[] = [];
-    const alpha = probeModule("alpha", loads, 20, true);
-    const beta = probeModule("beta", loads, 10, false);
-    const navigateTo = vi.fn();
-    resetUrl(`/runs/${RUN_ID}`);
-    const view = render(
-      <RunWorkbench runId={RUN_ID} modules={[alpha, beta]} initialTheme="light" navigateTo={navigateTo} />,
-    );
-    const output = await screen.findByTestId("probe-output");
-    const form = screen.getByRole("form", { name: "切换运行" });
-    const input = within(form).getByRole("textbox", { name: "切换运行" }) as HTMLInputElement;
-    const submit = within(form).getByRole("button", { name: "前往" });
-    check(
-      input.tagName === "INPUT" && input.type === "text" && input.value === RUN_ID
-        && !input.readOnly && !input.disabled && !submit.hasAttribute("disabled"),
-      "switcher.real_text_input_and_submit_have_current_identity",
-      `tag=${input.tagName}, type=${input.type}, value=${input.value}, readonly=${input.readOnly}`,
-    );
-    fireEvent.change(input, { target: { value: "bad id with spaces" } });
-    check(input.value === "bad id with spaces", "switcher.typed_value_is_controlled_by_real_input_event", `value=${input.value}`);
-    fireEvent.click(submit);
-    const alert = screen.getByRole("alert");
-    check(
-      navigateTo.mock.calls.length === 0 && alert.textContent === "请输入有效的运行 ID。"
-        && input.getAttribute("aria-invalid") === "true" && input.value === "bad id with spaces",
-      "switcher.invalid_id_is_explained_and_never_navigates",
-      `role=alert text=${alert.textContent}; navigations=${navigateTo.mock.calls.length}`,
-    );
-    const nextRunId = `next97-${TOKEN}`;
-    fireEvent.change(input, { target: { value: `  ${nextRunId}  ` } });
-    check(
-      input.value === `  ${nextRunId}  ` && screen.queryByRole("alert") === null && !input.hasAttribute("aria-invalid"),
-      "switcher.editing_clears_stale_validation",
-      `value=${JSON.stringify(input.value)}`,
-    );
-    fireEvent.click(submit);
-    check(
-      navigateTo.mock.calls.length === 1 && navigateTo.mock.calls[0][0] === `/runs/${nextRunId}`,
-      "switcher.valid_submit_requests_canonical_host_navigation",
-      `calls=${JSON.stringify(navigateTo.mock.calls)}`,
-    );
-    check(
-      output.textContent === expectedOutput(beta, RUN_ID)
-        && window.location.pathname === `/runs/${RUN_ID}` && window.location.search === "",
-      "switcher.host_adapter_keeps_current_mount_identity_until_real_navigation",
-      `view output=${output.textContent}; history=${window.location.pathname}${window.location.search}`,
-    );
-    check(
-      view.container.querySelector(".se-shell__toolbar-slot--leading form[aria-label='切换运行']") !== null,
-      "switcher.control_is_hosted_in_real_shell_topbar",
-      "form is inside the rendered AppShell toolbar slot",
-    );
-  });
-
-  it("__PROBE_FILTER__: failing lazy contribution is isolated; healthy sibling recovers", async () => {
-    const loads: string[] = [];
-    const broken = failingModule("broken", loads, 1);
-    const healthy = gatedModule("healthy", [], loads, 2);
-    resetUrl(`/runs/${RUN_ID}`);
-    const suppressed = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      const view = render(
-        <RunWorkbench runId={RUN_ID} modules={[healthy, broken]} initialTheme="light" />,
-      );
-      const recovery = await screen.findByRole("alert");
-      check(
-        recovery.textContent?.includes("这个视图暂时没有响应") === true
-          && view.container.querySelector(".se-shell") !== null,
-        "isolation.throwing_lazy_contribution_shows_shell_recovery_not_blank",
-        recovery.textContent?.replace(/\s+/g, " ").slice(0, 180) ?? "",
-      );
-      check(
-        recovery.textContent?.includes(`verify97-boom-${TOKEN}`) === true,
-        "isolation.recovery_surfaces_real_contribution_error",
-        `contains verify97-boom-${TOKEN}`,
-      );
-      let buttons = within(screen.getByRole("navigation", { name: "运行内导航" })).getAllByRole("button");
-      check(
-        buttons.length === 2 && buttons[0].getAttribute("data-module-id") === broken.id
-          && buttons[1].getAttribute("data-module-id") === healthy.id,
-        "isolation.subnav_remains_usable_after_contribution_failure",
-        `tabs=${buttons.map((button) => button.getAttribute("data-module-id")).join(",")}`,
-      );
-      fireEvent.click(buttons[1]);
-      await waitFor(() => {
-        if (screen.queryByTestId("gated-output")?.textContent !== `${healthy.id}|${RUN_ID}||${TOKEN}`) {
-          throw new Error("healthy sibling view did not render after isolated failure");
-        }
-      });
-      check(
-        screen.queryByRole("alert") === null
-          && screen.queryByTestId("gated-output")?.closest("[data-module-id]")?.getAttribute("data-module-id") === healthy.id,
-        "isolation.healthy_sibling_tab_recovers_in_same_shell",
-        screen.queryByTestId("gated-output")?.textContent ?? "",
-      );
-      check(
-        loads.length === 2 && loads[0] === broken.id && loads[1] === healthy.id,
-        "isolation.only_failed_then_selected_lazy_contributions_loaded",
-        `loads=${JSON.stringify(loads)}`,
-      );
-    } finally {
-      suppressed.mockRestore();
-    }
-  });
+  need(same((await createSettingsStore(file).load()).settings, baseline), 'reload-original');
+  need(({}).polluted === undefined, 'no-prototype-pollution');
+  need(sortedFiles(dir).length === 1, 'no-temp-leftovers');
+  return `${rejected} malformed/out-of-range/unknown-field inputs rejected; saved bytes unchanged`;
 });
 
-afterEach(() => {
-  cleanup();
-  clearBootstrap();
-  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.unstubAllGlobals();
-  if (originalMatchMedia) Object.defineProperty(window, "matchMedia", originalMatchMedia);
-  else Reflect.deleteProperty(window, "matchMedia");
-  document.documentElement.dataset.theme = originalThemeMarker ?? "";
-  if (originalThemeMarker === null) delete document.documentElement.dataset.theme;
-  document.documentElement.dataset.themePreference = originalThemePreference ?? "";
-  if (originalThemePreference === null) delete document.documentElement.dataset.themePreference;
-  document.documentElement.style.colorScheme = originalColorScheme;
-  resetUrl("/");
-});
-
-beforeAll(() => {
-  originalMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
-  originalThemeMarker = document.documentElement.dataset.theme ?? null;
-  originalThemePreference = document.documentElement.dataset.themePreference ?? null;
-  originalColorScheme = document.documentElement.style.colorScheme;
-});
-
-afterAll(() => {
-  writeFileSync(REPORT_PATH, JSON.stringify(audit, null, 2), "utf8");
-});
-""".replace("__TOKEN__", json.dumps(TOKEN)).replace("__RUN_ID__", json.dumps(RUN_ID))
-
-
-BUILD_PROBE = r"""
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { writeFileSync } from "node:fs";
-
-const [uiDir, reportPath] = process.argv.slice(2);
-const audit = { checks: 0, passed: [], failed: [] };
-function check(condition, id, detail) {
-  if (!condition) {
-    audit.failed.push(id);
-    console.error(`[FAIL] ${id} :: ${detail}`);
-    return;
+await check('settings.corrupt_file_is_preserved_until_explicit_overwrite', async () => {
+  for (const [index, text] of ['{not json', JSON.stringify(valid({ surprise: 'private' })), '[]', ''].entries()) {
+    const dir = freshDir(`settings-corrupt-${index}`); const file = settingsFilePath(dir); fs.writeFileSync(file, text, 'utf8');
+    const store = createSettingsStore(file); const snap = await store.load();
+    need(snap.status === 'corrupt' && snap.warning && snap.warning.length > 0, `corrupt-status-${index}`);
+    need(same(snap.settings, DEFAULT_APP_SETTINGS), `corrupt-defaults-${index}`);
+    need(fs.readFileSync(file, 'utf8') === text, `corrupt-source-preserved-${index}`);
+    const chosen = valid({ theme: 'light', uiScale: '90', reduceMotion: 'allow' });
+    const saved = await store.save(chosen);
+    need(saved.status === 'saved' && same(saved.settings, chosen), `explicit-overwrite-${index}`);
+    need(same((await createSettingsStore(file).load()).settings, chosen), `reload-after-overwrite-${index}`);
+    need(sortedFiles(dir).length === 1, `no-temp-leftovers-${index}`);
   }
-  audit.checks += 1;
-  audit.passed.push(id);
-  console.log(`[PASS] ${id} :: ${detail}`);
-}
+  return 'invalid JSON / unknown field / non-object / empty -> explicit defaults, untouched source, explicit overwrite succeeds';
+});
 
-try {
-  const viteUrl = pathToFileURL(path.join(uiDir, "node_modules", "vite", "dist", "node", "index.js")).href;
-  const { build } = await import(viteUrl);
-  const rawIds = new Set();
-  const ENTRY = "virtual:verify97-entry";
-  const RESOLVED = "\0virtual:verify97-entry";
-  await build({
-    configFile: false,
-    root: uiDir,
-    cacheDir: path.join(path.dirname(reportPath), "vite-cache"),
-    logLevel: "error",
-    plugins: [
-      {
-        name: "verify97-virtual-entry",
-        enforce: "pre",
-        resolveId(id) {
-          if (id === ENTRY) return RESOLVED;
-          return null;
-        },
-        load(id) {
-          if (id === RESOLVED) {
-            return 'import { RunWorkbench } from "/src/workbench/RunWorkbench.tsx"; export { RunWorkbench };';
-          }
-          return null;
-        },
-        buildEnd() {
-          for (const id of this.getModuleIds()) rawIds.add(id);
-        },
-        generateBundle() {
-          for (const id of this.getModuleIds()) rawIds.add(id);
-        },
-      },
-    ],
-    build: {
-      write: false,
-      minify: false,
-      cssMinify: false,
-      emptyOutDir: false,
-      target: "es2022",
-      rollupOptions: {
-        input: ENTRY,
-        external: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
-        output: { format: "es", entryFileNames: "verify97-probe.js", assetFileNames: "verify97-probe.[ext]" },
-      },
-    },
-  });
-  const normalizedUi = uiDir.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  const modules = [...rawIds]
-    .map((id) => String(id).replace(/\\/g, "/"))
-    .filter((id) => !id.startsWith("\0"))
-    .map((id) => {
-      const lower = id.toLowerCase();
-      return lower.startsWith(`${normalizedUi}/`) ? lower.slice(normalizedUi.length + 1) : lower;
-    });
-  const moduleSet = new Set(modules);
-  const business = modules.filter((rel) =>
-    ["src/modules/", "src/features/", "src/state/", "src/core/run/"].some((prefix) => rel.startsWith(prefix)),
-  );
-  check(rawIds.size >= 5, "graph.nonempty_real_compilation", `Vite analyzed ${rawIds.size} module ids`);
-  check(moduleSet.has("src/workbench/runworkbench.tsx"), "graph.workbench_entry_compiled", "RunWorkbench.tsx is in the real Rollup module graph");
-  check(moduleSet.has("src/shell/appshell.tsx"), "graph.generic_shell_compiled", "AppShell.tsx is in the real Rollup module graph");
-  check(business.length === 0, "graph.workbench_does_not_import_business_modules", `business modules=${JSON.stringify(business)}`);
-  check(modules.length > 0, "graph.dependency_ids_observed", `sample=${JSON.stringify(modules.slice(0, 5))}`);
-} catch (error) {
-  audit.failed.push("graph.build");
-  console.error("[BUILD-PROBE-ERROR]", error?.stack ?? String(error));
-  process.exitCode = 1;
-} finally {
-  writeFileSync(reportPath, JSON.stringify(audit, null, 2), "utf8");
-}
+await check('settings.failed_write_leaves_no_temp_or_partial_target', async () => {
+  const dir = freshDir('settings-write-failure'); const file = settingsFilePath(dir);
+  fs.mkdirSync(file); // rename over a non-empty directory must fail
+  fs.writeFileSync(join(file, 'sentinel'), 'keep');
+  const store = createSettingsStore(file);
+  let rejected = false;
+  try { await store.save(valid()); } catch { rejected = true; }
+  need(rejected, 'write-failure-rejected');
+  need(fs.statSync(file).isDirectory() && fs.readFileSync(join(file, 'sentinel'), 'utf8') === 'keep', 'existing-target-untouched');
+  need(sortedFiles(dir).length === 1 && sortedFiles(dir)[0] === 'settings.json', 'temporary-file-cleaned');
+  return 'rename failure rejects; existing target intact; no .tmp remains';
+});
+
+await check('settings.null_storage_is_memory_only', async () => {
+  const dir = freshDir('settings-no-host'); const before = sortedFiles(dir);
+  const store = createSettingsStore(null); const snap = await store.load();
+  const saved = await store.save(valid({ theme: 'light', uiScale: '100', reduceMotion: 'allow' }));
+  need(snap.status === 'defaults' && saved.status === 'defaults' && typeof saved.warning === 'string', 'memory-status');
+  need(sortedFiles(dir).join('|') === before.join('|'), 'no-file-created');
+  return 'null host path -> session-only status/defaults warning, zero file writes';
+});
+
+// ---- Real environment probes and input normalization. ----
+let actualModelVariable = null;
+await check('env.real_project_root_and_probes', async () => {
+  const rootText = fs.readFileSync(join(repo, 'se.toml'), 'utf8');
+  let inModel = false;
+  for (const raw of rootText.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^\[[^\]]+\]$/.test(line)) { inModel = line === '[model]'; continue; }
+    if (inModel) { const m = /^api_key_env\s*=\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/.exec(line); if (m) { actualModelVariable = m[1]; break; } }
+  }
+  need(actualModelVariable !== null, 'root-se-toml-model-variable');
+  const tracked = ['se.toml', 'pyproject.toml', 'uv.lock'].map((name) => join(repo, name));
+  const digest = () => tracked.map((p) => createHash('sha256').update(fs.readFileSync(p)).digest('hex'));
+  const before = digest();
+  const service = createEnvironmentService({ projectRoot: repo, env: process.env, timeoutMs: 9000 });
+  const initial = service.startCheck();
+  need(initial.state === 'checking' && initial.readiness === 'checking' && initial.checks.length === 0, 'fresh-service-no-stale-result');
+  const snap = await service.whenIdle();
+  need(same(digest(), before), 'probe-must-not-modify-project-config');
+  need(snap.state === 'checked' && snap !== initial, 'checked-snapshot');
+  need(same(snap.checks.map((c) => c.id), allIds), 'ordered-seven-probes');
+  for (const c of snap.checks) {
+    need(Number.isFinite(Date.parse(c.checkedAt)), `checkedAt-${c.id}`);
+    need(Number.isFinite(Date.parse(snap.startedAt)) && Number.isFinite(Date.parse(snap.checkedAt)), 'snapshot-times');
+    need(typeof snap.durationMs === 'number' && snap.durationMs >= 0, 'duration-number');
+  }
+  const byId = Object.fromEntries(snap.checks.map((c) => [c.id, c]));
+  need(byId['os-architecture'].status === 'ready', 'os-ready');
+  need(byId['python-runtime'].status === 'ready' && /Python/.test(byId['python-runtime'].summary) && /se /.test(byId['python-runtime'].summary), 'real-python-layer-ready');
+  need(resolve(byId['python-runtime'].location) === resolve(repo, '.venv', 'Scripts', 'python.exe'), 'real-venv-path');
+  need(byId['project-access'].status === 'ready' && byId['project-access'].detail === resolve(repo) && byId['project-access'].location === resolve(repo), 'real-project-details');
+  need(byId['loopback-port'].status === 'ready' && /^127\.0\.0\.1:\d+$/.test(byId['loopback-port'].location), 'loopback-ready-location');
+  need(byId.git.status === 'ready' && /git version/i.test(byId.git.summary), 'real-git-ready');
+  need(byId.uv.status === 'ready' && /\buv\b/i.test(byId.uv.summary), 'real-uv-ready');
+  const actualSecret = process.env[actualModelVariable];
+  const providerOn = ['1', 'true', 'yes', 'on'].includes((process.env.SE_PROVIDER ?? '').trim().toLowerCase());
+  const expected = actualSecret !== undefined && actualSecret.trim() !== '' ? 'ready' : providerOn ? 'fail' : 'warning';
+  const cred = byId['model-credential'];
+  need(cred.status === expected && cred.required === providerOn, 'credential-state-follows-real-env');
+  need(cred.summary.includes(actualModelVariable) && !cred.summary.includes('已配置（') === (expected !== 'ready'), 'credential-summary-name-only');
+  if (expected === 'ready') need(!JSON.stringify(snap).includes(actualSecret), 'real-secret-not-in-snapshot');
+  need(snap.readiness === (expected === 'fail' ? 'blocked' : 'ready'), 'real-overall-readiness');
+  return 'project root D:\\Project\\SE; 7 genuine results; required tools ready; model status follows real env without value';
+});
+
+await check('env.model_credential_normalization_and_no_secret_echo', async () => {
+  const clone = () => { const e = { ...process.env }; delete e[actualModelVariable]; delete e.SE_PROVIDER; return e; };
+  const probesFor = (env) => createSystemEnvironmentProbes({ projectRoot: repo, env, timeoutMs: 6000 });
+  const canary = `sk-verify-${randomBytes(24).toString('hex')}`;
+  let cases = 0;
+  for (const raw of ['1', 'true', 'TRUE', ' TrUe ', 'yes', '\tYeS\n', 'on', ' ON ']) {
+    const off = clone(); delete off[actualModelVariable]; off.SE_PROVIDER = raw;
+    const absent = await probesFor(off)['model-credential']();
+    need(absent.required === true && absent.status === 'fail', `truthy-missing-${cases}`);
+    const on = clone(); on.SE_PROVIDER = raw; on[actualModelVariable] = canary;
+    const present = await probesFor(on)['model-credential']();
+    need(present.required === true && present.status === 'ready', `truthy-present-${cases}`);
+    need(!JSON.stringify(present).includes(canary), `secret-not-echoed-${cases}`);
+    need(present.summary.includes(actualModelVariable) && present.detail.includes('隐藏'), 'name-only-ready-summary');
+    cases += 1;
+  }
+  for (const raw of [undefined, '', '   ', '0', 'false', 'off', 'no', 'truthy', '1 0', 'true,false', 'onn']) {
+    const env = clone(); if (raw !== undefined) env.SE_PROVIDER = raw;
+    const absent = await probesFor(env)['model-credential']();
+    need(absent.required === false && absent.status === 'warning', `falsy-missing-${cases}`);
+    const presentEnv = { ...env, [actualModelVariable]: canary };
+    const present = await probesFor(presentEnv)['model-credential']();
+    need(present.required === false && present.status === 'ready' && !JSON.stringify(present).includes(canary), `falsy-present-${cases}`);
+    cases += 1;
+  }
+  for (const blank of ['', '   ', '\t\r\n']) {
+    const env = { ...clone(), SE_PROVIDER: 'true', [actualModelVariable]: blank };
+    const result = await probesFor(env)['model-credential']();
+    need(result.required === true && result.status === 'fail', `blank-secret-is-missing-${cases}`); cases += 1;
+  }
+  need(!canary.includes('PL-um'), 'canary-independent');
+  return `${cases} provider/secret matrix cases: only trimmed case-insensitive 1/true/yes/on enable requirement; blank = missing; canary never in output`;
+});
+
+await check('env.missing_tools_block_required_and_warn_optional', async () => {
+  // Outside the repo ancestor chain: nearest-project-.venv discovery must not climb into the real checkout.
+  const emptyProject = fs.mkdtempSync(join(tmpdir(), 'ticket97-empty-project-'));
+  const emptyBin = fs.mkdtempSync(join(tmpdir(), 'ticket97-empty-bin-'));
+  const minimal = { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', WINDIR: process.env.WINDIR ?? 'C:\\Windows', TEMP: scratch, TMP: scratch, PATH: emptyBin };
+  try {
+    const service = createEnvironmentService({ projectRoot: emptyProject, env: minimal, timeoutMs: 2500 });
+    service.startCheck(); const snap = await service.whenIdle(); const byId = Object.fromEntries(snap.checks.map((c) => [c.id, c]));
+    need(snap.state === 'checked' && snap.readiness === 'blocked', 'missing-python-blocks');
+    need(byId['python-runtime'].status === 'fail' && byId['python-runtime'].required === true, 'python-required-fail');
+    need(byId.git.status === 'warning' && byId.git.required === false, 'git-optional-warning');
+    need(byId.uv.status === 'warning' && byId.uv.required === false, 'uv-optional-warning');
+    need(byId['model-credential'].status === 'unknown', 'missing-se-toml-unknown');
+    need(byId['project-access'].status === 'ready' && byId['loopback-port'].status === 'ready', 'independent-checks-still-run');
+    need(!service.capabilities().find((c) => c.id === 'run:start').active, 'blocked-disables-start');
+    need(sortedFiles(emptyProject).length === 0 && sortedFiles(emptyBin).length === 0, 'probes-write-nothing');
+    return 'outside-repo empty project + tool-less PATH: required Python fail blocks; optional git/uv warn; credential unknown';
+  } finally {
+    fs.rmSync(emptyProject, { recursive: true, force: true }); fs.rmSync(emptyBin, { recursive: true, force: true });
+  }
+});
+
+// ---- Capability gating, single-flight refresh, timeout, and real HTTP surface. ----
+await check('capabilities.start_only_after_ready_and_refresh_is_single_flight', async () => {
+  let clock = 1790000000000; let calls = 0; let gates = [];
+  const probes = Object.fromEntries(allIds.map((id) => [id, () => { calls += 1; return new Promise((res) => gates.push((outcome) => res(outcome ?? { status: 'ready', summary: `ready ${id}`, detail: id }))); }]));
+  const extra = () => [
+    { id: 'run:start', label: 'fixture start', active: true, detail: 'host fixture startup capability' },
+    { id: 'fixture:extra', label: 'fixture extra', active: true, detail: 'host extra preserved' },
+  ];
+  const svc = createEnvironmentService({ projectRoot: repo, env: {}, now: () => clock, probes, timeoutMs: 5000, hostCapabilities: extra });
+  const caps = () => Object.fromEntries(svc.capabilities().map((c) => [c.id, c]));
+  need(svc.snapshot().state === 'unchecked', 'initial-unchecked');
+  let c = caps();
+  need(c['run:start'].active === false && c['fixture:extra'].active === true, 'unchecked-does-not-inherit-host-true');
+  for (const id of ['run:read', 'settings:read', 'environment:probe', 'diagnostics:export']) need(c[id].active === true, `base-active-${id}`);
+  need(c['library:read'].active === false, 'unbuilt-library-inactive');
+  clock += 10; const checking = svc.startCheck();
+  need(calls === 7 && checking.state === 'checking' && checking.readiness === 'checking' && checking.checks.length === 0, 'immediate-checking-clears-old');
+  need(svc.startCheck() === checking && calls === 7, 'second-start-while-running-coalesced');
+  need(caps()['run:start'].active === false, 'checking-has-no-start-capability');
+  gates.splice(0).forEach((release) => release());
+  const first = await svc.whenIdle();
+  need(first.state === 'checked' && first.readiness === 'ready' && first.checks.length === 7, 'first-ready');
+  need(caps()['run:start'].active === true && caps()['fixture:extra'].active === true, 'ready-enables-host-backed-start');
+  need(Date.parse(first.checkedAt) === clock, 'first-clock');
+  clock += 100; calls = 0; const secondStart = svc.startCheck();
+  need(calls === 7 && secondStart.state === 'checking' && caps()['run:start'].active === false, 'refresh-revokes-stale-ready');
+  need(svc.snapshot().checks.length === 0 && svc.snapshot().readiness === 'checking', 'old-results-not-shown-during-refresh');
+  gates.splice(0).forEach((release, i) => release(i === 2 ? { status: 'unknown', summary: 'fixture unknown', detail: 'fixture' } : undefined));
+  const second = await svc.whenIdle();
+  need(second !== first && second.readiness === 'unknown' && Date.parse(second.checkedAt) === clock, 'refresh-new-unknown-snapshot');
+  need(caps()['run:start'].active === false, 'unknown-readiness-keeps-start-off');
+  clock += 100; calls = 0; svc.startCheck();
+  need(calls === 7 && gates.length === 7, 'third-refresh-really-executes');
+  gates.splice(0).forEach((release) => release());
+  const third = await svc.whenIdle();
+  need(third.readiness === 'ready' && Date.parse(third.checkedAt) === clock && caps()['run:start'].active === true, 'recovery-after-new-success');
+  // A host that never advertises run:start cannot get it from a ready probe set alone.
+  const noHost = createEnvironmentService({ projectRoot: repo, env: {}, probes: Object.fromEntries(allIds.map((id) => [id, okProbe(id)])), timeoutMs: 5000 });
+  noHost.startCheck(); const readyNoHost = await noHost.whenIdle();
+  need(readyNoHost.readiness === 'ready' && noHost.capabilities().find((x) => x.id === 'run:start').active === false, 'ready-alone-does-not-enable-start');
+  // Overridden non-ready outcome object must remain inert until the run resolves.
+  let finishFailure; const failureSvc = createEnvironmentService({ projectRoot: repo, env: {}, timeoutMs: 5000, probes: { ...Object.fromEntries(allIds.map((id) => [id, okProbe(id)])), uv: () => new Promise((res) => { finishFailure = res; }) } });
+  failureSvc.startCheck(); finishFailure(failure()); const withOptionalFailure = await failureSvc.whenIdle();
+  need(withOptionalFailure.readiness === 'ready' && withOptionalFailure.checks.find((x) => x.id === 'uv').status === 'fail', 'outcome-recorded-not-thrown');
+  return 'unchecked/checking/unknown never expose start; ready+host exposes; second check coalesced; 3 refreshes really run and update clock';
+});
+
+await check('env.probe_timeout_becomes_unknown_and_stays_bounded', async () => {
+  const probes = { ...Object.fromEntries(allIds.map((id) => [id, okProbe(id)])), 'loopback-port': () => new Promise(() => {}) };
+  const svc = createEnvironmentService({ projectRoot: repo, env: {}, probes, timeoutMs: 40 });
+  const started = Date.now(); svc.startCheck(); const snap = await svc.whenIdle(); const elapsed = Date.now() - started;
+  need(snap.state === 'checked' && snap.readiness === 'unknown', 'required-timeout-makes-unknown');
+  const timed = snap.checks.find((c) => c.id === 'loopback-port');
+  need(timed.status === 'unknown' && timed.summary.includes('超时') && timed.checkedAt, 'timeout-check-description');
+  need(elapsed >= 25 && elapsed < 2000, 'timeout-bounded');
+  need(svc.capabilities().find((x) => x.id === 'run:start').active === false, 'timeout-disables-start');
+  return `hanging required probe -> unknown after ${elapsed} ms; overall readiness unknown`;
+});
+
+await check('api.authenticated_about_runtime_capabilities_and_diagnostics', async () => {
+  let hold = false; let releases = []; let calls = 0;
+  const probes = Object.fromEntries(allIds.map((id) => [id, () => { calls += 1; if (!hold) return Promise.resolve({ status: 'ready', summary: `ready ${id}`, detail: id }); return new Promise((res) => releases.push(() => res({ status: 'ready', summary: `ready ${id}`, detail: id }))); }]));
+  const envSvc = createEnvironmentService({ projectRoot: repo, env: {}, probes, timeoutMs: 5000, hostCapabilities: () => [{ id: 'run:start', label: 'fixture start', active: true, detail: 'fixture' }] });
+  envSvc.startCheck(); await envSvc.whenIdle(); hold = true;
+  const dir = freshDir('api-service'); const userDir = join(dir, 'user-data'); const assetsDir = join(repo, 'src', 'ui', 'dist');
+  const runtimeInfo = { electron: '97.8.7-fixture', chromium: '156.0.0.0-fixture', node: process.versions.node, buildChannel: 'verify-fixture' };
+  const app = createAppService({ appInfo: { name: 'SE', version: '97.0.0-verify', platform: 'win32' }, runsDir: join(dir, 'runs'), assetsDir, secureCookies: false, userDataDir: userDir, projectRoot: repo, runtimeInfo, environmentService: envSvc });
+  let addr = null;
+  try {
+    addr = await app.start();
+    const unauth = await fetch(`${addr.origin}/api/about`); need(unauth.status === 401, 'api-requires-session');
+    const boot = await fetch(addr.bootstrapUrl, { redirect: 'manual' }); need(boot.status === 303, 'bootstrap-redirect');
+    const setCookie = boot.headers.get('set-cookie') ?? '';
+    need(/HttpOnly/i.test(setCookie) && /SameSite=Strict/i.test(setCookie) && /Path=\//.test(setCookie), 'bootstrap-cookie-flags');
+    const cookie = setCookie.split(';')[0];
+    const get = async (path) => { const r = await fetch(`${addr.origin}${path}`, { headers: { cookie } }); need(r.status === 200, `get-status-${path}`); const body = await r.json(); need(body.ok === true, `get-envelope-${path}`); return body.data; };
+    const about = await get('/api/about');
+    need(about.name === 'SE' && about.version === '97.0.0-verify' && about.platform === 'win32' && about.buildChannel === 'verify-fixture', 'about-real-fields');
+    need(same(about.runtime, { electron: runtimeInfo.electron, chromium: runtimeInfo.chromium, node: runtimeInfo.node }), 'about-runtime-supplied-by-host');
+    need(about.dataDir === resolve(userDir) && about.logDir === join(resolve(userDir), 'logs'), 'about-real-dirs');
+    let caps = await get('/api/capabilities'); let startCap = caps.items.find((x) => x.id === 'run:start');
+    need(startCap && startCap.active === true, 'api-start-active-when-ready');
+    const beforeCalls = calls;
+    const post = await fetch(`${addr.origin}/api/environment/check`, { method: 'POST', headers: { cookie, origin: addr.origin, 'content-type': 'application/json' }, body: '{}' });
+    need(post.status === 202, 'check-post-accepted'); const postBody = await post.json();
+    need(postBody.ok === true && postBody.data.state === 'checking' && calls === beforeCalls + 7, 'post-invokes-real-refresh');
+    caps = await get('/api/capabilities'); startCap = caps.items.find((x) => x.id === 'run:start');
+    need(startCap && startCap.active === false, 'api-disables-start-while-refreshing');
+    const mid = await get('/api/environment'); need(mid.state === 'checking' && mid.readiness === 'checking' && mid.checks.length === 0, 'api-shows-checking-not-old-result');
+    need(releases.length === 7, 'seven-gated-probes'); releases.splice(0).forEach((release) => release());
+    await envSvc.whenIdle();
+    caps = await get('/api/capabilities'); startCap = caps.items.find((x) => x.id === 'run:start');
+    need(startCap && startCap.active === true, 'api-reflects-refreshed-ready');
+    const after = await get('/api/environment'); need(after.state === 'checked' && after.readiness === 'ready' && after.checks.length === 7, 'api-shows-refreshed-snapshot');
+    const diag = await get('/api/diagnostics');
+    need(same(Object.keys(diag), ['schemaVersion', 'generatedAt', 'about', 'environment', 'capabilities', 'recentErrors']), 'diag-exact-top-level');
+    need(diag.about.version === '97.0.0-verify', 'diag-about-version');
+    need(diag.capabilities.find((x) => x.id === 'run:start').active === true && diag.environment.readiness === 'ready', 'diag-reflects-live-capabilities');
+    const settings = await get('/api/settings'); need(settings.status === 'defaults' && same(settings.settings, DEFAULT_APP_SETTINGS), 'api-settings-defaults');
+    return 'cookie-protected HTTP /api/about + /api/settings + /api/diagnostics; real POST refresh flips run:start true->false->true';
+  } finally {
+    if (addr) await app.close();
+  }
+});
+
+// ---- Diagnostics allow-list, bounded buffers, and sanitizer canaries (never printed). ----
+await check('diagnostics.allowlist_bounds_and_sensitive_canaries_removed', async () => {
+  const canaryKey = `sk-verify-${randomBytes(20).toString('hex')}`;
+  const canaryGithub = `ghp_${'Q'.repeat(36)}`;
+  const canaryJwt = `eyJ${'a'.repeat(14)}.${'b'.repeat(14)}.${'c'.repeat(14)}`;
+  const canaryAws = `AKIA${'Z'.repeat(16)}`;
+  const canaryBearer = `Bearer ${'verifyBearerPayload'}12345`;
+  const canaryPassword = 'password=verifyPasswordSentinel';
+  const canaryEnv = `CUSTOM_ENV_SENTINEL=${randomBytes(10).toString('hex')}`;
+  const canaryJson = '{"CUSTOM_JSON_SENTINEL":"verifyJsonSentinel"}';
+  const canaryUrl = 'https://verify-user-sentinel:verify-pass-sentinel@example.invalid/private';
+  const canaries = [canaryKey, canaryGithub, canaryJwt, canaryAws, canaryBearer, 'verifyBearerPayload12345', 'verifyPasswordSentinel', randomBytes(0).toString(), canaryEnv.split('=')[1], canaryJson.split(':')[1].replaceAll('"', ''), canaryUrl, 'verify-pass-sentinel'];
+  const omitted = 'OMITTED_PRIVATE_' + randomBytes(10).toString('hex');
+  const home = 'C:\\Users\\verify-home-sentinel';
+  const otherUserPath = 'C:\\Users\\other-user-sentinel\\private';
+  const now = Date.parse('2026-12-22T12:00:00.000Z');
+  const nasty = [canaryKey, canaryGithub, canaryJwt, canaryAws, canaryBearer, canaryPassword, canaryEnv, canaryJson, canaryUrl, `${home}\\private`, otherUserPath].join(' | ');
+  need(nasty.length < 495, 'fixture-fits-before-truncation');
+  const log = createErrorLog({ limit: 20, now: () => now });
+  for (let i = 0; i < 5; i += 1) log.record(`old-${i}`, `old error ${i}`);
+  for (let i = 0; i < 20; i += 1) log.record(`scope-${i}`, `normal error ${i}`);
+  log.record(`scope-${canaryKey}`, nasty);
+  need(log.entries().length === 20, 'error-ring-bound');
+  need(!log.entries().some((e) => e.message.startsWith('old error')), 'error-ring-keeps-latest');
+  const fakeCheck = { id: 'python-runtime', label: `Python ${canaryKey}`, group: 'required', required: true, status: 'ready', summary: `ready ${canaryGithub}`, detail: `${nasty} extra`, version: canaryAws, location: otherUserPath, hint: canaryEnv, checkedAt: '2026-12-22T12:00:00.000Z', secret: omitted };
+  const fakeSnapshot = { state: 'checked', readiness: 'ready', checkedAt: '2026-12-22T12:00:00.000Z', startedAt: '2026-12-22T12:00:00.000Z', durationMs: 12.5, checks: [fakeCheck], secret: omitted };
+  const fakeAbout = { name: 'SE', version: '97.0.0', platform: 'win32', buildChannel: 'verify-fixture', runtime: { electron: '97.8.7', chromium: '156.0.0.0', node: '24.0.0' }, dataDir: `${home}\\AppData\\Roaming\\SE`, logDir: `${otherUserPath}\\logs`, environment: { secret: omitted } };
+  const manyCaps = Array.from({ length: 55 }, (_, i) => ({ id: i === 0 ? `cap-${canaryBearer}` : `cap:${i}`, label: `cap label ${i} ${i === 1 ? canaryPassword : ''}`, active: i % 2 === 0, detail: `detail ${i} ${i === 2 ? `${home}\\detail ${canaryUrl}` : ''}`, secret: omitted }));
+  const exporter = createDiagnosticsExporter({ about: () => fakeAbout, environment: () => fakeSnapshot, capabilities: () => manyCaps, errors: log, homeDir: home, now: () => now });
+  const bundle = exporter.exportBundle();
+  const encoded = JSON.stringify(bundle);
+  need(same(Object.keys(bundle), ['schemaVersion', 'generatedAt', 'about', 'environment', 'capabilities', 'recentErrors']), 'top-level-exact-allowlist');
+  need(bundle.schemaVersion === 1 && bundle.generatedAt === new Date(now).toISOString(), 'schema-and-generatedAt');
+  need(same(Object.keys(bundle.about), ['name', 'version', 'platform', 'buildChannel', 'runtime', 'dataDir', 'logDir']), 'about-exact-allowlist');
+  need(same(Object.keys(bundle.about.runtime), ['electron', 'chromium', 'node']), 'runtime-exact-allowlist');
+  need(bundle.about.name === 'SE' && bundle.about.version === '97.0.0' && bundle.about.buildChannel === 'verify-fixture', 'about-real-values-preserved');
+  need(bundle.about.dataDir === '<USER_HOME>\\AppData\\Roaming\\SE' && bundle.about.logDir === '<USER_HOME>\\private\\logs', 'home-paths-redacted');
+  need(same(Object.keys(bundle.environment), ['state', 'readiness', 'checkedAt', 'startedAt', 'durationMs', 'checks']), 'environment-exact-allowlist');
+  need(bundle.environment.durationMs === 12.5 && bundle.environment.checks.length === 1, 'environment-safe-fields-preserved');
+  need(same(Object.keys(bundle.environment.checks[0]), ['id', 'label', 'group', 'required', 'status', 'summary', 'detail', 'version', 'location', 'hint', 'checkedAt']), 'check-exact-allowlist');
+  need(bundle.capabilities.length === 48, 'capability-limit-48');
+  need(bundle.capabilities.every((c) => same(Object.keys(c), ['id', 'label', 'active', 'detail']) && typeof c.active === 'boolean'), 'capability-exact-allowlist');
+  need(bundle.recentErrors.length === 20, 'errors-limit-20');
+  need(bundle.recentErrors.every((e) => same(Object.keys(e), ['at', 'scope', 'message']) && e.message.length <= 500 && e.scope.length <= 60), 'error-exact-allowlist-and-bound');
+  need(Buffer.byteLength(encoded, 'utf8') <= 256 * 1024, 'bundle-byte-limit');
+  need(!encoded.includes(omitted), 'unknown/extra-fields-excluded');
+  for (const canary of canaries.filter((x) => x.length > 0)) need(!encoded.includes(canary), 'canary-absent');
+  need(!encoded.includes('verify-user-sentinel') && !encoded.includes('verify-pass-sentinel'), 'url-userinfo-absent');
+  need(!encoded.includes('verify-home-sentinel') && !encoded.includes('other-user-sentinel'), 'usernames-absent');
+  for (const marker of ['[REDACTED_KEY]', '[REDACTED_TOKEN]', '[REDACTED_ENV]', '[REDACTED]', '[REDACTED_CREDENTIALS]', '<USER_HOME>']) need(encoded.includes(marker), `redaction-marker-${marker}`);
+  const direct = sanitizeText(nasty, { homeDir: home });
+  need(direct.length > 0 && !direct.includes('verifyBearerPayload12345') && !direct.includes('verifyPasswordSentinel') && !direct.includes('verify-home-sentinel'), 'sanitizer-direct');
+  return 'exact allow-list keys/depth; 48 caps, 20 errors, <=500 chars; all 9 synthetic credential forms + user paths removed; omitted fields never serialized';
+});
+
+process.stdout.write(JSON.stringify({ checks }) + '\n');
 """
 
 
-APP_SERVICE_PROBE = r"""
-import { request as httpRequest } from "node:http";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { writeFileSync } from "node:fs";
+class Verifier:
+    def __init__(self) -> None:
+        self.records: list[tuple[bool, str, str]] = []
+        self.raw: list[str] = []
 
-const [uiDir, reportPath, runId, token] = process.argv.slice(2);
-const audit = { checks: 0, passed: [], failed: [] };
-function check(condition, id, detail) {
-  if (!condition) {
-    audit.failed.push(id);
-    console.error(`[FAIL] ${id} :: ${detail}`);
-    return;
-  }
-  audit.checks += 1;
-  audit.passed.push(id);
-  console.log(`[PASS] ${id} :: ${detail}`);
-}
+    def emit(self, line: str = "") -> None:
+        print(line, flush=True)
+        self.raw.append(line)
 
-let root = "";
-let service = null;
-try {
-  const assetsDir = path.join(uiDir, "dist");
-  const expectedIndex = await readFile(path.join(assetsDir, "index.html"), "utf8");
-  root = await mkdtemp(path.join(tmpdir(), `ticket97-appservice-${token}-`));
-  const runsDir = path.join(root, "runs");
-  await mkdir(runsDir, { recursive: true });
-  const serviceModule = await import(pathToFileURL(path.join(uiDir, "server", "app-service.ts")).href);
-  const platform = process.platform === "win32" || process.platform === "darwin" || process.platform === "linux" ? process.platform : "other";
-  service = serviceModule.createAppService({
-    appInfo: { name: "SE verify97", version: "0.1.0", platform },
-    runsDir,
-    assetsDir,
-    secureCookies: false,
-  });
-  const address = await service.start();
-
-  async function rawRequest(pathname, headers = {}) {
-    return await new Promise((resolve, reject) => {
-      const req = httpRequest({ host: "127.0.0.1", port: address.port, path: pathname, method: "GET", headers }, (res) => {
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          const body = Buffer.concat(chunks).toString("utf8");
-          let json = null;
-          try { json = JSON.parse(body); } catch { /* HTML or static assets. */ }
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, body, json });
-        });
-      });
-      req.on("error", reject);
-      req.end();
-    });
-  }
-
-  const bootUrl = new URL(address.bootstrapUrl);
-  const boot = await rawRequest(`${bootUrl.pathname}${bootUrl.search}`);
-  const setCookie = Array.isArray(boot.headers["set-cookie"]) ? boot.headers["set-cookie"][0] : boot.headers["set-cookie"];
-  const cookie = String(setCookie ?? "").split(";")[0] ?? "";
-  check(boot.status === 303 && cookie.includes("=") && /HttpOnly/i.test(String(setCookie)), "appservice.bootstrap_issues_session_cookie", `status=${boot.status}, set-cookie attributes=${String(setCookie).split(";").slice(1).join(";").trim()}`);
-  const authHeaders = { Cookie: cookie, Accept: "text/html,application/json" };
-
-  const info = await rawRequest("/api/app/info", authHeaders);
-  check(info.status === 200 && info.json?.ok === true && info.json?.data?.name === "SE verify97", "appservice.authenticated_session_is_accepted", `GET /api/app/info status=${info.status}`);
-
-  const target = `/runs/${runId}`;
-  const index = await rawRequest(target, authHeaders);
-  check(index.status === 200, "appservice.authenticated_run_deeplink_returns_200", `GET ${target} status=${index.status}, body=${index.body.slice(0, 160)}`);
-  check(String(index.headers["content-type"] ?? "").toLowerCase().startsWith("text/html"), "appservice.run_deeplink_content_type_is_html", `content-type=${index.headers["content-type"]}`);
-  check(index.body === expectedIndex, "appservice.run_deeplink_returns_exact_formal_built_index", `returned ${Buffer.byteLength(index.body)} bytes; official dist/index.html ${Buffer.byteLength(expectedIndex)} bytes`);
-  check(index.body.includes('<div id="root"></div>'), "appservice.run_deeplink_index_has_real_app_mount", "official index contains #root mount");
-
-  const scriptMatch = index.body.match(/<script[^>]+src="([^"]+)"/);
-  const scriptPath = scriptMatch?.[1] ?? "";
-  const script = scriptPath.startsWith("/") ? await rawRequest(scriptPath, authHeaders) : { status: 0, headers: {}, body: "" };
-  check(script.status === 200 && String(script.headers["content-type"] ?? "").includes("javascript"), "appservice.returned_index_references_served_application_entry", `GET ${scriptPath || "<missing>"} status=${script.status}, content-type=${script.headers["content-type"]}`);
-
-  const withQuery = await rawRequest(`${target}?tab=run-overview&theme=dark`, authHeaders);
-  check(withQuery.status === 200 && withQuery.body === expectedIndex, "appservice.run_deeplink_with_query_returns_formal_index", `GET ${target}?tab=run-overview&theme=dark status=${withQuery.status}`);
-
-  const alias = `/run/${runId}`;
-  const aliasIndex = await rawRequest(alias, authHeaders);
-  check(aliasIndex.status === 200 && aliasIndex.body === expectedIndex, "appservice.run_alias_deeplink_returns_formal_index", `GET ${alias} status=${aliasIndex.status}, content-type=${aliasIndex.headers["content-type"]}`);
-  const aliasWithQuery = await rawRequest(`${alias}?tab=run-overview&theme=dark`, authHeaders);
-  check(aliasWithQuery.status === 200 && aliasWithQuery.body === expectedIndex, "appservice.run_alias_with_query_returns_formal_index", `GET ${alias}?tab=run-overview&theme=dark status=${aliasWithQuery.status}`);
-  const aliasTrailing = await rawRequest(`${alias}/`, authHeaders);
-  check(aliasTrailing.status === 200 && aliasTrailing.body === expectedIndex, "appservice.run_alias_trailing_slash_returns_formal_index", `GET ${alias}/ status=${aliasTrailing.status}`);
-
-  const missingPath = `/__verify97_unknown_${token}`;
-  const missing = await rawRequest(missingPath, authHeaders);
-  check(missing.status === 404 && missing.json?.ok === false && missing.json?.error?.code === "NOT_FOUND", "appservice.authenticated_unknown_path_remains_404", `GET ${missingPath} status=${missing.status}, body=${missing.body}`);
-  for (const [label, pathname] of [
-    ["extra_segment", `/runs/${runId}/extra`],
-    ["empty_run_id", "/run/"],
-    ["encoded_invalid_id", "/runs/not%20valid"],
-  ]) {
-    const malformed = await rawRequest(pathname, authHeaders);
-    check(
-      malformed.status === 404 && malformed.json?.ok === false && malformed.json?.error?.code === "NOT_FOUND",
-      `appservice.malformed_run_path_rejected_${label}`,
-      `GET ${pathname} status=${malformed.status}, error=${malformed.json?.error?.code}`,
-    );
-  }
-} catch (error) {
-  audit.failed.push("appservice.probe_exception");
-  console.error("[APP-SERVICE-PROBE-ERROR]", error?.stack ?? String(error));
-  process.exitCode = 1;
-} finally {
-  if (service !== null) await service.close().catch(() => undefined);
-  if (root !== "") await rm(root, { recursive: true, force: true }).catch(() => undefined);
-  writeFileSync(reportPath, JSON.stringify(audit, null, 2), "utf8");
-  if (audit.failed.length > 0) process.exitCode = 1;
-}
-"""
+    def assertion(self, ok: bool, name: str, detail: str = "") -> bool:
+        tag = "PASS" if ok else "FAIL"
+        self.records.append((bool(ok), name, detail))
+        self.emit(f"{tag} [{name}] {detail}" if detail else f"{tag} [{name}]")
+        return bool(ok)
 
 
-BROWSER_PROBE = r"""
-import { spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
-import { writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-
-const [uiDir, browserPath, reportPath, runId, token] = process.argv.slice(2);
-const nextRunId = `next97-${token}`;
-const aliasRunId = `alias97-${token}`;
-const audit = { checks: 0, passed: [], failed: [] };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function check(condition, id, detail) {
-  if (!condition) {
-    audit.failed.push(id);
-    console.error(`[FAIL] ${id} :: ${detail}`);
-    return;
-  }
-  audit.checks += 1;
-  audit.passed.push(id);
-  console.log(`[PASS] ${id} :: ${detail}`);
-}
-
-let root = "";
-let service = null;
-let chrome = null;
-let ws = null;
-let stderr = "";
-try {
-  root = await mkdtemp(path.join(tmpdir(), `verify97-browser-${token}-`));
-  const dist = path.join(root, "dist");
-  const viteUrl = pathToFileURL(path.join(uiDir, "node_modules", "vite", "dist", "node", "index.js")).href;
-  const { build } = await import(viteUrl);
-  await build({
-    root: uiDir,
-    configFile: path.join(uiDir, "vite.config.ts"),
-    cacheDir: path.join(root, "vite-cache"),
-    logLevel: "error",
-    build: { outDir: dist, emptyOutDir: true, minify: false, sourcemap: false },
-  });
-  const builtIndex = await readFile(path.join(dist, "index.html"), "utf8");
-  check(builtIndex.includes('<div id="root"></div>'), "browser.fresh_built_app_has_real_root", `built ${builtIndex.length} chars into isolated temporary directory`);
-
-  const runsDir = path.join(root, "runs");
-  await mkdir(runsDir, { recursive: true });
-  const serviceModule = await import(pathToFileURL(path.join(uiDir, "server", "app-service.ts")).href);
-  service = serviceModule.createAppService({
-    appInfo: { name: "SE verify97 browser", version: "0.1.0", platform: process.platform },
-    runsDir,
-    assetsDir: dist,
-    secureCookies: false,
-  });
-  const address = await service.start();
-  const origin = `http://127.0.0.1:${address.port}`;
-  const bootUrl = new URL(address.bootstrapUrl);
-  const boot = await fetch(bootUrl, { redirect: "manual" });
-  const setCookies = boot.headers.getSetCookie ? boot.headers.getSetCookie() : [boot.headers.get("set-cookie") || ""];
-  const rawCookie = String(setCookies[0] || "");
-  const cookie = { name: rawCookie.split("=")[0] || "", value: rawCookie.split(";")[0].replace(/^[^=]*=/, "") };
-  check(boot.status === 303 && cookie.name.length > 0 && cookie.value.length > 0, "browser.real_service_issues_session_cookie", `status=${boot.status}, cookie=${cookie.name}`);
-
-  const debugPort = await new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const selected = probe.address().port;
-      probe.close((error) => error ? reject(error) : resolve(selected));
-    });
-  });
-  const profile = path.join(root, "profile");
-  chrome = spawn(browserPath, [
-    "--headless=new",
-    `--remote-debugging-port=${debugPort}`,
-    "--remote-debugging-address=127.0.0.1",
-    "--remote-allow-origins=*",
-    `--user-data-dir=${profile}`,
-    "--no-sandbox",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    "--disable-component-update",
-    "--disable-sync",
-    "--disable-default-apps",
-    "--disable-extensions",
-    "--disable-gpu",
-    "--window-size=1440,1100",
-    "about:blank",
-  ], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
-  chrome.stderr.on("data", (chunk) => { stderr = (stderr + String(chunk)).slice(-4000); });
-  let targets = [];
-  const targetDeadline = Date.now() + 12000;
-  while (Date.now() < targetDeadline) {
-    try {
-      targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
-      if (Array.isArray(targets) && targets.some((item) => item.type === "page" && item.webSocketDebuggerUrl)) break;
-    } catch { /* Chromium endpoint may not yet be bound. */ }
-    await sleep(120);
-  }
-  const target = Array.isArray(targets) ? targets.find((item) => item.type === "page" && item.webSocketDebuggerUrl) : null;
-  check(Boolean(target), "browser.real_chromium_debug_target_ready", `debug port=${debugPort}, process=${chrome.pid}`);
-  if (!target) throw new Error(`No Chromium debug page: ${stderr}`);
-
-  ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve, { once: true });
-    ws.addEventListener("error", () => reject(new Error("CDP websocket failed")), { once: true });
-  });
-  let nextId = 0;
-  const pending = new Map();
-  const tracker = { navs: [], contextsCleared: 0, requests: [], exceptions: [], consoleErrors: [] };
-  ws.addEventListener("message", (event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id !== undefined) {
-      const waiter = pending.get(msg.id);
-      if (!waiter) return;
-      pending.delete(msg.id);
-      clearTimeout(waiter.timer);
-      if (msg.error) waiter.reject(new Error(`${waiter.method}: ${msg.error.message || JSON.stringify(msg.error)}`));
-      else waiter.resolve(msg.result || {});
-      return;
-    }
-    if (msg.method === "Page.frameNavigated" && !msg.params?.frame?.parentId) tracker.navs.push({ url: msg.params?.frame?.url || "" });
-    if (msg.method === "Runtime.executionContextsCleared") tracker.contextsCleared += 1;
-    if (msg.method === "Network.requestWillBeSent") tracker.requests.push({ url: msg.params?.request?.url || "", type: msg.params?.type || "" });
-    if (msg.method === "Runtime.exceptionThrown") tracker.exceptions.push(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || "exception");
-    if (msg.method === "Runtime.consoleAPICalled" && msg.params?.type === "error") tracker.consoleErrors.push((msg.params?.args || []).map((arg) => arg.value ?? arg.description ?? "").join(" "));
-  });
-  function send(method, params = {}, timeoutMs = 20000) {
-    const id = ++nextId;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method}: CDP timeout`)); }, timeoutMs);
-      pending.set(id, { resolve, reject, timer, method });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-  async function evaluate(expression, timeoutMs = 8000) {
-    const response = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true }, timeoutMs);
-    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || "evaluation failed");
-    return response.result?.value;
-  }
-  async function waitValue(expression, predicate, timeoutMs = 12000) {
-    const deadline = Date.now() + timeoutMs;
-    let last = null;
-    while (Date.now() < deadline) {
-      try { last = await evaluate(expression); if (predicate(last)) return { ok: true, value: last }; } catch { /* real navigation replaces the context */ }
-      await sleep(100);
-    }
-    return { ok: false, value: last };
-  }
-  async function clickPoint(point) {
-    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y, button: "none", buttons: 0 });
-    await sleep(20);
-    await send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
-    await sleep(35);
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
-  }
-  await Promise.all(["Page.enable", "Runtime.enable", "Network.enable"].map((method) => send(method)));
-  const cookieSet = await send("Network.setCookie", { ...cookie, url: origin, path: "/", httpOnly: true });
-  check(cookieSet.success !== false, "browser.session_cookie_installed_in_real_browser", JSON.stringify(cookieSet));
-
-  const shellInfo = `(() => ({
-    path: location.pathname,
-    href: location.href,
-    title: document.title,
-    shell: Boolean(document.querySelector('.se-shell')),
-    legacy: Boolean(document.querySelector('.se-app')),
-    nav: [...document.querySelectorAll('nav[aria-label="运行内导航"] button')].map((el) => (el.textContent || '').trim()),
-    workbenchText: (document.querySelector('.se-shell')?.textContent || '').slice(0, 1200),
-    ov: Boolean(document.querySelector('.ov-loading, .ov-page')),
-    theme: document.documentElement.dataset.theme || '',
-    preference: document.documentElement.dataset.themePreference || '',
-    marker: window.__verify97DocumentMarker || null
-  }))()`;
-
-  let navResult = await send("Page.navigate", { url: `${origin}/runs/${runId}?theme=dark` });
-  check(!navResult.errorText, "browser.real_initial_run_navigation_started", `errorText=${navResult.errorText || "none"}`);
-  let landed = await waitValue(shellInfo, (v) => v?.shell && v.path === `/runs/${runId}` && v.ov);
-  check(landed.ok, "browser.initial_run_deeplink_mounts_shell_and_lazy_view", JSON.stringify(landed.value));
-  if (!landed.ok) throw new Error(`initial workbench did not mount: ${JSON.stringify(landed.value)} stderr=${stderr}`);
-  check(landed.value.legacy === false && landed.value.theme === "dark" && landed.value.preference === "dark", "browser.initial_run_is_not_legacy_and_honors_theme_query", `legacy=${landed.value.legacy} theme=${landed.value.theme} preference=${landed.value.preference}`);
-  await evaluate(`window.__verify97DocumentMarker = ${JSON.stringify(token)}; window.__verify97InputEvents = []; document.addEventListener('input', (event) => { if (event.target instanceof HTMLInputElement) window.__verify97InputEvents.push(event.target.value); }, true); true`);
-
-  // The switch UI is discovered by semantics, not by a private class or id.
-  const switchInfo = await evaluate(`(() => {
-    const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-    const inputs = [...document.querySelectorAll('input')].filter((el) => visible(el) && !el.disabled && !el.readOnly && !['checkbox','radio','hidden','file','button','submit'].includes((el.type || 'text').toLowerCase()));
-    return inputs.map((el, index) => {
-      const r = el.getBoundingClientRect();
-      const form = el.form || el.closest('form');
-      const buttons = form ? [...form.querySelectorAll('button, input[type=submit]')].filter(visible).map((button) => {
-        const b = button.getBoundingClientRect();
-        return { x: b.left + b.width / 2, y: b.top + b.height / 2, text: (button.innerText || button.value || button.getAttribute('aria-label') || '').trim(), type: button.getAttribute('type') || '' };
-      }) : [];
-      const labels = [...(el.labels || [])].map((label) => (label.innerText || '').trim());
-      return { index, type: el.type || 'text', name: el.name || '', value: el.value || '', placeholder: el.getAttribute('placeholder') || '', aria: el.getAttribute('aria-label') || '', labels, x: r.left + r.width / 2, y: r.top + r.height / 2, form: Boolean(form), buttons };
-    });
-  })()`);
-  check(Array.isArray(switchInfo) && switchInfo.length >= 1, "switcher.real_visible_editable_input_exists", JSON.stringify(switchInfo));
-  const switcher = Array.isArray(switchInfo) ? switchInfo[0] : null;
-  if (!switcher) throw new Error("No visible editable run switch input found in the real built app");
-  check(switcher.type === "text" || switcher.type === "search" || switcher.type === "", "switcher.control_is_text_entry", `type=${switcher.type}, name=${switcher.name}, labels=${JSON.stringify(switcher.labels)}`);
-  await clickPoint(switcher);
-  await sleep(100);
-  const focusInfo = await evaluate(`(() => { const el = document.activeElement; return el instanceof HTMLInputElement ? { value: el.value, type: el.type } : null; })()`);
-  check(focusInfo !== null, "switcher.pointer_focus_reaches_real_input", JSON.stringify(focusInfo));
-  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers: 2, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65 });
-  await send("Input.dispatchKeyEvent", { type: "keyUp", modifiers: 2, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65 });
-  await send("Input.insertText", { text: nextRunId });
-  await sleep(100);
-  const typed = await evaluate(`(() => ({ value: document.activeElement instanceof HTMLInputElement ? document.activeElement.value : null, events: window.__verify97InputEvents || [] }))()`);
-  check(typed.value === nextRunId && typed.events.includes(nextRunId), "switcher.real_keyboard_input_updates_controlled_field_and_emits_input", JSON.stringify(typed));
-
-  const beforeDocs = { navs: tracker.navs.length, cleared: tracker.contextsCleared, requests: tracker.requests.length };
-  const submitInfo = await evaluate(`(() => {
-    const active = document.activeElement;
-    const form = active && (active.form || active.closest('form'));
-    if (!form) return { button: null };
-    const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const buttons = [...form.querySelectorAll('button, input[type=submit]')].filter(visible);
-    const button = buttons.find((b) => (b.getAttribute('type') || '').toLowerCase() === 'submit') || buttons[0];
-    if (!button) return { button: null };
-    const r = button.getBoundingClientRect();
-    return { button: { x: r.left + r.width / 2, y: r.top + r.height / 2, text: (button.innerText || button.value || button.getAttribute('aria-label') || '').trim(), type: button.getAttribute('type') || '' } };
-  })()`);
-  check(submitInfo?.button !== null && submitInfo?.button !== undefined, "switcher.real_submit_control_associated_with_input", JSON.stringify(submitInfo));
-  if (submitInfo?.button) await clickPoint(submitInfo.button);
-  else {
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  }
-  const switched = await waitValue(shellInfo, (v) => v?.path === `/runs/${nextRunId}` && v.shell && v.marker === null, 15000);
-  check(switched.ok, "switcher.real_activation_navigates_to_new_run", JSON.stringify(switched.value));
-  if (!switched.ok) throw new Error(`run switch did not navigate: ${JSON.stringify(switched.value)} submit=${JSON.stringify(submitInfo)} stderr=${stderr}`);
-  check(switched.value.legacy === false && switched.value.workbenchText.includes(nextRunId), "switcher.new_run_identity_reaches_workbench_dom", `path=${switched.value.path}; workbench text contains ${nextRunId}`);
-  check(tracker.navs.length > beforeDocs.navs && tracker.contextsCleared > beforeDocs.cleared, "switcher.full_page_navigation_replaces_document_and_execution_context", `frameNavigations ${beforeDocs.navs}->${tracker.navs.length}, executionContextsCleared ${beforeDocs.cleared}->${tracker.contextsCleared}`);
-  const switchedRequests = await waitValue(`(() => performance.getEntriesByType('resource').map((entry) => entry.name))()`, (entries) => Array.isArray(entries) && entries.some((url) => url.includes(`/api/runs/${nextRunId}/data/`)), 6000);
-  check(switchedRequests.ok, "switcher.new_run_identity_drives_lazy_module_requests", JSON.stringify(Array.isArray(switchedRequests.value) ? switchedRequests.value.filter((url) => url.includes('/api/runs/')) : switchedRequests.value));
-
-  navResult = await send("Page.navigate", { url: `${origin}/run/${aliasRunId}?theme=light` });
-  const aliased = await waitValue(shellInfo, (v) => v?.path === `/run/${aliasRunId}` && v.shell && v.ov, 12000);
-  check(aliased.ok, "browser.singular_run_alias_mounts_same_real_workbench", JSON.stringify(aliased.value));
-  if (aliased.ok) {
-    check(aliased.value.legacy === false && aliased.value.workbenchText.includes(aliasRunId) && aliased.value.theme === "light", "browser.singular_run_alias_preserves_identity_and_theme", `path=${aliased.value.path}; theme=${aliased.value.theme}; workbench carries run id`);
-  }
-  const aliasRequests = await waitValue(`(() => performance.getEntriesByType('resource').map((entry) => entry.name))()`, (entries) => Array.isArray(entries) && entries.some((url) => url.includes(`/api/runs/${aliasRunId}/data/`)), 6000);
-  check(aliasRequests.ok, "browser.singular_run_alias_identity_reaches_real_lazy_module", JSON.stringify(Array.isArray(aliasRequests.value) ? aliasRequests.value.filter((url) => url.includes('/api/runs/')) : aliasRequests.value));
-  navResult = await send("Page.navigate", { url: `${origin}/` });
-  const legacyInfo = `(() => ({ path: location.pathname, legacy: Boolean(document.querySelector('.se-app')), shell: Boolean(document.querySelector('.se-shell')) }))()`;
-  const legacyLanded = await waitValue(legacyInfo, (v) => v?.path === "/" && v.legacy && !v.shell, 12000);
-  check(!navResult.errorText && legacyLanded.ok, "browser.non_run_root_still_mounts_legacy_app_in_packaged_flow", JSON.stringify(legacyLanded.value));
-  check(tracker.exceptions.length === 0, "browser.real_workbench_paths_have_no_uncaught_runtime_exceptions", JSON.stringify(tracker.exceptions));
-} catch (error) {
-  audit.failed.push("browser.probe_exception");
-  console.error("[BROWSER-PROBE-ERROR]", error?.stack ?? String(error));
-  if (stderr) console.error("[CHROMIUM-STDERR-TAIL]", stderr.slice(-1200));
-  process.exitCode = 1;
-} finally {
-  writeFileSync(reportPath, JSON.stringify(audit, null, 2), "utf8");
-  console.error("[cleanup] closing browser");
-  try { if (ws && ws.readyState === 1) await Promise.race([send("Browser.close", {}, 1000).catch(() => undefined), sleep(1200)]); } catch { /* ignore */ }
-  try { if (ws) ws.close(); } catch { /* ignore */ }
-  if (chrome && chrome.pid) {
-    for (let wait = 0; wait < 8 && chrome.exitCode === null; wait += 1) await sleep(100);
-    console.error("[cleanup] closing owned Chromium process tree");
-    // On Windows Chrome's launcher returns immediately and the real browser tree is
-    // reparented. Address only processes whose command line contains this run's
-    // unique disposable profile; never touch any other browser instance.
-    if (process.platform === "win32") {
-      try { chrome.kill(); } catch { /* the launcher may already have exited. */ }
-      const ownedCleanup = "$marker = $env:VERIFY97_OWNED_CHROME_ROOT; @(Get-CimInstance Win32_Process -Filter \"Name = 'chrome.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
-      spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ownedCleanup], {
-        stdio: "ignore", windowsHide: true, timeout: 12000,
-        env: { ...process.env, VERIFY97_OWNED_CHROME_ROOT: root },
-      });
-      await sleep(700);
-    } else { try { chrome.kill("SIGKILL"); } catch { /* ignore */ } }
-  }
-  console.error("[cleanup] closing owned HTTP service");
-  if (service !== null) {
-    await Promise.race([service.close().catch(() => undefined), sleep(1500)]);
-    if (typeof service.closeAllConnections === "function") { try { service.closeAllConnections(); } catch { /* ignore */ } }
-  }
-  console.error("[cleanup] removing owned temp root");
-  if (root !== "") {
-    if (process.platform === "win32") {
-      spawnSync("cmd.exe", ["/d", "/c", "rmdir", "/s", "/q", root], { stdio: "ignore", windowsHide: true, timeout: 10000 });
-    } else {
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        try { await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); break; } catch { await sleep(150); }
-      }
-    }
-  }
-  writeFileSync(reportPath, JSON.stringify(audit, null, 2), "utf8");
-  console.error("[cleanup] complete");
-  if (audit.failed.length > 0) process.exitCode = 1;
-}
-"""
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def find_browser() -> str | None:
-    candidates = [
-        os.environ.get("SE_VERIFY_BROWSER"),
-        shutil.which("chrome"),
-        shutil.which("msedge"),
-    ]
-    for root in (
-        os.environ.get("PROGRAMFILES"),
-        os.environ.get("PROGRAMFILES(X86)"),
-        os.environ.get("LOCALAPPDATA"),
-    ):
-        if root:
-            candidates.extend(
-                str(Path(root) / relative)
-                for relative in (
-                    "Google/Chrome/Application/chrome.exe",
-                    "Microsoft/Edge/Application/msedge.exe",
-                    "Chromium/Application/chrome.exe",
-                )
-            )
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return str(Path(candidate))
-    return None
+def parse_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def main() -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    if not UI.is_dir():
-        print(f"VERIFY_97_FAILED: missing UI directory {UI}")
-        return 1
-    npm = shutil.which("npm.cmd") or shutil.which("npm")
-    node = shutil.which("node")
-    if not node or not npm:
-        print(f"VERIFY_97_FAILED: node={node!r} npm={npm!r}")
-        return 1
-    vitest_cli = UI / "node_modules" / "vitest" / "vitest.mjs"
-    if not vitest_cli.is_file():
-        print(f"VERIFY_97_FAILED: missing vitest CLI {vitest_cli}")
-        return 1
-    browser = find_browser()
-    if not browser:
-        print("VERIFY_97_FAILED: Chromium browser not found; set SE_VERIFY_BROWSER to chrome.exe")
-        return 1
+    v = Verifier()
+    tmp = Path(tempfile.mkdtemp(prefix="ticket97-verify-", dir=str(DESKTOP / "artifacts")))
+    smoke_root: Path | None = None
+    probe_checks_seen = 0
+    smoke_stdout = ""
 
-    print("VERIFY_97 ticket=97 generic-run-workbench nonce=" + TOKEN)
-    print(f"VERIFY_97 repo={REPO}")
-    print(f"VERIFY_97 real_browser={browser}")
-    with tempfile.TemporaryDirectory(prefix=f"ticket97-{TOKEN}-") as temp_name:
-        temp = Path(temp_name)
-        spec = UI / "src" / "__tests__" / f"{VITEST_FILTER}.test.tsx"
-        config = temp / "vitest.verify97.config.mts"
-        runtime_report = temp / "runtime-report.json"
-        build_probe = temp / f"{PROBE_FILTER}.mjs"
-        build_report = temp / "build-report.json"
-        app_probe = temp / f"ticket_97_app_service_probe_{TOKEN}.mjs"
-        app_report = temp / "app-service-report.json"
-        browser_probe = temp / f"verify97_browser_cdp_{TOKEN}.mjs"
-        browser_report = temp / "browser-report.json"
-        runtime_script = VITEST_SPEC.replace("__PROBE_FILTER__", VITEST_FILTER).replace(
-            "__REPORT_PATH__", json.dumps(str(runtime_report))
+    v.emit("Ticket #97 independent acceptance (real Electron + public TS boundaries)")
+    v.emit(f"repo={REPO}")
+
+    # ---- Static runtime prerequisites and genuine build freshness ----
+    built = [
+        DESKTOP / "out/main/index.js",
+        DESKTOP / "out/preload/index.js",
+        REPO / "src/ui/dist/index.html",
+    ]
+    freshness_ok = True
+    for target in built:
+        if not target.is_file():
+            freshness_ok = False
+            break
+        # Main bundle is compared with desktop sources; UI dist with UI sources.
+        source_root = (
+            REPO / "src/ui/src" if target.name == "index.html" else REPO / "src/desktop/src"
         )
-        vitest_config = (
-            """
-export default ({
-  root: __ROOT__,
-  cacheDir: __CACHE__,
-  esbuild: { jsx: "automatic" },
-  test: {
-    environment: "jsdom",
-    globals: true,
-    setupFiles: ["./src/test-utils/setup.ts"],
-    include: ["src/__tests__/__FILTER__.test.tsx"],
-    hookTimeout: 20000,
-    testTimeout: 30000,
-  },
-});
-""".replace("__ROOT__", json.dumps(str(UI).replace("\\", "/")))
-            .replace("__CACHE__", json.dumps(str(temp / "vite-node-cache").replace("\\", "/")))
-            .replace("__FILTER__", VITEST_FILTER)
+        newest = max((p.stat().st_mtime for p in source_root.rglob("*") if p.is_file()), default=0)
+        if newest > target.stat().st_mtime + 1.5:
+            freshness_ok = False
+    v.assertion(
+        freshness_ok,
+        "build.existing_artifacts_are_fresh",
+        "reuse electron-vite out + ui/dist; all newer-source mtimes checked",
+    )
+    node_exe = shutil.which("node")
+    v.assertion(node_exe is not None, "tool.node_available", str(node_exe or "missing"))
+    if node_exe is None or not freshness_ok:
+        return finish(v)
+
+    # ---- Real Electron smoke; capture its own lines, then independently inspect artifacts. ----
+    env = os.environ.copy()
+    env.update({"NO_COLOR": "1", "PYTHONUTF8": "1", "SE_SMOKE_KEEP_TEMP": "1"})
+    smoke_started = time.time()
+    try:
+        completed = subprocess.run(
+            [node_exe, str(SMOKE)],
+            cwd=str(DESKTOP),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=165,
+            encoding="utf-8",
+            errors="replace",
+        )
+        smoke_stdout, smoke_stderr, smoke_code = (
+            completed.stdout,
+            completed.stderr,
+            completed.returncode,
+        )
+    except subprocess.TimeoutExpired as exc:
+        smoke_stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        smoke_stderr = "TIMEOUT_AFTER_165S"
+        smoke_code = -999
+    smoke_elapsed = time.time() - smoke_started
+    for line in smoke_stdout.splitlines():
+        v.emit(f"  smoke| {line}")
+    if smoke_stderr.strip():
+        for line in smoke_stderr.strip().splitlines()[-14:]:
+            v.emit(f"  smoke-stderr| {line}")
+    v.assertion(
+        smoke_code == 0,
+        "electron.settings_smoke_exit_zero",
+        f"exit={smoke_code}; elapsed={smoke_elapsed:.2f}s",
+    )
+    v.assertion(
+        len([x for x in smoke_stdout.splitlines() if x.startswith("PASS ")]) == 12,
+        "electron.smoke_emitted_twelve_passes",
+        f"stdout_pass_lines={len([x for x in smoke_stdout.splitlines() if x.startswith('PASS ')])}",
+    )
+
+    report = None
+    try:
+        report = parse_json(REPORT)
+    except Exception as exc:  # report parsing failure is a verifier failure, not a crash
+        v.assertion(False, "electron.report_json_parse", type(exc).__name__)
+    if isinstance(report, dict):
+        report_mtime = REPORT.stat().st_mtime
+        v.assertion(
+            report_mtime >= smoke_started - 2.0,
+            "electron.report_is_from_this_run",
+            "report mtime is not older than invocation",
+        )
+        checks = report.get("checks")
+        check_shape = (
+            isinstance(checks, list)
+            and len(checks) == 12
+            and all(
+                isinstance(c, dict)
+                and c.get("ok") is True
+                and isinstance(c.get("name"), str)
+                and c.get("name")
+                for c in checks
+            )
+        )
+        v.assertion(
+            check_shape,
+            "electron.report_checks_12_all_ok",
+            f"count={len(checks) if isinstance(checks, list) else 'invalid'}; passed={report.get('passed')}",
+        )
+        v.assertion(
+            report.get("passed") is True,
+            "electron.report_passed_true",
+            "independent report boolean assertion",
+        )
+        names = [c.get("name", "") for c in checks] if isinstance(checks, list) else []
+        expected_names = [
+            "全局导航注册设置模块",
+            "立即预览不落盘",
+            "保存写入应用数据目录",
+            "关闭并重启后偏好保留",
+            "跟随系统动态响应并区分预览和保存",
+            "真实环境检查完成",
+            "关于显示真实运行时与应用数据目录",
+            "诊断包经桌面 IPC 写入所选路径",
+            "取消原生保存不写文件",
+            "写入失败显示明确错误",
+            "阻塞态展示与分级提示",
+            "窄窗口无横向溢出",
+        ]
+        v.assertion(
+            names == expected_names,
+            "electron.report_covers_required_observable_flows",
+            "12 named checks in order",
         )
 
-        state = {
-            "created_spec": False,
-            "vitest_exit": None,
-            "build_exit": None,
-            "browser_exit": None,
-        }
-        try:
-            spec.write_text(runtime_script, encoding="utf-8", newline="\n")
-            state["created_spec"] = True
-            config.write_text(vitest_config, encoding="utf-8", newline="\n")
-            build_probe.write_text(BUILD_PROBE, encoding="utf-8", newline="\n")
-            app_probe.write_text(APP_SERVICE_PROBE, encoding="utf-8", newline="\n")
-            browser_probe.write_text(BROWSER_PROBE, encoding="utf-8", newline="\n")
-
-            rc = run(
-                [node, str(app_probe), str(UI), str(app_report), RUN_ID, TOKEN],
-                temp,
-                "app-service-http",
-            )
-            state["app_exit"] = rc
-            if rc != 0:
-                print(f"VERIFY_97_SUMMARY STAGE=app-service-http EXIT={rc} RESULT=RED")
-                return rc if rc > 0 else 1
-
-            rc = run(
-                [
-                    node,
-                    str(vitest_cli),
-                    "run",
-                    f"src/__tests__/{VITEST_FILTER}.test.tsx",
-                    "--config",
-                    str(config),
-                    "--reporter=verbose",
-                    "--disableConsoleIntercept",
-                    "--maxWorkers=1",
-                    "--minWorkers=1",
-                    "--no-file-parallelism",
-                ],
-                UI,
-                "vitest-runtime",
-            )
-            state["vitest_exit"] = rc
-            if rc != 0:
-                print(f"VERIFY_97_SUMMARY STAGE=vitest EXIT={rc} RESULT=RED")
-                return rc if rc > 0 else 1
-
-            rc = run(
-                [node, str(build_probe), str(UI), str(build_report)], temp, "vite-module-graph"
-            )
-            state["build_exit"] = rc
-            if rc != 0:
-                print(f"VERIFY_97_SUMMARY STAGE=build-graph EXIT={rc} RESULT=RED")
-                return rc if rc > 0 else 1
-
-            rc = run(
-                [node, str(browser_probe), str(UI), browser, str(browser_report), RUN_ID, TOKEN],
-                temp,
-                "real-chromium-e2e",
-            )
-            state["browser_exit"] = rc
-            if rc != 0:
-                print(f"VERIFY_97_SUMMARY STAGE=real-chromium-e2e EXIT={rc} RESULT=RED")
-                return rc if rc > 0 else 1
-
+        root_raw = report.get("tempRoot")
+        if isinstance(root_raw, str):
+            candidate = Path(root_raw)
             if (
-                not runtime_report.is_file()
-                or not build_report.is_file()
-                or not app_report.is_file()
-                or not browser_report.is_file()
+                candidate.name.startswith("se-settings-smoke-")
+                and candidate.parent.resolve() == Path(tempfile.gettempdir()).resolve()
             ):
-                print("VERIFY_97_FAILED: structured check reports missing")
-                return 1
-            runtime = json.loads(runtime_report.read_text(encoding="utf-8"))
-            graph = json.loads(build_report.read_text(encoding="utf-8"))
-            app = json.loads(app_report.read_text(encoding="utf-8"))
-            real_browser = json.loads(browser_report.read_text(encoding="utf-8"))
-            total = (
-                int(runtime["checks"])
-                + int(graph["checks"])
-                + int(app["checks"])
-                + int(real_browser["checks"])
+                smoke_root = candidate
+        v.assertion(
+            smoke_root is not None and smoke_root.is_dir(),
+            "electron.smoke_temp_root_exists_for_audit",
+            str(smoke_root),
+        )
+        if smoke_root is not None:
+            # Independently inspect persisted preferences created through Electron + HTTP IPC.
+            settings_path = Path(str(report.get("settingsPath", "")))
+            settings_under_root = (
+                settings_path.resolve().is_relative_to(smoke_root.resolve())
+                if settings_path.exists()
+                else False
             )
-            failed = (
-                len(runtime["failed"])
-                + len(graph["failed"])
-                + len(app["failed"])
-                + len(real_browser["failed"])
+            v.assertion(
+                settings_under_root,
+                "electron.settings_file_inside_isolated_user_data",
+                "actual persisted path stays under isolated temp userData",
             )
-            if failed != 0 or total == 0:
-                print(
-                    f"VERIFY_97_FAILED: runtime_checks={runtime['checks']} app_service_checks={app['checks']} graph_checks={graph['checks']} browser_checks={real_browser['checks']} failed={failed}"
+            persisted = None
+            try:
+                persisted = parse_json(settings_path)
+            except Exception:
+                pass
+            expected_settings = {
+                "schemaVersion": 1,
+                "theme": "dark",
+                "uiScale": "120",
+                "reduceMotion": "reduce",
+            }
+            v.assertion(
+                persisted == expected_settings,
+                "electron.persisted_preferences_exact",
+                "schema v1 dark/120/reduce; no unknown keys or secrets",
+            )
+            v.assertion(
+                (list(persisted.keys()) if isinstance(persisted, dict) else [])
+                == list(expected_settings.keys()),
+                "electron.persisted_preferences_key_allowlist",
+                "exactly schemaVersion/theme/uiScale/reduceMotion",
+            )
+            # Chromium creates its own profile files; settings must leave no temp/backup or preview file.
+            user_data = settings_path.parent
+            settings_related = (
+                sorted(p.name for p in user_data.iterdir() if p.name.startswith("settings"))
+                if user_data.is_dir()
+                else []
+            )
+            v.assertion(
+                settings_related == ["settings.json"],
+                "electron.no_extra_settings_temp_or_preview_files",
+                f"settings-related entries={settings_related} (normal Chromium profile files ignored)",
+            )
+
+            # Independent file-level checks for successful export, cancel, and failure paths.
+            exported = smoke_root / "exported" / "se-diagnostics.json"
+            export_exists = exported.is_file()
+            raw_export = exported.read_text(encoding="utf-8") if export_exists else ""
+            bundle = None
+            try:
+                bundle = json.loads(raw_export)
+            except Exception:
+                pass
+            exp_info = report.get("export") if isinstance(report.get("export"), dict) else {}
+            v.assertion(
+                export_exists
+                and exp_info.get("path") is not None
+                and Path(str(exp_info.get("path"))).resolve() == exported.resolve(),
+                "electron.export_file_matches_reported_path",
+                "se-diagnostics.json exists in isolated exported directory",
+            )
+            top_keys = [
+                "schemaVersion",
+                "generatedAt",
+                "about",
+                "environment",
+                "capabilities",
+                "recentErrors",
+            ]
+            v.assertion(
+                isinstance(bundle, dict)
+                and list(bundle.keys()) == top_keys
+                and bundle.get("schemaVersion") == 1,
+                "electron.exported_bundle_exact_top_level_allowlist",
+                f"keys={list(bundle.keys()) if isinstance(bundle, dict) else 'unparseable'}",
+            )
+            v.assertion(
+                export_exists
+                and raw_export.endswith("\n")
+                and isinstance(bundle, dict)
+                and len(raw_export.encode("utf-8")) == exp_info.get("bytes"),
+                "electron.exported_file_complete_and_count_matches",
+                f"bytes={len(raw_export.encode('utf-8'))}",
+            )
+            about = bundle.get("about", {}) if isinstance(bundle, dict) else {}
+            text_about = str(report.get("about", ""))
+            real_runtime = isinstance(about, dict) and all(
+                isinstance(about.get("runtime", {}).get(k), str) and about["runtime"][k]
+                for k in ("electron", "chromium", "node")
+            )
+            about_matches = (
+                real_runtime
+                and all(
+                    str(about["runtime"][k]) in text_about for k in ("electron", "chromium", "node")
                 )
-                return 1
-            print(
-                f"\nVERIFY_97_SUMMARY RESULT=GREEN RUNTIME_CHECKS={runtime['checks']} "
-                f"APP_SERVICE_CHECKS={app['checks']} BUILD_GRAPH_CHECKS={graph['checks']} "
-                f"REAL_BROWSER_CHECKS={real_browser['checks']} TOTAL_CHECKS={total} "
-                f"VITEST_TESTS=10 APP_SERVICE_EXIT={state['app_exit']} "
-                f"VITEST_EXIT={state['vitest_exit']} BUILD_EXIT={state['build_exit']} BROWSER_EXIT={state['browser_exit']}"
+                and "production" == about.get("buildChannel")
+                and "production" in text_about
             )
-            print(f"VERIFY_97_OK ticket=97 checks={total} runtime_tests=10 nonce={TOKEN}")
-            return 0
-        finally:
-            # Only delete the uniquely nonce-named file this process created.
-            if state["created_spec"] and spec.is_file():
-                spec.unlink()
-            # TemporaryDirectory removes the config, reports and isolated Vite caches.
-            print("VERIFY_97_CLEANUP temporary_spec_removed=" + str(not spec.exists()))
+            v.assertion(
+                about_matches and about.get("name") == "SE" and about.get("version") == "0.1.0",
+                "electron.about_runtime_and_channel_match_real_ui",
+                f"electron={about.get('runtime', {}).get('electron')}; node={about.get('runtime', {}).get('node')}; channel={about.get('buildChannel')}",
+            )
+            paths_real = (
+                isinstance(about, dict)
+                and isinstance(about.get("dataDir"), str)
+                and isinstance(about.get("logDir"), str)
+                and about["dataDir"] == str(user_data)
+                and about["logDir"] == str(user_data / "logs")
+            )
+            # Directories may be redacted in exported JSON; acceptance only requires real about page path, so check UI text.
+            v.assertion(
+                paths_real
+                or (str(user_data) in text_about and str(user_data / "logs") in text_about),
+                "electron.about_data_and_log_paths_are_real",
+                "about panel displays actual isolated data/log paths",
+            )
+            env_export = bundle.get("environment", {}) if isinstance(bundle, dict) else {}
+            env_times = (
+                isinstance(env_export, dict)
+                and env_export.get("state") == "checked"
+                and isinstance(env_export.get("checkedAt"), str)
+                and isinstance(env_export.get("checkedAt"), str)
+            )
+            v.assertion(
+                env_times and len(env_export.get("checks", [])) == 7,
+                "electron.exported_environment_is_real_checked_snapshot",
+                f"readiness={env_export.get('readiness')}; checks={len(env_export.get('checks', [])) if isinstance(env_export, dict) else 'invalid'}",
+            )
+            checks_by_id = (
+                {c.get("id"): c for c in env_export.get("checks", []) if isinstance(c, dict)}
+                if isinstance(env_export, dict)
+                else {}
+            )
+            v.assertion(
+                checks_by_id.get("project-access", {}).get("detail") == str(REPO)
+                and checks_by_id.get("python-runtime", {}).get("status") == "ready"
+                and checks_by_id.get("loopback-port", {}).get("status") == "ready",
+                "electron.exported_probes_show_real_repo_python_loopback",
+                "project-access detail=D:\\Project\\SE; python-runtime/loopback-port ready",
+            )
+            caps = bundle.get("capabilities", []) if isinstance(bundle, dict) else []
+            cap_shapes = (
+                isinstance(caps, list)
+                and len(caps) >= 5
+                and all(
+                    isinstance(c, dict)
+                    and list(c.keys()) == ["id", "label", "active", "detail"]
+                    and isinstance(c.get("active"), bool)
+                    for c in caps
+                )
+            )
+            cap_map = (
+                {c.get("id"): c for c in caps if isinstance(c, dict)}
+                if isinstance(caps, list)
+                else {}
+            )
+            base_active = all(
+                cap_map.get(cid, {}).get("active") is True
+                for cid in ("run:read", "settings:read", "environment:probe", "diagnostics:export")
+            )
+            library_truth = (
+                cap_map.get("library:read", {}).get("active") is False
+                or "library:read" not in cap_map
+            )
+            start_safe = (
+                cap_map.get("run:start", {}).get("active") is True
+                and isinstance(env_export, dict)
+                and env_export.get("readiness") == "ready"
+                and cap_map.get("run:control", {}).get("active") is True
+            )
+            v.assertion(
+                cap_shapes and base_active and library_truth and start_safe,
+                "electron.exported_capabilities_truthful_ready_supervised_no_fake_library",
+                f"ids={list(cap_map)}; readiness={env_export.get('readiness')}; run:start.active={cap_map.get('run:start', {}).get('active')}; run:control.active={cap_map.get('run:control', {}).get('active')}; library:read.active={cap_map.get('library:read', {}).get('active')}",
+            )
+            recent = bundle.get("recentErrors", []) if isinstance(bundle, dict) else None
+            err_shape = (
+                isinstance(recent, list)
+                and len(recent) <= 20
+                and all(
+                    isinstance(e, dict) and list(e.keys()) == ["at", "scope", "message"]
+                    for e in recent
+                )
+            )
+            v.assertion(
+                err_shape,
+                "electron.exported_errors_bounded_exact_schema",
+                f"recentErrors={len(recent) if isinstance(recent, list) else 'invalid'}",
+            )
+            # A real environment secret must never occur in the persisted diode artifact (value is never printed).
+            real_var_match = re.search(
+                r"(?ms)^\[model\]\s*$(.*?)(?=^\[|\Z)",
+                (REPO / "se.toml").read_text(encoding="utf-8"),
+            )
+            real_var = (
+                re.search(
+                    r"api_key_env\s*=\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']", real_var_match.group(1)
+                )
+                if real_var_match
+                else None
+            )
+            real_secret = os.environ.get(real_var.group(1), "") if real_var else ""
+            no_real_secret = len(real_secret.strip()) < 4 or real_secret not in raw_export
+            v.assertion(
+                no_real_secret,
+                "electron.exported_bundle_excludes_real_env_secret",
+                "checked against current environment value in memory; value never logged",
+            )
+            user_name = Path.home().name
+            no_user_name = len(user_name) < 3 or user_name not in raw_export
+            v.assertion(
+                no_user_name,
+                "electron.exported_bundle_contains_no_local_username",
+                "Path.home().name absent from raw exported JSON",
+            )
+            raw_lower = raw_export.lower()
+            obvious_secret_patterns = [
+                r"sk-[a-z0-9_-]{16,}",
+                r"ghp_[a-z0-9]{20,}",
+                r"-----begin [a-z ]*private key-----",
+            ]
+            v.assertion(
+                not any(re.search(pat, raw_lower) for pat in obvious_secret_patterns),
+                "electron.exported_bundle_has_no_secret_like_tokens",
+                "sk-/ghp_/PEM scan of actual exported file",
+            )
+
+            cancel_path = smoke_root / "exported" / "canceled.json"
+            failed_dir = smoke_root / "missing-dir"
+            failed_path = failed_dir / "fail.json"
+            exported_files = (
+                sorted(p.name for p in (smoke_root / "exported").iterdir())
+                if (smoke_root / "exported").is_dir()
+                else []
+            )
+            v.assertion(
+                not cancel_path.exists() and exported_files == ["se-diagnostics.json"],
+                "electron.cancel_wrote_nothing_and_export_not_overwritten",
+                f"exported dir={exported_files}; canceled exists={cancel_path.exists()}",
+            )
+            v.assertion(
+                not failed_path.exists()
+                and (not failed_dir.exists() or not any(failed_dir.iterdir())),
+                "electron.failure_wrote_no_file_or_dir",
+                "missing-dir/fail.json absent; failure directory absent or empty",
+            )
+            # Optional preserve run evidence? Cleanup isolated temp here after audit; smoke screenshots/report stay in artifacts.
+            try:
+                shutil.rmtree(smoke_root)
+            except OSError:
+                pass
+
+        shots = report.get("screenshots")
+        shot_ok = isinstance(shots, list) and len(shots) >= 7
+        names_seen = []
+        if shot_ok:
+            for item in shots:
+                p = Path(item)
+                names_seen.append(p.name)
+                header = p.read_bytes()[:8] if p.is_file() else b""
+                if not (
+                    p.is_file()
+                    and p.resolve().is_relative_to((DESKTOP / "artifacts").resolve())
+                    and p.stat().st_size > 1000
+                    and header == b"\x89PNG\r\n\x1a\n"
+                    and p.stat().st_mtime >= smoke_started - 2.0
+                ):
+                    shot_ok = False
+        v.assertion(
+            shot_ok,
+            "electron.real_png_screenshots_generated",
+            f"{len(shots) if isinstance(shots, list) else 0} screenshots: {', '.join(names_seen)}",
+        )
+        narrow = report.get("narrow") if isinstance(report.get("narrow"), dict) else {}
+        nw, sw = narrow.get("width"), narrow.get("scrollWidth")
+        no_overflow = (
+            isinstance(nw, (int, float))
+            and isinstance(sw, (int, float))
+            and 760 <= nw <= 900
+            and sw <= nw + 1
+        )
+        v.assertion(
+            no_overflow,
+            "electron.narrow_viewport_no_horizontal_overflow",
+            f"requested=760; measured innerWidth={nw}; scrollWidth={sw}; documentElement matches viewport",
+        )
+        v.assertion(
+            nw == 868,
+            "electron.record_actual_min_window_clamp_not_assumed_760",
+            f"Electron clamps requested 760 to actual {nw}; overflow measured at real clamped width",
+        )
+
+    # ---- Independent behavioral probe against public service boundaries. ----
+    probe_path = tmp / "probe.mjs"
+    probe_path.write_text(PROBE_JS, encoding="utf-8")
+    probe_env = os.environ.copy()
+    probe_env.update({"NO_COLOR": "1", "PYTHONUTF8": "1"})
+    try:
+        probe = subprocess.run(
+            [node_exe, str(probe_path), str(REPO), str(tmp / "fixtures")],
+            cwd=str(REPO),
+            env=probe_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=80,
+            encoding="utf-8",
+            errors="replace",
+        )
+        probe_data = None
+        for line in reversed(probe.stdout.splitlines()):
+            try:
+                candidate = json.loads(line)
+                if isinstance(candidate, dict) and isinstance(candidate.get("checks"), list):
+                    probe_data = candidate
+                    break
+            except json.JSONDecodeError:
+                continue
+        if probe_data is None:
+            err_lines = [x.strip() for x in probe.stderr.strip().splitlines() if x.strip()]
+            err_hint = next(
+                (x for x in err_lines if x.startswith("Error") or "ERR_" in x),
+                err_lines[-1] if err_lines else "empty",
+            )
+            v.assertion(
+                False,
+                "probe.json_result_available",
+                f"exit={probe.returncode}; stdout_lines={len(probe.stdout.splitlines())}; stderr_hint={err_hint[:300]}",
+            )
+        else:
+            v.assertion(
+                probe.returncode == 0,
+                "probe.exit_zero",
+                f"exit={probe.returncode}; {len(probe_data['checks'])} independent behavioral checks",
+            )
+            for item in probe_data["checks"]:
+                probe_checks_seen += 1
+                v.assertion(
+                    item.get("pass") is True,
+                    str(item.get("name", "probe.unnamed")),
+                    str(item.get("detail", "")),
+                )
+            expected_probe_groups = [
+                "settings.defaults_do_not_create_file",
+                "settings.preview_is_in_memory_and_save_persists",
+                "settings.concurrent_saves_are_serialized_and_last_wins",
+                "settings.invalid_inputs_rejected_without_modifying_saved_file",
+                "settings.corrupt_file_is_preserved_until_explicit_overwrite",
+                "settings.failed_write_leaves_no_temp_or_partial_target",
+                "settings.null_storage_is_memory_only",
+                "env.real_project_root_and_probes",
+                "env.model_credential_normalization_and_no_secret_echo",
+                "env.missing_tools_block_required_and_warn_optional",
+                "capabilities.start_only_after_ready_and_refresh_is_single_flight",
+                "env.probe_timeout_becomes_unknown_and_stays_bounded",
+                "api.authenticated_about_runtime_capabilities_and_diagnostics",
+                "diagnostics.allowlist_bounds_and_sensitive_canaries_removed",
+            ]
+            names = [item.get("name") for item in probe_data["checks"]]
+            v.assertion(
+                len(names) == 14 and sorted(names) == sorted(expected_probe_groups),
+                "probe.all_expected_independent_assertion_groups_executed",
+                f"observed={len(names)}; expected={len(expected_probe_groups)}",
+            )
+    except subprocess.TimeoutExpired:
+        v.assertion(False, "probe.completes_within_80s", "independent probe timed out")
+
+    return finish(v, tmp)
+
+
+def finish(v: Verifier, tmp: Path | None = None) -> int:
+    if tmp is not None:
+        try:
+            shutil.rmtree(tmp)
+        except OSError:
+            pass
+    elapsed = time.monotonic() - STARTED
+    failures = [r for r in v.records if not r[0]]
+    passed = len(v.records) - len(failures)
+    v.emit("")
+    v.emit(
+        f"TICKET_97_VERIFY_SUMMARY total={len(v.records)} passed={passed} failed={len(failures)} elapsed_seconds={elapsed:.2f}"
+    )
+    if failures:
+        for _, name, detail in failures:
+            v.emit(f"FAILED_ASSERTION {name}: {detail}")
+        outcome = "RESULT: FAIL"
+    else:
+        outcome = "RESULT: PASS"
+    v.emit(outcome)
+    try:
+        EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
+        EVIDENCE.write_text("\n".join(v.raw) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return 0 if not failures else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

@@ -138,7 +138,7 @@ export function AppShell({
   );
 
   return (
-    <div className="se-shell" data-sidebar-open={sidebarOpen} data-inspector-open={inspectorOpen}>
+    <div className="se-shell" data-testid="app" data-sidebar-open={sidebarOpen} data-inspector-open={inspectorOpen}>
       <aside id="se-shell-sidebar" className="se-shell__sidebar" aria-label="侧栏">
         <div className="se-shell__brand">
           <span className="se-shell__brand-mark" aria-hidden="true"><span>SE</span></span>

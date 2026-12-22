@@ -1866,7 +1866,9 @@
     "no": "90",
     "slug": "app-service-session",
     "title": "V2-05 本机应用服务、会话与只读运行快照",
-    "deps": ["88"],
+    "deps": [
+      "88"
+    ],
     "estimate": 1600,
     "src_files": 16,
     "status": "done",
@@ -1911,7 +1913,9 @@
     "no": "91",
     "slug": "module-demo",
     "title": "V2-03 模块契约与两个内置示例模块",
-    "deps": ["89"],
+    "deps": [
+      "89"
+    ],
     "estimate": 0,
     "src_files": 0,
     "status": "done",
@@ -2036,14 +2040,14 @@
     "src_files": 10,
     "status": "done",
     "verify_placeholder": false,
-    "verify": "python tools/verify/ticket_97.py",
+    "verify": "python tools/verify/ticket_97_run_workbench.py",
     "acceptance": [
       "正式挂载入口识别 /runs/:runId 并渲染运行工作台，其余路径留给旧界面；壳仅为壳，不 import run-overview 或其他业务模块，现有通用注册表、导航和能力契约保持兼容。",
       "运行工作台经汇总模块注册表装配：可用能力驱动视图可见性，按稳定顺序显示运行内导航；支持经 ?tab= 直接进入已知视图、切换视图和回退到概览，不接受未知模块或视图。",
       "壳提供可扩展的运行内子导航位置；能力被关掉时默认不显示子导航，主题切换与卸载清理保持原有行为。",
       "覆盖真实路由、导航切换、能力可见性、错误隔离、空/未知页签与旧页面入口回归；只经约定公开入口测试，类型检查、构建与全量测试通过。独立 verify-author 编写维护 tools/verify/ticket_97.py，覆盖验收和 D-098 变异红/恢复绿；文档同步。"
     ],
-    "note": "步骤10 / V2-10b；DONE。通用宿主、注册表增量接入、/runs/:runId 与能力门禁；独立 ticket_97.py 最终 1556 行、SHA256 d33a1814…76e976998，131 探针含真实 Chromium 与两处变异红/原字节恢复绿见 DEVLOG #97。src Python 0 个。"
+    "note": "步骤10 / V2-10b；DONE。通用宿主、注册表增量接入、/runs/:runId 与能力门禁；独立 ticket_97_run_workbench.py 最终 1556 行、SHA256 d33a1814…76e976998，131 探针含真实 Chromium 与两处变异红/原字节恢复绿见 DEVLOG #97。src Python 0 个。"
   },
   {
     "no": "98",
@@ -2065,5 +2069,59 @@
       "证据表、待处理提示与折叠来源可键盘操作，颜色同时配文字/图标；桌面/窄屏保持可读和可操作。浅色、深色真实运行截图与复现说明留档，测试、构建、类型检查和全量门禁通过；独立 verify-author 维护 tools/verify/ticket_98.py，覆盖验收和 D-098 变异红/恢复绿；文档同步。"
     ],
     "note": "步骤10 / V2-10c；DONE。只读生产数据端口经 RunStore→真实概览屏幕；独立 ticket_98.py 最终 2500 行、SHA256 fb18e99f…8904f76，真实 Chromium 740 断言与隐藏问题证据的变异红/原字节恢复绿见 DEVLOG #98。三张真实截图留档 docs/assets/overview-health-*.png；src Python 0 个。"
+  },
+  {
+    "no": "97a",
+    "slug": "settings-preferences",
+    "title": "V2-16a 外观与交互偏好、受控持久化及设置模块入口",
+    "deps": [],
+    "estimate": 1040,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_97.py",
+    "acceptance": [
+      "内置设置模块只经 src/ui/src/modules/index.ts 的注册表汇总进入 AppShell，提供“设置与诊断”侧栏入口和可搜索命令；外观与交互可设置主题（跟随系统/浅色/深色）、界面与文字缩放（90/100/110/120）与动态效果（跟随系统/减少动态/允许动态），选择立即在当前窗口预览但不落盘。",
+      "只有确认“保存设置”才由受控本机服务原子写入 Electron userData 的版本化 JSON；缺失文件显示默认值，损坏/越界/未知字段回退默认并明确提示，不静默覆盖；未保存预览可撤销/恢复默认，重启后恢复最近一次保存值，不写项目目录或 Wiki 项目配置。",
+      "浅色/深色及缩放作用于整个应用壳，不只设置页；窄窗无横向溢出，键盘/焦点可见，减少动态效果真正抑制过渡；旧模块与运行视图不回归。",
+      "偏好契约/存储/UI 契约测试经公开入口覆盖；真实构建 Electron 手动启动与截图验证未保存/已保存/重启恢复；独立 verify-author 脚本覆盖验收与 D-098 变异红/恢复绿，BACKLOG/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤 16 / V2-16a；集成分支 feat/97-settings-preferences。任务书允许偏好设置独立验收；本步共享外壳与 SettingsView，三张子工单在同一集成分支一次交付，src/**/*.py 修改 0 个（D-102）。最终独立验收 tools/verify/ticket_97.py 46/46 PASS（含真实 Electron 冒烟 12 项）；UI 273/273、desktop 43/43、真实应用外观/持久化/跟随系统已核对，提交与合并见 DEVLOG 与交付报告。"
+  },
+  {
+    "no": "97b",
+    "slug": "environment-check",
+    "title": "V2-16b 本地只读环境检查、阻塞项与能力联动",
+    "deps": [],
+    "estimate": 980,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_97.py",
+    "acceptance": [
+      "“检查环境”在真实 Electron 主进程/本机应用服务内对当前项目执行七类只读探测（应用/项目访问、内置 Python 运行时、配置与数据目录、模型凭据、本机端口、Git、uv），不启动模型/provider、不写 PATH、不调用安装命令、不读取或回显任何密钥值。",
+      "结果显示就绪/需留意/不可用及每项依据、最近检查时间与耗时；四类是运行必备项，缺失/不可用明确阻塞新建运行；凭据未配置只提示需留意而不冒充已配置；每项检查错误隔离，一个探测失败不拖垮其他项。",
+      "检查期间不显示上一次结果、不重复并发启动；失败/异常保留可诊断说明，重新检查重新读取真实环境；环境结果与壳的能力投影联动，旧模块/运行监督不回退。",
+      "后端服务/桌面 IPC/UI 契约测试及真实 Electron 只读检查通过；模拟阻塞场景有明确独立标识的截图，不与真实检查混淆；独立 verify-author 脚本覆盖验收与 D-098 变异红/恢复绿，记录同步。"
+    ],
+    "note": "步骤 16 / V2-16b；集成分支 feat/97-settings-preferences。环境检查按任务书可独立验收；只读探测使用当前项目根 D:\\Project\\SE，本机真实结果为四项必备就绪、Git/uv 就绪、模型凭据未配置 warning；测试模拟阻塞标注 simulated。最终独立验收 46/46 PASS，环境 7 项、22 组凭据归一化与能力联动探针均通过；提交与合并见 DEVLOG 与交付报告。"
+  },
+  {
+    "no": "97c",
+    "slug": "diagnostics-export",
+    "title": "V2-16c 关于信息与脱敏诊断包导出",
+    "deps": [],
+    "estimate": 760,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_97.py",
+    "acceptance": [
+      "设置模块提供“关于与诊断”，真实显示应用版本/运行模式、Electron/Chromium/Node 版本、数据与日志目录；最近错误只保留受控摘要，不展示密钥、会话/凭据或项目任务内容。",
+      "诊断导出由 Electron 原生保存对话框选择目标并经主进程写出严格白名单 JSON（schemaVersion/generatedAt/about/environment/capabilities/recentErrors 等固定顶层键），不包含密钥、token、Cookie、会话、环境变量全量、任务/对话内容或任意源码/日志；路径/主目录按 allowlist 脱敏，项目路径只在确有需要时保留且不泄漏用户名。",
+      "导出成功/取消/失败/写入错误均给出可区分、非误导反馈，不静默成功；导出结果不写回应用状态或运行真相。最近错误收集有界且只允许受控字段，诊断契约严格解析/验证。",
+      "关于/导出/脱敏/失败路径由公开边界测试覆盖；真实 Electron 导出落盘 JSON 的顶层键、大小、内容禁词与回读校验通过，含成功和失败截图或观察记录；独立 verify-author 脚本覆盖验收与 D-098 变异红/恢复绿，记录同步。"
+    ],
+    "note": "步骤 16 / V2-16c；集成分支 feat/97-settings-preferences。关于与脱敏诊断导出按任务书可独立验收；真实导出白名单 JSON（最终冒烟 5274 字节，随运行路径长度/时间戳变化），取消与失败均不落盘，禁止读取/打印密钥。最终独立验收 46/46 PASS，真实 IPC 导出与脱敏探针通过；提交与合并见 DEVLOG 与交付报告。"
   }
 ]

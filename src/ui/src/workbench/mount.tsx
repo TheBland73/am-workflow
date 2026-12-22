@@ -19,7 +19,7 @@ function initialTheme(): ThemePreference {
   return requested === "light" || requested === "dark" ? requested : "system";
 }
 
-/** Browser bootstrap for a run-scoped URL; returns false so other routes keep the legacy app. */
+/** Browser bootstrap for a run-scoped URL; returns false so other routes keep the host's default app. */
 export function mountRunRoute(container: HTMLElement, options: MountRunRouteOptions = {}): boolean {
   const runId = runIdFromPath(window.location.pathname);
   if (runId === null) return false;
