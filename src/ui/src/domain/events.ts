@@ -7,7 +7,7 @@ export const EVENT_NAMES = [
   "startup_reconciled", "run_completed", "run_failed", "doc_status_changed", "goal_snapshot_frozen",
   "evaluation_round_started", "evaluation_review_completed", "evaluation_decision_recorded",
   "evaluation_author_revised", "evaluation_acceptance_recorded", "evaluation_human_decision_recorded",
-  "evaluation_terminated",
+  "evaluation_terminated", "human_node_waiting", "human_node_resolved", "human_node_timeout",
 ] as const;
 const KNOWN_EVENTS = new Set<string>(EVENT_NAMES);
 export interface ParsedEvent {

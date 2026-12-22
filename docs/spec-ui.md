@@ -1,8 +1,8 @@
 # spec · UI（F 域）
 
-> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；**v1 不改 UI，阶段 4 才接页面/表单**）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109
+> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；**v1 不改 UI，阶段 4 才接页面/表单**）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109 / D-111 ~ D-114；v2 human 模板节点扩展（2026-12-16，D-111 ~ D-114）：等待人工面板与 `resolve-human` POST 校验
 > 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1 §4.2 §4.7 §4.9、[spec-runtime.md](spec-runtime.md) §4.2 §4.4 §4.7、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-evaluation.md](spec-evaluation.md)、[glossary.md](glossary.md) G-56 ~ G-98
-> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约；**v1 不改 UI/页面，也不修改 `src/ui`**（包括页面服务），页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验留到阶段 4。阶段 3.2/#46 的人工决定由操作员/测试/人直接写 `control/<uuid>.json` 文件通道，由编排器消费。
+> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约；**v1 不改 UI/页面，也不修改 `src/ui`**（包括页面服务），页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验留到阶段 4。阶段 3.2/#46 的人工决定由操作员/测试/人直接写 `control/<uuid>.json` 文件通道，由编排器消费。v2 human 模板节点扩展（D-111 ~ D-114）不属于该评价 UI 阶段边界：等待人工面板与 `resolve-human` 形状校验已分别在 `src/ui/src/features/human/` 与 `src/ui/server/control.ts` 实现（见 §1.2 事件表、§3.2、§5.2/§5.4）。
 
 ## 1. 事件表
 
@@ -30,7 +30,7 @@
 - 缺 `seq`、缺 `event`、JSON 解析失败的行：跳过并计入“事件解析失败”计数，不进入时间线。
 - 事件只驱动时间线、日志与高亮；**不得用事件改写任何状态**。状态只读 `state.json`。
 
-### 1.2 28 个事件
+### 1.2 31 个事件
 
 | # | 事件 | 触发时机 | 字段（除共同信封） | 界面拿它做什么 |
 |---:|---|---|---|---|
@@ -48,7 +48,7 @@
 | 12 | `merge_completed` | rebase / merge 完成 | `task_id`、`ticket`、`attempt`、`commit`、`files_modified[]`、`human_accept` | 右图对应任务完成；changelog 追加；显示合并提交 |
 | 13 | `changelog_appended` | 一条 changelog 写入 `changelog.ndjson` | `task_id`、`ticket`、`attempt`、`changelog_seq`、`commit`、`status`（SUCCESS/FAILED/FIXED/ROLLBACK/HUMAN_ACCEPT）、`files_modified[]` | 底部 changelog 面板追加一行；任务详情可跳转 |
 | 14 | `task_graph_sealed` | `task.md` 校验通过、coding / test-code 任务项追加后 | `task_graph_sealed_at`、`task_count`、`coding_task_count`、`test_code_task_count` | 左树停止新增任务；显示“任务区已封存”；右图标记冻结 |
-| 15 | `run_status_changed` | run 状态变化 | `from`、`to`（5 值）、`reason`、`needs_human_count` | 顶部状态横幅切换；暂停 / 恢复按钮可用性切换 |
+| 15 | `run_status_changed` | run 状态变化 | `from`、`to`（6 值，含 v2 `waiting_human`）、`reason`、`needs_human_count` | 顶部状态横幅切换；暂停 / 恢复按钮可用性切换；`waiting_human` 显示等待人工 |
 | 16 | `config_error` | 启动校验或派发时输入拼装失败 | `phase`（`startup` / `dispatch`）、`code`、`message`、`task_id?`、`ticket?`、`path?` | 启动期：顶部 `failed` + 错误面板；派发期：任务 `NEEDS_HUMAN` + 错误卡片（含 `ACCEPTANCE_INVALID`） |
 | 17 | `startup_reconciled` | 启动对账完成 | `interrupted_tickets[]`、`cleaned_worktrees[]`、`orphan_pids[]`、`quarantines[]`、`attempt_not_reset` | 顶部显示“已恢复”横幅；时间线列出中断票；隔离区刷新 |
 | 18 | `run_completed` | 全部任务 `DONE` + changelog 生成 + 封存完成 | `completed_at`、`task_count`、`changelog_path`、`sealed` | 顶部 `completed`；禁用干预；显示封存标记 |
@@ -62,6 +62,9 @@
 | 26 | `evaluation_acceptance_recorded` | `acceptances/acceptance-NNNN.json` 写入 | `acceptance_id`、`evaluation_id`、`decision_id`、`human_decision_id`、`proposal_revision_id`、`proposal_hash`、`acceptance_kind` | 显示接受记录/条件/豁免；标出下游允许使用的版本 |
 | 27 | `evaluation_human_decision_recorded` | 消费到有效 `evaluation-decision` 并写 `HumanDecision` | `human_decision_id`、`evaluation_id`、`decision`（accept/request_revision/terminate/retry_evaluation）、`reason`、`command_file` | 决策包显示人工决定；时间线记录人工动作；不覆盖自动决定 |
 | 28 | `evaluation_terminated` | 人决定 `terminate` 生效 | `evaluation_id`、`human_decision_id`、`reason` | 评价时间线标记终止；保留下游阻塞与全部历史 |
+| 29 | `human_node_waiting` | 任务到达模板 human 节点并进入等待（v2 D-112） | `request_id`、`task_id`、`node_id`、`attempt`、`ticket`、`approval_type`、`label`、`actions[]`、`allowed_roles[]`、`deadline_at?`、`materials[{type,ref}]` | 顶部进入 `waiting_human`；人工节点面板出现待办（材料/操作/角色/超时）；时间线记录等待；服务无关的通知契约 |
+| 30 | `human_node_resolved` | 人工决定或超时默认动作收口（v2 D-112） | `request_id`、`task_id`、`node_id`、`attempt`、`ticket`、`action`（approve/reject/supplement）、`role`、`reason`、`via`、可选 `actor`、`input`、`timed_out` | 同意/拒绝/补充信息都有徽章与记录；待办移除进历史；时间线高亮人工动作 |
+| 31 | `human_node_timeout` | human 节点到期触发默认动作或升级（v2 D-112） | `request_id`、`task_id`、`node_id`、`attempt`、`ticket`、`action`（default/escalate）、`default_action?`、`seconds`、`escalations`、可选 `allowed_roles[]`、`deadline_at?` | 显示超时/升级状态与角色变化；时间线记录超时策略 |
 
 - 阶段 3.2 只新增事件行与字段，v1 不改 UI；阶段 4 页面才渲染上述评价事件与评价面板。
 
@@ -93,7 +96,7 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 
 | 文件 | 读什么 | 文件缺失 | 字段缺失 / 非法 |
 |---|---|---|---|
-| `state.json` | `run_id`、`seq`、`status`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`、`evaluation`（评价进度/指针/预算，见 `spec-orchestrator.md` §4.1） | 顶部显示 `state unavailable`；右图 / 左树可画结构，但所有状态显示 `—`；时间线禁用；不推导 | 缺 `seq` → 时间线禁用；缺 `tasks[]` / `tickets[]` → 对应栏为空；缺 `evaluation` → 评价面板显示 unavailable，其他栏照常；评价状态/值不在封闭集合 → 显示 `—`，不映射到近似值 |
+| `state.json` | `run_id`、`seq`、`status`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`、`evaluation`（评价进度/指针/预算，见 `spec-orchestrator.md` §4.1）、可选 `human.requests[]` | 顶部显示 `state unavailable`；右图 / 左树可画结构，但所有状态显示 `—`；时间线禁用；不推导 | 缺 `seq` → 时间线禁用；缺 `tasks[]` / `tickets[]` → 对应栏为空；缺 `evaluation` → 评价面板显示 unavailable，其他栏照常；缺 `human` → 无人工待办；评价状态/值不在封闭集合 → 显示 `—`，不映射到近似值 |
 | `graph.json` | `workflow.nodes[]`（`id` / `type` / `label` / `role?` / `ticket_kind?`）、`workflow.edges[]`（`from` / `to` / `condition?`）、`workflow.playbooks`、`tasks[]`（`id` / `phase` / `kind` / `deps` / `allowed_files` / `anchors`）、`template_frozen_at`、`task_graph_sealed_at` | 右图显示 `graph unavailable`；左树退化为 `state.tasks[]` 平铺，phase 显示 `—` | 缺 `label` → 用 `type` 或 `id`；缺 `role` → 不显示角色徽章；未知 `type` → 灰色 `unknown`，不改数据；缺 `edges` → 只画节点 |
 | `events.jsonl` | 每行 JSON；按 §1 解析 | 时间线显示 `no events`；不影响状态 | 行解析失败 / 缺 `seq` / 缺 `event` / `run_id` 不匹配 → 跳过并计数；缺 `ts` → 时间显示 `—` |
 | `layout.json` | `viewport`、`nodes`（节点 ID → `{x, y}`） | 全部节点自动布局；不自动写盘，直到用户拖动 / 缩放 | 缺 `viewport` → 默认 fit view；缺某节点坐标 → 该节点自动布局；坐标非数字 / JSON 非法 → 该文件视为缺失并提示；未知节点 ID 忽略渲染 |
@@ -162,6 +165,7 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 - **右图**：只读渲染 `graph.json.workflow`；节点 `label` 原样显示（可以是 `JQA Audit` / `Evaluation` 这类岗位 / 动作文案），**不显示 agent 个体名**。`role` 只能是八个角色代码之一（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer` / `evaluator`），只用于校验与徽章；`type: evaluation` 节点按 `spec-orchestrator.md` §4.2 渲染，工具节点不填 `role`，不得把 `JQA Audit` 写进 `role`。图上只叠加任务状态徽章，票状态不画在图上。不提供节点 / 边编辑、不提供节点拖入图、不重排节点顺序。
 - **底部日志**：`events.jsonl` 时间线（按 `seq` 排序，只显示已确认事件）+ 当前选中票的 `logs/<ticket>/`。支持按 offset 往回翻看，不做状态重演。
 - **隔离区与裁决面板**：只读展示 `quarantine/<task-id>/` 与 `NEEDS_HUMAN` 任务；提供 `adjudicate` 的 `accept` / `reject` / `retry` 表单，提交走 §5。
+- **等待人工面板（v2）**：只读展示 `state.human.requests[]` 的 pending（`waiting` / `escalated`）与历史决定、`materials` 快照、允许操作、允许角色、超时/升级状态；提供 `approve` / `reject` / `supplement` 表单（含 role / actor / reason / input），提交 `resolve-human` 走 §5，并显示被拒原因与 human 相关事件时间线。
 - **产物面板**：只读展示 `artifacts/` 九类与 `review/<task-id>.md`；文档状态显示为 `doc:` 三态。
 - **被拒命令面板**：只读展示 `control/rejected/` 与原因。
 - **不做可视化编程**：不提供流程编辑、节点 / 边编辑、状态手工修改、prompt 修改、手动勾选、强制 merge。
@@ -170,8 +174,8 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 
 | 状态 | 显示栏位 | 字段映射 | 封闭枚举 | 不得混用 |
 |---|---|---|---|---|
-| run 状态 | 顶部横幅 | `state.status` | `running` / `paused` / `needs_human` / `completed` / `failed`（5） | 不用于任务 / 票 / 文档 / 评价徽章 |
-| 任务状态 | 左树任务行；右图节点徽章（同字段只读镜像） | `state.tasks[].status` | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN`（7） | 不用于票详情、不用于文档 / 评价 |
+| run 状态 | 顶部横幅 | `state.status` | `running` / `paused` / `waiting_human` / `needs_human` / `completed` / `failed`（6，v2 G-103） | 不用于任务 / 票 / 文档 / 评价徽章 |
+| 任务状态 | 左树任务行；右图节点徽章（同字段只读镜像） | `state.tasks[].status` | `TODO` / `READY` / `RUNNING` / `BLOCKED` / `DONE` / `FAILED` / `NEEDS_HUMAN` / `WAITING_HUMAN`（8，v2 G-104） | 不用于票详情、不用于文档 / 评价 |
 | 票状态 | 任务详情 / 底部日志 | `state.tickets[].status` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` / `FAILED_DRIFT` / `INTERRUPTED` / `NEEDS_HUMAN`（7） | 不用于左树任务行、不用于顶部 / 评价 |
 | 文档状态 | 产物面板 | `artifacts/**.md` frontmatter `doc_status`，显示时加 `doc:` 前缀 | `doc:draft` / `doc:approved` / `doc:frozen`（3） | 不参与 run / 任务 / 票 / 评价判定 |
 | 评价状态（阶段 3.2，只读；阶段 4 展示） | 评价面板（未来） | `state.evaluation.status` | `pending` / `running` / `waiting_human` / `accepted` / `terminated` / `execution_failed`（6） | 不替代 run / 任务 / 票 / 文档状态 |
@@ -258,6 +262,10 @@ Idempotency-Key: <uuid-v4>
 {"type":"adjudicate","task_id":"T2.1","decision":"accept","reason":"reviewed quarantine; human accept"}
 ```
 
+```json
+{"type":"resolve-human","task_id":"T2.1","node_id":"N_human_merge","action":"approve","reason":"reviewed diff","role":"operator"}
+```
+
 > **未来契约（阶段 4 / 操作员文件通道）**：以下 `evaluation-decision` 形状从阶段 3.2/#46 起由操作员/测试/人直接写 `runs/<run-id>/control/<uuid>.json` 使用（不经过页面服务，**v1 不修改 `src/ui`**）；阶段 4 才在页面服务 `POST /control` 中增加该类型的 body 形状校验与表单。当前 UI 服务不声称接受该类型。
 
 ```json
@@ -270,6 +278,7 @@ Idempotency-Key: <uuid-v4>
 | `resume` | `type` | — | 多余字段忽略 |
 | `rerun-ticket` | `type`、`task_id` | — | `task_id` 必须是非空字符串；`attempt` 等未识别字段忽略（轮次由编排器计算） |
 | `adjudicate` | `type`、`task_id`、`decision`、`reason` | — | `decision` ∈ `accept` / `reject` / `retry`；`reason` 非空字符串 |
+| `resolve-human` | `type`、`task_id`、`node_id`、`action`、`reason`、`role` | `input`（`supplement` 时必填非空字符串）、`actor` | `action` ∈ `approve` / `reject` / `supplement`；`task_id` / `node_id` / `reason` / `role` 非空字符串；未知字段忽略（v2 D-114） |
 | `evaluation-decision`（阶段 4 的 `POST /control` 契约；阶段 3.2/#46 直接写 `control/<uuid>.json`，不修改 `src/ui`） | `type`、`evaluation_id`、`decision`、`reason`、`required_changes` | — | `evaluation_id` 非空字符串；`decision` ∈ `accept` / `request_revision` / `terminate` / `retry_evaluation`；`reason` 非空字符串；`required_changes` 必须是 list 且元素为非空字符串（允许 `[]`）；阶段 4 服务端校验缺失/类型错 → `400 INVALID_BODY` |
 
 - 未知 `type` / 缺失 `type` → `400 INVALID_TYPE`，不落文件。
@@ -304,7 +313,7 @@ Idempotency-Key: <uuid-v4>
 
 | code | 含义 |
 |---|---|
-| `TASK_RUNNING` | 目标任务项仍有 `RUNNING` 票，拒绝重跑 / 裁决 |
+| `TASK_RUNNING` | 目标任务项仍有 `RUNNING` 票或停在 `WAITING_HUMAN`（待决人工节点），拒绝重跑 / 裁决 |
 | `TASK_DONE` | 目标任务项已 `DONE`，拒绝重跑 |
 | `NOT_NEEDS_HUMAN` | `adjudicate` 目标任务项不是 `NEEDS_HUMAN` |
 | `FAILED_DRIFT_ACCEPT` | `FAILED_DRIFT` 隔离区不允许 `accept` |
@@ -318,6 +327,9 @@ Idempotency-Key: <uuid-v4>
 | `EVALUATION_INCOMPLETE` | `execution_failed`（无质量型 `decision.json`）上提交 `accept` 或 `request_revision` |
 | `REQUEST_CHANGES_REQUIRED` | `evaluation-decision` 的 `request_revision` 未给出非空 `required_changes` |
 | `ACCEPT_CONDITIONS_REQUIRED` | `evaluation-decision` 的 `accept` 面对仍 open 的阻断项却未指定 `required_changes`（带风险放行必须写条件） |
+| `NOT_WAITING_HUMAN` | `resolve-human` 目标任务项/节点没有 pending 人工请求（含已被其他命令决议） |
+| `ACTION_NOT_ALLOWED` | `resolve-human` 的 `action` 不在该 human 节点 `actions` 中 |
+| `ROLE_NOT_ALLOWED` | `resolve-human` 的 `role` 不在该请求 `allowed_roles` 中（升级后为扩展后的角色集） |
 
 - 界面只读 `control/rejected/`，按 `uuid` 分组显示原命令与原因；缺原因文件显示 `rejected (no reason)`。
 - 界面不删除、不改写 `control/rejected/` 中的任何文件。

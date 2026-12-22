@@ -1,9 +1,9 @@
 /** Closed status/type vocabularies from spec-ui §3.2 and spec-orchestrator §4.2. */
 
-export const RUN_STATUSES = ["running", "paused", "needs_human", "completed", "failed"] as const;
+export const RUN_STATUSES = ["running", "paused", "waiting_human", "needs_human", "completed", "failed"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
-export const TASK_STATUSES = ["TODO", "READY", "RUNNING", "BLOCKED", "DONE", "FAILED", "NEEDS_HUMAN"] as const;
+export const TASK_STATUSES = ["TODO", "READY", "RUNNING", "BLOCKED", "DONE", "FAILED", "NEEDS_HUMAN", "WAITING_HUMAN"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const TICKET_STATUSES = ["QUEUED", "RUNNING", "DONE", "FAILED", "FAILED_DRIFT", "INTERRUPTED", "NEEDS_HUMAN"] as const;

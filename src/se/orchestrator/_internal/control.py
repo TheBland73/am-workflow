@@ -6,6 +6,7 @@ the JSON body, move handled commands to ``control/done/`` and rejected ones to
 ``control/rejected/`` with a ``<uuid>.reason.json`` sidecar.
 
 #34 adds ``rerun-ticket``, #35 adds ``adjudicate`` and #46 adds ``evaluation-decision``.
+#146 adds ``resolve-human`` for human template nodes (D-113).
 """
 
 from __future__ import annotations
@@ -155,6 +156,32 @@ def parse_command(path: Path) -> Command:
         if not isinstance(reason, str) or not reason.strip():
             raise InvalidCommand("adjudicate.reason must be a non-empty string")
         # Unknown fields (``operator`` etc.) are ignored (spec-ui §5.2).
+        return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
+    if kind == "resolve-human":
+        task_id = payload.get("task_id")
+        node_id = payload.get("node_id")
+        action = payload.get("action")
+        reason = payload.get("reason")
+        role = payload.get("role")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise InvalidCommand("resolve-human.task_id must be a non-empty string")
+        if not isinstance(node_id, str) or not node_id.strip():
+            raise InvalidCommand("resolve-human.node_id must be a non-empty string")
+        if not isinstance(action, str) or action not in {"approve", "reject", "supplement"}:
+            raise InvalidCommand("resolve-human.action must be approve, reject or supplement")
+        if not isinstance(reason, str) or not reason.strip():
+            raise InvalidCommand("resolve-human.reason must be a non-empty string")
+        if not isinstance(role, str) or not role.strip():
+            raise InvalidCommand("resolve-human.role must be a non-empty string")
+        input_value = payload.get("input")
+        if action == "supplement" and (not isinstance(input_value, str) or not input_value.strip()):
+            raise InvalidCommand("resolve-human.input must be a non-empty string for supplement")
+        if input_value is not None and not isinstance(input_value, str):
+            raise InvalidCommand("resolve-human.input must be a string")
+        actor = payload.get("actor")
+        if actor is not None and (not isinstance(actor, str) or not actor.strip()):
+            raise InvalidCommand("resolve-human.actor must be a non-empty string")
+        # Unknown fields are ignored (spec-ui §5.2).
         return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
     if kind == "evaluation-decision":
         evaluation_id = payload.get("evaluation_id")

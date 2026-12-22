@@ -77,12 +77,15 @@ def validate_task_graph(tasks: Sequence[Mapping[str, Any]]) -> None:
 
 
 def run_status_for(tasks: Sequence[Mapping[str, Any]], queue: Sequence[str]) -> str:
-    """Derive run status from needs-human count and the dispatchable queue (D-057)."""
+    """Derive run status from waiting/needs-human counts and the queue (D-057 / D-112)."""
     needs_human = sum(1 for task in tasks if task.get("status") == "NEEDS_HUMAN")
+    waiting_human = sum(1 for task in tasks if task.get("status") == "WAITING_HUMAN")
     if needs_human >= 2:
         return "paused"
     if needs_human and not queue:
         return "needs_human"
+    if waiting_human and not queue:
+        return "waiting_human"
     return "running"
 
 
@@ -126,6 +129,11 @@ def run_attempts(
             task["status"] = "NEEDS_HUMAN"
             if on_config_error is not None:
                 on_config_error(error)
+            return
+        if result.outcome == "WAITING_HUMAN":
+            # #146 / D-112: the attempt is paused at a human template node; it
+            # neither fails nor consumes another attempt.
+            task["status"] = "WAITING_HUMAN"
             return
         if result.outcome == "MERGE_CONFLICT":
             # #31 / spec-orchestrator §4.5 step 7: a merge conflict stops the

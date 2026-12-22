@@ -1,6 +1,6 @@
 # spec · 工程基建（G 域）
 
-> 状态：定稿（2026-12-12）；阶段 3.2 评价 v1 基建扩展（2026-12-19，D-105 ~ D-109）｜ 依据：D-007 / D-011 / D-019 / D-021 / D-022 / D-053 / D-076 ~ D-086 / D-105 ~ D-109
+> 状态：定稿（2026-12-12）；阶段 3.2 评价 v1 基建扩展（2026-12-19，D-105 ~ D-109）；v2 human 模板节点扩展（2026-12-16，D-111 ~ D-114）｜ 依据：D-007 / D-011 / D-019 / D-021 / D-022 / D-053 / D-076 ~ D-086 / D-105 ~ D-109 / D-111 ~ D-114
 > 上游：[spec-runtime.md](spec-runtime.md)、[spec-execution.md](spec-execution.md)、[spec-orchestrator.md](spec-orchestrator.md)、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-ui.md](spec-ui.md)、[spec-evaluation.md](spec-evaluation.md)
 > 本文件只回答四件事：技术选型、目录结构、测试策略、CI 配置。运行语义不在这里重复。
 
@@ -35,7 +35,7 @@
 | 启动与守护 | 操作员在仓库根执行 `npm --prefix src/ui run serve -- --run <run-id> [--port 4173]`。独立前台进程；v1 不守护、不自拉起；崩溃只影响界面，不影响 run。 |
 | 端口 | 默认 `127.0.0.1:4173`；`EADDRINUSE` 立即非 0 退出并提示；不自动换端口；`--port` 可覆盖。 |
 | 与编排器 | 不同进程、不同启停顺序；编排器不知道 UI 存在；UI 只读 run 目录，写 `control/<uuid>.json` 与 `layout.json`。 |
-| 写端点边界 | v1 不设 token。仅绑定 `127.0.0.1`；请求带 `Origin` 时只接受 `http://127.0.0.1:<port>`；`POST /control` 只做 D-074 的 type / 字段形状校验，`PUT /layout` 只做 spec-ui §6 的 schema 校验；通过后 temp + rename 原子写。持久留痕就是命令文件本身：`control/<uuid>.json` 被消费进 `done/`，被拒进 `rejected/`；非法请求写服务 stderr，不落 run 目录。 |
+| 写端点边界 | v1 不设 token。仅绑定 `127.0.0.1`；请求带 `Origin` 时只接受 `http://127.0.0.1:<port>`；`POST /control` 只做 D-074 的 type / 字段形状校验（v2 增 `resolve-human`，见 spec-human-nodes §5 / D-114），`PUT /layout` 只做 spec-ui §6 的 schema 校验；通过后 temp + rename 原子写。持久留痕就是命令文件本身：`control/<uuid>.json` 被消费进 `done/`，被拒进 `rejected/`；非法请求写服务 stderr，不落 run 目录。 |
 | `control/rejected/` 生命周期 | 随 run 一起封存只读；v1 不自动清理、不按条数 / 时间裁剪；只随人工动作增长，不随调度 tick 增长。清理只通过 `se gc` 删除整 run，且只删已 sealed run。 |
 | 封存门 | UI 写盘前只检查 `manifest.sealed_at`，非空返回 `409 RUN_SEALED`；编排器拒绝启动已封存 run；封存后再跑必须新建 run-id。该检查只读 manifest（F 只读清单内，A11），不读 `state.json`、不做命令语义判断。 |
 
@@ -74,8 +74,19 @@
 | `harness.pi_bin` | `pi` | Pi 可执行名 |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
+| `human.enabled` | `false` | v2 opt-in human 模板节点开关（D-111） |
+| `human.playbooks` | `["coding.v1", "test-code.v1"]` | `enabled=true` 时插入 human 节点的 playbook 列表 |
+| `human.approval_type` | `approval` | `approval` / `information` / `decision` |
+| `human.materials` | `["diff", "design_section", "review"]` | 展示材料选择器 |
+| `human.actions` | `["approve", "reject", "supplement"]` | 允许操作 |
+| `human.allowed_roles` | `["operator"]` | 允许下达人工决定的角色 |
+| `human.timeout_s` | `3600.0` | 超时秒数（正数，可为小数） |
+| `human.on_timeout` | `default` | `default` / `escalate` |
+| `human.default_action` | `reject` | 超时默认动作 `approve` / `reject` |
+| `human.escalate_roles` | `["lead"]` | `on_timeout=escalate` 时追加的角色 |
 
 - 所有超时为秒，必须为正数；`0` 不是“无限”，配置 `0` 视为非法。
+- `[human]` 字段的枚举与 schema 校验见 [spec-human-nodes.md](spec-human-nodes.md) §2-§3；human 节点运行事件与 `resolve-human` 命令已写入 spec-runtime §4.4 与 spec-orchestrator §4.7/§4.9。
 - 数值只影响运行参数，不改变任何状态机语义。
 - `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`、`evaluation.author_revision_chunk_chars`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1", author_revision_chunk_chars: int = 8000)`；`max_revisions` 必须为非负整数，`checklist_version` 非空，`author_revision_chunk_chars` 必须为正整数；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
 
@@ -85,7 +96,7 @@ v1 的 CLI 入口是 `se`（Python 包 `src/se/cli/`）。`se gc` 是本项目�
 
 | 命令 | 作用 | 关键契约 |
 |---|---|---|
-| `se run --idea <text>` | 启动一个 run | 一进程一 run（D-021）；常驻控制等待：`paused` / `needs_human` 时保持进程存活并轮询 `control/`，到 `completed` / `failed` 自动写 `manifest.sealed_at` 并封存 |
+| `se run --idea <text>` | 启动一个 run | 一进程一 run（D-021）；常驻控制等待：`paused` / `needs_human` / `waiting_human` 时保持进程存活并轮询 `control/`，到 `completed` / `failed` 自动写 `manifest.sealed_at` 并封存 |
 | `se seal <run-id>` | 幂等补写封存 | 只对 `completed` / `failed` 生效；写 `sealed_at`、生成 `CHANGELOG.md`、文档转 `frozen`；已 sealed 为 no-op |
 | `se check <run-id>` | 跑 C 域三个检查器 | `check-schema` / `check-vocab` / `check-refs`；退出码 0/1；输出 `{file, rule, path, message}` |
 | `se gc [options]` | 删除已 sealed 的整 run | 参数与安全边界见下 |

@@ -200,12 +200,12 @@ describe("domain enums, guards and display helpers", () => {
   it("exports exact closed status/value sets and guards", () => {
     expectExactEnum(
       RUN_STATUSES,
-      ["running", "paused", "needs_human", "completed", "failed"],
+      ["running", "paused", "waiting_human", "needs_human", "completed", "failed"],
       "RUN_STATUSES",
     );
     expectExactEnum(
       TASK_STATUSES,
-      ["TODO", "READY", "RUNNING", "BLOCKED", "DONE", "FAILED", "NEEDS_HUMAN"],
+      ["TODO", "READY", "RUNNING", "BLOCKED", "DONE", "FAILED", "NEEDS_HUMAN", "WAITING_HUMAN"],
       "TASK_STATUSES",
     );
     expectExactEnum(

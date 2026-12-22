@@ -7,7 +7,8 @@ export type ControlCommand =
   | { type: "resume" }
   | { type: "rerun-ticket"; task_id: string }
   | { type: "adjudicate"; task_id: string; decision: "accept" | "reject" | "retry"; reason: string }
-  | { type: "evaluation-decision"; evaluation_id: string; decision: "accept" | "request_revision" | "terminate" | "retry_evaluation"; reason: string; required_changes: string[] };
+  | { type: "evaluation-decision"; evaluation_id: string; decision: "accept" | "request_revision" | "terminate" | "retry_evaluation"; reason: string; required_changes: string[] }
+  | { type: "resolve-human"; task_id: string; node_id: string; action: "approve" | "reject" | "supplement"; reason: string; role: string; input?: string; actor?: string };
 
 export type ControlResultKind = "submitted" | "processed" | "duplicate_pending" | "rejected" | "failed" | "sealed" | "error";
 export interface ControlResult {

@@ -21,7 +21,7 @@ from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
-from . import adjudicate, attempts, control, evaluation_decisions
+from . import adjudicate, attempts, control, evaluation_decisions, human
 from .discussion import DiscussionRunner
 from .doc_contracts import coding_tasks_from_task_md, freeze_documents
 from .graph import GraphBuilder
@@ -589,8 +589,17 @@ class Orchestrator:
         self._wait_for_control = wait_for_control
         self._paused = False
         run_dir = self.start(idea)
-        graph = json.loads(GraphBuilder(run_dir).freeze_template().read_text(encoding="utf-8"))
         state = self._read_state(run_dir)
+        try:
+            graph = json.loads(
+                GraphBuilder(run_dir, config=self._config)
+                .freeze_template()
+                .read_text(encoding="utf-8")
+            )
+        except Exception as error:
+            # D-058 / D-111: invalid [human] / template config fails before any ticket.
+            self._fail(run_dir, state, error)
+            raise
         self._adopt_planning_tasks(state, graph)
         run_config, workflow = state.get("config", {}).get("run", {}), graph["workflow"]
         planning_ids = [task["id"] for task in graph["tasks"]]
@@ -757,13 +766,16 @@ class Orchestrator:
             or self._config.run.attempt_limit
         )
         while True:
+            self._process_human_timeouts(run_dir, state)
+            if state.get("status") in {"failed", "completed"}:
+                return False
             if not self._control_gate(run_dir, state):
                 return False
             done = {task["id"] for task in planning if task.get("status") == "DONE"}
             blocking = {
                 task["id"]
                 for task in planning
-                if task.get("status") in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
+                if task.get("status") in {"NEEDS_HUMAN", "FAILED", "BLOCKED", "WAITING_HUMAN"}
             }
             for task in planning:
                 if task.get("status") not in {"READY", "TODO", "BLOCKED"}:
@@ -785,6 +797,7 @@ class Orchestrator:
                 task = pending[0]
                 node = _execute_node(playbooks[task["playbook"]], nodes)
                 limit = int(task.get("retry_limit") or default_limit)
+                human_node = human.human_node_for_playbook(graph["workflow"], task.get("playbook"))
                 try:
                     tid = task.get("id")
                     if tid == "P-DISCUSSION" or task.get("playbook") == "discussion.v1":
@@ -799,7 +812,7 @@ class Orchestrator:
                         )
                     else:
                         finished = self._run_planning_task(
-                            run_dir, state, task, node, executor, probe, idea, limit
+                            run_dir, state, task, node, executor, probe, idea, limit, human_node
                         )
                 except _RunTerminated:
                     # #35b: a reject consumed mid-dispatch already sealed the
@@ -811,9 +824,15 @@ class Orchestrator:
             if all(task.get("status") == "DONE" for task in planning):
                 return self._control_gate(run_dir, state)
             needs_human = sum(1 for task in state["tasks"] if task.get("status") == "NEEDS_HUMAN")
-            if needs_human == 0:
+            waiting_human = sum(1 for task in planning if task.get("status") == "WAITING_HUMAN")
+            if needs_human == 0 and waiting_human == 0:
                 raise RuntimeError("planning task graph has unresolvable dependencies")
-            target = "paused" if needs_human >= 2 else "needs_human"
+            if needs_human >= 2:
+                target = "paused"
+            elif needs_human:
+                target = "needs_human"
+            else:
+                target = "waiting_human"
             previous = state["status"]
             if previous != target:
                 state["status"] = target
@@ -825,7 +844,8 @@ class Orchestrator:
                             "event": "run_status_changed",
                             "from": previous,
                             "to": target,
-                            "reason": "attempt budget exhausted; awaiting adjudication",
+                            "reason": "attempt budget exhausted or human node waiting; "
+                            "awaiting adjudication or human decision",
                             "needs_human_count": needs_human,
                         }
                     ],
@@ -1027,6 +1047,7 @@ class Orchestrator:
         probe: Callable[[Mapping[str, Any], Path], int],
         idea: str,
         limit: int,
+        human_node: Mapping[str, Any] | None = None,
     ) -> bool:
         """Run one planning task through ``attempts.run_attempts`` (#35b)."""
         stopped = False
@@ -1093,6 +1114,7 @@ class Orchestrator:
                 terminal=round_no >= limit,
                 emit_run_status=False,
                 round_no=round_no,
+                human_node=human_node,
             )
             return attempts.AttemptOutcome(
                 outcome=str(result["outcome"]),
@@ -1396,11 +1418,14 @@ class Orchestrator:
         # round recomputes done/blocking/pending from state instead of holding
         # a stale local work list across the gate.
         while True:
+            self._process_human_timeouts(run_dir, state)
+            if state.get("status") in {"failed", "completed"}:
+                return True
             done = {task["id"] for task in state["tasks"] if task["status"] == "DONE"}
             blocking = {
                 task["id"]
                 for task in state["tasks"]
-                if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
+                if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED", "WAITING_HUMAN"}
             }
             # #34: a downstream task that was blocked by an upstream failure can
             # resume once that dependency becomes DONE (e.g. after a rerun).
@@ -1448,7 +1473,7 @@ class Orchestrator:
         blocking = {
             task["id"]
             for task in state["tasks"]
-            if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED"}
+            if task["status"] in {"NEEDS_HUMAN", "FAILED", "BLOCKED", "WAITING_HUMAN"}
         }
         for task in coding:
             if task["status"] not in {"READY", "TODO"}:
@@ -2178,6 +2203,144 @@ class Orchestrator:
             "finished": finished,
         }
 
+    def _render_human_materials(
+        self,
+        run_dir: Path,
+        task: Mapping[str, Any],
+        ticket: Mapping[str, Any],
+        human_node: Mapping[str, Any],
+        repo: GitAdapter | None,
+    ) -> list[dict[str, Any]]:
+        """Snapshot the human node's configured display materials (#146b)."""
+        materials: list[dict[str, Any]] = []
+        for selector in human_node.get("materials", []):
+            kind = str(selector)
+            ref = kind
+            content = ""
+            if kind == "diff":
+                worktree = ticket.get("worktree")
+                diff_fn = getattr(repo, "diff_text", None) if repo is not None else None
+                if isinstance(worktree, str) and worktree and callable(diff_fn):
+                    try:
+                        content = str(diff_fn(worktree))
+                    except Exception:
+                        content = ""
+            elif kind == "design_section":
+                anchors = task.get("anchors")
+                content = _design_section_text(
+                    run_dir, anchors if isinstance(anchors, Mapping) else {}
+                )
+            elif kind == "review":
+                path = run_dir / "artifacts" / "review" / f"{task['id']}.md"
+                try:
+                    content = path.read_text(encoding="utf-8")
+                except OSError:
+                    content = ""
+            elif kind.startswith("artifact:"):
+                kind = "artifact"
+                ref = selector.removeprefix("artifact:")
+                try:
+                    content = (run_dir / "artifacts" / ref).read_text(encoding="utf-8")
+                except OSError:
+                    content = ""
+            materials.append({"type": kind, "ref": ref, "content": content})
+        return materials
+
+    def _begin_human_wait(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        ticket: dict[str, Any],
+        human_node: Mapping[str, Any],
+        repo: GitAdapter | None,
+        *,
+        ticket_ids: Sequence[str],
+        started_at: str,
+        finished_at: str,
+        review_finished: Mapping[str, Any] | None,
+        outcome: Mapping[str, Any],
+        error: str | None,
+        spawn_pid: int | None,
+    ) -> dict[str, Any]:
+        """Persist a human node request and return the waiting dispatch result."""
+        now = _now()
+        timeout = human_node.get("timeout")
+        deadline_at = (
+            human.deadline_from(now, float(timeout["seconds"]))
+            if isinstance(timeout, Mapping)
+            else None
+        )
+        node_id = str(human_node["id"])
+        request_id = f"{task['id']}-a{ticket['attempt_no']}-{node_id}"
+        materials = self._render_human_materials(run_dir, task, ticket, human_node, repo)
+        partial_record: dict[str, Any] = {
+            "attempt_no": ticket["attempt_no"],
+            "entry_node": ticket["node_id"],
+            "ticket_ids": list(ticket_ids),
+            "started_at": started_at,
+            "finished_at": finished_at,
+        }
+        if ticket.get("prior_evidence"):
+            partial_record["prior_evidence"] = list(ticket["prior_evidence"])
+        request: dict[str, Any] = {
+            "request_id": request_id,
+            "task_id": task["id"],
+            "node_id": node_id,
+            "attempt_no": ticket["attempt_no"],
+            "ticket_id": ticket["id"],
+            "approval_type": human_node["approval_type"],
+            "label": human_node["label"],
+            "materials": materials,
+            "actions": list(human_node["actions"]),
+            "allowed_roles": list(human_node["allowed_roles"]),
+            "timeout": dict(timeout) if isinstance(timeout, Mapping) else None,
+            "status": "waiting",
+            "requested_at": now,
+            "deadline_at": deadline_at,
+            "escalations": 0,
+            "resume": {
+                "kind": ticket.get("kind"),
+                "ticket_id": ticket["id"],
+                "worktree": ticket.get("worktree"),
+                "attempt_record": partial_record,
+            },
+        }
+        human.requests(state).append(request)
+        task["status"] = "WAITING_HUMAN"
+        state["running"] = []
+        state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+        waiting_event: dict[str, Any] = {
+            "event": "human_node_waiting",
+            "request_id": request_id,
+            "task_id": task["id"],
+            "node_id": node_id,
+            "attempt": ticket["attempt_no"],
+            "ticket": ticket["id"],
+            "approval_type": human_node["approval_type"],
+            "label": human_node["label"],
+            "actions": list(human_node["actions"]),
+            "allowed_roles": list(human_node["allowed_roles"]),
+            "deadline_at": deadline_at,
+            "materials": [{"type": item["type"], "ref": item["ref"]} for item in materials],
+        }
+        events: list[dict[str, Any]] = [
+            finished_event(ticket, str(ticket["status"]), outcome, error)
+        ]
+        if review_finished is not None:
+            events.append(dict(review_finished))
+        events.append(waiting_event)
+        self._persist(run_dir, state, events)
+        return {
+            "ticket_id": ticket["id"],
+            "status": str(ticket["status"]),
+            "outcome": "WAITING_HUMAN",
+            "evidence": list(ticket.get("evidence") or []),
+            "error": None,
+            "pid": spawn_pid,
+            "record": {**partial_record, "outcome": "WAITING_HUMAN"},
+        }
+
     @staticmethod
     def _drop_empty_quarantine(run_dir: Path) -> None:
         """Remove the empty ``quarantine/`` skeleton when nothing was quarantined.
@@ -2353,6 +2516,15 @@ class Orchestrator:
                     except OSError:
                         pass
                     continue
+            elif command.kind == "resolve-human":
+                rejection = self._apply_resolve_human(run_dir, state, command)
+                if rejection is not None:
+                    code, message = rejection
+                    try:
+                        control.reject(run_dir, path, message, code=code)
+                    except OSError:
+                        pass
+                    continue
             elif command.kind == "evaluation-decision":
                 rejection = self._apply_evaluation_decision(run_dir, state, command)
                 if rejection is not None:
@@ -2418,6 +2590,14 @@ class Orchestrator:
             ticket.get("status") == "RUNNING" for ticket in tickets
         ):
             return ("TASK_RUNNING", f"{task_id} still has a RUNNING ticket")
+        if (
+            task.get("status") == "WAITING_HUMAN"
+            or human.pending_request(state, task_id) is not None
+        ):
+            return (
+                "TASK_RUNNING",
+                f"{task_id} is WAITING_HUMAN; resolve the pending human node with resolve-human",
+            )
         attempts_list = task.get("attempts") or []
         last_attempt = attempts_list[-1] if attempts_list else None
         last_passed = isinstance(last_attempt, Mapping) and last_attempt.get("outcome") == "PASS"
@@ -2483,6 +2663,327 @@ class Orchestrator:
             return None
         self._retry_task(run_dir, state, task, command, reason)
         return None
+
+    def _apply_resolve_human(
+        self, run_dir: Path, state: dict[str, Any], command: control.Command
+    ) -> tuple[str, str] | None:
+        """Validate and apply one ``resolve-human`` request (#146b, D-113)."""
+        if state.get("status") in {"failed", "completed"}:
+            return (
+                "NOT_WAITING_HUMAN",
+                f"run is {state.get('status')}; no human node can be resolved",
+            )
+        task_id = str(command.payload.get("task_id", ""))
+        node_id = str(command.payload.get("node_id", ""))
+        action = str(command.payload.get("action", ""))
+        reason = str(command.payload.get("reason", ""))
+        role = str(command.payload.get("role", ""))
+        actor_value = command.payload.get("actor")
+        actor = actor_value if isinstance(actor_value, str) else None
+        input_value = command.payload.get("input")
+        input_text = input_value if isinstance(action, str) and input_value else None
+        rejection = human.semantic_rejection(state, task_id, node_id, action, role)
+        if rejection is not None:
+            return rejection
+        task = adjudicate.find_task(state, task_id)
+        request = human.pending_request(state, task_id, node_id)
+        assert task is not None and request is not None
+        now = _now()
+        resolved_event = human.resolve_request(
+            request,
+            action=action,
+            role=role,
+            reason=reason,
+            at=now,
+            actor=actor,
+            input_text=input_text if action == "supplement" else None,
+        )
+        events: list[dict[str, Any]] = [resolved_event]
+        resume = request.get("resume")
+        context = dict(resume) if isinstance(resume, Mapping) else {}
+        base_record = context.get("attempt_record")
+        record = dict(base_record) if isinstance(base_record, Mapping) else {}
+        if action == "reject":
+            return self._human_reject(run_dir, state, task, request, context, record, now, events)
+        return self._human_continue(
+            run_dir, state, task, request, context, record, action, input_text, now, events
+        )
+
+    def _human_continue(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        request: Mapping[str, Any],
+        context: Mapping[str, Any],
+        base_record: Mapping[str, Any],
+        action: str,
+        input_text: str | None,
+        now: str,
+        events: list[dict[str, Any]],
+    ) -> tuple[str, str] | None:
+        """Finish an approved/supplemented human node and persist the result."""
+        task_id = str(task["id"])
+        kind = str(context.get("kind") or task.get("kind") or "")
+        outcome = "PASS"
+        error: str | None = None
+        if kind in {"coding", "test-code"}:
+            repo = self._git or CliGit(run_dir / "project", git_bin=self._config.git.bin)
+            ticket_id = str(context.get("ticket_id", ""))
+            ticket = next((item for item in state["tickets"] if item.get("id") == ticket_id), None)
+            if ticket is not None and ticket.get("worktree"):
+                merged = self._merge_back(run_dir, task, ticket, repo)
+                outcome = str(merged["outcome"])
+                error = merged["error"]
+                events.extend(merged["events"])
+            else:
+                outcome = "MERGE_CONFLICT"
+                error = "human node resume has no coding ticket/worktree"
+            task["status"] = "DONE" if outcome == "PASS" else "NEEDS_HUMAN"
+        elif kind == "doc":
+            # Planning / document human nodes are wired in #146c.
+            task["status"] = "DONE"
+        else:
+            outcome = "FAIL_CONTRACT"
+            error = f"human node resume has unsupported ticket kind {kind!r}"
+            task["status"] = "NEEDS_HUMAN"
+        record = {
+            **dict(base_record),
+            "outcome": outcome,
+            "finished_at": now,
+        }
+        if action == "supplement" and input_text is not None:
+            record["human_input"] = input_text
+        attempts_list = task.get("attempts")
+        if isinstance(attempts_list, list):
+            attempts_list.append(record)
+        derived: dict[str, Any] = {
+            "event": "outcome_derived",
+            "task_id": task_id,
+            "attempt": record.get("attempt_no", request.get("attempt_no")),
+            "outcome": outcome,
+            "ticket": request.get("ticket_id"),
+        }
+        if error is not None:
+            derived["reason"] = error
+        events.append(derived)
+        adjudicate.recompute_downstream(state)
+        previous = state.get("status")
+        if not self._paused and previous not in {"paused", "failed", "completed"}:
+            target = self._resume_target(state)
+            if target != previous:
+                state["status"] = target
+                events.append(
+                    {
+                        "event": "run_status_changed",
+                        "from": previous,
+                        "to": target,
+                        "reason": f"human node {action} applied",
+                        "needs_human_count": sum(
+                            1 for item in state["tasks"] if item.get("status") == "NEEDS_HUMAN"
+                        ),
+                    }
+                )
+        self._persist(run_dir, state, events)
+        return None
+
+    def _human_reject(
+        self,
+        run_dir: Path,
+        state: dict[str, Any],
+        task: dict[str, Any],
+        request: Mapping[str, Any],
+        context: Mapping[str, Any],
+        base_record: Mapping[str, Any],
+        now: str,
+        events: list[dict[str, Any]],
+        *,
+        seal_immediately: bool = False,
+    ) -> tuple[str, str] | None:
+        """Discard the worktree and terminate the run on ``human`` reject (D-112)."""
+        task_id = str(task["id"])
+        repo = self._git or CliGit(run_dir / "project", git_bin=self._config.git.bin)
+        worktree = context.get("worktree")
+        if isinstance(worktree, str) and worktree:
+            try:
+                repo.remove_worktree(worktree)
+            except Exception:
+                pass
+        task["status"] = "FAILED"
+        task.pop("human_accept", None)
+        adjudicate.settle_tickets(state, task_id, "FAILED")
+        for ticket in state.get("tickets", []):
+            if ticket.get("status") != "RUNNING":
+                continue
+            running_worktree = ticket.get("worktree")
+            if isinstance(running_worktree, str) and running_worktree:
+                try:
+                    repo.remove_worktree(running_worktree)
+                except Exception:
+                    pass
+            ticket["status"] = "FAILED"
+        for item in state.get("tasks", []):
+            if item.get("status") == "RUNNING":
+                item["status"] = "FAILED"
+        record = {**dict(base_record), "outcome": "FAIL_HUMAN", "finished_at": now}
+        attempts_list = task.get("attempts")
+        if isinstance(attempts_list, list):
+            attempts_list.append(record)
+        events.append(
+            {
+                "event": "outcome_derived",
+                "task_id": task_id,
+                "attempt": record.get("attempt_no", request.get("attempt_no")),
+                "outcome": "FAIL_HUMAN",
+                "ticket": request.get("ticket_id"),
+                "reason": request.get("reason"),
+            }
+        )
+        adjudicate.recompute_downstream(state)
+        previous = state.get("status")
+        state["status"], state["queue"], state["running"] = "failed", [], []
+        failed_at = now
+        kind = str(context.get("kind") or task.get("kind") or "")
+        if kind in {"coding", "test-code"}:
+            # D-061: only an already-approved document set freezes at seal time;
+            # a planning-stage reject leaves the drafts untouched.
+            try:
+                _, frozen_events = freeze_documents(run_dir, "frozen")
+            except Exception:
+                pass
+            else:
+                events.extend(frozen_events)
+        try:
+            ChangelogWriter(run_dir).write(state["run_id"])
+        except Exception:
+            pass
+        needs_human_count = sum(1 for item in state["tasks"] if item.get("status") == "NEEDS_HUMAN")
+        events.extend(
+            [
+                {
+                    "event": "run_status_changed",
+                    "from": previous,
+                    "to": "failed",
+                    "reason": f"human node reject: {request.get('reason')}",
+                    "needs_human_count": needs_human_count,
+                },
+                {
+                    "event": "run_failed",
+                    "failed_at": failed_at,
+                    "reason": str(request.get("reason") or "human node rejected"),
+                    "phase": "human_reject",
+                    "task_id": task_id,
+                },
+            ]
+        )
+        self._persist(run_dir, state, events)
+        if seal_immediately:
+            self._seal(run_dir, failed_at)
+        else:
+            # Sealed by ``_consume_control`` after the command file moves to done/.
+            self._pending_seal = failed_at
+        return None
+
+    def _process_human_timeouts(self, run_dir: Path, state: dict[str, Any]) -> None:
+        """Apply due human node timeout policies (D-112, #146d)."""
+        if state.get("status") in {"failed", "completed"}:
+            return
+        raw = state.get("human")
+        entries = raw.get("requests") if isinstance(raw, Mapping) else None
+        if not isinstance(entries, list):
+            return
+        now = _now()
+        for request in list(entries):
+            if not isinstance(request, dict):
+                continue
+            if request.get("status") not in {"waiting", "escalated"}:
+                continue
+            timeout = request.get("timeout")
+            if not isinstance(timeout, Mapping):
+                continue
+            if not human.timeout_due(request.get("deadline_at"), now):
+                continue
+            task_id = str(request.get("task_id", ""))
+            node_id = str(request.get("node_id", ""))
+            task = adjudicate.find_task(state, task_id)
+            if task is None or task.get("status") != "WAITING_HUMAN":
+                continue
+            escalations = int(request.get("escalations") or 0)
+            if timeout.get("on_timeout") == "escalate" and escalations == 0:
+                roles, deadline = human.escalate_request(request, now)
+                self._persist(
+                    run_dir,
+                    state,
+                    [
+                        {
+                            "event": "human_node_timeout",
+                            "request_id": request.get("request_id"),
+                            "task_id": task_id,
+                            "node_id": node_id,
+                            "attempt": request.get("attempt_no"),
+                            "ticket": request.get("ticket_id"),
+                            "action": "escalate",
+                            "seconds": timeout.get("seconds"),
+                            "escalations": request.get("escalations"),
+                            "allowed_roles": roles,
+                            "deadline_at": deadline,
+                        }
+                    ],
+                )
+                continue
+            default_action = str(timeout.get("default_action") or "reject")
+            reason = f"timeout after {timeout.get('seconds')}s: default action {default_action}"
+            timeout_event: dict[str, Any] = {
+                "event": "human_node_timeout",
+                "request_id": request.get("request_id"),
+                "task_id": task_id,
+                "node_id": node_id,
+                "attempt": request.get("attempt_no"),
+                "ticket": request.get("ticket_id"),
+                "action": "default",
+                "default_action": default_action,
+                "seconds": timeout.get("seconds"),
+                "escalations": escalations,
+            }
+            resolved_event = human.resolve_request(
+                request,
+                action=default_action,
+                role="timeout",
+                reason=reason,
+                at=now,
+                via="timeout",
+            )
+            events = [timeout_event, resolved_event]
+            resume = request.get("resume")
+            context = dict(resume) if isinstance(resume, Mapping) else {}
+            raw_record = context.get("attempt_record")
+            record = dict(raw_record) if isinstance(raw_record, Mapping) else {}
+            if default_action == "reject":
+                self._human_reject(
+                    run_dir,
+                    state,
+                    task,
+                    request,
+                    context,
+                    record,
+                    now,
+                    events,
+                    seal_immediately=True,
+                )
+                return
+            else:
+                self._human_continue(
+                    run_dir,
+                    state,
+                    task,
+                    request,
+                    context,
+                    record,
+                    default_action,
+                    None,
+                    now,
+                    events,
+                )
 
     @staticmethod
     def _is_doc_task(task: Mapping[str, Any]) -> bool:
@@ -3016,6 +3517,7 @@ class Orchestrator:
     def _resume_target(state: Mapping[str, Any]) -> str:
         tasks = [task for task in state.get("tasks", []) if isinstance(task, Mapping)]
         needs_human = sum(1 for task in tasks if task.get("status") == "NEEDS_HUMAN")
+        waiting_human = sum(1 for task in tasks if task.get("status") == "WAITING_HUMAN")
         if needs_human >= 2:
             return "paused"
         done = {task.get("id") for task in tasks if task.get("status") == "DONE"}
@@ -3028,6 +3530,8 @@ class Orchestrator:
             return "running"
         if needs_human:
             return "needs_human"
+        if waiting_human:
+            return "waiting_human"
         return "running"
 
     def _control_gate(self, run_dir: Path, state: dict[str, Any]) -> bool:
@@ -3036,6 +3540,7 @@ class Orchestrator:
         if state.get("status") in {"completed", "failed"}:
             return False
         while self._paused or state.get("status") == "paused":
+            self._process_human_timeouts(run_dir, state)
             if state.get("status") in {"completed", "failed"}:
                 return False
             if not self._wait_for_control:
@@ -3066,6 +3571,7 @@ class Orchestrator:
         run reaches ``completed`` / ``failed``.
         """
         while True:
+            self._process_human_timeouts(run_dir, state)
             status = state.get("status")
             if status in {"completed", "failed"}:
                 return False
@@ -3107,6 +3613,7 @@ class Orchestrator:
         drift_check: Callable[[Mapping[str, Any]], str | None] | None = None,
         review: Mapping[str, Any] | None = None,
         round_no: int | None = None,
+        human_node: Mapping[str, Any] | None = None,
         keep_task_active: bool = False,
         result_validator: Callable[[Mapping[str, Any]], str | None] | None = None,
     ) -> Mapping[str, Any]:
@@ -3287,6 +3794,28 @@ class Orchestrator:
             ticket["error"] = error
         else:
             ticket.pop("error", None)
+        if (
+            human_node is not None
+            and review is None
+            and outcome_name == "PASS"
+            and ticket_status == "DONE"
+            and ticket.get("kind") in {"doc", "discussion"}
+        ):
+            return self._begin_human_wait(
+                run_dir,
+                state,
+                task,
+                ticket,
+                human_node,
+                None,
+                ticket_ids=[ticket["id"]],
+                started_at=started_at,
+                finished_at=finished_at,
+                review_finished=None,
+                outcome=outcome,
+                error=error,
+                spawn_pid=spawn_pid,
+            )
         ticket_ids = [ticket["id"]]
         review_finished: dict[str, Any] | None = None
         merge_events: list[dict[str, Any]] = []
@@ -3302,6 +3831,24 @@ class Orchestrator:
                     outcome_name = str(reviewed["outcome"])
                     error = reviewed["error"]
                     review_finished = reviewed["finished"]
+            if outcome_name == "PASS" and ticket_status == "DONE" and isinstance(workflow, Mapping):
+                human_node = human.human_node_for_playbook(workflow, task.get("playbook"))
+                if human_node is not None:
+                    return self._begin_human_wait(
+                        run_dir,
+                        state,
+                        task,
+                        ticket,
+                        human_node,
+                        repo,
+                        ticket_ids=ticket_ids,
+                        started_at=started_at,
+                        finished_at=finished_at,
+                        review_finished=review_finished,
+                        outcome=outcome,
+                        error=error,
+                        spawn_pid=spawn_pid,
+                    )
             if (
                 outcome_name == "PASS"
                 and ticket_status == "DONE"

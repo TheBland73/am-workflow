@@ -28,10 +28,29 @@ export interface EvaluationProgress {
   [key: string]: unknown;
 }
 
+export interface HumanMaterial {
+  type?: string; ref?: string; content?: string;
+}
+export interface HumanTimeoutPolicy {
+  seconds?: number; on_timeout?: string; default_action?: string; escalate_roles?: string[];
+}
+export interface HumanRequest {
+  request_id?: string; task_id?: string; node_id?: string; attempt_no?: number; ticket_id?: string;
+  approval_type?: string; label?: string; materials?: HumanMaterial[]; actions?: string[];
+  allowed_roles?: string[]; timeout?: HumanTimeoutPolicy | null; status?: string;
+  requested_at?: string; deadline_at?: string | null; escalations?: number; action?: string;
+  role?: string; actor?: string; reason?: string; input?: string; decided_at?: string; via?: string;
+  [key: string]: unknown;
+}
+export interface HumanState {
+  requests?: HumanRequest[];
+  [key: string]: unknown;
+}
+
 export interface RunState {
   run_id?: string; seq?: number; status?: string; project_path?: string; graph_ref?: unknown;
   config?: unknown; versions?: Record<string, unknown>; tasks?: RunTask[]; tickets?: RunTicket[];
-  running?: unknown; queue?: unknown; quarantine?: unknown; evaluation?: EvaluationProgress | null;
+  running?: unknown; queue?: unknown; quarantine?: unknown; evaluation?: EvaluationProgress | null; human?: HumanState | null;
   [key: string]: unknown;
 }
 

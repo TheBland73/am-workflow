@@ -21,6 +21,7 @@
 **已产出的域 spec**：[spec-scope.md](spec-scope.md)（A）、[spec-runtime.md](spec-runtime.md)（B）、[spec-execution.md](spec-execution.md)（E）、[spec-orchestrator.md](spec-orchestrator.md)（D）、[spec-doc-contracts.md](spec-doc-contracts.md)（C）、[spec-ui.md](spec-ui.md)（F）、[spec-infra.md](spec-infra.md)（G）。
 
 **阶段 3.2 评价 v1 规格**：[spec-evaluation.md](spec-evaluation.md)（多智能体评价 proposal → requirement 质量门：第 8 个角色 `evaluator` 与三席、`targets/`/`evaluations/`/`acceptances/` 记录、确定性规则与报告模板 `se.evaluation.report.v1`、E01–E20）；上游设计稿 `.se/ctx/evaluation/DESIGN.md`。
+**v2 扩展 spec**：[spec-human-nodes.md](spec-human-nodes.md)（human 模板节点：schema、配置、状态/事件、`resolve-human` 控制命令、超时默认/升级、UI 与旧模板兼容）。
 
 **F 域**：[F-observability.md](F-observability.md) 已定稿 → [spec-ui.md](spec-ui.md)。
 

@@ -1015,7 +1015,7 @@
 ## D-105 多智能体评价 v1 契约、规格先行与第 8 个角色 `evaluator`
 - 日期：2026-12-19
 - 域：E 执行层 / C 文档契约 / D 编排器 / F 可观测与 UI（阶段 3.2 #42）
-- 决策：按 `docs/spec-evaluation.md`（**规格先行 / spec-first**，实现与 verify 的唯一权威）落地 proposal → requirement 评价门 v1。新增**第 8 个角色 `evaluator`**（8 个固定角色之一），三席固定为 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词；新增 `goal` / `evaluation_review` 输出类型。v1 只评价 proposal → requirement 这一道门，默认 `max_revisions = 2`，离线验证，不改 UI（阶段 4 才接页面），禁止为旧格式保留绕过真实评价链的兼容分支。
+- 决策：按 `docs/spec-evaluation.md`（**规格先行 / spec 先行**，实现与 verify 的唯一权威）落地 proposal → requirement 评价门 v1。新增**第 8 个角色 `evaluator`**（8 个固定角色之一），三席固定为 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词；新增 `goal` / `evaluation_review` 输出类型。v1 只评价 proposal → requirement 这一道门，默认 `max_revisions = 2`，离线验证，不改 UI（阶段 4 才接页面），禁止为旧格式保留绕过真实评价链的兼容分支。
 - 背景：阶段 3.2 需要独立的多智能体评价门，防止单一“建设方案”未经独立审查直接进入需求规格；规格先行可把 E01–E20、11 个记录模型、目录/哈希/不可变、规则与报告模板一次性锁定，避免实现各方自行发明协议。
 - 放弃方案：① 拆成三个评审角色——三席只是同一评审角色的不同视角，拆角色会复制模板并让角色集失控；② 复用编码 `reviewer`——其职责面向 diff/测试/合并门，会混入编码审查语义；③ 先写实现再补规格——目录、字段与状态机将无法统一，verify 也会失去独立契约依据。
 - 影响：`docs/spec-evaluation.md`（新）、`spec-execution.md`（7→8 角色、goal/evaluation_review 输出）、`roles/evaluator/*`、`roles/pm/*`、`src/se/roles/_internal/loader.py`、`docs/DECISIONS.md` / `glossary.md`（G-83 ~ G-98）；原七个角色行为不变；D-023 的七角色结论仅保留历史，角色集部分由本条取代。
@@ -1065,6 +1065,43 @@
 - 背景：约 36.9 KB 的 `proposal-0001-r6.md` 作者修订一次性输出受输出预算/截断风险影响，旧 run 根因未证实；分段和字符预算提供可观测、可重试、可调小的稳健路径。
 - 放弃方案：① 仅调大 `max_tokens`——成本高且仍可能超限；② 自动删节内容或改契约——会损坏方案；③ 把半成品当正式回应——破坏不可变门控。
 - 影响：`config`、`contracts` 草稿校验、`evaluation` prompts/runner、`orchestrator` 作者票校验、`spec-evaluation` / `spec-doc-contracts` / `spec-infra` / `spec-ui` / `glossary` 与离线测试。
+- 状态：accepted
+
+## D-111 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema
+- 日期：2026-12-16
+- 域：D 编排器 / F 可观测与 UI / G 配置
+- 决策：v2 启用封闭节点词表中的 `human` 节点；默认配置不变（`[human] enabled = false`），启用时由 `GraphBuilder` 在 `coding.v1` / `test-code.v1` 的 review 决策通过之后、merge 之前插入 `N_human_merge` 节点（或由显式 `human_nodes` 在受支持的 `doc-*.v1` 文档产物校验通过之后、end 之前插入），把节点 schema（`approval_type`、`materials`、`actions`、`allowed_roles`、`timeout{seconds,on_timeout,default_action,escalate_roles}`）冻结进 `graph.json`。非法 schema 在启动期失败且不派任何票。旧 run 的 `graph.json` 没有 human 字段时按原语义运行；未启用时生成的 workflow 与 v1 逐项一致。
+- 理由：模板节点需要冻结以保证可复现与可审计；默认关闭保证旧 run / 旧模板 / 既有测试不受影响；schema 内聚在图节点上，不把材料与权限塞进运行时临时文件。
+- 放弃方案：① 默认模板直接插入审批节点——改变所有旧 run 与既有测试语义；② 把 human 节点配置只放在 `state.json`——图与状态双真源；③ 外部模板编辑器——归 #147 路由。
+- 影响：`src/se/orchestrator/_internal/human.py`、`graph.py`、`config/__init__.py`、`orchestrator.py`；`docs/spec-human-nodes.md` §2；glossary G-102。
+- 状态：accepted
+
+## D-112 human 节点运行时状态、事件与持久化
+- 日期：2026-12-16
+- 域：D 编排器 / F 可观测与 UI
+- 决策：任务停在 human 节点时，任务状态为 `WAITING_HUMAN`，无其他可派发工作时 run 状态为 `waiting_human`（其他独立分支仍运行则 run 保持 `running`；显式 `pause` / 双 `NEEDS_HUMAN` 的 `paused` 与 `needs_human` 语义不变，且无工作可派时 `needs_human` 优先于 `waiting_human`）。`state.json` 增加可选顶层 `human.requests[]` 保存 pending 与历史请求（G-105）；新增事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`。`approve` / `supplement` 继续流程并记录输入，`reject` 对齐 `adjudicate reject` 终态（任务 `FAILED`、下游 `BLOCKED`、run `failed` 封存、`run_failed.phase=human_reject`）；超时策略见 D-111 对应字段（行为见本条）：`on_timeout=default` 执行 `default_action`，`escalate` 扩展允许角色并重置一次超时窗口，再次超时按 `default_action` 收口。通知契约仅由事件暴露，不绑定具体通知服务。
+- 理由：失败裁决（`NEEDS_HUMAN`）与模板人工审批是不同业务语义，混用状态会让 UI、控制命令与审计无法区分；请求落 `state.json` 使 UI 只读 state 即可展示，且审计与重启一致。
+- 放弃方案：① 复用 `needs_human` / `NEEDS_HUMAN`——与 `adjudicate` 语义冲突且无法表达已批准的模板节点；② 只写事件不写 state——UI 必须解析事件重建状态，违反 D-013 / spec-ui §4；③ 阻塞整个 run 等人工——独立分支无法继续，违背并发 human 节点要求。
+- 影响：`attempts.run_status_for`、`orchestrator.py`、`spec-orchestrator.md` §4.1/§4.7/§4.9、`spec-ui.md` §1/§3/§5、glossary G-103~G-105。
+- 状态：accepted
+
+## D-113 人工节点控制命令边界：新增 `resolve-human`，不扩展 `adjudicate`
+- 日期：2026-12-16
+- 域：B 控制面 / D 编排器 / F UI
+- 决策：新增控制命令 `type: "resolve-human"`：必填 `task_id`、`node_id`、`action`（`approve` / `reject` / `supplement`）、非空 `reason`、`role`；`supplement` 必填非空 `input`；可选 `actor`；未知字段忽略。复用 `control/` 文件通道的幂等与拒绝语义（`done/` 同名文件唯一幂等键、拒绝进 `rejected/` 且写 `<uuid>.reason.json`、被拒不占幂等键、按文件名升序消费、失败不改 state）。解析失败 `INVALID_COMMAND`；语义拒绝码 `TASK_RUNNING`、`NOT_WAITING_HUMAN`、`ACTION_NOT_ALLOWED`、`ROLE_NOT_ALLOWED`；多角色权限按节点 `allowed_roles` 与命令 `role` 声明式校验并记录 `role`/`actor`（沿用 D-084 同机 loopback 信任边界，不新增登录鉴权）。现有 `pause` / `resume` / `rerun-ticket` / `adjudicate` 语义与拒绝码不变。
+- 理由：`adjudicate` 专指重试耗尽后的人工裁决（G-59），边界清晰可测；复用文件协议保证审计、幂等、UI 写端点复用同一套拒绝语义。
+- 放弃方案：① 扩展 `adjudicate` 增加 approve/supplement/node_id——破坏 `NOT_NEEDS_HUMAN` 语义与文档票例外测试；② 新增 HTTP API——违反 D-019/D-074。
+- 影响：`control.py`、`orchestrator.py`、`spec-ui.md` §5.2/§5.4、glossary G-106。
+- 状态：accepted
+
+## D-114 页面服务接受 `resolve-human` 并展示等待人工态
+- 日期：2026-12-16
+- 域：F 可观测与 UI
+- 决策：本地页面服务 `POST /control` 增加校验并写入 `resolve-human`（形状校验与现有四类命令一致，语义仍归编排器）；`src/ui/src/main.tsx` 展示 `waiting_human` run 状态、pending 人工请求的展示材料与允许操作、角色选择、`approve` / `reject` / `supplement` 表单（含 `reason` / `input`）、超时与升级状态、被拒反馈以及 human 相关事件时间线；提交仍以 UUIDv4 `Idempotency-Key` 写 `control/<uuid>.json`。
+- 理由：issue #146 要求同意、拒绝、超时、补充信息都有 UI 表现；继续走只读轮询 + 窄写端点，不引入前端重算或 RPC。
+- 放弃方案：① 只改页面服务不改 UI——无法展示等待人工态与操作；② 前端用事件重建状态——违反 spec-ui §4 以 state 为准。
+- 影响：`src/ui/server/index.ts`、`src/ui/src/main.tsx`、`tests/e2e/ui/test_page_server.py`、`spec-ui.md` §1/§3/§5。
+- 合并适配（2026-12-22）：main 的 UI 分层重构后，实际实现位于 `src/ui/server/control.ts`、`src/ui/src/features/human/HumanNodesPanel.tsx` 与 `src/ui/src/app/App.tsx`；页面服务 `POST /control` 形状校验与既有命令（含 `evaluation-decision`）一致，语义仍归编排器。
 - 状态：accepted
 
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
@@ -1143,4 +1180,5 @@
 | 2026-12-14 | 新增 D-101（规划票 prompt 放在 `runtime/_internal/planning_prompts.py`：规划票是阶段不是角色，不塞进 `roles/`） |
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
+| 2026-12-16 | 启用 v2 human 模板节点：新增 D-111（opt-in `[human]` 与冻结 schema）、D-112（`waiting_human`/`WAITING_HUMAN`、state 请求、事件、超时/升级）、D-113（新增 `resolve-human` 命令边界与拒绝码）、D-114（UI 展示等待人工态）；glossary 登记 G-102~G-106，G-56/G-57 标 superseded |
 | 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |

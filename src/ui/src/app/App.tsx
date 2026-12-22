@@ -9,6 +9,7 @@ import { TicketLogs } from "../features/logs";
 import { ReadonlyPanels } from "../features/panels";
 import { EvaluationPanel } from "../features/evaluation";
 import { InterventionsPanel } from "../features/interventions";
+import { HumanNodesPanel } from "../features/human";
 
 export interface AppProps {
   apiBase?: string;
@@ -28,7 +29,9 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
   const knownStatus = isRunStatus(statusRaw);
   const bannerStatus = unavailable ? "unavailable" : loaded ? (knownStatus ? statusRaw : "unknown") : "loading";
   const statusDisplay = loaded ? displayStatus(statusRaw, isRunStatus) : null;
-  const statusText = loaded ? (statusDisplay?.text ?? "—") : unavailable ? "—" : "…";
+  const statusText = loaded
+    ? `${statusDisplay?.text ?? "—"}${statusRaw === "waiting_human" ? " — waiting for human" : ""}`
+    : unavailable ? "—" : "…";
   const runId = state && typeof state.run_id === "string" ? state.run_id : "—";
   const sealed = Boolean(snapshot?.manifestSealed || view.sealedEvent);
   const error = (loaded && statusRaw === "failed") || view.errorEvent;
@@ -68,6 +71,7 @@ function RunView({ pollIntervalMs }: { pollIntervalMs?: number }) {
       <TicketLogs ticketId={selectedId} />
       {snapshot ? <ReadonlyPanels snapshot={snapshot} /> : null}
       <EvaluationPanel state={state} manifest={snapshot?.manifest ?? null} />
+      <HumanNodesPanel state={state} events={view.visible} onSubmitted={refresh} />
       <InterventionsPanel onSubmitted={refresh} />
     </div>
   );

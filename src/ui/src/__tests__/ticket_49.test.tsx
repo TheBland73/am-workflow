@@ -140,7 +140,7 @@ function fakeJsonResponse(status: number, body: unknown): Response {
   } as unknown as Response;
 }
 
-const THE_28_EVENTS = [
+const THE_31_EVENTS = [
   "run_started",
   "template_frozen",
   "task_created",
@@ -169,6 +169,9 @@ const THE_28_EVENTS = [
   "evaluation_acceptance_recorded",
   "evaluation_human_decision_recorded",
   "evaluation_terminated",
+  "human_node_waiting",
+  "human_node_resolved",
+  "human_node_timeout",
 ] as const;
 
 function treeFixture(runId: string) {
@@ -338,14 +341,14 @@ describe("polling, directories and default interval", () => {
 });
 
 describe("events parsing, counters and ordering", () => {
-  it("accepts all 28 event names and shows a dash when ts is missing", async () => {
-    const run = setupRun("se-ui-49-events-28-");
+  it("accepts all 31 event names and shows a dash when ts is missing", async () => {
+    const run = setupRun("se-ui-49-events-31-");
     writeJson(path.join(run.runDir, "graph.json"), minimalGraph());
-    writeJson(path.join(run.runDir, "state.json"), baseState(run.runId, { seq: 28 }));
-    const items = THE_28_EVENTS.map((event, index) => {
+    writeJson(path.join(run.runDir, "state.json"), baseState(run.runId, { seq: 31 }));
+    const items = THE_31_EVENTS.map((event, index) => {
       const seq = index + 1;
       const item: Record<string, unknown> = { seq, run_id: run.runId, event };
-      if (seq !== THE_28_EVENTS.length) item.ts = "2026-12-19T10:00:00Z";
+      if (seq !== THE_31_EVENTS.length) item.ts = "2026-12-19T10:00:00Z";
       return item;
     });
     writeText(path.join(run.runDir, "events.jsonl"), eventText(items));
@@ -353,15 +356,15 @@ describe("events parsing, counters and ordering", () => {
     const server = await startTrackedServer(run);
     renderApp(server.base, { pollIntervalMs: POLL });
     await waitFor(
-      () => expect(screen.getAllByTestId(/^event-\d+$/)).toHaveLength(THE_28_EVENTS.length),
+      () => expect(screen.getAllByTestId(/^event-\d+$/)).toHaveLength(THE_31_EVENTS.length),
       { timeout: WAIT },
     );
     const rendered = screen.getAllByTestId(/^event-\d+$/);
     rendered.forEach((element, index) => {
       expect(element.getAttribute("data-seq")).toBe(String(index + 1));
-      expect(element.getAttribute("data-event")).toBe(THE_28_EVENTS[index]);
+      expect(element.getAttribute("data-event")).toBe(THE_31_EVENTS[index]);
     });
-    expect(rendered[THE_28_EVENTS.length - 1].textContent ?? "").toContain("—");
+    expect(rendered[THE_31_EVENTS.length - 1].textContent ?? "").toContain("—");
   });
 
   it("counts bad lines, unknown events, run mismatches and exact duplicates; keeps same-seq different events", async () => {
@@ -547,7 +550,7 @@ describe("torn-read alignment (§4.2)", () => {
 });
 
 describe("top run banners", () => {
-  it("shows all five legal run statuses from state and keeps run_id in the banner", async () => {
+  it("shows all six legal run statuses from state and keeps run_id in the banner", async () => {
     const run = setupRun("se-ui-49-banner-");
     writeJson(path.join(run.runDir, "graph.json"), minimalGraph());
     writeJson(path.join(run.runDir, "state.json"), baseState(run.runId, { seq: 1, status: "running" }));
@@ -558,7 +561,7 @@ describe("top run banners", () => {
     expect(banner.textContent ?? "").toContain(run.runId);
     expect(banner.textContent ?? "").toContain("running");
 
-    const statuses = ["paused", "needs_human", "completed", "failed"];
+    const statuses = ["paused", "waiting_human", "needs_human", "completed", "failed"];
     for (let i = 0; i < statuses.length; i += 1) {
       const status = statuses[i];
       writeJson(path.join(run.runDir, "state.json"), baseState(run.runId, { seq: i + 2, status }));

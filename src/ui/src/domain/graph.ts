@@ -14,7 +14,7 @@ const NODE_FILLS: Record<string, string> = {
   evaluation: "#ec4899", gate: "#f59e0b", review: "#14b8a6", decision: "#ef4444", rework: "#f97316",
   merge: "#6366f1", human: "#84cc16",
 };
-const STATUS_PRIORITY: readonly TaskStatus[] = ["RUNNING", "NEEDS_HUMAN", "FAILED", "BLOCKED", "READY", "TODO", "DONE"];
+const STATUS_PRIORITY: readonly TaskStatus[] = ["RUNNING", "NEEDS_HUMAN", "WAITING_HUMAN", "FAILED", "BLOCKED", "READY", "TODO", "DONE"];
 
 export type Side = "left" | "right";
 export interface NodePosition { x: number; y: number; }
