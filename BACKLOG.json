@@ -1691,7 +1691,7 @@
     "deps": ["80"],
     "estimate": 100,
     "src_files": 2,
-    "status": "doing",
+    "status": "done",
     "verify_placeholder": false,
     "verify": "uv run python tools/verify/ticket_86.py",
     "acceptance": [
