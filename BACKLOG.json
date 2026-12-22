@@ -1683,5 +1683,23 @@
       "独立 verify-author 编写 tools/verify/ticket_85.py（实现方只读），仅通过包根公开入口产生可观察结果；记录初始红、实现后绿与 D-098 变异（破坏提示词预算或 schema maxLength→verify 红、恢复哈希一致→verify 绿）原文；独立 reviewer 无 blocking、QA 审计通过、全量门禁与 CI 四个 job 全绿；不调用真实 provider、不读取打印密钥、不启动真实 run、不修改旧 run"
     ],
     "note": "正式 run 20261221T233956068619Z-063f9d45 根因证据：eval-0002 人工 request_revision 后，分段作者票 P-EVALUATION-a4/a5/a6-eval-0002-author-r3-p2 连续三次以 author revision fragment exceeds chunk budget 失败并耗尽为 execution_failed；运行器校验 len(part_content) <= 8000，但 author_revision_part_request 的 prompt 与 schema 均未向模型暴露该预算。本票只补提示词/schema 的预算显式声明，不放宽校验、不改旧 run"
+  },
+  {
+    "no": "86",
+    "slug": "ptest-test-doc-gate",
+    "title": "P-TEST 规划门禁按 test.md 契约校验 TC 必填字段与结构，不只检查内联语法",
+    "deps": ["80"],
+    "estimate": 100,
+    "src_files": 2,
+    "status": "doing",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_86.py",
+    "acceptance": [
+      "PlanningExecutor.verify 对 P-TEST 使用与 check_schema 相同的 test.md 文档校验：无 TC 块、TC ID 非法/重复、未知 TC 字段、缺或空 requirement/preconditions/input/expected/deploy_cmd/probe_cmd 均返回非 0；既有 W2 内联 Python 语法、W5 后台服务、W6 固定端口、W7 非标准库导入拒绝与合法 test.md 返回 0 的行为保持不变；check_schema 与既有 check_test_syntax 语义不被削弱",
+      "离线经包根公开入口驱动真实规划流程：provider 返回缺 deploy_cmd/probe_cmd/expected 或重复 input 的 test.md 时 P-TEST 判失败并按重试预算重试、不得置 DONE 或封存任务图、不得派发 P-TASK/后续 coding 任务；后续 attempt 返回字段完整且命令合法的 test.md 时 P-TEST 通过并继续后续流程",
+      "既有 tests/unit/test_planning_prompts.py 断言不改不弱，新增用例覆盖缺每个必填字段、空值、重复 TC ID、未知字段、无 TC 块与最小合法文档；记录初始红、实现后绿与 D-098 变异（破坏 P-TEST 契约校验→verify 红、恢复哈希一致→verify 绿）原文",
+      "独立 verify-author 编写 tools/verify/ticket_86.py（实现方只读），仅通过包根公开入口与离线 fake provider 产生可观察结果；独立 reviewer 无 blocking、QA 审计通过、全量门禁与 CI 四个 job 全绿；不调用真实 provider、不读取打印密钥、不启动真实 run、不修改旧 run"
+    ],
+    "note": "正式 run 20261222T003443764154Z-65697d67 根因证据：P-TEST 产出 artifacts/test.md 的 TC-01..TC-07 均缺 expected/deploy_cmd/probe_cmd（且重复 input 字段），但 P-TEST 仍 DONE 并封存任务图；T1.1 三次 attempt 均 probe exit 1，因为 ProbeRunner 读不到 deploy_cmd/probe_cmd 直接返回 1；se check 对同一 test.md 报 W1 missing TC field。根因是 PlanningExecutor.verify 的 P-TEST 分支只调用 check_test_syntax，而该函数只检查已解析块的内联语法/静态规则，不执行 test.md 的 W1/W3/W4 契约校验。本票只补 P-TEST 门禁契约校验，不改旧 run/test.md"
   }
 ]
