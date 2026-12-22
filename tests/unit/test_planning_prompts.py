@@ -299,6 +299,58 @@ def test_p_test_verify_rejects_non_stdlib_inline_imports(tmp_path: Path) -> None
         assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
 
 
+def test_p_test_verify_enforces_test_doc_contract(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    path = artifacts / "test.md"
+    front = (
+        "---\ndoc_id: test\ntype: test\ndoc_status: draft\nversion: 00000000\n"
+        "depends_on: [spec@00000000]\nauthor_role: tester\n"
+        "created_at: 2026-12-20T00:00:00Z\n---\n\n"
+    )
+    command = 'python -c "import sys; sys.exit(0)"'
+    fields = {
+        "requirement": "REQ-01",
+        "preconditions": "none",
+        "input": "call health endpoint",
+        "expected": "200 ok",
+        "deploy_cmd": command,
+        "probe_cmd": command,
+    }
+
+    def block(values: dict[str, str]) -> str:
+        return "".join(f"{key}: {value}\n" for key, value in values.items())
+
+    def document(values: dict[str, str], extra: str = "") -> str:
+        return f"{front}### TC-01\n\n{block(values)}\n{extra}"
+
+    path.write_text(document(fields), encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 0
+
+    for field in fields:
+        missing = {key: value for key, value in fields.items() if key != field}
+        path.write_text(document(missing), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+        empty = {**fields, field: ""}
+        path.write_text(document(empty), encoding="utf-8")
+        assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+    malformed = "requirement: REQ-01\npreconditions: none\ninput: first\ninput: second\n"
+    path.write_text(f"{front}### TC-01\n\n{malformed}", encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+    unknown = (
+        f"{front}### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: x\n"
+        f"mystery: x\nexpected: ok\ndeploy_cmd: {command}\nprobe_cmd: {command}\n"
+    )
+    path.write_text(unknown, encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+    duplicate = f"{front}### TC-01\n\n{block(fields)}### TC-01\n\n{block(fields)}"
+    path.write_text(duplicate, encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+    path.write_text(f"{front}no test cases\n", encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TEST"}, tmp_path) == 1
+
+
 def test_unknown_task_id_fails_loudly(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match="不是规划票"):
         planning_request("T1.1", idea="x", run_dir=tmp_path)
