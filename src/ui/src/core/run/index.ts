@@ -43,3 +43,23 @@ export { projectLayout } from "./layout-view.ts";
 export type { LayoutPoint, LayoutView, LayoutViewport } from "./layout-view.ts";
 export { projectAcceptance } from "./evaluation-view.ts";
 export type { AcceptanceView } from "./evaluation-view.ts";
+export { KNOWN_EVENT_NAMES } from "./events.ts";
+export type { RunEvent } from "./events.ts";
+export { RunStore } from "./store.ts";
+export type {
+  AcceptanceSlice,
+  DataSourceRef,
+  EvaluationSlice,
+  EventsSlice,
+  GraphSlice,
+  LayoutSlice,
+  RunCapabilitiesSlice,
+  RunSliceStatus,
+  RunSnapshot,
+  RunStoreOptions,
+  RunSummarySlice,
+  SelectedValue,
+  SnapshotSelector,
+  StateSlice,
+} from "./store.ts";
+export { useRunStore } from "./use-run-store.ts";
