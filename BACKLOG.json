@@ -1849,8 +1849,8 @@
     "deps": [],
     "estimate": 0,
     "src_files": 0,
-    "status": "doing",
-    "verify_placeholder": true,
+    "status": "done",
+    "verify_placeholder": false,
     "verify": "uv run python tools/verify/ticket_89.py",
     "acceptance": [
       "src/ui/src/core/registry/ 提供严格 TypeScript 公开契约：ModuleManifest、ViewContribution、CommandContribution、InspectorContribution、NavigationContribution、CapabilityContext 等语义清晰；校验器返回结构化结果而非不透明异常，对重复或空 module/view/command id、非法导航组、引用未声明能力标记逐项给出可定位错误；创建时只读取静态贡献声明，不执行视图加载函数，不发起请求、读文件或修改全局状态。",
@@ -1860,6 +1860,6 @@
       "提供 src/ui/src/modules/index.ts 汇总入口（本步可仅空数组及说明，或仅测试用模块，不建生产业务）；两个仅测试模块只靠清单注册即驱动真实 AppShell 的导航切换、懒加载、能力降级、命令执行、通知、检查器折叠与错误恢复；全部测试经目录公开入口驱动，不直接测内部实现，旧 UI 页面与既有测试不回归。",
       "独立 verify-author 编写 tools/verify/ticket_89.py（实现方只读），经公开入口/真实浏览器或构建产物产生可观察结果并覆盖 acceptance；完成 D-098 变异红/恢复绿原文记录；提供仅开发评审的独立预览入口、浅/深主题截图及复现文档；全量 UI build/test、ruff、mypy、pytest 与 CI 绿；BACKLOG/PROGRESS/DEVLOG 同步并自动合并正式目录、推送 GitHub。"
     ],
-    "note": "步骤 02 / V2-02，从干净 main 7683357 开隔离工作树，分支 feat/89-shell-registry。只实现注册表、应用壳、仅测试模块/预览，不迁移旧 App.tsx、不接业务、不新增依赖。所有生产代码仅 TypeScript/TSX/CSS，src .py 0 个。"
+    "note": "步骤 02 / V2-02，从干净 main 7683357 开隔离工作树，分支 feat/89-shell-registry。只实现注册表、应用壳、仅测试模块/预览，不迁移旧 App.tsx、不接业务、不新增依赖。所有生产代码仅 TypeScript/TSX/CSS，src .py 0 个。DONE：独立 verify-author 冻结校验器/夹具/driver；正式 `uv run python tools/verify/ticket_89.py` 全量 exit 0，`PASS=86 FAIL=0 TOTAL=86`（六项门禁 + 公开契约 + 真实 Chromium 生产构建）。D-098 通知堆叠变异 exit 1、`PASS=73 FAIL=2 TOTAL=75`，恢复后 exit 0、`PASS=80 FAIL=0 TOTAL=80`。UI build exit0、vite test 173 passed、UI tsc exit0、ruff/mypy exit0、pytest 472 passed / 2 deselected。预览与样张见 docs/shell-preview.md。"
   }
 ]
