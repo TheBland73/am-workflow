@@ -56,6 +56,11 @@ import {
 } from './run-access.ts';
 import { SupervisorError, parseSupervisorPauseRequest, parseSupervisorStopRequest, type SupervisorSnapshot } from '../../shared/supervisor-contract.ts';
 import type { RunSupervisorPort } from './run-supervisor.ts';
+import type { DiagnosticsAbout, DiagnosticsBundle } from '../../shared/diagnostics-contract.ts';
+import { createDiagnosticsExporter, createErrorLog, type ErrorLog } from './diagnostics.ts';
+import { createEnvironmentService, type EnvironmentProbe, type EnvironmentService } from './environment-service.ts';
+import type { EnvironmentCheckId } from '../../shared/environment-contract.ts';
+import { createSettingsStore, settingsFilePath, SettingsValidationError } from './settings-store.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -117,6 +122,24 @@ export interface AppServiceOptions {
   readonly now?: () => number;
   /** Trusted main-process supervisor; absent in read-only V2-05 deployments. */
   readonly supervisor?: RunSupervisorPort;
+  /** Application-owned data directory. Preferences, if present, live in `<userDataDir>/settings.json`. */
+  readonly userDataDir?: string;
+  /** Project whose configuration and tools the environment page inspects. Defaults to the process directory. */
+  readonly projectRoot?: string;
+  /** Real runtime versions supplied by the Electron main process; absent outside Electron. */
+  readonly runtimeInfo?: {
+    readonly electron?: string | null;
+    readonly chromium?: string | null;
+    readonly node?: string;
+    readonly buildChannel?: string;
+  };
+  /** Test seam: replace individual environment probes. Production uses real read-only probes. */
+  readonly environmentProbes?: Partial<Record<EnvironmentCheckId, EnvironmentProbe>>;
+  readonly environmentTimeoutMs?: number;
+  /** Test seam: reuse a preconfigured environment service. */
+  readonly environmentService?: EnvironmentService;
+  /** Test seam: inject an error ring buffer. Production keeps a bounded in-memory log. */
+  readonly errorLog?: ErrorLog;
 }
 
 export interface AppServiceAddress {
@@ -506,6 +529,44 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   let cleanupTimer: NodeJS.Timeout | null = null;
   let started = false;
   let closed = false;
+  const userDataDir = options.userDataDir === undefined ? null : resolve(options.userDataDir);
+  const settingsStore = createSettingsStore(userDataDir === null ? null : settingsFilePath(userDataDir));
+  const errorLog = options.errorLog ?? createErrorLog({ now });
+  const environment: EnvironmentService = options.environmentService ?? createEnvironmentService({
+    projectRoot: resolve(options.projectRoot ?? process.cwd()),
+    now,
+    probes: options.environmentProbes,
+    timeoutMs: options.environmentTimeoutMs,
+    hostCapabilities: () => {
+      const snapshot = supervisor?.snapshot();
+      const caps = snapshot?.capabilities as { startNewRun?: boolean; resumeExistingRun?: boolean } | undefined;
+      return [
+        { id: 'run:control', label: '控制运行', active: supervisor !== undefined, detail: supervisor !== undefined ? '已连接本机运行监督器。' : '未接入运行监督器，仅可只读查看。' },
+        { id: 'run:resume', label: '恢复运行', active: supervisor !== undefined && caps?.resumeExistingRun === true, detail: caps?.resumeExistingRun === true ? '适配器声明支持恢复已有运行。' : '当前适配器未声明支持恢复已有运行。' },
+        { id: 'run:start', label: '启动新运行', active: supervisor !== undefined && caps?.startNewRun === true, detail: caps?.startNewRun === true ? '适配器声明支持启动新运行。' : '当前适配器未声明支持启动新运行。' },
+      ];
+    },
+  });
+  const about = (): DiagnosticsAbout => ({
+    name: appInfo.name,
+    version: appInfo.version,
+    platform: appInfo.platform,
+    buildChannel: options.runtimeInfo?.buildChannel ?? (process.versions.electron !== undefined ? 'production' : 'development'),
+    runtime: {
+      electron: options.runtimeInfo?.electron ?? null,
+      chromium: options.runtimeInfo?.chromium ?? null,
+      node: options.runtimeInfo?.node ?? process.versions.node,
+    },
+    dataDir: userDataDir,
+    logDir: userDataDir === null ? null : join(userDataDir, 'logs'),
+  });
+  const diagnostics = createDiagnosticsExporter({
+    about,
+    environment: () => environment.snapshot(),
+    capabilities: () => environment.capabilities(),
+    errors: errorLog,
+    now,
+  });
 
   function sessionValid(req: IncomingMessage): 'ok' | 'missing' | 'expired' {
     let expired = false;
@@ -648,6 +709,22 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         await handleSupervisorWrite(res, rawParts, parsedBody);
         return;
       }
+      if (rawParts.length === 2 && rawParts[0] === 'environment' && rawParts[1] === 'check') {
+        sendJson(res, 202, makeApiSuccess(environment.startCheck()));
+        return;
+      }
+      if (rawParts.length === 1 && rawParts[0] === 'settings') {
+        try {
+          sendJson(res, 200, makeApiSuccess(await settingsStore.save(parsedBody)));
+        } catch (error) {
+          if (error instanceof SettingsValidationError) {
+            sendError(res, 'BAD_REQUEST', `设置未保存：${error.issues.slice(0, 4).join('；')}`);
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
       const runId = rawParts[0] === 'runs' && rawParts[1] !== undefined ? decodeSegment(rawParts[1]) : null;
       if (runId !== null && isRunId(runId)) {
         const seal = await readSealState(join(runsDir, runId)).catch(() => ({ kind: 'invalid' as const }));
@@ -696,6 +773,27 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
     }
     if (segments.length === 2 && segments[0] === 'app' && segments[1] === 'info') {
       sendJson(res, 200, makeApiSuccess(assertContract(appInfo, isAppInfo, 'app info')));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'settings') {
+      sendJson(res, 200, makeApiSuccess(await settingsStore.load()));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'environment') {
+      sendJson(res, 200, makeApiSuccess(environment.snapshot()));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'capabilities') {
+      sendJson(res, 200, makeApiSuccess({ items: environment.capabilities() }));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'about') {
+      sendJson(res, 200, makeApiSuccess(about()));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'diagnostics') {
+      const bundle: DiagnosticsBundle = diagnostics.exportBundle();
+      sendJson(res, 200, makeApiSuccess(bundle));
       return;
     }
     if (segments[0] === 'runs' && segments.length === 1) {
@@ -836,6 +934,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       }
       await serveStatic(req, res, rawUrl);
     })().catch((error: unknown) => {
+      errorLog.record(`${req.method ?? '?'} ${(req.url ?? '/').split('?')[0] ?? '/'}`, error);
       console.error(`app service: ${req.method ?? '?'} request failed: ${errorMessage(error)}`);
       if (!res.headersSent) sendError(res, 'INTERNAL_ERROR', 'internal application service error');
       else if (!res.destroyed) res.destroy();

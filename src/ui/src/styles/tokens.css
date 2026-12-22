@@ -208,8 +208,17 @@ body { margin: 0; }
 .se-pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--se-mono); font-size: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --se-duration-fast: 0ms; --se-duration-normal: 0ms; --se-duration-slow: 0ms; --se-duration-spin: 0ms; }
+  :root[data-motion="system"] { --se-duration-fast: 0ms; --se-duration-normal: 0ms; --se-duration-slow: 0ms; --se-duration-spin: 0ms; }
 }
+/* Explicit in-app motion preference wins over the OS media query. */
+:root[data-motion="reduce"] { --se-duration-fast: 0ms; --se-duration-normal: 0ms; --se-duration-slow: 0ms; --se-duration-spin: 0ms; }
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-motion="allow"] { --se-duration-fast: 140ms; --se-duration-normal: 220ms; --se-duration-slow: 360ms; --se-duration-spin: 720ms; }
 
 @media (prefers-reduced-transparency: reduce) {
   :root,
