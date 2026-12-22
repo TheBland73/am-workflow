@@ -43,6 +43,22 @@ OFFICIAL_VERIFY = "uv run python tools/verify/ticket_91.py"
 FROZEN_PREFIXES = ("src/ui/src/shell/", "src/ui/src/core/registry/")
 
 
+def find_project_root(start: Path) -> Path:
+    """Find the workspace owning the shared uv environment and cache."""
+    resolved = start.resolve()
+    ancestors = (resolved, *resolved.parents)
+    for ancestor in ancestors:
+        if (ancestor / ".venv").is_dir() and (ancestor / ".se/uv-cache").is_dir():
+            return ancestor
+    for ancestor in ancestors:
+        if (ancestor / ".venv").is_dir():
+            return ancestor
+    return resolved
+
+
+PROJECT_ROOT = find_project_root(WORKTREE)
+
+
 def runtime_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     """Use real Node and the repository's uv environment, not the harness Electron."""
     env = os.environ.copy()
@@ -52,7 +68,7 @@ def runtime_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     # into Vite/esbuild makes Node child processes fail with spawn EPERM.
     env.pop("ELECTRON_RUN_AS_NODE", None)
     env.pop("DSH_NODE_EXECUTABLE", None)
-    project = WORKTREE.parents[2]
+    project = PROJECT_ROOT
     env.setdefault("UV_CACHE_DIR", str(project / ".se/uv-cache"))
     env.setdefault("UV_PROJECT_ENVIRONMENT", str(project / ".venv"))
     env["PYTHONUTF8"] = "1"
@@ -1072,7 +1088,7 @@ class ManualTemporaryDirectory:
     """Delay Windows profile cleanup until Chromium has actually terminated."""
 
     def __enter__(self) -> str:
-        work = WORKTREE.parents[2] / ".se/ctx/91"
+        work = PROJECT_ROOT / ".se/ctx/91"
         work.mkdir(parents=True, exist_ok=True)
         path = work / f"verify91-work-{os.getpid()}-{time.time_ns()}"
         path.mkdir()
