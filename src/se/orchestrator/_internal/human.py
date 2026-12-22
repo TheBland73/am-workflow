@@ -1,8 +1,8 @@
-"""Human template node schema and placement helpers (v2 #146; G-83, D-105).
+"""Human template node schema and placement helpers (v2 #146; G-102, D-111).
 
 Internal only. A human node is frozen into ``graph.json.workflow.nodes[]`` with
 the closed schema below; ``GraphBuilder`` validates it before writing and the
-orchestrator drives it at runtime (G-84 ~ G-87).
+orchestrator drives it at runtime (G-103 ~ G-106).
 """
 
 from __future__ import annotations
@@ -292,7 +292,7 @@ def pending_request(
 def semantic_rejection(
     state: Mapping[str, Any], task_id: str, node_id: str, action: str, role: str
 ) -> tuple[str, str] | None:
-    """Return ``(code, message)`` when ``resolve-human`` cannot apply (D-107)."""
+    """Return ``(code, message)`` when ``resolve-human`` cannot apply (D-113)."""
     task = adjudicate.find_task(state, task_id)
     if task is None:
         return ("INVALID_COMMAND", f"resolve-human: unknown task_id {task_id!r}")
@@ -345,7 +345,7 @@ def timeout_due(deadline_at: object, now: str) -> bool:
 
 
 def escalate_request(request: dict[str, Any], now: str) -> tuple[list[str], str | None]:
-    """Broaden allowed roles once and reset the timeout window (D-106)."""
+    """Broaden allowed roles once and reset the timeout window (D-112)."""
     timeout = request.get("timeout")
     policy = timeout if isinstance(timeout, Mapping) else {}
     roles = list(request.get("allowed_roles") or [])

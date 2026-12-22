@@ -77,7 +77,7 @@ def validate_task_graph(tasks: Sequence[Mapping[str, Any]]) -> None:
 
 
 def run_status_for(tasks: Sequence[Mapping[str, Any]], queue: Sequence[str]) -> str:
-    """Derive run status from waiting/needs-human counts and the queue (D-057 / D-106)."""
+    """Derive run status from waiting/needs-human counts and the queue (D-057 / D-112)."""
     needs_human = sum(1 for task in tasks if task.get("status") == "NEEDS_HUMAN")
     waiting_human = sum(1 for task in tasks if task.get("status") == "WAITING_HUMAN")
     if needs_human >= 2:
@@ -131,7 +131,7 @@ def run_attempts(
                 on_config_error(error)
             return
         if result.outcome == "WAITING_HUMAN":
-            # #146 / D-106: the attempt is paused at a human template node; it
+            # #146 / D-112: the attempt is paused at a human template node; it
             # neither fails nor consumes another attempt.
             task["status"] = "WAITING_HUMAN"
             return

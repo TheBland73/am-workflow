@@ -1,4 +1,4 @@
-"""Unit: human template node schema, config and graph freeze (#146a, D-105)."""
+"""Unit: human template node schema, config and graph freeze (#146a, D-111)."""
 
 from __future__ import annotations
 

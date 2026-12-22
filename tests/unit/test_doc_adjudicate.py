@@ -155,16 +155,14 @@ class _FlakyDiscussionPlanner(PlanningExecutor):
         on_start: Callable[[int], None] | None = None,
     ) -> Mapping[str, Any]:
         outcome = super().run(ticket, run_dir, on_start=on_start)
-        if ticket["task_id"] != "P-DISCUSSION":
+        if ticket["task_id"] != "P-DISCUSSION" or ticket.get("kind") != "discussion":
             return outcome
         self.calls += 1
         if self.calls > 3:
             return outcome
         result = dict(outcome["result"])
         payload = dict(result["payload"])
-        payload["document"] = _strip_frontmatter_fields(
-            payload["document"], ("author_role", "version")
-        )
+        payload["claim"] = ""
         result["payload"] = payload
         return dict(outcome, result=result)
 
@@ -390,8 +388,15 @@ def test_doc_retry_resets_budget_keeps_history_and_injects_reason(tmp_path: Path
             "PASS",
         ]
         tickets = _tickets(final, "P-DISCUSSION")
-        assert [ticket["attempt_no"] for ticket in tickets] == [1, 2, 3, 4]
-        assert [ticket["status"] for ticket in tickets] == ["FAILED", "FAILED", "FAILED", "DONE"]
+        assert [ticket["attempt_no"] for ticket in tickets] == [1, 2, 3, 4, 4, 4]
+        assert [ticket["status"] for ticket in tickets] == [
+            "FAILED",
+            "FAILED",
+            "FAILED",
+            "DONE",
+            "DONE",
+            "DONE",
+        ]
         assert "-a4-" in tickets[-1]["id"]
         assert reason in json.dumps(attempts[-1].get("prior_evidence"), ensure_ascii=False)
         assert reason in json.dumps(tickets[-1].get("prior_evidence"), ensure_ascii=False)

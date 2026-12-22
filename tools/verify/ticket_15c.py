@@ -196,7 +196,8 @@ def main() -> int:
                 f"graph_tasks={len(graph['tasks'])}",
                 f"log_dir={log_dir.name}",
                 f"changelog_lines={len(changelog_lines)}",
-                f"provider_requests={len(ticket_15e.REQUESTS)}",
+                f"provider_doc_requests={len(ticket_15e.REQUESTS)}",
+                f"provider_discussion_requests={len(ticket_15e.DISCUSSION_REQUESTS)}",
             )
             return 0
     finally:

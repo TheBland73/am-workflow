@@ -73,7 +73,13 @@ def _read_json(path: Path, label: str) -> dict[str, Any]:
 
 def _check_implementation_present() -> None:
     """实现存在性断言放在最前面，确保未实现的基线（origin/main）初始红是 AssertionError。"""
-    main_tsx = _require_text(REPO / "src" / "ui" / "src" / "main.tsx", "前端源码 main.tsx")
+    ui_sources = sorted(
+        path
+        for path in (REPO / "src" / "ui" / "src").rglob("*")
+        if path.suffix in {".ts", ".tsx"} and path.is_file()
+    )
+    _assert(bool(ui_sources), "#146e 找不到 src/ui/src 前端源码文件")
+    frontend = chr(10).join(path.read_text(encoding="utf-8") for path in ui_sources)
     # approve/reject 按钮由 state.human.requests[].actions 数据驱动渲染；supplement 的
     # input 表单在源码中显式处理。因此这里断言数据驱动动作渲染 + 关键能力/文案均存在。
     for token in (
@@ -92,14 +98,15 @@ def _check_implementation_present() -> None:
         "role",
         "reason",
         "input",
-        "Rejected commands",
+        "rejected commands",
     ):
         _assert(
-            token in main_tsx,
-            f"#146e src/ui/src/main.tsx 缺少等待人工 UI 关键能力/文案：{token!r}",
+            token in frontend,
+            f"#146e src/ui/src 缺少等待人工 UI 关键能力/文案：{token!r}",
         )
 
-    server_ts = _require_text(UI_DIR / "server" / "index.ts", "页面服务 index.ts")
+    server_ts = _require_text(UI_DIR / "server" / "control.ts", "页面服务 control.ts")
+    server_ts += chr(10) + _require_text(UI_DIR / "server" / "index.ts", "页面服务 index.ts")
     for token in (
         "resolve-human",
         "node_id",
@@ -114,7 +121,7 @@ def _check_implementation_present() -> None:
     ):
         _assert(
             token in server_ts,
-            f"#146e src/ui/server/index.ts 缺少 resolve-human 校验关键字段/动作：{token!r}",
+            f"#146e src/ui/server 缺少 resolve-human 校验关键字段/动作：{token!r}",
         )
 
     test_py = _require_text(
@@ -947,7 +954,7 @@ def _run_build() -> int:
         "resolve-human",
         "supplement",
         "human_node_timeout",
-        "Rejected commands",
+        "rejected commands",
         "waiting_human",
         "Idempotency-Key",
         "/control",

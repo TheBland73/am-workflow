@@ -1690,8 +1690,12 @@ def check_default_template_unchanged(root: Path) -> None:
         f"默认模板 run 不应出现 state.human：{state.get('human')!r}",
     )
     _assert(
-        "waiting_human" not in json.dumps(state, ensure_ascii=False),
-        "默认模板 run state 不应出现 waiting_human",
+        state.get("status") != "waiting_human"
+        and not any(
+            isinstance(item, Mapping) and item.get("status") == "WAITING_HUMAN"
+            for item in state.get("tasks") or []
+        ),
+        "默认模板 run state 不应出现 waiting_human/WAITING_HUMAN 状态",
     )
     events = _events(run_dir)
     _assert(

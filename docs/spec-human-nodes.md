@@ -1,7 +1,7 @@
 # spec · human 模板节点（v2 #146）
 
-> 状态：定稿（2026-12-16）｜依据：D-105 / D-106 / D-107 / D-108；上游 [spec-orchestrator.md](spec-orchestrator.md) §4.1 / §4.2 / §4.7 / §4.9、[spec-ui.md](spec-ui.md) §1 / §3 / §5、[spec-runtime.md](spec-runtime.md) §4.4
-> 术语以 [glossary.md](glossary.md) 为准：人工节点 G-83、运行状态（v2）G-84、任务状态（v2）G-85、人工节点请求 G-86、人工决定 G-87。
+> 状态：定稿（2026-12-16）｜依据：D-111 / D-112 / D-113 / D-114；上游 [spec-orchestrator.md](spec-orchestrator.md) §4.1 / §4.2 / §4.7 / §4.9、[spec-ui.md](spec-ui.md) §1 / §3 / §5、[spec-runtime.md](spec-runtime.md) §4.4
+> 术语以 [glossary.md](glossary.md) 为准：人工节点 G-102、运行状态（v2）G-103、任务状态（v2）G-104、人工节点请求 G-105、人工决定 G-106。
 
 ## 1. Problem Statement
 
@@ -68,8 +68,8 @@ escalate_roles = ["lead"]
 
 ### 4.1 状态
 
-- 任务状态（G-85）扩展为 8 值：`TODO / READY / RUNNING / BLOCKED / DONE / FAILED / NEEDS_HUMAN / WAITING_HUMAN`。停在 human 节点的任务为 `WAITING_HUMAN`；其下游按依赖为 `BLOCKED`，独立任务继续运行。
-- 运行状态（G-84）扩展为 6 值：`running / paused / waiting_human / needs_human / completed / failed`。优先级与判定：
+- 任务状态（G-104）扩展为 8 值：`TODO / READY / RUNNING / BLOCKED / DONE / FAILED / NEEDS_HUMAN / WAITING_HUMAN`。停在 human 节点的任务为 `WAITING_HUMAN`；其下游按依赖为 `BLOCKED`，独立任务继续运行。
+- 运行状态（G-103）扩展为 6 值：`running / paused / waiting_human / needs_human / completed / failed`。优先级与判定：
   - `completed` / `failed` 终态优先；
   - 显式 `pause` 或双 `NEEDS_HUMAN` 的 `paused` 保持；
   - 有可派发工作时保持 `running`（即使另有任务在等待 human）；
@@ -169,7 +169,7 @@ escalate_roles = ["lead"]
   - 展示 pending human 请求的 `label` / `approval_type` / `attempt` / `deadline_at` / 超时策略与升级次数、`materials`（折叠展示 `content`）、允许操作；
   - 提供角色选择（来自 `allowed_roles`）、`actor`、`reason`、`input` 表单与 `approve` / `reject` / `supplement` 操作按钮，提交生成 UUIDv4 `Idempotency-Key` 写 `/control`，显示请求错误与 `control/rejected/` 的语义拒绝原因；
   - 展示已决定请求（action/role/reason/input/via）与 `human_node_waiting` / `human_node_resolved` / `human_node_timeout` 事件时间线（approve、reject、supplement、timeout、escalate 均可观察）。
-- UI 仍不读 `state.json` 以外的状态源、不重算状态、不做 RPC；页面服务只做形状校验不做语义判断（D-074 / D-108）。
+- UI 仍不读 `state.json` 以外的状态源、不重算状态、不做 RPC；页面服务只做形状校验不做语义判断（D-074 / D-114）。
 
 ## 8. Testing Decisions
 
@@ -190,7 +190,7 @@ escalate_roles = ["lead"]
 
 | 编号 | 决策 |
 |---|---|
-| D-105 | 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema |
-| D-106 | human 节点运行时状态、事件与持久化 |
-| D-107 | 人工节点控制命令边界：新增 `resolve-human`，不扩展 `adjudicate` |
-| D-108 | 页面服务接受 `resolve-human` 并展示等待人工态 |
+| D-111 | 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema |
+| D-112 | human 节点运行时状态、事件与持久化 |
+| D-113 | 人工节点控制命令边界：新增 `resolve-human`，不扩展 `adjudicate` |
+| D-114 | 页面服务接受 `resolve-human` 并展示等待人工态 |

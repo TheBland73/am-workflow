@@ -50,7 +50,6 @@ PLANNING_SPECS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
 
 #: Which role's ``prompt.md`` carries this task's system prompt (#23).
 _PLANNING_PROMPT_ROLE = {
-    "P-DISCUSSION": "pm",
     "P-PROPOSAL": "pm",
     "P-REQUIREMENT": "pm",
     "P-SPEC": "pm",
@@ -96,7 +95,16 @@ def _upstream_text(task_id: str, run_dir: Path | None) -> str:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        parts.append(f"--- {stem} ---\n{text.strip()}")
+        version = next(
+            (
+                line.partition(":")[2].strip()
+                for line in text.splitlines()
+                if line.startswith("version:")
+            ),
+            "",
+        )
+        label = f"{stem}@{version}" if version else stem
+        parts.append(f"--- {label} ---\n{text.strip()}")
     return "\n\n".join(parts) if parts else "（无）"
 
 
@@ -122,7 +130,7 @@ def planning_request(
     tickets, so a wiring mistake fails loudly instead of silently sending the
     ticket JSON as the prompt again.
     """
-    if task_id not in PLANNING_SPECS:
+    if task_id not in _PLANNING_PROMPT_ROLE:
         raise KeyError(f"不是规划票：{task_id!r}")
     return {
         "system": _system(task_id),

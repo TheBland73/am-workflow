@@ -212,6 +212,23 @@ class FakeProvider:
                 if self._review_responses:
                     return self._review_responses.pop(0)
             return _review_content("PASSED")
+        schema = ticket_15e._extract_schema(system)
+        if ticket_15e._is_goal_schema(schema):
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            return json.dumps(
+                ticket_15e._goal_payload(
+                    idea_match.group(1).strip() if idea_match else "30 review loop"
+                ),
+                ensure_ascii=False,
+            )
+        if ticket_15e._is_evaluation_schema(schema):
+            return json.dumps(ticket_15e.review_payload(system, user), ensure_ascii=False)
+        if ticket_15e._is_author_schema(schema):
+            return json.dumps(ticket_15e.author_payload(system, user), ensure_ascii=False)
+        if ticket_15e._is_discussion_request(system, user):
+            with self._lock:
+                self.planning_requests.append({**record, "artifact": "discussion.md"})
+            return json.dumps(ticket_15e.DISCUSSION_PAYLOAD, ensure_ascii=False)
         with self._lock:
             index = self._planning_index
             self._planning_index += 1
@@ -219,9 +236,11 @@ class FakeProvider:
             artifact = ticket_15e._infer_artifact(combined, index)
             self.planning_requests.append({**record, "artifact": artifact})
         entry = next(item for item in ticket_15e.PLANNING if item[1] == artifact)
+        content = ticket_15e._document(artifact, entry[2], entry[3], list(entry[4]))
+        ticket_15e.remember_proposal(artifact, content)
         payload = {
             "artifact": artifact,
-            "content": ticket_15e._document(artifact, entry[2], entry[3], list(entry[4])),
+            "content": content,
         }
         return json.dumps(payload, ensure_ascii=False)
 
@@ -311,10 +330,18 @@ def _clean_env() -> dict[str, str]:
     return env
 
 
-def _run_se(work: Path, tag: str) -> subprocess.CompletedProcess[str]:
+def _run_se(work: Path, tag: str, *, no_wait: bool = False) -> subprocess.CompletedProcess[str]:
     _assert(UV is not None, "找不到 uv，无法启动 se run")
+    idea = f"30：审查闭环 {tag}"
+    if no_wait:
+        driver = (
+            f"import se; run_dir = se.run({idea!r}, wait_for_control=False); print(run_dir.name)"
+        )
+        cmd = ["uv", "run", "--project", str(REPO), "python", "-c", driver]
+    else:
+        cmd = ["uv", "run", "--project", str(REPO), "se", "run", "--idea", idea]
     return subprocess.run(
-        ["uv", "run", "--project", str(REPO), "se", "run", "--idea", f"30：审查闭环 {tag}"],
+        cmd,
         cwd=work,
         env=_clean_env(),
         capture_output=True,
@@ -765,6 +792,8 @@ def _run_scenario(
     tag: str,
     review_responses: list[str],
     check: Any,
+    *,
+    no_wait: bool = False,
 ) -> str:
     provider = FakeProvider(review_responses, _reviewer_prompt_text())
     server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(provider))
@@ -775,7 +804,7 @@ def _run_scenario(
             work = Path(raw_tmp)
             script = _write_fake_claude(work)
             _write_config(work, base_url=base_url, script=script)
-            proc = _run_se(work, tag)
+            proc = _run_se(work, tag, no_wait=no_wait)
             _assert(
                 proc.returncode == 0,
                 f"#30 场景{tag} se run 退出码 {proc.returncode}，期望 0\n"
@@ -815,6 +844,7 @@ def main() -> int:
         "2",
         [_review_content("NOT_CONFIRMED")] * 3,
         _check_scenario_2,
+        no_wait=True,
     )
     run_3 = _run_scenario(
         "3",

@@ -52,6 +52,8 @@ _DOCS = (
 )
 _PLAYBOOK_KEYS = {
     "discussion.v1",
+    "doc-goal.v1",
+    "evaluation.v1",
     "doc-proposal.v1",
     "doc-requirement.v1",
     "doc-spec.v1",
@@ -174,6 +176,42 @@ def _expected_v1_workflow() -> dict[str, Any]:
                 (audit, "N_end", None),
             ]
         )
+    nodes.extend(
+        [
+            {"id": "N_goal_verify", "type": "verify", "label": "Verify Goal inputs"},
+            {
+                "id": "N_goal_execute",
+                "type": "execute",
+                "label": "Goal",
+                "role": "pm",
+                "ticket_kind": "doc",
+            },
+            {"id": "N_goal_audit", "type": "verify", "label": "Verify Goal output"},
+            {"id": "N_evaluation", "type": "evaluation", "label": "Evaluation"},
+            {"id": "N_evaluation_verify", "type": "verify", "label": "Verify Evaluation output"},
+        ]
+    )
+    playbooks["doc-goal.v1"] = {
+        "entry": "N_goal_verify",
+        "retry_entry": "N_goal_execute",
+        "nodes": ["N_goal_verify", "N_goal_execute", "N_goal_audit"],
+    }
+    playbooks["evaluation.v1"] = {
+        "entry": "N_evaluation",
+        "retry_entry": "N_evaluation",
+        "nodes": ["N_evaluation", "N_evaluation_verify"],
+    }
+    edges.extend(
+        [
+            ("N_start", "N_goal_verify", None),
+            ("N_goal_verify", "N_goal_execute", None),
+            ("N_goal_execute", "N_goal_audit", None),
+            ("N_goal_audit", "N_end", None),
+            ("N_start", "N_evaluation", None),
+            ("N_evaluation", "N_evaluation_verify", None),
+            ("N_evaluation_verify", "N_end", None),
+        ]
+    )
     nodes.extend(
         [
             {"id": "N_gate", "type": "gate", "label": "Gate"},

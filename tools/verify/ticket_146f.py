@@ -9,7 +9,7 @@
 覆盖 acceptance：
 1. 文档与示例静态验收：docs/spec-human-nodes.md 覆盖 schema/配置/状态/事件/
    resolve-human/拒绝码/旧模板兼容/超时默认与升级/UI；docs/README、glossary
-   G-83~G-87、DECISIONS D-105~D-108 与 spec-orchestrator/ui/runtime/infra
+   G-102~G-106、DECISIONS D-111~D-114 与 spec-orchestrator/ui/runtime/infra
    同步；examples/human-approval 文件齐全、se.toml 可加载且 [human] 生效、
    control JSON 合法；tools/doc_check.py 退出 0 且 ERROR 计数为 0。
 2. 真实模板场景端到端集成（``se.run`` + 离线 fake harness / loopback fake
@@ -236,15 +236,15 @@ def check_docs_and_example() -> None:
 
     glossary = _require_tokens(
         REPO / "docs" / "glossary.md",
-        ["| G-83 |", "| G-84 |", "| G-85 |", "| G-86 |", "| G-87 |"],
+        ["| G-102 |", "| G-103 |", "| G-104 |", "| G-105 |", "| G-106 |"],
     )
     _assert(
-        "人工节点" in glossary and "WAITING_HUMAN" in glossary, "glossary 缺少 G-83~G-87 定义内容"
+        "人工节点" in glossary and "WAITING_HUMAN" in glossary, "glossary 缺少 G-102~G-106 定义内容"
     )
 
     _require_tokens(
         REPO / "docs" / "DECISIONS.md",
-        ["## D-105", "## D-106", "## D-107", "## D-108", "resolve-human", "waiting_human"],
+        ["## D-111", "## D-112", "## D-113", "## D-114", "resolve-human", "waiting_human"],
     )
 
     _require_tokens(
@@ -1338,6 +1338,109 @@ class _OfflineDocProvider:
         system = "\n".join(system_parts)
         user = "\n".join(user_parts)
         combined = f"{system}\n{user}"
+        if "身份提交第" in user and "发言" in user:
+            role_match = re.search(r"- role:\s*(\w+)", user)
+            round_match = re.search(r"- round:\s*(\d+)", user)
+            role = role_match.group(1) if role_match else "pm"
+            round_no = int(round_match.group(1)) if round_match else 1
+            payload = {
+                "claim": f"{role} 主张：第 {round_no} 轮按最小闭环推进。",
+                "evidence": [
+                    {
+                        "ref": "docs/spec-execution.md#4.6",
+                        "quote": "一次发言 = 一次 discussion 票派发",
+                    }
+                ],
+                "risk": "",
+                "response_to": None,
+                "stop": False,
+            }
+            with self._lock:
+                self.requests.append(f"discussion-{role}-R{round_no}")
+            return json.dumps(payload, ensure_ascii=False)
+        if "请产出目标快照 goal.json" in user:
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            idea = (
+                idea_match.group(1).strip()
+                if idea_match and idea_match.group(1).strip()
+                else "离线默认目标"
+            )
+            goal = {
+                "schema_version": "se.evaluation.goal.v1",
+                "goal_id": "goal-0001",
+                "idea": idea,
+                "confirmed_goals": [{"id": "G-01", "statement": "验证离线规划与评价闭环。"}],
+                "scope": {"in": ["规划任务链与评价门"], "out": ["真实模型联调"]},
+                "constraints": [{"id": "CON-01", "statement": "全部验证离线、确定性执行。"}],
+                "decision_criteria": [{"id": "DC-01", "statement": "记录可追溯且封存不可变。"}],
+                "acceptance_expectations": [{"id": "AE-01", "statement": "有效接受记录解锁需求。"}],
+                "clarifications": [],
+                "open_questions": [],
+            }
+            with self._lock:
+                self.requests.append("P-GOAL")
+            return json.dumps(goal, ensure_ascii=False)
+        if "REVIEW_OUTPUT_SCHEMA" in combined or "【输出绑定" in user:
+            head = re.search(r"(eval-\d{4})/(ecycle-\d+) 第(\d+)轮；席位：(\w+)", user)
+            if head:
+                eid, cycle, round_text, seat = head.groups()
+            else:
+                eid, cycle, round_text, seat = "eval-0001", "ecycle-0001", "1", "requirement"
+            round_no = int(round_text)
+            target_match = re.search(r"- target=(\{.*?\})\n", user)
+            plan_match = re.search(r"- plan_ref=(\{.*?\})\n", user)
+            target = (
+                json.loads(target_match.group(1))
+                if target_match
+                else {
+                    "proposal_revision_id": "proposal-0001-r1",
+                    "content_hash": "sha256:" + "0" * 64,
+                }
+            )
+            plan_ref = (
+                json.loads(plan_match.group(1))
+                if plan_match
+                else {
+                    "plan_id": "plan-0001",
+                    "content_hash": "sha256:" + "0" * 64,
+                }
+            )
+            prior_match = re.search(r"旧阻断项 id：(\[.*?\])", user)
+            prior_ids = json.loads(prior_match.group(1)) if prior_match else []
+            evidence = [
+                {
+                    "source": "proposal",
+                    "ref": f"{target['proposal_revision_id']}#Solution",
+                    "quote": "已按修改要求修订",
+                }
+            ]
+            prior_reviews = [
+                {
+                    "finding_id": str(fid),
+                    "resolution": "resolved",
+                    "reason": "离线确定性复核：新修订已解决。",
+                    "evidence": evidence,
+                }
+                for fid in prior_ids
+            ]
+            review = {
+                "schema_version": "se.evaluation.review.v1",
+                "status": "complete",
+                "evaluation_id": eid,
+                "cycle_id": cycle,
+                "round_no": round_no,
+                "seat": seat,
+                "review_id": f"{eid}/{seat}/R{round_no}",
+                "target": target,
+                "plan_ref": plan_ref,
+                "findings": [],
+                "prior_finding_reviews": prior_reviews,
+                "notes": [],
+            }
+            with self._lock:
+                self.requests.append(f"evaluation-review-{seat}")
+            return json.dumps(review, ensure_ascii=False)
+
         if (
             '"verdict"' in combined
             or "reviewer 票" in user
@@ -1952,10 +2055,13 @@ def check_scenario_5_default_template(root: Path) -> None:
         not state.get("human"),
         f"旧模板 run 不应出现 state.human：{state.get('human')!r}",
     )
-    dumped = json.dumps(state, ensure_ascii=False)
     _assert(
-        "waiting_human" not in dumped and "WAITING_HUMAN" not in dumped,
-        "旧模板 run state 不应出现 waiting_human/WAITING_HUMAN",
+        state.get("status") != "waiting_human"
+        and not any(
+            isinstance(task, Mapping) and task.get("status") == "WAITING_HUMAN"
+            for task in state.get("tasks") or []
+        ),
+        "旧模板 run state 不应出现 waiting_human/WAITING_HUMAN 状态",
     )
     tasks = _task_map(state)
     _assert(

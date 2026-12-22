@@ -1,8 +1,8 @@
 # spec · 编排器（D 域）
 
-> 状态：定稿（2026-12-11）｜ 依据：`DECISIONS.md` D-042 ~ D-059；上游 [B-runtime.md](B-runtime.md) / [E-execution.md](E-execution.md)；下游 F / C
+> 状态：定稿（2026-12-11）；阶段 3.2 评价门集成扩展（2026-12-19，D-105 ~ D-109）｜ 依据：`DECISIONS.md` D-042 ~ D-059、D-105 ~ D-109；上游 [B-runtime.md](B-runtime.md) / [E-execution.md](E-execution.md) / [spec-evaluation.md](spec-evaluation.md)；下游 F / C
 > 本文件只写已拍板的内容。未定项集中在最后一节，不作推测。
-> 术语以 [glossary.md](glossary.md) 为准：任务项 G-49、票 G-50、流程模板 G-51、剧本 G-52、尝试 G-53、隔离区 G-54。
+> 术语以 [glossary.md](glossary.md) 为准：任务项 G-49、票 G-50、流程模板 G-51、剧本 G-52、尝试 G-53、隔离区 G-54；评价术语 G-83 ~ G-100。
 
 ## 1. Problem Statement
 
@@ -18,11 +18,12 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - **两层模型**：任务项（业务 / 验收 / 回滚单位）按剧本展开成票链；票是一次执行器调用（`cli` 类为子进程，`direct` 类在进程内，D-092）。
 - **图由代码生成**：`graph.json` 从代码内置的固定流程模板生成，分两段冻结——run 初始化冻结模板与规划任务项，`task.md` 校验通过后一次性追加 coding 任务项并封存任务区。
+- **规划主链（阶段 3.2）**：9 个规划任务项 `P-DISCUSSION → P-GOAL → P-PROPOSAL → P-EVALUATION → P-REQUIREMENT → P-SPEC → {P-DESIGN, P-TEST} → P-TASK`；`P-GOAL` 冻结 `targets/goal.json`，`P-EVALUATION` 是原子评价子流程，`P-REQUIREMENT` 只在存在有效 `AcceptanceRecord` 时解锁（详见 [spec-evaluation.md](spec-evaluation.md) §6）。
 - **确定性调度**：只看依赖、3 个编码槽、`allowed_files` 互斥和文档票限流；不按 phase 设屏障，不让 LLM 选票。
 - **客观判定**：只认退出码、`git diff`、探针、schema 与 C 域写入校验；票状态由编排器派生，agent 自述只进日志。
 - **干净返工**：每次失败丢弃 worktree 从 `main` 重来；每任务项最多 3 次；最后一次失败进只读隔离区等人工裁决。
-- **运行中唯一强制 HITL** 是 `needs_human` 裁决；不设 proposal 审批、不设合并前审批。v2 起模板可显式启用 `human` 节点（opt-in，默认模板不启用，见 [spec-human-nodes.md](spec-human-nodes.md)）。
-- **持久化**：`state.json` 是唯一可写状态真源；`events.jsonl` 只追加审计；`layout.json` 由 F 本地页面服务防抖写盘，编排器从不读它做调度（D-073）。
+- **运行中唯一强制 HITL** 是 `needs_human` 裁决（含评价质量交人 / 评价执行失败，由 `evaluation-decision` 处理）；不设 proposal 审批、不设合并前审批。v2 起模板可显式启用 `human` 节点（opt-in，默认模板不启用，见 [spec-human-nodes.md](spec-human-nodes.md)）。
+- **持久化**：`state.json` 是唯一可写状态真源（新增顶层 `evaluation` 进度对象）；`events.jsonl` 只追加审计；`layout.json` 由 F 本地页面服务防抖写盘，编排器从不读它做调度（D-073）。评价正式记录落 `targets/`、`evaluations/`、`acceptances/`，不藏在 Markdown 或 model 日志里。
 
 ## 3. User Stories
 
@@ -91,9 +92,9 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 一张票只对应一个执行器调用；`role`、`executor`、`ticket_kind` 在派发时确定。
 - 票 ID 规则：`<task-id>-a<attempt>-<node-id>`，例如 `T2.1-a1-N_code`；同一任务项的不同尝试不复用票 ID（`attempt_no = len(attempts) + 1` 单调递增）。
 - 任务项结构性字段（进 `graph.json.tasks[]`）：`id`、`phase`、`kind`、`playbook`、`deps`、`allowed_files`、`anchors`、`retry_limit`。
-- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`human_accept?`、`retry_reasons?`、`status`（编排器派生视图）。
+- 任务项运行时字段（只进 `state.json.tasks[]`）：`attempt`（当前预算轮已用次数）、`attempts[]`、`quarantine?`、`human_accept?`、`retry_reasons?`、`status`（编排器派生视图）；`P-EVALUATION` 另含显式评价标记：`evaluation_acceptance_id`（`acceptance-NNNN` 或 null；自动/人工接受后写入并保留）、`evaluation_terminated`（bool，默认 false；人终止后置 true）、`evaluation_waiting`（`"needs_human"` / `"execution_failed"` / null；等待人工或技术耗尽时非空，人工继续后清空）。标记与 `state.evaluation` 同步写入，作为重新派生任务状态的持久依据。
 - 尝试字段：`attempt_no`、`entry_node`、`ticket_ids[]`、`outcome`、`started_at`、`finished_at`、`quarantine?`。
-- 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`。
+- 票字段：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`、`input_hash`、`worktree?`、`evidence`、`error?`、`provider_error?`（仅 `direct` 模型调用 provider 失败时，字段为 `kind` / `status_code` / `message` / `attempts` / `finish_reason`）。
 
 **尝试结果（`outcome`）**
 
@@ -107,7 +108,8 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `FAIL_INTERRUPTED` | 票在启动对账时，或因 `pause(kill_running:true)` 中止运行中的编码 CLI 子进程树时变 `INTERRUPTED` |
 | `CONFIG_ERROR` | 派发时输入拼装失败；**不消耗 attempt** |
 | `MERGE_CONFLICT` | 合并 / rebase 冲突；**不消耗 attempt**，直接 `NEEDS_HUMAN` |
-| `FAIL_HUMAN` | 模板 human 节点被人工 `reject` 或超时默认 `reject`（v2，D-106；见 spec-human-nodes §4） |
+| `FAIL_HUMAN` | 模板 human 节点被人工 `reject` 或超时默认 `reject`（v2，D-112；见 spec-human-nodes §4） |
+| `NEEDS_HUMAN` | 仅用于 `P-EVALUATION`：评价周期完成且 `Decision.outcome = needs_human`（质量型交人），等待 `evaluation-decision`；任务状态 `NEEDS_HUMAN`，不安排自动重试（阶段 3.2 由 8 值扩为 9 值）。**技术失败/执行不完整不使用该 outcome**——它们用 `FAIL_CONTRACT`；耗尽时任务 `NEEDS_HUMAN` 且 `state.evaluation.status = execution_failed` |
 
 **票状态语义（7 值封闭集合，D-046）**
 
@@ -125,18 +127,20 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 **任务状态派生（编排器派生，写入 `state.json.tasks[].status`）**
 
-按以下顺序判定：
+按以下顺序判定（`P-EVALUATION` 的显式标记优先，且派生结果必须对重新派生稳定）：
 
-1. `NEEDS_HUMAN`：最后一次尝试 `outcome` 为耗尽后的失败，或派发时发生 `CONFIG_ERROR`，或存在隔离区。
-2. `FAILED`：人工 `reject`，任务终结。
-3. `BLOCKED`：任一依赖为 `FAILED` / `NEEDS_HUMAN` / `BLOCKED`，且本任务不能继续。
-4. `DONE`：最后一次尝试 `outcome = PASS`。
+1. `FAILED`：人工 `reject`，任务终结；或 `P-EVALUATION` 的 `evaluation_terminated == true`（人 `terminate` 为终态，优先于陈旧等待标记）。
+2. `DONE`：普通任务最后一次尝试 `outcome = PASS`；或 `P-EVALUATION` 的 `evaluation_acceptance_id` 非空（自动通过或人工 `accept` 写入并保留，即使最后一次尝试 `outcome` 曾为 `NEEDS_HUMAN` 也稳定为 `DONE`）。
+3. `NEEDS_HUMAN`：`P-EVALUATION` 的 `evaluation_waiting` 非空（`"needs_human"` 质量型交人，或 `"execution_failed"` 技术重试耗尽）；普通任务最后一次尝试 `outcome` 为耗尽后的失败；或派发时发生 `CONFIG_ERROR` 或 `ACCEPTANCE_INVALID`，或存在隔离区。
+4. `BLOCKED`：任一依赖为 `FAILED` / `NEEDS_HUMAN` / `BLOCKED`，且本任务不能继续。
 5. `RUNNING`：最后一次尝试有 `RUNNING` 票，或门 / 审查 / 合并节点正在执行。
-6. `WAITING_HUMAN`：任务停在模板 `human` 节点等待人工决定（v2，D-106；见 spec-human-nodes §4.1）。
-7. `READY`：依赖全部 `DONE`，没有进行中的尝试，`attempt < retry_limit`。
+6. `WAITING_HUMAN`：任务停在模板 `human` 节点等待人工决定（v2，D-112；见 spec-human-nodes §4.1）。
+7. `READY`：依赖全部 `DONE`，没有进行中的尝试；普通任务还需 `attempt < retry_limit`；`P-EVALUATION` 在 `evaluation_waiting == null`、无终态/接受标记且无进行中尝试时即为 `READY`（包括首次待评价，以及人工 `request_revision` / `retry_evaluation` 清空等待标记之后）。
 8. `TODO`：依赖尚未全部 `DONE`，但没有终结失败的依赖。
 
-> 派生规则必须是纯函数、可单测。票链仍是唯一持久化执行状态；`tasks[].status` 只是编排器每次原子写 `state.json` 时写入的派生视图，F 只读，启动对账 / 恢复时重新派生并覆盖。禁止把 `tasks[].status` 当第二真源，禁止外部写。
+> `P-EVALUATION` 的人工决定写入标记：`accept` 写 `evaluation_acceptance_id` 并清空 `evaluation_waiting`（派生 `DONE`）；`terminate` 置 `evaluation_terminated = true` 并清空 `evaluation_waiting`（派生 `FAILED`）；`request_revision` / `retry_evaluation` 清空 `evaluation_waiting`（派生 `READY`；`retry_evaluation` 另将 `attempt` 归零）；runner 返回质量型 `needs_human` 写 `evaluation_waiting = "needs_human"`；技术 `FAIL_CONTRACT` 重试耗尽写 `evaluation_waiting = "execution_failed"`；自动 `PASS` 建立接受记录时同步写 `evaluation_acceptance_id`。因此重新派生不会把人工 `accept`/`terminate`/`request_revision`/`retry_evaluation` 的结果错误覆盖回 `NEEDS_HUMAN` 或 `DONE`。
+>
+> 派生规则必须是纯函数、可单测。票链与上述显式任务标记是唯一持久化执行状态；`tasks[].status` 只是编排器每次原子写 `state.json` 时写入的派生视图，F 只读，启动对账 / 恢复时重新派生并覆盖。禁止把 `tasks[].status` 当第二真源，禁止外部写。
 
 **run 状态派生**
 
@@ -146,18 +150,21 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `completed` | 所有任务项 `DONE` + changelog 已生成 + 目录已封存 |
 | `failed` | 人工 `reject`，或不可恢复的启动 / 配置 / 校验 / 内部错误 |
 | `needs_human` | 没有可派发工作，且至少 1 个任务项 `NEEDS_HUMAN` |
-| `waiting_human` | 没有可派发工作，无 `NEEDS_HUMAN`，且至少 1 个任务项 `WAITING_HUMAN`（v2，D-106） |
+| `waiting_human` | 没有可派发工作，无 `NEEDS_HUMAN`，且至少 1 个任务项 `WAITING_HUMAN`（v2，D-112） |
 | `running` | 其余情况（包括仍有独立分支可跑） |
 
 优先级：`completed` / `failed` 终态优先；其次 `paused`；其次 `needs_human`；其次 `waiting_human`；否则 `running`。`paused` 不自动恢复：人工处理完裁决后要显式 `resume`。
 
 **`state.json` 形状（本节是唯一定义处，A9）**
 
-- 顶层字段：`run_id`、`seq`、`status`、`project_path`、`graph_ref`、`config`、`versions`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`。
+- 顶层字段：`run_id`、`seq`、`status`、`project_path`、`graph_ref`、`config`、`versions`、`tasks[]`、`tickets[]`、`running`、`queue`、`quarantine`、`evaluation`、可选 `human`（v2）。
 - `seq`：单调递增整数，从 1 开始；每次原子写 `state.json` 递增一次。`events.jsonl` 每行带同源 `seq`（D-070）。
-- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`、`human_accept?`（`adjudicate accept` 生效后的标记）、`retry_reasons?`（人工 `adjudicate retry` 理由，注入后续 `prior_evidence`），以及编排器派生并写入的 `status`（G-85 的 8 值，v2 含 `WAITING_HUMAN`）。
-- `human?`：v2 可选顶层字段 `human.requests[]`，记录模板 human 节点的 pending 与历史请求（G-86；形状见 [spec-human-nodes.md](spec-human-nodes.md) §4.2）；旧 run 缺失该字段按无请求处理。
-- `tickets[]`：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`（7 值）、`input_hash`、`worktree?`、`evidence`、`error?`。
+- `tasks[]`：结构字段见 §4.1 上方；运行时字段 `attempt`、`attempts[]`、`quarantine?`、`human_accept?`（`adjudicate accept` 生效后的标记）、`retry_reasons?`（人工 `adjudicate retry` 理由，注入后续 `prior_evidence`），以及编排器派生并写入的 `status`（G-104 的 8 值，v2 含 `WAITING_HUMAN`）；`P-EVALUATION` 另含 `evaluation_acceptance_id`（`acceptance-NNNN` 或 null）、`evaluation_terminated`（bool）、`evaluation_waiting`（`"needs_human"` / `"execution_failed"` / null），用于稳定重派生任务状态（§4.1 派生规则）。
+- `human?`：v2 可选顶层字段 `human.requests[]`，记录模板 human 节点的 pending 与历史请求（G-105；形状见 [spec-human-nodes.md](spec-human-nodes.md) §4.2）；旧 run 缺失该字段按无请求处理。
+- `tickets[]`：`id`、`task_id`、`attempt_no`、`node_id`、`kind`、`role`、`executor`、`status`（7 值）、`input_hash`、`worktree?`、`evidence`、`error?`；评价相关票另含评价字段（`evaluation_id` / `round_no` / `evaluation_seat?` / `response_kind` / `technical_try?`）。
+- `evaluation`：新增顶层评价周期进度对象（指针与预算，不复制正式评审内容），字段固定：
+  `cycle_id`（`ecycle-0001`）、`status`（`pending` / `running` / `waiting_human` / `accepted` / `terminated` / `execution_failed`）、`current_round`（int）、`current_evaluation_id`（`eval-NNNN` 或 null）、`current_proposal_revision_id`（`proposal-0001-rN` 或 null）、`current_proposal_hash`（`sha256:...` 或 null）、`revisions_used`（int）、`max_revisions`（int，来自 `config.evaluation.max_revisions`，默认 2）、`last_decision_id`（`evaldec-NNNN` 或 null）、`current_acceptance_id`（`acceptance-NNNN` 或 null）、`waiting_human`（null 或 `{evaluation_id, round_no, reason: "needs_human"|"execution_failed", reason_codes[], decision_id, proposal_revision_id, proposal_hash}`）、`human_decision_ids[]`、`budget_adjustments[]`（每项 `{human_decision_id, extra_revisions: 1, evaluation_id, at}`）。
+- `state.json` 的进度与决定/接受 ID 必须指向存在且一致的记录；缺失或损坏不得被解释为通过。评价正式内容读 `targets/`、`evaluations/`、`acceptances/`，`state.json.evaluation` 只是进度/指针/预算视图。
 - `spec-runtime.md` §4.7 只是示例；两处不一致时以本节为准。
 
 ### 4.2 `graph.json`：生成、冻结与 schema
@@ -210,12 +217,13 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `verify` | 否 | — | — | 输入切片 / 配置校验，或产物 schema / C 写入校验 |
 | `execute` | 是 | 是 | `coding` / `test-code` / `doc` | 派主角色 |
 | `discussion` | 是（多张） | — | `discussion` | 原子 `DiscussionRunner`，内部按轮派票 |
+| `evaluation` | 是（多张） | 子流程定（`evaluator` / `pm`） | `doc` | 原子 `EvaluationRunner` 评价子流程；内部按轮派三席评审票、作者修订票；阶段 3.2 新增（D-109） |
 | `gate` | 否 | — | — | 运行 `test.md` 的探针命令 |
 | `review` | 是 | `reviewer` | `doc` | Rubric 审查 |
 | `decision` | 否 | — | — | 按 `pass` / `fail` 路由 |
 | `rework` | 是 | `fixer` | `coding` / `test-code` | 返工入口 |
 | `merge` | 否 | — | — | rebase / merge；冲突 → `NEEDS_HUMAN` |
-| `human` | 否 | — | — | v2 启用（opt-in，D-105）：停在 `WAITING_HUMAN` 等人工决定；schema 与挂点见 [spec-human-nodes.md](spec-human-nodes.md) §2-§3 |
+| `human` | 否 | — | — | v2 启用（opt-in，D-111）：停在 `WAITING_HUMAN` 等人工决定；schema 与挂点见 [spec-human-nodes.md](spec-human-nodes.md) §2-§3 |
 
 `edges` 的 `condition` 只取 `pass` / `fail`；没有条件的边表示无条件流转。`edges` 是数据边，不限制入度；F 按 L327-328 做视觉折叠（多边先相交、相交段实线），只改画法、不改 `edges` 数据。`playbooks` 声明 `entry` 与 `retry_entry`，返工不靠回边，靠编排器在新尝试中从 `retry_entry` 进入，因此外层图始终无环。
 
@@ -224,7 +232,9 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | 剧本 | 角色 | 路径 | 用于 |
 |---|---|---|---|
 | `discussion.v1` | — | `start → discussion → verify → end` | 讨论 |
+| `doc-goal.v1` | `pm` | `N_start → N_goal_verify → N_goal_execute → N_goal_audit → N_end`（3 节点：verify / execute(`label: "Goal"`) / verify） | 目标快照 `goal.json`（`P-GOAL`） |
 | `doc-proposal.v1` | `pm` | `start → verify → execute → verify → end` | proposal |
+| `evaluation.v1` | 子流程（`evaluator` / `pm`） | `N_start → N_evaluation → N_evaluation_verify → N_end`（`N_evaluation` 为 `type: evaluation`, `label: "Evaluation"`；`entry: N_evaluation`, `retry_entry: N_evaluation`, `nodes: [N_evaluation, N_evaluation_verify]`） | 评价门（`P-EVALUATION`） |
 | `doc-requirement.v1` | `pm` | 同上 | requirement |
 | `doc-spec.v1` | `pm` | 同上 | spec |
 | `doc-design.v1` | `architect` | 同上 | design |
@@ -233,19 +243,37 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `coding.v1` | `coder` / `fixer` / `reviewer` | `start → verify → execute → gate → decision → review → decision → merge → end` | 普通编码票 |
 | `test-code.v1` | 同 `coding.v1` | 同上，额外注入 `test_cases` | 测试代码票 |
 
-规划任务项在 run 初始化时创建：
+规划任务项在 run 初始化时创建（阶段 3.2 起为 9 项；外层图保持 DAG，不引入回边）：
 
-| 任务项 | 剧本 | 依赖 |
+| 任务项 | 剧本 / 类型 | 依赖 |
 |---|---|---|
 | `P-DISCUSSION` | `discussion.v1` | `[]` |
-| `P-PROPOSAL` | `doc-proposal.v1` | `[P-DISCUSSION]` |
-| `P-REQUIREMENT` | `doc-requirement.v1` | `[P-PROPOSAL]` |
+| `P-GOAL` | `doc-goal.v1` | `[P-DISCUSSION]` |
+| `P-PROPOSAL` | `doc-proposal.v1` | `[P-GOAL]` |
+| `P-EVALUATION` | `evaluation.v1` | `[P-PROPOSAL]` |
+| `P-REQUIREMENT` | `doc-requirement.v1` | `[P-EVALUATION]` |
 | `P-SPEC` | `doc-spec.v1` | `[P-REQUIREMENT]` |
 | `P-DESIGN` | `doc-design.v1` | `[P-SPEC]` |
 | `P-TEST` | `doc-test.v1` | `[P-SPEC]` |
 | `P-TASK` | `task-plan.v1` | `[P-DESIGN, P-TEST]` |
 
 `P-TASK` 完成且 `task.md` 通过 C 域校验后，解析 coding / test-code 任务项，追加并封存任务区。`P-TEST` 必须在 `P-TASK` 之前完成，保证 `task.md` 能引用稳定 TC ID（D-049）。
+
+### 4.2.1 `P-GOAL` / `P-EVALUATION` / `P-REQUIREMENT` 评价门集成
+
+- **`P-GOAL`**：派发 `pm`（`direct`）票 `id = f"P-GOAL-a{attempt_no}-N_goal_execute"`、`node_id = N_goal_execute`，挂载 `goal_request(idea, run_dir=run_dir)`、`response_kind = "goal"` 与 `GOAL_OUTPUT_SCHEMA`；校验信封 `files_modified == []`、`evidence` 非空、payload 通过 `validate_record("goal_snapshot", payload)`；成功调用 `freeze_goal_snapshot(run_dir, payload)` 原子冻结 `targets/goal.json`（含 `DC-01` / `CON-01` 等稳定锚点），失败按现有规划重试；成功后任务 `DONE` 并追加 `goal_snapshot_frozen`。`P-PROPOSAL` 的 prompt 必须注入目标快照内容与哈希。
+- **`P-EVALUATION` 原子子流程**：图节点 `N_evaluation`（`type: evaluation`）不直接产单张票；由 `EvaluationRunner` 在任务内管理“评价—修订—再评价”有限子过程：
+  - 三席 `requirement` / `feasibility` / `delivery` 为三次独立调用、独立上下文、同轮彼此不可见；每张评审票 `id = f"P-EVALUATION-a{attempt_no}-{evaluation_id}-{seat}-try{try_no}"`、`kind: doc`、`role: evaluator`、`executor: direct`、`node_id: N_evaluation`、`response_kind: evaluation_review`；作者修订票 `id = f"P-EVALUATION-a{attempt_no}-{evaluation_id}-author-r{new_revision_no}"`、`role: pm`、`response_kind: evaluation_revision`。
+  - 成功票 `DONE`，无效/失败票 `FAILED`（`FAIL_CONTRACT`）；dispatch 回调在调用 `_dispatch` 前用 `validate_review_against_request` / payload 校验结果，确保无效评审不落正式记录。运行器返回：`PASS`（已接受）→ 尝试 `PASS`、任务 `DONE`，同步写 `task.evaluation_acceptance_id` 与 `state.evaluation.current_acceptance_id`；`NEEDS_HUMAN`（质量型 `needs_human`）→ 尝试 `NEEDS_HUMAN`、任务 `NEEDS_HUMAN`、`task.evaluation_waiting = "needs_human"`、`state.evaluation.waiting_human` 写入、run 按状态机进入 `needs_human`（双 `NEEDS_HUMAN` → `paused`）；`FAIL_CONTRACT`（技术失败/不完整）→ 尝试 `FAIL_CONTRACT`，预算未耗尽时写 `retry_scheduled` 并重试，耗尽时任务 `NEEDS_HUMAN`、`task.evaluation_waiting = "execution_failed"`、`state.evaluation.status = execution_failed`、`waiting_human.reason = execution_failed`（**不把技术失败记为尝试 outcome `NEEDS_HUMAN`**）；`PAUSED` → 任务保持 READY，停止本轮派发。技术重试使用现有任务 attempt 预算，**不消耗** `max_revisions` 业务修改预算。`P-EVALUATION` 任务创建时评价标记默认 `evaluation_acceptance_id = null`、`evaluation_terminated = false`、`evaluation_waiting = null`。
+  - 每轮 `request.json` / `input-snapshot.json` 写入时追加 `evaluation_round_started`；每席评审保存追加 `evaluation_review_completed`；`decision.json` 写入追加 `evaluation_decision_recorded`；新修订快照写入追加 `evaluation_author_revised`；接受记录写入追加 `evaluation_acceptance_recorded`；人工决定追加 `evaluation_human_decision_recorded`；终止追加 `evaluation_terminated`（字段见 [spec-evaluation.md](spec-evaluation.md) §6.6）。
+  - 评价任务不创建编码 worktree；`artifacts/proposal.md` 仅作为当前可读副本同步，冻结真源在 `targets/proposal-0001-rN.md`。
+- **`P-REQUIREMENT` 的 `AcceptanceRecord` 门控**：
+  - **只有有效 `AcceptanceRecord` 才解锁 `P-REQUIREMENT`**；没有接受记录、只有方案文件或只有两份评审都不解锁；`P-REQUIREMENT` 依赖 `P-EVALUATION` 完成，且派发前必须调用 `resolve_accepted_proposal(run_dir)` 校验接受记录的版本/哈希与当前最新冻结快照一致（接受记录的 `proposal_revision_id` / `proposal_hash` 必须等于 `targets/proposal-0001-r*.md` 中最大 `revision_no` 的修订；若存在更新修订如 r2 而接受记录仍指向 r1，视为过期接受记录）。
+  - 派发前若 `resolve_accepted_proposal` 抛 `EvaluationContractError`（含缺失、过期接受记录、哈希/版本不符、损坏），或 `state.evaluation.current_acceptance_id` 缺失/不匹配、`current_proposal_revision_id`/`current_proposal_hash` 与最新快照或接受记录不符：任务置 `NEEDS_HUMAN`，追加 `config_error` 事件（`phase: "dispatch"`, `code: "ACCEPTANCE_INVALID"`, `message`），**不创建票**，flow 返回 `needs_human`；**禁止**绕过此门直接派发需求票。
+  - 需求输入必须携带被接受的 proposal 版本（`proposal_revision_id`、`proposal_hash`、冻结快照全文）与 `AcceptanceRecord` canonical JSON（含 `acceptance_kind`、条件、豁免与建议项）；下游记录显示实际被接受的修订（如 r2）与完整历史，旧 r1 评审仍可读。
+- **manifest / seal**：运行开始后冻结 `manifest.evaluation = {cycle_id, policy_version, template_version, checklist_version, max_revisions}`；`targets/`、`evaluations/`、`acceptances/` 为合法运行级目录且写入不可变；封存时 `sealed_at` 最后写入，封存后不再接受评价写入；`se gc` 只删完整 sealed run（含新目录）。
+- **兼容禁令**：不得为旧格式保留跳过 `P-EVALUATION` 或跳过 `AcceptanceRecord` 门控的兼容分支。
+- **调度接线**：`_run_planning_flow` 的 pending dispatch 按任务分派——`P-GOAL` → `_run_goal_task`，`P-EVALUATION` → `_run_evaluation_task`（内部构造 `EvaluationRunner` 并包装 dispatch 回调），`P-DISCUSSION` 沿用现有讨论运行器，其余规划任务沿用 `_run_planning_task`；9 个规划任务项在 run 初始化时创建并写入 `state.tasks[]`。
 
 ### 4.3 白名单与锚点
 
@@ -264,7 +292,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 **准入**：
 - 编码 / 测试代码票：最多 `max_concurrency`（默认 3）张同时 `RUNNING`；准入前与本轮所有运行中编码票的 `allowed_files` 求交集，非空则排队。
-- 文档 / 讨论 / 审查票：不占编码槽，只受 `ModelProvider` 限流（默认不设硬上限，可配置）。
+- 文档 / 讨论 / 审查票：不占编码槽，只受 `ModelProvider` 限流（默认不设硬上限，可配置）；评价三席评审票与作者修订票同属 `doc` / `direct`，不占编码槽。
 - 隔离区中的任务项继续持有其 `allowed_files` 预留，直到裁决结束。
 
 **调度 tick**（每个 tick 顺序执行）：
@@ -312,6 +340,11 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 **门 / 审查 / 合并不是票**：它们没有独立的执行器调用，结果记在尝试记录与事件里。`review` 是票，因为 Review 是一次模型调用；`gate` 和 `merge` 是工具节点，不是票。
 
+**`P-GOAL` / `P-EVALUATION` 尝试**：
+
+- `P-GOAL` 按文档票尝试执行（`pm` / `direct`），成功后冻结 `targets/goal.json`，任务 `DONE`；失败走现有规划尝试重试与耗尽 `NEEDS_HUMAN`。
+- `P-EVALUATION` 尝试由 `EvaluationRunner` 封装；一次尝试可能跨越“评价 r1 → 修改要求 → r2 → 评价 r2”的多轮与多次票，但外层只记一个任务尝试与一个 `outcome`（`PASS` / `NEEDS_HUMAN` / `FAIL_CONTRACT`）。技术失败 `FAIL_CONTRACT` 消耗当前尝试预算并 `retry_scheduled`；耗尽后任务与最后失败票 `NEEDS_HUMAN`，`task.evaluation_waiting = "execution_failed"`，`state.evaluation.status = execution_failed`，无质量型 `decision.json`；下游不启动，等待 `evaluation-decision`（`retry_evaluation` 清空 `evaluation_waiting`、归零 attempt 并保留旧 attempts/tickets，任务重新 `READY`）。质量型 `needs_human` 尝试 `outcome = NEEDS_HUMAN`（仅此情况；技术完整失败仍为 `FAIL_CONTRACT`），不 `retry_scheduled`，写 `task.evaluation_waiting = "needs_human"`，等着人工 `accept` / `request_revision` / `terminate`：`accept` 写 `evaluation_acceptance_id` 并清空 `evaluation_waiting` → `DONE`；`terminate` 置 `evaluation_terminated = true` 并清空 `evaluation_waiting` → `FAILED`；`request_revision` 清空 `evaluation_waiting`、追加 1 次预算 → `READY`，下次尝试继续作者修订。显式标记与派生规则见 §4.1；所有评价 dispatch 均落成 `state.tickets[]` 中可审计票（`node_id = N_evaluation`）。
+
 ### 4.6 返工、熔断与隔离区
 
 - **干净重写**：每次失败丢弃 worktree / 分支 / 本次 diff；下一次尝试从当前 `main` 重新拉。`prior_diff` / `prior_evidence` 只作参考（D-052）。
@@ -322,7 +355,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 ### 4.7 人工裁决与 run 状态
 
-**唯一强制 HITL**：`needs_human` 裁决。不设 proposal 审批、不设合并前审批（D-054）。v2 起模板可显式声明 `human` 节点作为流程步骤（D-105~D-108，见 [spec-human-nodes.md](spec-human-nodes.md)），默认模板不启用。
+**唯一强制 HITL**：`needs_human` 裁决。不设 proposal 审批、不设合并前审批（D-054）。v2 起模板可显式声明 `human` 节点作为流程步骤（D-111~D-114，见 [spec-human-nodes.md](spec-human-nodes.md)），默认模板不启用。
 
 **控制命令**（沿用 B 域文件通道，D-019）：
 
@@ -333,6 +366,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | `rerun-ticket` | 字段 `task_id`（任务项 ID，不是票 ID）；轮次由编排器按 `已有 attempts 数量 + 1` 计算；任务项已 `DONE`、存在 `RUNNING` 票或停在 `WAITING_HUMAN`（待决人工节点）时拒绝（分别 `TASK_DONE` / `TASK_RUNNING`），文件移入 `control/rejected/`，不占幂等键；同一任务项同一时刻只允许一个活跃票；不重置 attempt，预算耗尽时只能用 `adjudicate retry` |
 | `adjudicate` | `task_id` + `decision`（`accept` / `reject` / `retry`）+ 非空 `reason`，只对 `NEEDS_HUMAN` 任务项有效；未知字段忽略 |
 | `resolve-human` | v2：`task_id` + `node_id` + `action`（`approve` / `reject` / `supplement`）+ 非空 `reason` + `role`（+ `supplement` 时非空 `input`，可选 `actor`），只对 `WAITING_HUMAN` 模板人工节点请求有效；拒绝码与幂等规则见 [spec-human-nodes.md](spec-human-nodes.md) §5 |
+| `evaluation-decision` | `evaluation_id` + `decision`（`accept` / `request_revision` / `terminate` / `retry_evaluation`）+ 非空 `reason` + `required_changes`（非空字符串列表，可为 `[]`）；只对 `state.evaluation.waiting_human` 对应评价有效；字段、拒绝码与四类效果见 [spec-evaluation.md](spec-evaluation.md) §7；不改 `adjudicate` 枚举与语义 |
 
 **裁决语义**：
 
@@ -341,6 +375,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - `reject`：丢弃隔离区（文档票无隔离区可丢），任务 `FAILED`，下游（规划与编码）`BLOCKED`，run `failed`，事件 `run_failed` 的 `phase = human_reject`，按终态规则封存并让常驻进程退出；`reject` 为终态，优先于 `paused`；若 `reject` 在另一独立票 `RUNNING` 窗口被消费，先终止该票整棵子进程树，再中止当前票为 `FAILED`、清空 `state.running`、删除其 worktree，不再跑探针 / 审查 / 合并 / 写 changelog，子进程树死亡与清理完成后才移入 `control/done/` 并封存（封存后无写入）；改输入只能新开 run（`task.md` 只读，D-018）。
 - `retry`：丢弃隔离区，`task.attempt` 归零，`tasks[].attempts[]` 旧历史原样保留，下一次 `attempt_no = len(attempts) + 1`；从当前 `main` 重开干净票（文档票重开新的规划票），人工理由作为附加说明注入新轮 `prior_evidence`；成功后正常合并 `DONE`，再次耗尽则再次 `NEEDS_HUMAN` 并重建隔离区（文档票不再创建隔离区）。
 - 裁决 resolving 一个任务项时不得留下陈旧的 `NEEDS_HUMAN` 票：`retry` / `reject` 将旧 `NEEDS_HUMAN` 票转为 `FAILED`；`accept` 将拥有票置 `DONE`（其余陈旧 `NEEDS_HUMAN` 票转 `FAILED`）。
+- **评价命令兼容（阶段 3.2）**：`evaluation-decision` 复用同一命令文件通道、`control/done/`、`control/rejected/`、`<uuid>.reason.json` 与幂等键，但不复用 `adjudicate` 的 `accept|reject|retry` 枚举；质量型 `needs_human` 的 `P-EVALUATION` 任务计入“两个 `NEEDS_HUMAN` → `paused`”；`paused` 下评价命令仍可更新任务/评价状态与保存记录，但不把 run 切回 `running`、不派发新票，需显式 `resume`；`terminate` 的 `failed` 优先于 `paused`；旧 `pause` / `resume` / `rerun-ticket` / `adjudicate` 语义不变（详见 [spec-evaluation.md](spec-evaluation.md) §7.4）。人工决定必须同步更新 `P-EVALUATION` 显式标记以保证重新派生稳定：`accept` 写 `evaluation_acceptance_id`、清 `evaluation_waiting`；`terminate` 置 `evaluation_terminated = true`、清 `evaluation_waiting`；`request_revision` / `retry_evaluation` 清 `evaluation_waiting`（`retry_evaluation` 另置 `attempt = 0`）；`evaluation_terminated` / `evaluation_acceptance_id` 不被后续重派生覆盖。
 - **与暂停的关系**：非 `paused` 时单任务裁决若使任务可派发则恢复 `running` 并重入调度；显式 `pause` 或双 `NEEDS_HUMAN` 全局 `paused` 条件下，裁决只更新任务状态 / 隔离区 / changelog，不派发新票、不解除 `paused`，必须显式 `resume` 后才继续派发。
 
 **命令文件处理**：
@@ -372,7 +407,8 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 
 - `state.json` 只由编排器写，temp + rename 原子替换；形状以 §4.1 为唯一定义处，本节不重复字段。
 - `graph.json` 见 4.2；`layout.json` 只由 F 本地页面服务防抖写盘（D-073）；`events.jsonl` 只追加，**仅用于审计与展示，不可重放、不参与状态恢复**（D-013）。恢复只认 `state.json`。
-- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`，以及 v2 human 节点事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`（D-106）。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
+- 编排器发出的事件至少包括：`run_started`、`template_frozen`、`task_created`、`ticket_selected`、`ticket_dispatched`、`ticket_finished`、`outcome_derived`、`retry_scheduled`、`quarantine_created`、`adjudication_received`、`human_accept`、`merge_completed`、`changelog_appended`、`task_graph_sealed`、`doc_status_changed`、`run_status_changed`、`config_error`、`startup_reconciled`、`run_completed`、`run_failed`，以及 v2 human 节点事件 `human_node_waiting`、`human_node_resolved`、`human_node_timeout`（D-112）。每行带同源 `seq`（D-070）；精确字段 schema 由 F 定义。`ticket_finished` 在 provider 失败时另含 `provider_error`（五字段同票字段）。`doc_status_changed` 只记录 D-061 的文档三态推进，不参与票 / 任务 / run 判定（D-093）。
+- 阶段 3.2 新增评价事件（追加到 `events.jsonl`，字段与触发见 [spec-evaluation.md](spec-evaluation.md) §6.6）：`goal_snapshot_frozen`、`evaluation_round_started`、`evaluation_review_completed`、`evaluation_decision_recorded`、`evaluation_author_revised`、`evaluation_acceptance_recorded`、`evaluation_human_decision_recorded`、`evaluation_terminated`；`outcome_derived.outcome` 取值集由 8 值扩为 9 值（新增 `NEEDS_HUMAN`，仅用于 `P-EVALUATION` 质量型交人）；`run_failed.phase` 增加 `human_terminate`。评价事件仅用于审计/时间线，不参与状态恢复或正式决定重算。
 - **启动对账**：`RUNNING` 票 → `INTERRUPTED`（计入 attempt）；清理其 worktree / 分支后重新入队；`DONE` 票与已合并分支保留；隔离区保留；清理状态中记录的孤儿 PID。
 - **中断计次**：派发时 attempt 已递增，重启或 `pause(kill_running:true)` 中断都不回退；人工 `adjudicate retry` 可归零（D-059）。
 
@@ -421,6 +457,10 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 20. 讨论产物缺 `open_questions` → 尝试 `FAIL_CONTRACT`。
 21. `completed` 只在全部任务 `DONE` + changelog + 封存时出现。
 22. 编辑 `layout.json` 不改变 `graph.json` 或选票顺序。
+23. `P-GOAL` 产出并冻结 `targets/goal.json`（含 `DC-01` / `CON-01` 锚点）；`P-PROPOSAL` 输入包含目标快照；`P-EVALUATION` 通过统一官方入口运行 `EvaluationRunner`，三席独立调用、同轮彼此不可见。
+24. `P-REQUIREMENT` 门控：无 `AcceptanceRecord`、只有方案文件/两份评审、接受记录哈希与当前方案不符，或 `current_acceptance_id` 不匹配 → 不创建需求票，任务 `NEEDS_HUMAN` 并记 `ACCEPTANCE_INVALID`；有效接受记录时需求输入包含被接受的 proposal 版本与 `AcceptanceRecord`。
+25. 评价门集成：`PASS` 自动接受并解锁下游；`revise` 产出修改要求/作者回应/新修订并进入下一轮；技术失败 `FAIL_CONTRACT` 不耗业务预算并按 attempt 重试；质量型 `needs_human` 任务 `NEEDS_HUMAN` 且不自动重试；`evaluation-decision` 四类决定与 `pause` / `resume` / `adjudicate`、双 `NEEDS_HUMAN → paused` 兼容；封存后 `targets/` / `evaluations/` / `acceptances/` 只读且无写入。
+26. `P-EVALUATION` 任务状态稳定重派生：人工 `accept` 后 `evaluation_acceptance_id` 非空，多次重新派生仍为 `DONE`；`terminate` 后 `evaluation_terminated = true` 仍为 `FAILED`；`request_revision` / `retry_evaluation` 清空 `evaluation_waiting` 后仍为 `READY`（不因旧尝试 `NEEDS_HUMAN` 或 `FAIL_CONTRACT` 回退 `NEEDS_HUMAN`）；技术耗尽 `evaluation_waiting = "execution_failed"` 仍为 `NEEDS_HUMAN`；质量型交人 `evaluation_waiting = "needs_human"` 仍为 `NEEDS_HUMAN`。
 
 **Prior art**：`spec-runtime.md` 的并发、漂移、崩溃恢复、控制面场景；`spec-execution.md` 的切片缺失 / 返工注入场景；G-33 的假 provider。
 
@@ -441,8 +481,8 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 **跨域接口（需要其他域收口）**
 
 - **C 域**：已收口，见 [spec-doc-contracts.md](spec-doc-contracts.md)。`task.md` 契约含 `allowed-files`；`test.md` 在 `task.md` 之前提供稳定 TC ID；文档三态 `draft/approved/frozen` 用 `doc:` 命名空间，不参与任务 / 票判定（D-061）。
-- **F 域**：按 G-56 / G-57 分别渲染任务状态与 run 状态（任务状态读 `state.json.tasks[].status`，不重算）；展示 attempt、隔离区、裁决按钮与 4.9 的事件；只读 `graph.json` / `state.json` / `events.jsonl` / `manifest.json` / `artifacts/` / `logs/` / `quarantine/` / `control/rejected/`，读写 `layout.json`，写 `control/<uuid>.json`（D-073、D-074）。
-- **G 域**：`max_concurrency`、每任务项 attempt 上限、单次尝试超时、调度 tick 间隔入配置；流程模板随系统发布；不引入 HTTP 服务。
+- **F 域**：按 G-56 / G-57 分别渲染任务状态与 run 状态（任务状态读 `state.json.tasks[].status`，不重算）；展示 attempt、隔离区、裁决按钮与 4.9 的事件；只读 `graph.json` / `state.json` / `events.jsonl` / `manifest.json` / `artifacts/` / `logs/` / `quarantine/` / `control/rejected/`，读写 `layout.json`，写 `control/<uuid>.json`（D-073、D-074）。阶段 3.2 起只读白名单加入 `targets/`、`evaluations/`、`acceptances/`（评价展示数据，阶段 4 接页面；v1 不改 UI），并读 `state.json.evaluation` 与新增评价事件。
+- **G 域**：`max_concurrency`、每任务项 attempt 上限、单次尝试超时、调度 tick 间隔入配置；`[evaluation]` 配置节（`max_revisions` 默认 2、`checklist_version`）见 `spec-infra.md`；流程模板随系统发布；不引入 HTTP 服务。
 - **B / E 域**：已定决策不变；`state.json` 在 `spec-runtime.md` 的示例形状上扩展 `tasks[].attempts[]`、`tickets[]`、`quarantine`、`seq`；`state.json` 形状以本 spec §4.1 为唯一定义。`spec-runtime.md` 的派生状态表由本 spec 细化——探针失败是尝试结果，不是票状态。
 
 **仍待定**
@@ -450,7 +490,7 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 - 精确事件 schema（F 域；事件名与粒度见 [F-observability.md](F-observability.md)，字段表见 [spec-ui.md](spec-ui.md) §1）；
 - changelog 机器版格式（C 域 Q-17）；
 - 超时、tick 间隔、attempt 上限的具体数值（G 域）；
-- ~~`human` 节点在 v2 的启用方式（v1 模板不使用）。~~ → **已定：D-105 ~ D-108 / [spec-human-nodes.md](spec-human-nodes.md)**（opt-in `[human]` 配置、`waiting_human` / `WAITING_HUMAN`、`resolve-human`、超时默认/升级与 UI）。
+- ~~`human` 节点在 v2 的启用方式（v1 模板不使用）。~~ → **已定：D-111 ~ D-114 / [spec-human-nodes.md](spec-human-nodes.md)**（opt-in `[human]` 配置、`waiting_human` / `WAITING_HUMAN`、`resolve-human`、超时默认/升级与 UI）。
 
 **纪律**
 
@@ -481,7 +521,8 @@ D 域必须回答的不是“图长什么样”这一个问题，而是图、状
 | D-057 | run 状态语义 |
 | D-058 | 配置错误分启动期与派发期处理 |
 | D-059 | 中断的尝试计入一次失败 |
-| D-105 | 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema（v2） |
-| D-106 | human 节点运行时状态、事件与持久化（v2） |
-| D-107 | 新增 `resolve-human` 控制命令边界（v2） |
-| D-108 | 页面服务接受 `resolve-human` 并展示等待人工态（v2） |
+| D-105 ~ D-109 | 阶段 3.2 评价 v1：第 8 个角色 `evaluator` / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 `AcceptanceRecord` 门控、报告模板 `se.evaluation.report.v1`、9 个规划任务项与 `evaluation` 节点 / `P-EVALUATION` 原子子流程 / `state.evaluation` / 评价事件 / `evaluation-decision` 命令 |
+| D-111 | 启用 human 模板节点：opt-in `[human]` 配置与冻结 schema（v2） |
+| D-112 | human 节点运行时状态、事件与持久化（v2） |
+| D-113 | 新增 `resolve-human` 控制命令边界（v2） |
+| D-114 | 页面服务接受 `resolve-human` 并展示等待人工态（v2） |

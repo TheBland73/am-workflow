@@ -57,10 +57,19 @@ def finished_event(
         "status": status,
         "attempt": ticket["attempt_no"],
     }
+    for extra_key in ("round", "utterance_id"):
+        if extra_key in ticket:
+            event[extra_key] = ticket[extra_key]
     returncode = outcome.get("returncode")
     if returncode is not None:
         event["exit_code"] = returncode
     # Probe failures are attempt-level (FAIL_GATE); the ticket itself stays DONE.
     if error is not None and status != "DONE":
         event["error"] = error
+    raw_error = outcome.get("error")
+    if isinstance(raw_error, Mapping):
+        event["provider_error"] = {
+            key: raw_error.get(key)
+            for key in ("kind", "status_code", "message", "attempts", "finish_reason")
+        }
     return event

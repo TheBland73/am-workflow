@@ -9,16 +9,19 @@ On unmodified ``main`` this script must fail with an ``AssertionError`` because
 ``roles/`` does not exist yet; it must never leak ``FileNotFoundError`` or
 ``ImportError``.  The assertions below cover the ticket's acceptance:
 
-1. ``roles/`` has exactly the seven lower-case role directories.
+1. ``roles/`` has exactly the eight lower-case role directories (#44a / D-105
+   added the eighth role ``evaluator``; the original seven remain).
 2. Every directory contains ``role.yaml`` / ``prompt.md`` / ``output.schema.json``.
 3. ``se.roles.load_roles()`` returns a dict keyed by role code.
 4. Six single-point mutations of a temporary ``roles/`` copy are rejected:
    unknown field, unknown capability, ``harness`` on a ``direct`` role, a
    ``cli`` role without ``harness`` and without ``default_harness``, unknown
    input slice, unknown output type.
-5. The seven planning system prompts are byte-identical (after line-ending /
-   trailing-whitespace normalisation) to the pre-migration baseline, and each
-   one appears verbatim in at least one ``roles/*/prompt.md``.
+5. The six document planning system prompts are byte-identical (after
+   line-ending / trailing-whitespace normalisation) to the pre-migration
+   baseline, and each one appears verbatim in at least one ``roles/*/prompt.md``.
+   (The old single-shot ``P-DISCUSSION`` document prompt is superseded by the
+   per-speech discussion protocol in #38/#39a and is intentionally removed.)
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ ROLES = ROOT / "roles"
 EXPECTED_ROLES = (
     "architect",
     "coder",
+    "evaluator",
     "fixer",
     "planner",
     "pm",
@@ -45,19 +49,23 @@ EXPECTED_ROLES = (
 )
 ROLE_FILES = ("role.yaml", "prompt.md", "output.schema.json")
 
-#: SHA-256 of the seven planning system prompts produced by
+#: SHA-256 of the six document planning system prompts produced by
 #: ``se.runtime.planning_request`` immediately before #23's migration.  The
 #: normalisation function is :func:`_normalize`; the baseline is frozen here so
 #: the implementation cannot silently reword a prompt while moving it to
-#: ``roles/*/prompt.md`` (acceptance e).
+#: ``roles/*/prompt.md`` (acceptance e).  ``P-DISCUSSION`` is no longer a
+#: single-shot document prompt under the #38/#39a discussion protocol.
 BASELINE_SHA256 = {
-    "P-DISCUSSION": "4878b38ac916123d517fe4f69ba0051a9f8ad6ba4e4755897da9a66c8a94805f",
     "P-PROPOSAL": "098c14d49f789049e8930e2f13980a239af9b94f0774b9fd1adb7d215bb5ee57",
     "P-REQUIREMENT": "27057d9f1bf7b62a130d5ac691704fb22466a89b66c2f598690cbe2abc2adf9a",
-    "P-SPEC": "6fe1c98a67d7d22b196ec3223112096b3efd96414e0a531e843a860295dd85ac",
-    "P-DESIGN": "a2da6530fba49b170fd3e0d32d50a5ffa3558b924c97a4468affa4562e1c20ed",
-    "P-TEST": "1b998203c9e80c5b2402c962636fe0b0f4167b13f0d954bab542995633f674c6",
-    "P-TASK": "5a0fd4f9dd2728f1aa8074be6408aec12c0e6b9a5a08311a038c69dd20e39a2f",
+    # #69/#75 reworded P-SPEC / P-DESIGN / P-TEST / P-TASK
+    # to be project-agnostic; these frozen digests were updated with that
+    # deliberate prompt-contract change (the two untouched prompts still match
+    # the pre-migration baseline).
+    "P-SPEC": "d64eeec65b7f9997b71086c04ee3a05e1b6c8db4504c0192a5723e66d3fbd2b2",
+    "P-DESIGN": "8c16ea082e30660c499a9e0aa7ecd13c2b831b7574f404296a6367afe2950dbe",
+    "P-TEST": "c433fbd9fa31f66a500926243e8b0683b7160f712d6f38e281418b1d3165b26d",
+    "P-TASK": "c36aec86f4b884fc989fa90dd3f8d9247d3bf514c95a7aff30d5be3e0f9d4fb8",
 }
 
 
@@ -200,7 +208,7 @@ def main() -> int:
     _assert(isinstance(loaded, dict), f"load_roles() 必须返回 dict；实际：{type(loaded).__name__}")
     _assert(
         set(loaded) == set(EXPECTED_ROLES),
-        f"load_roles() 的键必须是七角色代码；实际：{sorted(loaded)}",
+        f"load_roles() 的键必须是八角色代码；实际：{sorted(loaded)}",
     )
     print(f"OK load_roles()：{len(loaded)} 个角色")
 

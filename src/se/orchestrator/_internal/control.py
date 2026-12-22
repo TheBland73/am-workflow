@@ -5,8 +5,8 @@ file protocol: scan direct ``control/*.json`` in deterministic name order, parse
 the JSON body, move handled commands to ``control/done/`` and rejected ones to
 ``control/rejected/`` with a ``<uuid>.reason.json`` sidecar.
 
-#34 adds ``rerun-ticket`` and #35 adds ``adjudicate`` to :func:`parse_command`.
-#146 adds ``resolve-human`` for human template nodes (D-107).
+#34 adds ``rerun-ticket``, #35 adds ``adjudicate`` and #46 adds ``evaluation-decision``.
+#146 adds ``resolve-human`` for human template nodes (D-113).
 """
 
 from __future__ import annotations
@@ -181,6 +181,33 @@ def parse_command(path: Path) -> Command:
         actor = payload.get("actor")
         if actor is not None and (not isinstance(actor, str) or not actor.strip()):
             raise InvalidCommand("resolve-human.actor must be a non-empty string")
+        # Unknown fields are ignored (spec-ui §5.2).
+        return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
+    if kind == "evaluation-decision":
+        evaluation_id = payload.get("evaluation_id")
+        if not isinstance(evaluation_id, str) or not evaluation_id.strip():
+            raise InvalidCommand("evaluation-decision.evaluation_id must be a non-empty string")
+        decision = payload.get("decision")
+        if not isinstance(decision, str) or decision not in {
+            "accept",
+            "request_revision",
+            "terminate",
+            "retry_evaluation",
+        }:
+            raise InvalidCommand(
+                "evaluation-decision.decision must be accept, request_revision, "
+                "terminate or retry_evaluation"
+            )
+        reason = payload.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise InvalidCommand("evaluation-decision.reason must be a non-empty string")
+        required_changes = payload.get("required_changes")
+        if not isinstance(required_changes, list) or any(
+            not isinstance(item, str) or not item.strip() for item in required_changes
+        ):
+            raise InvalidCommand(
+                "evaluation-decision.required_changes must be a list of non-empty strings"
+            )
         # Unknown fields are ignored (spec-ui §5.2).
         return Command(name=path.name, path=path, kind=kind, payload=dict(payload))
     raise InvalidCommand(f"unsupported command type: {kind!r}")

@@ -1,7 +1,7 @@
 # spec · 工程基建（G 域）
 
-> 状态：定稿（2026-12-12）｜ 依据：D-007 / D-011 / D-019 / D-021 / D-022 / D-053 / D-076 ~ D-086
-> 上游：[spec-runtime.md](spec-runtime.md)、[spec-execution.md](spec-execution.md)、[spec-orchestrator.md](spec-orchestrator.md)、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-ui.md](spec-ui.md)
+> 状态：定稿（2026-12-12）；阶段 3.2 评价 v1 基建扩展（2026-12-19，D-105 ~ D-109）；v2 human 模板节点扩展（2026-12-16，D-111 ~ D-114）｜ 依据：D-007 / D-011 / D-019 / D-021 / D-022 / D-053 / D-076 ~ D-086 / D-105 ~ D-109 / D-111 ~ D-114
+> 上游：[spec-runtime.md](spec-runtime.md)、[spec-execution.md](spec-execution.md)、[spec-orchestrator.md](spec-orchestrator.md)、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-ui.md](spec-ui.md)、[spec-evaluation.md](spec-evaluation.md)
 > 本文件只回答四件事：技术选型、目录结构、测试策略、CI 配置。运行语义不在这里重复。
 
 ## 1. 技术选型表
@@ -25,7 +25,7 @@
 | 本地页面服务 | 实现 / 构建归 F；`src/ui/server/index.ts` 用 Node `node:http`，只服务静态文件 + 两个窄写端点；G 只定启动、端口、生命周期、安全边界 | 与 UI 同语言、同构建；路由白名单显式；不引入 G 侧服务 | G 侧 Python 服务（与 F 端点双实现，违反 D-019 / D-074）；Express / Fastify（两个路由不值得加依赖）；编排器同进程（UI 崩溃带崩编排器） | D-083 |
 | 页面服务写端点 | 不设 token；仅 loopback + Origin 检查；`POST /control` 形状校验、`PUT /layout` schema 校验；命令文件即审计 | 本机任意进程本来就能直接写 `control/`，token 不构成安全边界；与 D-074 一致 | token / 登录（防不住同机进程，增加配置）；绑定 `0.0.0.0`（暴露到局域网）；服务端做命令语义判断（越界） | D-084 |
 | 封存 | `manifest.sealed_at` 非空即封存；UI 写盘前检查并返回 `409 RUN_SEALED`；编排器拒绝启动已封存 run；再跑开新 run | Windows 目录只读属性不阻止新建文件，必须有显式门；manifest 在 F 只读清单内（A11） | 只靠文件系统只读（Windows 不可靠）；UI 读 `state.json` 判断（越过 D-074）；允许解封复用 run-id（违反 D-015） | D-086 |
-| 清理 | `se gc` 只删除已 sealed 的整 run 目录；参数见 §1.4 | 审计与封存按整 run 保留；不做按文件裁剪 | 定时自动清理（丢审计）；按条数裁剪（静默截断）；按文件删除（破坏封存语义） | D-085 |
+| 清理 | `se gc` 只删除已 sealed 的整 run 目录（含 `targets/`、`evaluations/`、`acceptances/`）；参数见 §1.4 | 审计与封存按整 run 保留；不做按文件裁剪 | 定时自动清理（丢审计）；按条数裁剪（静默截断）；按文件删除（破坏封存语义） | D-085、D-106 |
 
 ### 1.2 F 域交接：本地页面服务
 
@@ -35,7 +35,7 @@
 | 启动与守护 | 操作员在仓库根执行 `npm --prefix src/ui run serve -- --run <run-id> [--port 4173]`。独立前台进程；v1 不守护、不自拉起；崩溃只影响界面，不影响 run。 |
 | 端口 | 默认 `127.0.0.1:4173`；`EADDRINUSE` 立即非 0 退出并提示；不自动换端口；`--port` 可覆盖。 |
 | 与编排器 | 不同进程、不同启停顺序；编排器不知道 UI 存在；UI 只读 run 目录，写 `control/<uuid>.json` 与 `layout.json`。 |
-| 写端点边界 | v1 不设 token。仅绑定 `127.0.0.1`；请求带 `Origin` 时只接受 `http://127.0.0.1:<port>`；`POST /control` 只做 D-074 的 type / 字段形状校验（v2 增 `resolve-human`，见 spec-human-nodes §5 / D-108），`PUT /layout` 只做 spec-ui §6 的 schema 校验；通过后 temp + rename 原子写。持久留痕就是命令文件本身：`control/<uuid>.json` 被消费进 `done/`，被拒进 `rejected/`；非法请求写服务 stderr，不落 run 目录。 |
+| 写端点边界 | v1 不设 token。仅绑定 `127.0.0.1`；请求带 `Origin` 时只接受 `http://127.0.0.1:<port>`；`POST /control` 只做 D-074 的 type / 字段形状校验（v2 增 `resolve-human`，见 spec-human-nodes §5 / D-114），`PUT /layout` 只做 spec-ui §6 的 schema 校验；通过后 temp + rename 原子写。持久留痕就是命令文件本身：`control/<uuid>.json` 被消费进 `done/`，被拒进 `rejected/`；非法请求写服务 stderr，不落 run 目录。 |
 | `control/rejected/` 生命周期 | 随 run 一起封存只读；v1 不自动清理、不按条数 / 时间裁剪；只随人工动作增长，不随调度 tick 增长。清理只通过 `se gc` 删除整 run，且只删已 sealed run。 |
 | 封存门 | UI 写盘前只检查 `manifest.sealed_at`，非空返回 `409 RUN_SEALED`；编排器拒绝启动已封存 run；封存后再跑必须新建 run-id。该检查只读 manifest（F 只读清单内，A11），不读 `state.json`、不做命令语义判断。 |
 
@@ -56,7 +56,11 @@
 | `timeouts.review_s` | `600` | 审查票单次尝试 |
 | `timeouts.probe_s` | `900` | 门 / 探针单条命令 |
 | `model.request_timeout_s` | `120` | 单次直调模型请求 |
+| `model.max_tokens` | `8192` | 单次直调模型请求的最大输出 token 数（正整数） |
 | `discussion.max_rounds` | `3` | 讨论轮数上限（D-035 / D-050） |
+| `evaluation.max_revisions` | `2` | 评价门业务修改预算上限（初始评价 + 最多两轮修改 = 最多三次评价；非负整数；D-107） |
+| `evaluation.checklist_version` | `se-evaluation-checks-v1` | 评价检查表版本，冻结进 `EvaluationPlan`（非空字符串；D-107） |
+| `evaluation.author_revision_chunk_chars` | `8000` | 长方案作者修订单段字符上限（正整数，控制单次输出规模；D-110） |
 | `ui.host` | `127.0.0.1` | 只允许 loopback |
 | `ui.port` | `4173` | 页面服务默认端口 |
 | `ui.layout_debounce_ms` | `300` | `PUT /layout` 防抖（D-073） |
@@ -70,7 +74,7 @@
 | `harness.pi_bin` | `pi` | Pi 可执行名 |
 | `git.bin` | `git` | git CLI |
 | `log.level` | `info` | 进程日志级别 |
-| `human.enabled` | `false` | v2 opt-in human 模板节点开关（D-105） |
+| `human.enabled` | `false` | v2 opt-in human 模板节点开关（D-111） |
 | `human.playbooks` | `["coding.v1", "test-code.v1"]` | `enabled=true` 时插入 human 节点的 playbook 列表 |
 | `human.approval_type` | `approval` | `approval` / `information` / `decision` |
 | `human.materials` | `["diff", "design_section", "review"]` | 展示材料选择器 |
@@ -84,6 +88,7 @@
 - 所有超时为秒，必须为正数；`0` 不是“无限”，配置 `0` 视为非法。
 - `[human]` 字段的枚举与 schema 校验见 [spec-human-nodes.md](spec-human-nodes.md) §2-§3；human 节点运行事件与 `resolve-human` 命令已写入 spec-runtime §4.4 与 spec-orchestrator §4.7/§4.9。
 - 数值只影响运行参数，不改变任何状态机语义。
+- `[evaluation]` 配置节（`evaluation.max_revisions`、`evaluation.checklist_version`、`evaluation.author_revision_chunk_chars`）对应 `_EvaluationConfig(max_revisions: int = 2, checklist_version: str = "se-evaluation-checks-v1", author_revision_chunk_chars: int = 8000)`；`max_revisions` 必须为非负整数，`checklist_version` 非空，`author_revision_chunk_chars` 必须为正整数；缺省使用默认值，非法值加载即拒绝。详见 [spec-evaluation.md](spec-evaluation.md) §10.4。
 
 ### 1.4 CLI 命令面与 `se gc`
 
@@ -117,7 +122,7 @@ se gc [--runs-dir <path>] (--older-than <duration> | --all-sealed) [--dry-run] [
 - 删除条件必须全部满足：`manifest.json` 可解析；`manifest.sealed_at` 是非空 ISO-8601；`state.json.status` ∈ `completed` / `failed`；若给了 `--older-than`，`sealed_at` 早于截止时间。
 - `sealed_at` 非空但 `state.json.status` 仍为 `running` / `paused` / `needs_human` → 视为损坏，跳过并报错，退出码 `1`。
 - 任一条件不满足 → 跳过并报告，不删除；**未 sealed 的 run 永远不删**，即使给了 `--all-sealed`。
-- 删除单位是整 run 目录；不做按文件清理；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。
+- 删除单位是整 run 目录（含 `targets/`、`evaluations/`、`acceptances/` 等全部子目录）；不做按文件清理、不裁剪历史评价轮次；不清理 `.se/worktrees/`（孤儿 worktree 由启动对账处理）。
 - 退出码：`0` 成功 / dry-run；`1` 删除失败或发现损坏 run；`2` 缺少 `--yes`。
 
 ### 1.5 真跑一个 run（真实 provider）
@@ -147,14 +152,15 @@ se/
 │  └─ workflows/
 │     └─ ci.yml                    # 唯一 workflow，见 §4
 ├─ docs/                           # 开发层文档（现有）
-├─ roles/                          # 七角色，启动时扫描
+├─ roles/                          # 八个固定角色，启动时扫描（D-105 新增第 8 个角色 evaluator）
 │  ├─ pm/                          #   role.yaml + prompt.md + output.schema.json
 │  ├─ architect/
 │  ├─ planner/
 │  ├─ coder/
 │  ├─ tester/
 │  ├─ reviewer/
-│  └─ fixer/
+│  ├─ fixer/
+│  └─ evaluator/                   #   三席共用模板（requirement/feasibility/delivery 视角块）
 ├─ skills/                         # 全局 skill；v1 为空，机制就绪
 ├─ schemas/                        # pydantic 导出的 JSON Schema（契约集）
 │  ├─ state.schema.json
@@ -165,7 +171,8 @@ se/
 │  ├─ manifest.schema.json
 │  ├─ role.schema.json
 │  ├─ events.schema.json
-│  └─ artifact.schema.json
+│  ├─ artifact.schema.json
+│  └─ evaluation.schema.json       # 评价记录契约（D-105 ~ D-109；与其余 schema 同源生成）
 ├─ scripts/
 │  └─ gen_schemas.py               # pydantic → schemas/*.json；--check 供 CI 用
 ├─ src/
@@ -181,6 +188,8 @@ se/
 │  │  ├─ tracker/                  # 公开：TrackerAdapter、MarkdownTracker
 │  │  ├─ vcs/                      # 公开：GitAdapter、CliGit
 │  │  ├─ probe/                    # 公开：ProbeRunner
+│  │  ├─ roles/                    # 公开：load_roles()（8 角色，含 evaluator）
+│  │  ├─ evaluation/               # 公开：评价模型/规则/报告/提示词/EvaluationRunner/冻结存储
 │  │  └─ changelog/                # 公开：ChangelogWriter
 │  └─ ui/                          # F 交付：TS/React + 页面服务
 │     ├─ package.json
@@ -208,7 +217,10 @@ se/
 │     ├─ events.jsonl
 │     ├─ graph.json
 │     ├─ layout.json
-│     ├─ artifacts/                # D-063：九类 + review/<task-id>.md
+│     ├─ artifacts/                # D-063：九类 + review/<task-id>.md；proposal.md 仅当前可读副本
+│     ├─ targets/                  # D-106：goal.json + 不可变 proposal-0001-rN.md 快照
+│     ├─ evaluations/              # D-106：eval-NNNN/{plan,request,input-snapshot,reviews/,decision,evaluation.md,...}
+│     ├─ acceptances/              # D-106：acceptance-NNNN.json 接受记录
 │     ├─ logs/<ticket-id>/         # D-064：result.json + stdout / stderr
 │     ├─ quarantine/<task-id>/     # D-056：只读隔离区
 │     ├─ control/
@@ -231,6 +243,8 @@ se/
 | `src/se/contracts` | `__init__.py` | `check_schema`、`check_vocab`、`check_refs`、`validate_envelope`、`validate_payload`、`version_hash` |
 | `src/se/orchestrator` | `__init__.py` | `Orchestrator`、`RunStore`、`GraphBuilder`、`ControlConsumer`、`DocArtifactWriter`、`Sealer` |
 | `src/se/agents` | `__init__.py` | `RoleRegistry`、`InputAssembler`、`ContractValidator`、`DiscussionRunner`、`TicketStatusDeriver` |
+| `src/se/roles` | `__init__.py` | `load_roles()`（读取 8 个角色，含 `evaluator` 与 `goal` / `evaluation_review` 输出类型） |
+| `src/se/evaluation` | `__init__.py` | 评价常量（`EVALUATION_SEATS`、`SEAT_LABELS`、`POLICY_VERSION`、`CHECKLIST_VERSION`、`REPORT_TEMPLATE_VERSION`、`MAX_REVISIONS`、`SCHEMA_VERSIONS`、`HUMAN_DECISION_TYPES`、`REASON_CODES`）；`EvaluationContractError`、`ImmutabilityError`、`EvaluationReportError`、`content_hash`、`canonical_hash`、`version_of`、`validate_record`、`default_evaluation_plan`、`decide_round`、`build_revision_request`、`validate_review_against_request`、`render_evaluation_report`、`GOAL_OUTPUT_SCHEMA`、`REVIEW_OUTPUT_SCHEMA`、`REVISION_AUTHOR_OUTPUT_SCHEMA`、`evaluator_system_prompt`、`goal_request`、`author_revision_request`、`freeze_goal_snapshot`、`freeze_proposal_snapshot`、`load_goal_snapshot`、`resolve_accepted_proposal`、`EvaluationRunner` |
 | `src/se/runtime` | `__init__.py` | `ExecutorAdapter`、`ModelProvider`、`CliAgentExecutor`、`DirectModelExecutor`、`PlanningExecutor`、`FakeProvider`、`FakeCliHarness` |
 | `src/se/tracker` | `__init__.py` | `TrackerAdapter`、`MarkdownTracker` |
 | `src/se/vcs` | `__init__.py` | `GitAdapter`、`CliGit` |
@@ -271,7 +285,7 @@ se/
 
 至少覆盖：
 
-1. 规划流水线 `discussion → proposal → requirement → spec → {design, test} → task`，proposal 必产出。
+1. 规划流水线 `discussion → goal → proposal → evaluation → requirement → spec → {design, test} → task`，proposal 必产出；评价门覆盖首轮 pass、revise 后再 pass、耗尽/交人、`evaluation-decision` 四类决定与接受记录门控（离线假 provider）。
 2. `task.md` 前 coding 任务项不存在；校验通过后追加；第二次追加被拒绝。
 3. 4 张编码票、`allowed_files` 两两重叠：最多 3 张 `RUNNING`，重叠者排队。
 4. 漂移：假 CLI 写白名单外文件 → `FAILED_DRIFT` → 干净重试；3 次后隔离 + `NEEDS_HUMAN`。
@@ -410,4 +424,3 @@ jobs:
 | Python e2e | `uv run pytest -m e2e` |
 | UI lint / type / 生成 | `npm --prefix src/ui run lint`、`typecheck`、`gen:check` |
 | UI 单测 / 契约测 / 构建 / e2e | `npm --prefix src/ui run test:unit`、`test:contract`、`build`、`test:e2e` |
-

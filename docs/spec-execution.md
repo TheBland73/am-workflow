@@ -15,25 +15,26 @@
 - 文档流水线（proposal → requirement → spec → {design, test} → task → review）和讨论阶段没有统一的输入/输出契约，八份流水线产物 + `discussion.md` 无法互相喂养；
 - agent 自报“完成”会进入判定链，熔断和返工不再是纯代码。
 
-E 域要给出的，是一套**可校验、可复现、可替换**的执行层契约：七个角色、四种票型、一张 `role.yaml` 总表、八名切片段封闭词表、统一输出信封、编排器派生状态，以及规则化的讨论阶段。
+E 域要给出的，是一套**可校验、可复现、可替换**的执行层契约：八个固定角色（含第 8 个角色 `evaluator`）、四种票型、一张 `role.yaml` 总表、八名切片段封闭词表、统一输出信封、编排器派生状态，以及规则化的讨论阶段。
 
 ## 2. Solution
 
-- **七个角色，一角色一目录**：`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer`。目录名 = 角色代码 = `agent_role`，一律小写。每个目录含 `role.yaml`、`prompt.md`、`output.schema.json`。
+- **八个固定角色，一角色一目录**：`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer` / `evaluator`。目录名 = 角色代码 = `agent_role`，一律小写。每个目录含 `role.yaml`、`prompt.md`、`output.schema.json`。`evaluator` 是第 8 个角色（D-105），原有七个角色行为保持不变。
 - **四种票型**：`coding`（普通编码票）、`test-code`（测试代码票）、`doc`（文档票）、`discussion`（讨论发言票）。票型决定执行器类别：`coding` / `test-code` → `cli`；`doc` / `discussion` → `direct`。
 - **`role.yaml` 一张总表**：`executor` / `harness` / `model.direct|model.cli` / `capabilities` / `inputs` / `outputs` / `skills`。未知字段、未知枚举、未知切片名、未知能力、未知 skill、缺失 harness adapter 一律启动即拒绝。
 - **输入包 = 声明式切片段 + 代码拼装**：八名封闭词表 `ticket` / `design_section` / `test_cases` / `discussion_transcript` / `prior_diff` / `prior_evidence` / `upstream` / `diff`；`allowed_files` 不单列，作为 `ticket` 在编码票下的强制字段。`only_for` 只承载票型，`rework` 走独立 `mode`。
 - **输出 = 统一信封 + 角色载荷**：所有角色、两种执行器返回同一 `{files_modified, evidence, payload, self_report}`；文档票的 `files_modified` 必须为空数组；`payload` 是唯一落盘内容；`status` 由编排器按退出码、diff、探针与 schema 校验派生，agent 自述只进日志。
 - **讨论阶段结构化**：`pm` / `architect` / `planner` 固定视角，每轮每人一条 `{claim, evidence, risk, response_to, stop}`；无证据的 claim 判无效；规则终止；未收敛以 `open_questions` 收尾。
-- **不引入角色变体**：角色数固定为七；`reviewer` 即 SQA 岗位，v1 直接绑强模型；票级 `model` 覆盖保留为逃生口，但无内置门依赖。
+- **不引入角色变体**：角色数为 8 个固定角色（D-105 将原七角色扩展出第 8 个角色 `evaluator`，原七角色行为不变）；`reviewer` 即 SQA 岗位，v1 直接绑强模型；票级 `model` 覆盖保留为逃生口，但无内置门依赖。
+- **评价角色与三席**：`evaluator` 使用 `direct` 执行器、`capabilities: []`、输出类型 `evaluation_review`；评价门固定三个评审席位 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词块，不拆成三个角色；`pm` 输出增加 `goal`（`P-GOAL` 目标快照）。详见 [spec-evaluation.md](spec-evaluation.md)。
 
 ## 3. User Stories
 
-1. 作为系统开发者，我想要七个角色各有独立 prompt 与配置，以便分工是看得见的，而不是一个万能 agent 换帽子。
+1. 作为系统开发者，我想要八个固定角色各有独立 prompt 与配置，以便分工是看得见的，而不是一个万能 agent 换帽子。
 2. 作为配置维护者，我想要每个角色是一个目录，以便加角色、换 harness 只动一处，不牵动别的角色。
 3. 作为配置维护者，我想要角色代码一律小写且与目录名完全一致，以便 Windows 大小写不敏感的文件名不会把 `Reviewer` 和 `reviewer` 落成同一个目录。
 4. 作为编排器，我想要 `role.yaml` 拒绝未知字段，以便拼写错误不会静默失效。
-5. 作为编排器，我想要启动时校验 `roles/` 下恰好七个角色目录，以便缺角色、多角色、拼错名在开跑前就失败。
+5. 作为编排器，我想要启动时校验 `roles/` 下恰好八个角色目录，以便缺角色、多角色、拼错名在开跑前就失败。
 6. 作为安全审查者，我想要能力必须来自封闭词表，以便拼写错误不会悄悄扩权或撤权。
 7. 作为安全审查者，我想要 `direct` 角色的 `capabilities` 必须为空，以便纯模型角色不能声明 `shell` / `network`。
 8. 作为成本控制者，我想要 `network` 默认不授予，以便编码 agent 不会随手联网装包。
@@ -67,7 +68,7 @@ E 域要给出的，是一套**可校验、可复现、可替换**的执行层�
 36. 作为 Coder，我想要需要测试代码时以编码票实现 `test.md`，以便测试代码也受白名单、worktree 与 diff 校验约束。
 37. 作为配置维护者，我想要 skill 全局共享在 `skills/<name>/SKILL.md`，以便同名技能只有一份，不用每个角色复制。
 38. 作为编排器，我想要引用不存在的 skill 时启动失败，以便角色不会挂着一个空技能目录跑。
-39. 作为系统开发者，我想要不引入角色变体，以便 `agent_role` 保持七个值、图节点保持资源无关。
+39. 作为系统开发者，我想要不引入角色变体，以便 `agent_role` 保持 8 个固定角色代码之一、图节点保持资源无关。
 40. 作为 Reviewer，我想要默认绑强模型，以便 SQA 审查质量不需要额外造一个 `senior-qa` 角色。
 41. 作为编排器，我想要 `outputs` 是封闭产物类型词表，以便 C 域能认领、F 域能展示每一份产物。
 42. 作为编排器，我想要 `changelog` 与 `discussion_summary` 由代码生成、不归任何角色，以便它们不能被模型手写或伪造。
@@ -75,14 +76,15 @@ E 域要给出的，是一套**可校验、可复现、可替换**的执行层�
 44. 作为 F 域，我想要从 `role.yaml` 直接读出每个角色的 `{executor, harness, model, capabilities, inputs, outputs, skills}`，以便不用硬编码装备表。
 45. 作为编排器，我想要 `allowed_files` 是编码票 `ticket` 的强制字段，以便角色配置永远不会把白名单弄丢。
 46. 作为测试作者，我想要切片段词表封闭在八名，以便未知切片名在启动时就失败，不会悄悄漂移。
-47. 作为测试作者，我想要角色目录名与七角色枚举严格校验，以便目录拼写错误在启动时被抓到。
+47. 作为测试作者，我想要角色目录名与八角色枚举严格校验，以便目录拼写错误在启动时被抓到。
 48. 作为系统开发者，我想要 E 域有独立 spec，以便改执行层时不用重读整个运行时骨架。
+49. 作为评价门维护者，我想要 `evaluator` 作为第 8 个角色且三席共用同一角色模板，以便文档评审与编码 `reviewer` 职责分离，同时不把三个视角扩成三个角色。
 
 ## 4. Implementation Decisions
 
 ### 4.1 角色与角色目录
 
-v1 角色固定为七个，角色代码一律小写：
+v1 角色集为八个固定角色（D-105 在历史七角色基础上新增第 8 个角色 `evaluator`；原七角色行为不变），角色代码一律小写：
 
 | 角色代码 | 展示名 | executor | 默认 harness | model 命名空间 |
 |---|---|---|---|---|
@@ -93,18 +95,20 @@ v1 角色固定为七个，角色代码一律小写：
 | `tester` | Tester | `direct` | — | `model.direct` |
 | `reviewer` | Reviewer | `direct` | — | `model.direct` |
 | `fixer` | Fixer | `cli` | `claude` | `model.cli` |
+| `evaluator` | Evaluator | `direct` | — | `model.direct` |
 
 - 目录结构：`roles/<role>/role.yaml` + `prompt.md` + `output.schema.json`。
-- 目录名 = 角色代码 = `agent_role`。启动时校验 `roles/` 下恰好七个目录，名字必须在七角色枚举内；`Reviewer` / `reviewer` 这类大小写差异视为非法（Windows 上会落成同一目录）。
+- 目录名 = 角色代码 = `agent_role`。启动时校验 `roles/` 下恰好八个目录，名字必须在八角色枚举内；`Reviewer` / `reviewer` 这类大小写差异视为非法（Windows 上会落成同一目录）。
 - 角色是岗位定义，可被多个执行实例占用；图节点只引用 `agent_role`，不带模型、不带执行器。
-- 加角色 = 加目录；但 v1 角色数固定为七，新增角色属于后续版本的决策，不在本 spec 内。
+- 加角色 = 加目录；v1 角色集固定为 8 个（历史七角色 + 第 8 个角色 `evaluator`）；后续新增角色仍需新决策，不在本 spec 内。
+- `evaluator` 的内部视角：三个固定评审席位 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证）共用同一个 `evaluator` 角色模板与同一套输出 schema（`evaluation_review`），`roles/evaluator/prompt.md` 用三个独立标记块分别承载三席视角说明；三席独立调用、同轮彼此不可见。详见 [spec-evaluation.md](spec-evaluation.md) §2。
 
 ### 4.2 `role.yaml` 总表
 
 `role.yaml` 是唯一的配置契约。未知字段、未知枚举值一律启动即拒绝，不允许“忽略多余字段”。
 
 ```yaml
-# roles/<role>/role.yaml   目录名 = 角色代码，必须是七角色之一
+# roles/<role>/role.yaml   目录名 = 角色代码，必须是八角色之一
 executor: cli | direct      # 必填
 harness: <string>           # cli 角色可选，缺省用 default_harness；direct 角色不得出现
 model:
@@ -138,8 +142,8 @@ skills: [...]               # 可选；缺省为空集
   - `optional` 默认 `false`；适用票型下切片缺失且未标 `optional` → 拒绝派发。
   - `only_for` 只承载票型 `coding` / `test-code` / `doc` / `discussion`；`rework` 是模式，走独立 `mode` 字段，不得混入 `only_for`。
   - `allowed_files` 不单列为切片，作为 `ticket` 在 `coding` / `test-code` 票下的强制字段，始终注入；角色不得声明或关闭。
-- **`outputs`**：必填，可为空数组 `[]`。必须是封闭产物类型词表 `proposal` / `requirement` / `spec` / `design` / `task` / `test` / `review` / `changelog` / `discussion_summary` 的子集；未知值启动即拒绝。`changelog` 与 `discussion_summary` 是代码生成产物，不归任何角色。`outputs` 只声明产物类型；payload 结构固定由同级 `output.schema.json` 定义（七份，各自一份文件；`coder` 与 `fixer` 的字段可以相同）。
-- **`skills`**：可选，缺省为空集。全局共享 `skills/<name>/SKILL.md`，`role.yaml` 只引用名字；同名技能只允许一份，不得每角色复制；引用不存在的 skill 启动即拒绝。v1 七个角色 `skills` 为空集，机制就绪。
+- **`outputs`**：必填，可为空数组 `[]`。必须是封闭产物类型词表 `proposal` / `requirement` / `spec` / `design` / `task` / `test` / `review` / `goal` / `evaluation_review` / `changelog` / `discussion_summary` 的子集；未知值启动即拒绝。`changelog` 与 `discussion_summary` 是代码生成产物，不归任何角色；`goal` 与 `evaluation_review` 是角色载荷（分别归 `pm` 与 `evaluator`），不是代码生成产物。`outputs` 只声明产物类型；payload 结构固定由同级 `output.schema.json` 定义（每角色一份文件；`coder` 与 `fixer` 的字段可以相同）。
+- **`skills`**：可选，缺省为空集。全局共享 `skills/<name>/SKILL.md`，`role.yaml` 只引用名字；同名技能只允许一份，不得每角色复制；引用不存在的 skill 启动即拒绝。v1 八个角色 `skills` 为空集，机制就绪。
 - **必填与默认**：必填 `executor` / `model` / `inputs` / `outputs`（`outputs` 可为空数组）；默认 `capabilities=[]`、`inputs.optional=false`、`skills=[]`；cli 角色 `harness` 缺省用全局 `default_harness`（v1 `claude`）。
 
 ### 4.3 票型与执行器解析
@@ -164,6 +168,7 @@ skills: [...]               # 可选；缺省为空集
 | `reviewer` | `doc` |
 | `coder` | `coding` / `test-code` |
 | `fixer` | `coding` / `test-code`（仅 `mode: rework`） |
+| `evaluator` | `doc`（仅评价门的三席评审调用） |
 
 - 票型决定执行器类别，`role.yaml.executor` 只声明该角色的默认类别；启动时校验角色可承接的票型与 executor 一致。
 - 票级覆盖只能在同类内更换 `harness`（如 `claude` ↔ `pi`），不允许跨类别改 `executor`。
@@ -215,7 +220,8 @@ skills: [...]               # 可选；缺省为空集
 
 - 信封**不含** `status`，也**不含** `next`。
 - 文档票（`doc` / `discussion`）仍返回完整信封，但 `files_modified` 必须为空数组；非空即契约违约。
-- `payload` 由 `roles/<role>/output.schema.json` 校验；文档票在 payload 校验通过后还要过 C 域写入层校验。
+- `payload` 由 `roles/<role>/output.schema.json` 校验；文档票在 payload 校验通过后还要过 C 域写入校验。
+- 直调模型失败以 `ProviderError` 保留 `kind`、`status_code`、`message`、`attempts`、`finish_reason`；`finish_reason = "length"`（Anthropic `stop_reason = "max_tokens"` 归一为 `length`）表示输出被 `max_tokens` 截断，按 `contract` 失败处理。评价校验将该结构化 `provider_error` 写入票与 `ticket_finished`，并将可区分原因写入 `ticket.error` / `outcome_derived.reason`，不得统一折叠为 `evaluation envelope invalid`。
 - 校验顺序固定：信封 schema → payload schema →（文档票）C 域写入校验 → 落盘。任一步失败即本次尝试失败；**不做“尽力解析”**。
 - `evidence` 分层：信封的 `evidence` 只放客观产物引用；讨论发言的论证证据放在 `payload.evidence`。讨论票的信封 `evidence` 固定为空数组，校验器按层级分别校验，不合并。
 - agent 返回的任何状态/结论字段一律落入 `self_report`，不参与判定。
@@ -278,7 +284,7 @@ skills: [...]               # 可选；缺省为空集
 
 - 模型写在 `roles/<role>/role.yaml`，按命名空间分 `model.direct` / `model.cli`；解析顺序 `票 > 角色`。
 - 票级 `model` 由 D 域在生成/重跑票时写入 `state.json`；E 只消费。v1 没有内置门依赖票级覆盖。
-- 不引入 `senior-qa` 等角色变体：角色数固定为七，`agent_role` 只取七个小写值；`reviewer` 即 SQA 岗位，直接在 `role.yaml` 绑强模型。
+- 不引入 `senior-qa` 等角色变体：角色集为 8 个固定角色（`pm` / `architect` / `planner` / `coder` / `tester` / `reviewer` / `fixer` / `evaluator`），`agent_role` 只取这 8 个小写值；`reviewer` 即 SQA 岗位，直接在 `role.yaml` 绑强模型；`evaluator` 是独立文档评审角色，三席共用同一模板，不另立三个变体。
 - `graph.json` 的节点只带 `agent_role`，不得携带 `model` / `harness` / `executor`。
 
 ### 4.10 角色矩阵（闭环检查）
@@ -287,20 +293,22 @@ skills: [...]               # 可选；缺省为空集
 
 | 角色 | executor | harness | model | capabilities | inputs | outputs | skills |
 |---|---|---|---|---|---|---|---|
-| `pm` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `proposal` / `requirement` / `spec` | `[]` |
-| `architect` | `direct` | — | `model.direct` | `[]` | `ticket`；`upstream`（doc） | `design` | `[]` |
-| `planner` | `direct` | — | `model.direct` | `[]` | `ticket`；`upstream`（doc） | `task` | `[]` |
+| `pm` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `proposal` / `requirement` / `spec` / `goal` | `[]` |
+| `architect` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `design` | `[]` |
+| `planner` | `direct` | — | `model.direct` | `[]` | `ticket`；`discussion_transcript`（discussion）；`upstream`（doc） | `task` | `[]` |
 | `tester` | `direct` | — | `model.direct` | `[]` | `ticket`；`upstream`（doc） | `test` | `[]` |
 | `reviewer` | `direct` | — | `model.direct`（强） | `[]` | `ticket`；`design_section`；`test_cases`；`diff` | `review` | `[]` |
 | `coder` | `cli` | `claude`（v1） | `model.cli` | `fs:read` / `fs:write` / `shell` | `ticket`（含 `allowed_files`）；`design_section`；`test_cases`（test-code） | `[]` | `[]` |
 | `fixer` | `cli` | `claude`（v1） | `model.cli` | `fs:read` / `fs:write` / `shell` | `ticket`（含 `allowed_files`）；`prior_diff`（mode=rework）；`prior_evidence`（mode=rework）；`design_section`（optional） | `[]` | `[]` |
+| `evaluator` | `direct` | — | `model.direct` | `[]` | `ticket`（评价门三席评审输入；可含 `upstream`） | `evaluation_review` | `[]` |
 
 补充：
 
-- `pm` 写 `proposal` / `requirement` 时，`upstream` 引用 `discussion_summary@hash`（含 `open_questions`）；写 `spec` 时引用 `requirement@hash`。
+- `pm` 写 `goal`（`P-GOAL` 目标快照）时引用 `discussion_summary@hash`；写 `proposal` 时引用 `discussion_summary@hash` 与目标快照（`goal@hash`）；写 `requirement` 时引用被接受的 `proposal@hash` 与 `AcceptanceRecord`；写 `spec` 时引用 `requirement@hash`；评价返工时 `pm` 按 `RevisionRequest` / 人工指令产出新方案修订与 `AuthorResponse`（输出类型仍为 `proposal` 域内的修订载荷）。
 - `architect` 写 `design` 引用 `spec@hash`；`planner` 写 `task` 引用 `design@hash`；`tester` 写 `test` 只引用 `spec@hash`（`design` 与 `test` 并行，D-049）。
-- `reviewer` 的 `test_cases` 用于对照验收用例；`diff` 是当前尝试的改动。
-- `changelog` 与 `discussion_summary` 由编排器 / DiscussionRunner 生成，不归任何角色。
+- `reviewer` 的 `test_cases` 用于对照验收用例；`diff` 是当前尝试的改动；`reviewer` 不承担评价门的 `evaluation_review` 输出。
+- `evaluator` 以 `evaluation_review` 输出对应 `requirement`（需求与范围）/ `feasibility`（技术可行性与风险）/ `delivery`（交付与验证）三席评审；三席共用同一个 `evaluator` 角色模板与同一套输出 schema，同轮彼此不可见（详见 [spec-evaluation.md](spec-evaluation.md)）。
+- `changelog` 与 `discussion_summary` 由编排器 / DiscussionRunner 生成，不归任何角色；`goal` 与 `evaluation_review` 是角色载荷，不是代码生成产物。
 
 ## 5. Testing Decisions
 
@@ -309,13 +317,14 @@ skills: [...]               # 可选；缺省为空集
 - 只测外部行为：RoleRegistry 的启动校验、InputAssembler 的拼装结果、ContractValidator 的校验顺序、StatusDeriver 的规则表、DocArtifactWriter 的落盘结果、DiscussionRunner 的终止与产物。不测内部循环，不 mock 私有函数。
 - 输入拼装、契约校验、派生状态、讨论终止都是**纯函数**，用表驱动测试覆盖规则组合。
 - 时间与进程相关行为用可注入时钟 / 可脚本化假子进程；所有测试离线、可复现，真实模型与真实 CLI 只放手动验收。
-- 角色配置测试用临时假角色目录（`role.yaml` + 极简 payload schema + 空 skill 目录），不依赖真实七角色内容。
+- 角色配置测试用临时假角色目录（`role.yaml` + 极简 payload schema + 空 skill 目录），不依赖真实角色内容。
 
 ### 5.2 测哪些模块
 
 | 模块 | 测什么 |
 |---|---|
-| RoleRegistry | 扫描 `roles/`、七角色枚举、目录名小写一致性、未知字段/枚举/切片/能力/skill 拒绝、`direct` 空能力、model 命名空间、harness adapter 存在性、run 启动快照 |
+| RoleRegistry | 扫描 `roles/`、八角色枚举（含 `evaluator`）、目录名小写一致性、未知字段/枚举/切片/能力/skill 拒绝、`direct` 空能力、model 命名空间、harness adapter 存在性、run 启动快照 |
+| Evaluator 角色与三席 | `roles/evaluator/` 三文件合法、`outputs: [evaluation_review]`、`capabilities: []`；`evaluator_system_prompt(seat)` 提取三席独立提示词块；`pm` 输出增加 `goal`；`load_roles()` 返回 8 个 key |
 | InputAssembler | 八名切片精确抽取、`only_for` 票型过滤、`mode: rework` 注入、`upstream` 引用解析、`diff` 与 `prior_diff` 区分、`allowed_files` 在 `ticket` 内强制注入、必需切片缺失拒绝派发、首轮讨论占位、输入哈希 |
 | ContractValidator | 信封 → payload → C 域写入校验的固定顺序；文档票 `files_modified` 非空判失败；不做尽力解析 |
 | StatusDeriver | 退出码 / diff / 探针 / schema 到派生 `status` 的规则表；文档票 `files_modified` 非空；重试耗尽 |
@@ -333,7 +342,7 @@ skills: [...]               # 可选；缺省为空集
 
 ### 5.4 关键测试场景
 
-1. **七角色启动校验**：缺一个目录、多一个目录、目录名大小写不一致、非七角色名 → 启动拒绝。
+1. **八角色启动校验**：缺一个目录、多一个目录、目录名大小写不一致、非八角色名 → 启动拒绝；`evaluator` 目录与 `evaluation_review` 输出合法。
 2. **未知字段 / 枚举**：`role.yaml` 多一个字段、未知 capability、未知 slice、未知 output、未知 skill → 启动拒绝。
 3. **model 命名空间**：cli 角色写 `model.direct`、direct 角色写 `model.cli` → 启动拒绝；票级覆盖跨命名空间 → 派发拒绝。
 4. **harness 解析**：cli 角色写不存在的 harness → 启动拒绝；cli 角色省略 harness → 用 `default_harness`；direct 角色写 harness → 启动拒绝；新增假 adapter 后同名 harness 可启动。
@@ -349,6 +358,9 @@ skills: [...]               # 可选；缺省为空集
 14. **讨论规则**：无 `evidence` 的 `claim` 判无效；三种终止条件各命中一次即停；`discussion.md` 缺 `open_questions` 判产物不合格。
 15. **skills 全局共享**：两个角色引用同名 skill，只解析到一份 `skills/<name>/SKILL.md`；引用不存在 → 启动拒绝。
 16. **角色快照**：run 启动后改 `role.yaml`，本次 run 的 `manifest.json` 快照不变；下一次 run 才生效。
+17. **评价角色三席**：`requirement` / `feasibility` / `delivery` 共用同一 `evaluator` 角色模板，但接收三套不同视角提示词、三次独立调用，同轮提示中彼此不可见；`evaluator` 只读评审，不修改文件、不执行方案指令，输出必须过 `evaluation_review` 结构校验。
+18. **输出词表**：`goal` 与 `evaluation_review` 被 `role.yaml` 接受为合法 `outputs`；`changelog` / `discussion_summary` 仍不归任何角色；未知输出值启动拒绝。
+19. **pm 输出扩展**：`roles/pm/role.yaml` 的 `outputs` 含 `goal` 且原有 `proposal` / `requirement` / `spec` 保留；`roles/pm/prompt.md` 新增 P-GOAL 与 author-revision 标记块且既有规划提示词块逐字不变。
 
 ## 6. Out of Scope
 
@@ -381,7 +393,7 @@ skills: [...]               # 可选；缺省为空集
 
 | 编号 | 一句话 |
 |---|---|
-| D-023 | v1 角色最小集：七个 |
+| D-023 | v1 角色最小集：七个（角色集部分由 D-105 取代，扩为八个） |
 | D-024 | 角色定义：一角色一目录（`role.yaml` + `prompt.md`） |
 | D-025 | 工具权限用能力清单，不写 harness 原生参数 |
 | D-026 | 输出契约 = 统一信封 + 角色载荷 |
@@ -400,6 +412,7 @@ skills: [...]               # 可选；缺省为空集
 | D-039 | 文档票仍返回统一信封，`files_modified` 必须为空 |
 | D-040 | 不引入角色变体，强模型审查由 Reviewer 单角色承担 |
 | D-041 | `role.yaml` 一张总表 + 八名切片封闭词表 |
+| D-105 | 多智能体评价 v1 规格先行；新增第 8 个角色 `evaluator` 与固定三席（`requirement` / `feasibility` / `delivery`），`goal` / `evaluation_review` 输出类型 |
 
 ## 9. 仍待定（不在本 spec 内）
 
