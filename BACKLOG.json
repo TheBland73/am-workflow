@@ -1720,5 +1720,24 @@
       "npm --prefix src/ui run build、npm --prefix src/ui run test、npx tsc --noEmit、uv run ruff check .、uv run mypy src/se、uv run pytest -q 全部通过；BACKLOG/PROGRESS/DEVLOG 同步；独立 verify-author 编写 tools/verify/ticket_87.py，验收覆盖该票并有变异红/恢复绿证据。"
     ],
     "note": "步骤 01 / V2-01（#87 design-foundation），从干净 main bc40d2d 开 worktree；完成语义主题变量、七类基础组件、独立预览与截图证据。src .py 0 个，不新增依赖；任务书 Docs/02-UI.md 作为后续设计依据，不迁移旧页面。"
+  },
+  {
+    "no": "88",
+    "slug": "electron-desktop-shell",
+    "title": "V2-04 Electron 开发壳与安全基线",
+    "deps": [],
+    "estimate": 539,
+    "src_files": 22,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_88.py",
+    "acceptance": [
+      "新增 src/desktop 的 electron-vite + 严格 TypeScript 主进程、preload、最小渲染页及共享契约单一定义；统一 dev/build/start/test/typecheck/smoke 脚本，真实 Electron 窗口显示应用名、版本、平台、壳状态并保留 Windows 原生标题栏。",
+      "窗口启用 contextIsolation、sandbox，禁用 nodeIntegration/webviewTag/webSecurity 关闭等不安全项；默认拒绝权限请求；导航白名单只允许开发地址精确匹配或生产构建入口，拒绝外部跳转、子框架导航与 window.open；渲染页无 window.require/process/ipcRenderer/fs。",
+      "preload 仅经 contextBridge 暴露冻结的只读 appInfo 方法，主进程校验 IPC sender，不暴露 ipcRenderer、fs、child_process 或通用 invoke/send；单实例锁保证第二次启动聚焦已有窗口，退出清理窗口与监听器。",
+      "开发与生产 CSP 均可检查且生产无远程脚本/连接，开发只额外允许本地 HMR websocket；渲染页实际在严格 CSP 下运行；单测覆盖导航策略、窗口选项、preload 暴露面与会话权限；真实 Electron 冒烟留下浅色、深色截图。",
+      "桌面 build/test/typecheck/smoke 及 UI build/test、ruff/mypy/pytest 全量门禁通过；UI 的 tsc 基线在 main 已红（缺 Node 类型且既有 server 代码未类型化），本票不修改 UI 工程配置并如实留档；独立 verify-author 编写 tools/verify/ticket_88.py，记录 D-098 变异红/恢复绿；BACKLOG/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤 04 / V2-04，从 main 的 clean worktree 88 分支 feat/88-electron-desktop-shell 实现；本步只建可信桌面壳，不接 UI 业务、Python 进程、安装包或更新。DONE：独立 verify exit0（真实 Electron 47/47 smoke、sender/导航/权限/单实例探针）；UI build exit0、test 10 files/146 tests；UI tsc exit2 为 main 既有基线（server 未类型化且缺 Node 类型），未改配置假装通过；ruff/mypy/pytest 全绿（472 passed, 2 deselected）。"
   }
 ]

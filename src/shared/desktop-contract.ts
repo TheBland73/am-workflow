@@ -1,0 +1,50 @@
+export const DESKTOP_APP_INFO_CHANNEL = 'se-desktop:app-info' as const;
+export const DESKTOP_BRIDGE_KEY = 'seDesktop' as const;
+export const DESKTOP_DEV_SERVER_URL = 'http://127.0.0.1:5173/' as const;
+
+export type DesktopPlatform = 'win32' | 'darwin' | 'linux' | 'other';
+export type DesktopRuntimeMode = 'development' | 'production';
+export type ShellStatus = 'ready';
+
+export interface DesktopAppInfo {
+  readonly name: string;
+  readonly version: string;
+  readonly platform: DesktopPlatform;
+  readonly shellStatus: ShellStatus;
+}
+
+export interface DesktopBridge {
+  getAppInfo(): Promise<DesktopAppInfo>;
+}
+
+export function toDesktopPlatform(platform: string): DesktopPlatform {
+  if (platform === 'win32' || platform === 'darwin' || platform === 'linux') {
+    return platform;
+  }
+  return 'other';
+}
+
+const BASE_CSP_DIRECTIVES = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "media-src 'none'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "worker-src 'none'",
+  "child-src 'none'",
+  "manifest-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+] as const;
+
+export function buildContentSecurityPolicy(mode: DesktopRuntimeMode): string {
+  const connectSrc =
+    mode === 'development'
+      ? "connect-src 'self' ws://127.0.0.1:5173"
+      : "connect-src 'none'";
+  return [...BASE_CSP_DIRECTIVES, connectSrc].join('; ');
+}

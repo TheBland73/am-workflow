@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="__SE_DESKTOP_CSP__"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>SE · 桌面壳</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand" aria-label="SE 桌面壳">
+          <span class="brand-mark" aria-hidden="true">SE</span>
+          <span class="brand-divider" aria-hidden="true"></span>
+          <span class="brand-label">本地工作台</span>
+        </div>
+        <span class="topbar-note">DESKTOP SHELL <span aria-hidden="true">/</span> 01</span>
+      </header>
+
+      <main class="workspace">
+        <section class="hero" aria-labelledby="hero-heading">
+          <p class="eyebrow"><span class="eyebrow-rule" aria-hidden="true"></span>SE DESKTOP</p>
+          <h1 id="hero-heading">把专注，<br />留在桌面。</h1>
+          <p class="lede">
+            SE 的本地工作台已经就绪。这里不加载远端页面，
+            只呈现受信任的桌面壳与当前运行信息。
+          </p>
+          <ul class="guarantees" aria-label="桌面壳安全基线">
+            <li><span class="check" aria-hidden="true"></span>上下文隔离</li>
+            <li><span class="check" aria-hidden="true"></span>沙箱渲染</li>
+            <li><span class="check" aria-hidden="true"></span>导航受控</li>
+          </ul>
+        </section>
+
+        <section class="status-card" aria-labelledby="status-heading">
+          <div class="card-heading">
+            <div>
+              <p class="card-kicker">RUNTIME</p>
+              <h2 id="status-heading">运行信息</h2>
+            </div>
+            <span class="status-pill is-loading" id="shell-status" role="status" aria-live="polite">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="shell-status-text">正在读取</span>
+            </span>
+          </div>
+
+          <dl class="info-grid">
+            <div class="info-item info-item-wide">
+              <dt>应用名称</dt>
+              <dd id="app-name" data-info="name">—</dd>
+            </div>
+            <div class="info-item">
+              <dt>版本</dt>
+              <dd id="app-version" data-info="version">—</dd>
+            </div>
+            <div class="info-item">
+              <dt>当前平台</dt>
+              <dd id="app-platform" data-info="platform">—</dd>
+            </div>
+            <div class="info-item info-item-wide">
+              <dt>桌面壳状态</dt>
+              <dd id="shell-state-label" data-info="shell-status">正在连接本地桥</dd>
+            </div>
+          </dl>
+
+          <div class="bridge-row" aria-label="本地桥状态">
+            <span class="bridge-line" aria-hidden="true"></span>
+            <span>LOCAL BRIDGE</span>
+            <span class="bridge-line" aria-hidden="true"></span>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>SE / SOFTWARE ENGINEERING WORKSPACE</span>
+        <span class="footer-local"><span class="local-dot" aria-hidden="true"></span>仅限本机受信内容</span>
+      </footer>
+    </div>
+    <noscript>此桌面页面需要启用脚本以读取应用信息。</noscript>
+  </body>
+</html>
