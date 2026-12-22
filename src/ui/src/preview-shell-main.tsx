@@ -1,12 +1,13 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createCapabilityContext } from "./core/registry";
-import type { CapabilityId, NavigationLocation } from "./core/registry";
+import { createCapabilityContext, validateRegistry } from "./core/registry";
+import type { CapabilityId, ModuleRegistry, NavigationLocation } from "./core/registry";
 import { AppShell } from "./shell";
 import type { NavigationContext } from "./shell";
 import { applyTheme } from "./shared/ui";
 import type { ThemePreference } from "./shared/ui";
 import { previewRegistry } from "./preview-shell/registry";
+import { builtInModules } from "./modules";
 import "./preview-shell.css";
 
 const CAPABILITIES: readonly { id: CapabilityId; label: string }[] = [
@@ -21,6 +22,23 @@ const THEMES: readonly { id: ThemePreference; label: string }[] = [
   { id: "system", label: "系统" },
   { id: "dark", label: "深色" },
 ];
+
+function previewSettings(): { registry: ModuleRegistry; location: NavigationLocation } {
+  const query = new URLSearchParams(window.location.search);
+  if (query.get("suite") !== "builtin") {
+    return { registry: previewRegistry, location: { moduleId: "run-center", viewId: "overview" } };
+  }
+  const result = validateRegistry({ modules: builtInModules, capabilities: ALL_CAPABILITIES });
+  if (!result.ok) {
+    throw new Error(result.errors.map((error) => `${error.path}: ${error.message}`).join("; "));
+  }
+  return {
+    registry: result.registry,
+    location: { moduleId: "sample-alpha", viewId: "sample-alpha.home" },
+  };
+}
+
+const PREVIEW = previewSettings();
 
 function initialTheme(): ThemePreference {
   const query = new URLSearchParams(window.location.search).get("theme");
@@ -57,7 +75,7 @@ function ThemeControls({ theme, onChange }: { theme: ThemePreference; onChange: 
 function ShellPreview() {
   const [theme, setTheme] = useState<ThemePreference>(initialTheme);
   const [activeCapabilities, setActiveCapabilities] = useState<readonly CapabilityId[]>(ALL_CAPABILITIES);
-  const [location, setLocation] = useState<NavigationLocation>({ moduleId: "run-center", viewId: "overview" });
+  const [location, setLocation] = useState<NavigationLocation>(PREVIEW.location);
 
   useEffect(() => applyTheme(theme), [theme]);
   const navigate = useCallback((next: NavigationLocation) => setLocation(next), []);
@@ -69,7 +87,7 @@ function ShellPreview() {
 
   return (
     <AppShell
-      registry={previewRegistry}
+      registry={PREVIEW.registry}
       navigation={navigation}
       capabilities={capabilities}
       appName="Software Engine"

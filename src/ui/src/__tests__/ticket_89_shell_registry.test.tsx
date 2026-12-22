@@ -137,7 +137,8 @@ describe("#89 registry contract", () => {
     expect(viewLoader).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
     expect(inspector).not.toHaveBeenCalled();
-    expect(builtInModules).toEqual([]);
+    // #91 replaces the empty aggregate with the two declared demonstration manifests.
+    expect(builtInModules.map((module) => module.id)).toEqual(["sample-alpha", "sample-beta"]);
   });
 
   it("derives enabled navigation, commands and view resolution from capability context", () => {
