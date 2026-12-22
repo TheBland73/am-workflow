@@ -1901,5 +1901,83 @@
       "BACKLOG/PROGRESS/DEVLOG 同步，工单分支与提交推送 GitHub，CI 通过后合入正式 main 并复核正式目录。"
     ],
     "note": "步骤 03 / V2-03；从 main 6079ecb 的干净 worktree 91 分支 feat/91-module-demo 实现，实现提交 37fa7e8。只做两个无业务示例模块、汇总/评审挂载、契约测试和最小文档；不迁移旧功能页面、不接真实服务或 Electron、不改应用壳。src Python 文件 0 个。独立 verify-author 的最终可移植 tools/verify/ticket_91.py（1693 行，SHA256 5C972CC030E82D84CC05776CD27FCAFA5647DCFC402ED2D396E2BC37F4489E5B）用真实 Chromium 验证懒加载/切换/命令通知/故障隔离，并从工作树向上定位共享 .venv/.se/uv-cache，正式根与嵌套 worktree 均可运行；实现前 git archive 6079ecb 用作者首版探针基线红，实现后首轮行为 75 PASS（余 3 项仅最终文档未收口），门禁修正版与最终可移植版均真实浏览器 78 PASS / 0 FAIL；D-098 用最终可移植版将 sample-alpha order 100→300 变异后 exit1 / 11 项红，原字节恢复后 exit0 / 78 PASS（正式目录 checkout 的 CRLF 字节 SHA256：原值 B2B184F16B9C307CB29CB556E8F8257ED5C896201819D7C27C4B53CE19B10D28，变异 26806C066F0C88317F46AFF98C47DD3714B051785BDEC441943EB2942CDB15D3；工作树 LF 原值 3A13F8D02F2B094E190C711CF3FFBE4D1A90C1B79F9194FC98238946CC399D42）。lead 正式门禁：UI build 67 modules，178 tests passed，tsc exit0，ruff check All checks passed，ruff format 236 files already formatted，mypy 53 files Success，pytest 472 passed / 2 deselected；旧业务页面和 registry 内部未改，仅更新 #89 一条过时断言。"
+  },
+  {
+    "no": "92",
+    "slug": "run-data-port",
+    "title": "V2-09a 只读运行数据端口与发布路径白名单",
+    "deps": [],
+    "estimate": 160,
+    "src_files": 3,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "python tools/verify/ticket_92.py",
+    "acceptance": [
+      "src/ui/src/core/run/ 包根公开平台无关的只读 RunDataPort：运行列表/详情、能力、文本/JSON、目录与批量事件；结果为成功数据或带 kind/message/可选 code/status 的结构化失败，不抛不透明传输异常、不包含任何写方法。",
+      "发布路径规则单一实现：仅接受合法 run-id、冻结的顶层文件集合与允许目录，拒绝异常路径/穿越；UTF-8 BOM 可剥离，JSON 解析失败返回显式失败而非看似合法空对象；公共常量与返回值只读，调用方不能改动已发布集合。",
+      "只用假端口/根公开入口测试完整端口契约、路径白名单、错误与不可变性；本票不新增传输/定时器/React 依赖，不触碰旧 useRunData；类型检查、构建与全量测试通过。",
+      "由独立 verify-author 编写并维护 tools/verify/ticket_92.py，覆盖 acceptance 与 D-098 变异红/恢复绿；BACKLOG/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤 09 / V2-09a；工单分支 feat/92-run-data-port。DONE：生产 3 个 TS 文件 160 行，公开类型与路径/解析纯函数；独立脚本运行通过，最终证据见 DEVLOG #92。"
+  },
+  {
+    "no": "93",
+    "slug": "run-truth-views",
+    "title": "V2-09b 运行真源只读投影与未知值降级",
+    "deps": [
+      "92"
+    ],
+    "estimate": 543,
+    "src_files": 6,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "python tools/verify/ticket_93.py",
+    "acceptance": [
+      "state、graph、layout、评价与验收各自经纯投影读取权威字段并保留原始数据；不为缺失/未知字段补造状态，不修改输入，评价指针必须是非空安全标识符，避免路径与原型键歧义。",
+      "状态/类别枚举仅接受规格值；未知枚举保留原文并标记未识别，相关派生动作能力默认关闭；未知附加字段不污染已知视图；图/布局的畸形节点结构只降级自己的投影。",
+      "测试全走 src/ui/src/core/run/index.ts 包根公开入口，覆盖各投影正常/缺失/未知枚举/未知字段/坏形状与不可变性；旧 UI 测试不回归；由独立 verify-author 编写并维护 tools/verify/ticket_93.py，记录 D-098 变异红/恢复绿；BACKLOG/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤 09 / V2-09b；工单分支 feat/93-run-truth-views。DONE：生产 6 个 TS 文件 543 行（含包根导出），纯投影与枚举读值；独立脚本通过，最终证据见 DEVLOG #93。"
+  },
+  {
+    "no": "94",
+    "slug": "run-store",
+    "title": "V2-09c 代次安全的共享 RunStore、事件对齐与轮询",
+    "deps": [
+      "93"
+    ],
+    "estimate": 646,
+    "src_files": 4,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "python tools/verify/ticket_94.py",
+    "acceptance": [
+      "RunStore 为 React 外置、按实例持有的订阅仓库，稳定快照至少分开 summary/state/graph/layout/events/evaluation/acceptance/capabilities，各切片保留来源与状态；不写回真源、不建全局可变单例；useRunStore 经应用级 store 选择所需切片并保持相等选择值的稳定引用。",
+      "逐文件隔离成功/缺失/解析失败/请求失败/无权限，404、坏 JSON、网络失败互不拖垮；保留来源与可诊断错误；状态/图/布局/评价/验收/摘要均只通过 RunDataPort，无模块 fetch/定时器。",
+      "事件按游标批量读取并记录去重、坏行、乱序与重置；seq 大于当前权威 state.seq 的事件仅在 pending 缓冲，状态追平或回读确认后放行；坏行不阻断其他合法事件，不把乱序硬排序成连续事实。",
+      "统一轮询不重叠、失败有上限退避并成功恢复、显式 refresh 不并发重复；页面隐藏暂停、恢复可见立即补刷；快速切 run 取消旧请求并递增代次，迟到响应/事件不能覆盖新 run；dispose 后停止所有后续工作。",
+      "假端口+可注入时钟/可见性测试覆盖成功多文件、隔离、未知、事件待确认/追平/乱序/重复/坏行/坏指针、退避恢复、隐藏恢复、取消切 run、刷新与选择器纯函数；经根公开入口执行，旧 useRunData 与旧 UI 不回退；独立 verify-author 维护 tools/verify/ticket_94.py 并记录 D-098 变异红/恢复绿；BACKLOG/PROGRESS/DEVLOG 同步。"
+    ],
+    "note": "步骤 09 / V2-09c；工单分支 feat/94-run-store。DONE：新增 events/store/use-run-store 并通过包根导出；store 499 行，4fbffb1 修复非字符串评价指针不可静默丢弃；独立脚本严格探针/真实导出类型/React+jsdom/全量测试通过，证据见 DEVLOG #94。"
+  },
+  {
+    "no": "95",
+    "slug": "http-run-data-port",
+    "title": "V2-09d 本机只读 HTTP 运行数据适配器与真实服务集成",
+    "deps": [
+      "94"
+    ],
+    "estimate": 205,
+    "src_files": 4,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "python tools/verify/ticket_95.py",
+    "acceptance": [
+      "HttpRunDataPort 实现 RunDataPort，只经受控本机应用服务读取摘要、详情、能力、白名单文本/JSON、目录与事件；请求由 baseUrl 统一组合，不读取 window 文件系统、不拼 /data 任意路径、不落控制命令或会话令牌。",
+      "复用共享响应信封解析与规格路径/JSON 规则；区分成功、缺失(404/业务 NOT_FOUND)、无权限(401/403/会话相关码)、其他 HTTP、无效响应、网络/超时/调用方取消；支持超时、外部 AbortSignal 与注入 fetch/凭据模式，绝不把坏响应当空数据。",
+      "真实集成测试经公开 HttpRunDataPort 到真实临时运行目录上的受控 app-service（真实监听与真实 HTTP），覆盖成功读取/缺失/坏 JSON/目录枚举/批量事件/无权限与会话/非法请求隔离等可观察结果，不以假 fetch 替代真实链路；旧 UI 与旧 useRunData 保持。",
+      "由独立 verify-author 编写并维护 tools/verify/ticket_95.py，覆盖 acceptance 与 D-098 变异红/恢复绿；全量门禁与记录同步。"
+    ],
+    "note": "步骤 09 / V2-09d；工单分支 feat/95-http-run-data-port。DONE：http-port 165 行 + 包根导出 + 测试所需 node 内置类型声明；真实临时目录 app-service 集成与全量门禁通过，证据见 DEVLOG #95。 独立真实 HTTP 探针发现 `/data/` 根路径未接通后，于 #95 内补齐 app-service 发布白名单根目录列举（+13/-3），真实根列举改为硬验收；不含未发布/隐藏项。"
   }
 ]
