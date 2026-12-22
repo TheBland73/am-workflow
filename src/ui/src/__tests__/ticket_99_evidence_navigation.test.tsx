@@ -59,21 +59,48 @@ describe("#99 evidence contribution locator", () => {
     expect(window.location.search).toBe("?tab=evidence&keep=1");
   });
 
-  it("ignores another run and its own workflow links, and explicitly reports that no node receiver is mounted", () => {
+  it("ignores another run and hands its own task, ticket and node locates to the mounted flow view", () => {
     const { value, navigate, notify } = context();
     render(<EvidenceView context={value} />);
     act(() => expect(requestRunLocate({ runId: "another-run", target: { kind: "evaluation", roundNo: 1 } })).toBe(false));
     expect(navigate).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
-    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "task", taskId: "T-1" } })).toBe(false));
-    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.files", target: { kind: "ticket", ticketId: "TCK-001" } })).toBe(false));
-    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "log", ticketId: "TCK-001" } })).toBe(false));
-    expect(navigate).not.toHaveBeenCalled();
+    at("?tab=evidence&keep=1&focusKind=event&focusId=9&file=artifacts/a.md&view=tree&node=OLD&attempt=2");
+    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "task", taskId: "T-1" } })).toBe(true));
+    expect(navigate).toHaveBeenLastCalledWith({ moduleId: "flow", viewId: "flow.flow", runId: RUN });
+    let query = new URLSearchParams(window.location.search);
+    expect(query.get("tab")).toBe("flow");
+    expect(query.get("node")).toBe("T-1");
+    expect(query.get("keep")).toBe("1");
+    for (const stale of ["view", "attempt", "focusKind", "focusId", "file", "dir", "ticket"]) expect(query.has(stale)).toBe(false);
+    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.files", target: { kind: "ticket", ticketId: "TCK-001" } })).toBe(true));
+    expect(navigate).toHaveBeenLastCalledWith({ moduleId: "flow", viewId: "flow.flow", runId: RUN });
+    query = new URLSearchParams(window.location.search);
+    expect(query.get("tab")).toBe("flow");
+    expect(query.get("node")).toBe("ticket:TCK-001");
+    expect(query.get("keep")).toBe("1");
+    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "node", nodeId: "node-1" } })).toBe(true));
+    expect(navigate).toHaveBeenLastCalledWith({ moduleId: "flow", viewId: "flow.flow", runId: RUN });
+    query = new URLSearchParams(window.location.search);
+    expect(query.get("node")).toBe("node-1");
     expect(notify).not.toHaveBeenCalled();
-    // Reporting "not mounted yet" is an explicit fallback, not an accepted locate.
-    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "node", nodeId: "node-1" } })).toBe(false));
-    expect(navigate).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ tone: "info", title: "工作流节点尚未接入" }));
+  });
+
+  it("takes its own log locate to evidence files and clears flow locator state", () => {
+    at("?tab=flow&keep=1&view=tree&node=T-1&attempt=2&evidence=log&ref=x&focusKind=task&focusId=T-1");
+    const { value, navigate, notify } = context();
+    render(<EvidenceView context={value} />);
+    act(() => expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "log", ticketId: "TCK-001", file: "result.json" } })).toBe(true));
+    expect(navigate).toHaveBeenCalledWith({ moduleId: "evidence", viewId: "evidence.files", runId: RUN });
+    expect(notify).not.toHaveBeenCalled();
+    const query = new URLSearchParams(window.location.search);
+    expect(query.get("keep")).toBe("1");
+    expect(query.get("dir")).toBe("logs/TCK-001");
+    expect(query.get("file")).toBe("logs/TCK-001/result.json");
+    expect(query.get("focusKind")).toBe("log");
+    expect(query.get("focusId")).toBe("TCK-001");
+    expect(query.get("focusFile")).toBe("logs/TCK-001/result.json");
+    for (const stale of ["view", "node", "attempt", "evidence", "ref", "task"]) expect(query.has(stale)).toBe(false);
   });
 
   it("accepts an external ticket receiver and clears stale evidence query state", () => {

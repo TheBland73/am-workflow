@@ -40,10 +40,15 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
         // The caller gets false: a rejected/invalid target is a notification, not an accepted jump.
         context.notify({ tone: "error", title, message });
       };
+      const clearRouteLocators = (search: string): URLSearchParams => {
+        const query = new URLSearchParams(search);
+        for (const stale of ["view", "node", "attempt", "ref", "evidence", "evaluationId", "round"]) query.delete(stale);
+        return query;
+      };
       const accept = (viewId: string, patch: EvidenceQueryPatch): void => {
         rawEvent.preventDefault();
-        const search = evidenceSearch(window.location.search, patch);
-        window.history.replaceState(window.history.state, "", `${window.location.pathname}${search}${window.location.hash}`);
+        const search = clearRouteLocators(evidenceSearch(window.location.search, patch)).toString();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
         setLocatorRevision((value) => value + 1);
         context.navigate({ moduleId: "evidence", viewId, runId });
       };
@@ -52,37 +57,49 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
         const search = evidenceSearch(window.location.search, {
           filters: EMPTY_FILTERS, focus: null, file: null, clearFile: true, directory: null,
         });
-        const query = new URLSearchParams(search);
+        const query = clearRouteLocators(search);
         query.set("tab", "evaluation");
-        query.delete("evaluationId");
-        query.delete("round");
         if (evaluationId !== undefined) query.set("evaluationId", evaluationId);
         if (roundNo !== undefined) query.set("round", String(roundNo));
         const serialized = query.toString();
         window.history.replaceState(window.history.state, "", `${window.location.pathname}${serialized ? `?${serialized}` : ""}${window.location.hash}`);
         context.navigate({ moduleId: "evaluation", viewId: "evaluation.dossier", runId });
       };
-      const unavailable = (title: string, message: string): void => {
-        context.notify({ tone: "info", title, message });
+      const acceptFlow = (node: string): void => {
+        if (node.trim().length === 0) {
+          reject("工作流定位无效", "工作流定位需要非空的节点、任务或工单 ID。证据视图保持原位。");
+          return;
+        }
+        rawEvent.preventDefault();
+        const search = evidenceSearch(window.location.search, {
+          filters: EMPTY_FILTERS, focus: null, file: null, clearFile: true, directory: null,
+        });
+        const query = clearRouteLocators(search);
+        query.set("tab", "flow");
+        query.set("node", node);
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}?${query.toString()}${window.location.hash}`);
+        context.navigate({ moduleId: "flow", viewId: "flow.flow", runId });
       };
-      // Evidence's own workflow links must not be mistaken for a mounted workflow receiver.
-      // Evaluation is the exception: its own controls hand off to the evaluation view.
-      if ((intent.origin === "evidence.timeline" || intent.origin === "evidence.files")
-        && target.kind !== "evaluation" && target.kind !== "node") return;
       switch (target.kind) {
         case "task":
           if (!validTaskId(target.taskId)) {
             reject("任务定位无效", "任务定位需要非空 task ID。证据视图保持原位。");
             return;
           }
-          accept("evidence.timeline", { filters: EMPTY_FILTERS, focus: { kind: "task", id: target.taskId }, file: null, clearFile: true, directory: null });
+          acceptFlow(target.taskId);
           return;
         case "ticket":
           if (!ID.test(target.ticketId)) {
             reject("工单定位无效", "工单定位需要合法的 ticket ID。证据视图保持原位。");
             return;
           }
-          accept("evidence.timeline", { filters: EMPTY_FILTERS, focus: { kind: "ticket", id: target.ticketId }, file: null, clearFile: true, directory: null });
+          // Ticket intent emitted by the workflow evidence inspector targets its timeline.
+          // Evidence's own controls instead return to the canonical workflow ticket selection.
+          if (intent.origin !== undefined && intent.origin.startsWith("evidence.")) {
+            acceptFlow(`ticket:${target.ticketId}`);
+          } else {
+            accept("evidence.timeline", { filters: EMPTY_FILTERS, focus: { kind: "ticket", id: target.ticketId }, file: null, clearFile: true, directory: null });
+          }
           return;
         case "event":
           if (!Number.isSafeInteger(target.seq) || target.seq < 1) {
@@ -113,7 +130,7 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
           return;
         }
         case "node":
-          unavailable("工作流节点尚未接入", "当前工作区没有可接收节点定位的工作流视图；证据视图保持原位。");
+          acceptFlow(target.nodeId);
           return;
         case "evaluation":
           if ((target.evaluationId !== undefined && !EVALUATION_ID.test(target.evaluationId))
