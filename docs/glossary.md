@@ -126,6 +126,16 @@
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
 | G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
 
+| G-102 | 保留策略 | retention policy | `RetentionPolicy` / `[retention]`：按时间（TTL）、状态（completed / failed）、上限（`max_runs` / `max_bytes`）、`keep_recent`、人工标记与 `archive` 配置的整 run 清理策略；默认全关（`enabled=false`、数值 0） | 与 `se gc` 的显式参数清理区分 | D-111、D-112 | 已定 |
+| G-103 | 保留计划 | retention plan | `retention-plan/1`：`plan_retention` 输出的只读 dry-run 报告（eligible / skipped / totals / over_capacity）；`apply_retention` 执行报告同形并加 `deleted` / `archived` / `failed` / `audit_written` | 与 `se gc` 报告区分 | D-112、D-113 | 已定 |
+| G-104 | 人工保留标记 | pin | `.se/pins.json`（`ops-pins/1`）里按 run_id 的记录 `{reason, pinned_at}`；`pin_run` / `unpin_run` 只改侧车并写审计；被 pin 的 run 永不参与自动清理 / `se gc` | 与 `protect`（调用方传入的一次性保护）区分 | D-114 | 已定 |
+| G-105 | 归档 / 恢复 | archive / restore | `archive=true` 时整 run 移动到 `.se/archive/<run-id>/`；`restore_archive` 移回 `runs_dir`（不覆盖）；均为整目录移动、不改内容 | 与 delete（不可逆）区分 | D-113 | 已定 |
+| G-106 | 治理审计 | operations audit | `.se/audit.jsonl` 的全局只追加审计（`ops-audit/1`）：记录 `retention.*` / `gc.*` / `budget.*` 操作；不写 run 目录、不新增事件名（既有事件表不变，main 现 28 条）；`read_audit` / `se retention audit` 查询 | 与 run 级 `events.jsonl` 区分 | D-114 | 已定 |
+| G-107 | 预算策略 | budget policy | `BudgetPolicy` / `[budget]`：`enabled` / `on_exceed` / `warn_percent` + run / ticket / role / global 四 scope 的 token 与 USD 阈值；0 = 关 | 与 attempt 预算（重试上限）区分 | D-116 | 已定 |
+| G-108 | 预算账本 | spend ledger | `.se/budget/ledger.jsonl`（`budget-spend/1`）：每次 dispatch 的可选 usage 报告入账的事件序列（run_id / ticket_id / task_id / role / tokens / cost_usd / provider / model / seq）；`record_spend` / `load_ledger` | 与 #157 `usage.jsonl`（若存在）区分 | D-116 | 已定 |
+| G-109 | 预算越限动作 / 宽限 | on_exceed / budget grace | `exceeded` 时按 `on_exceed`：`warn`（仅审计）/ `pause`（paused + `resume` 后一次宽限 `budget.grace`）/ `reject`（task NEEDS_HUMAN + `config_error`，不耗 attempt） | 与普通 control pause 区分（预算 pause 由 resume 宽限一次） | D-117 | 已定 |
+| G-110 | 账单对账 | billing reconciliation | `budget-reconcile/1`：`reconcile_statement` 把 provider statement（JSONL / CSV / 可插拔 adapter）与预算账本按 provider 比较；matched / reconciled / ledger_only / statement_only / 未知成本；不修改账本 | 与合法 usage 入账（G-108）区分 | D-118 | 已定 |
+
 ## 状态索引（全部封闭集合，不得互相借用）
 
 > 本表只做索引，枚举的权威定义见“权威定义”列；其余文档引用，不另立枚举。

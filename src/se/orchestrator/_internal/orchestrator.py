@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import tempfile
@@ -13,9 +14,11 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from ... import budget as budget_api
 from ...changelog import ChangelogWriter
 from ...config import Config, load_config
 from ... import evaluation as _ev
+from ...ops import append_audit
 from ...probe import ProbeRunner
 from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
@@ -533,6 +536,7 @@ class Orchestrator:
         # cut time (B3).
         base_dir = runs_dir if runs_dir is not None else self._config.paths.runs_dir
         self._store = store or RunStore(Path(base_dir).resolve())
+        self._runs_root = self._store.runs_dir
         self._git = git
         # ``executor`` is the CLI carrier for coding tickets; ``direct_executor``
         # is the in-process planning executor (G-77 / D-092). A direct executor
@@ -552,6 +556,10 @@ class Orchestrator:
         # INTERRUPTED.
         self._dispatch_active = False
         self._cancel_requested = False
+        # #158: budget gate state (a budget pause grants one grace dispatch
+        # after an explicit resume).
+        self._budget_grace = False
+        self._budget_paused = False
 
     def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
         """Create the run directory; optionally seed QUEUED tickets (G-50)."""
@@ -567,6 +575,8 @@ class Orchestrator:
         self._store._write(run_dir / "state.json", state)
         self._run_dir = run_dir
         self._paused = False
+        self._budget_grace = False
+        self._budget_paused = False
         if tickets:
             self._seed(run_dir, tickets)
         return run_dir
@@ -1515,6 +1525,9 @@ class Orchestrator:
             if not self._control_gate(run_dir, state):
                 stopped = True
                 return False
+            if not self._budget_gate(run_dir, state, task):
+                stopped = True
+                return False
             return True
 
         def dispatch(attempt_no: int) -> attempts.AttemptOutcome:
@@ -2103,6 +2116,7 @@ class Orchestrator:
                     contract_error = (
                         f"reviewer executor returned {type(result).__name__}, expected Mapping"
                     )
+        self._record_budget_spend(run_dir, review_ticket, raw)
         payload: Mapping[str, Any] = {}
         verdict: str | None = None
         rubric: list[Any] = []
@@ -3011,6 +3025,12 @@ class Orchestrator:
                 }
             ],
         )
+        if self._budget_paused:
+            # #158: an explicit resume after a budget pause grants exactly one
+            # grace dispatch; if the budget is still exceeded the next dispatch
+            # boundary pauses again.
+            self._budget_paused = False
+            self._budget_grace = True
 
     @staticmethod
     def _resume_target(state: Mapping[str, Any]) -> str:
@@ -3043,6 +3063,191 @@ class Orchestrator:
             time.sleep(self._tick_interval_s(state))
             self._consume_control(run_dir, state)
         return True
+
+    # ------------------------------------------------------------------ #158 budget
+    def _budget_breach_text(self, breaches: Sequence[Mapping[str, Any]]) -> str:
+        parts: list[str] = []
+        for item in breaches[:8]:
+            scope = str(item.get("scope"))
+            if item.get("key"):
+                scope += f":{item['key']}"
+            parts.append(f"{scope} {item.get('metric')} {item.get('spent')}/{item.get('limit')}")
+        return "; ".join(parts)
+
+    def _audit_budget(self, event: str, run_dir: Path, details: Mapping[str, Any]) -> None:
+        try:
+            append_audit(
+                self._runs_root,
+                event=event,
+                actor="orchestrator",
+                run_id=run_dir.name,
+                details=dict(details),
+            )
+        except Exception:  # noqa: BLE001 - audit is best-effort
+            return
+
+    @staticmethod
+    def _usage_spend_fields(
+        outcome: Mapping[str, Any],
+    ) -> tuple[int, float | None, str | None, str | None] | None:
+        """Extract ``(tokens, cost_usd, provider, model)`` from ``outcome['usage']``."""
+        usage = outcome.get("usage")
+        if not isinstance(usage, Mapping):
+            return None
+        tokens = usage.get("tokens")
+        if not isinstance(tokens, Mapping):
+            return None
+        total = tokens.get("total")
+        if type(total) is not int or total < 0:
+            return None
+        cost_usd: float | None = None
+        cost = usage.get("cost")
+        if isinstance(cost, Mapping):
+            usd = cost.get("usd")
+            if (
+                isinstance(usd, (int, float))
+                and not isinstance(usd, bool)
+                and math.isfinite(float(usd))
+                and float(usd) >= 0
+            ):
+                cost_usd = float(usd)
+        reporter = usage.get("reporter")
+        provider = reporter.strip()[:64] if isinstance(reporter, str) and reporter.strip() else None
+        model_raw = usage.get("model")
+        model = model_raw.strip()[:80] if isinstance(model_raw, str) and model_raw.strip() else None
+        return total, cost_usd, provider, model
+
+    def _record_budget_spend(
+        self, run_dir: Path, ticket: Mapping[str, Any], outcome: Mapping[str, Any]
+    ) -> None:
+        """Record one spend event from an outcome's optional usage report (#158)."""
+        if not self._config.budget.enabled:
+            return
+        parsed = self._usage_spend_fields(outcome)
+        if parsed is None:
+            return
+        tokens, cost_usd, provider, model = parsed
+        ticket_id = ticket.get("id")
+        if not isinstance(ticket_id, str) or not ticket_id.strip():
+            return
+        task_id = ticket.get("task_id")
+        role = ticket.get("role")
+        try:
+            budget_api.record_spend(
+                self._runs_root,
+                run_id=run_dir.name,
+                ticket_id=ticket_id,
+                task_id=task_id if isinstance(task_id, str) and task_id.strip() else None,
+                role=role if isinstance(role, str) and role.strip() else None,
+                tokens=tokens,
+                cost_usd=cost_usd,
+                provider=provider,
+                model=model,
+                policy=self._config.budget,
+                actor="orchestrator",
+            )
+        except Exception:  # noqa: BLE001 - budget bookkeeping never changes verdicts
+            return
+
+    def _budget_gate(self, run_dir: Path, state: dict[str, Any], task: dict[str, Any]) -> bool:
+        """Pre-dispatch budget gate; returns False when the dispatch must stop (#158)."""
+        if not self._config.budget.enabled:
+            return True
+        try:
+            evaluation = budget_api.evaluate_budget(
+                self._runs_root,
+                policy=self._config.budget,
+                run_id=run_dir.name,
+            )
+        except Exception:  # noqa: BLE001 - a broken ledger must not block scheduling
+            return True
+        if not evaluation.get("exceeded"):
+            self._budget_grace = False
+            return True
+        action = self._config.budget.on_exceed
+        if action == "warn":
+            return True
+        breaches = list(evaluation.get("breaches") or [])
+        summary = self._budget_breach_text(breaches)
+        if self._budget_grace:
+            self._budget_grace = False
+            self._audit_budget(
+                "budget.grace",
+                run_dir,
+                {"run_id": run_dir.name, "task_id": task.get("id"), "breaches": breaches},
+            )
+            return True
+        if action == "pause":
+            previous = state.get("status")
+            state["status"] = "paused"
+            self._budget_paused = True
+            needs_human_count = sum(
+                1 for item in state.get("tasks", []) if item.get("status") == "NEEDS_HUMAN"
+            )
+            self._persist(
+                run_dir,
+                state,
+                [
+                    {
+                        "event": "run_status_changed",
+                        "from": previous,
+                        "to": "paused",
+                        "reason": f"budget exceeded: {summary}",
+                        "needs_human_count": needs_human_count,
+                    }
+                ],
+            )
+            self._audit_budget(
+                "budget.pause",
+                run_dir,
+                {
+                    "run_id": run_dir.name,
+                    "task_id": task.get("id"),
+                    "action": action,
+                    "breaches": breaches,
+                },
+            )
+            return False
+        # action == "reject": refuse without spending an attempt; reuse the
+        # existing dispatch config_error shape and NEEDS_HUMAN task state.
+        task["status"] = "NEEDS_HUMAN"
+        needs_human_count = sum(
+            1 for item in state.get("tasks", []) if item.get("status") == "NEEDS_HUMAN"
+        )
+        previous = state.get("status")
+        target = "paused" if needs_human_count >= 2 else "needs_human"
+        events: list[dict[str, Any]] = [
+            {
+                "event": "config_error",
+                "phase": "dispatch",
+                "code": "budget_exceeded",
+                "message": f"budget exceeded ({action}): {summary}",
+                "task_id": task.get("id"),
+            }
+        ]
+        if previous != target:
+            state["status"] = target
+            events.append(
+                {
+                    "event": "run_status_changed",
+                    "from": previous,
+                    "to": target,
+                    "reason": f"budget exceeded ({action}): {summary}",
+                    "needs_human_count": needs_human_count,
+                }
+            )
+        self._persist(run_dir, state, events)
+        self._audit_budget(
+            "budget.reject",
+            run_dir,
+            {
+                "run_id": run_dir.name,
+                "task_id": task.get("id"),
+                "action": action,
+                "breaches": breaches,
+            },
+        )
+        return False
 
     @staticmethod
     def _has_dispatchable_task(
@@ -3090,6 +3295,8 @@ class Orchestrator:
         if ticket is None:
             return None
         task = next(item for item in state["tasks"] if item["id"] == ticket["task_id"])
+        if not self._budget_gate(run_dir, state, task):
+            return None
         return self._dispatch(run_dir, state, ticket, task, self._executor, self._probe)
 
     def _dispatch(
@@ -3357,6 +3564,7 @@ class Orchestrator:
             run_event = self._run_status_event(state)
             if run_event is not None:
                 events.append(run_event)
+        self._record_budget_spend(run_dir, ticket, outcome)
         self._persist(run_dir, state, events)
         return {
             "ticket_id": ticket["id"],

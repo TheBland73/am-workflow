@@ -120,6 +120,11 @@ class RunStore:
         self._sleep = sleep or time.sleep
         self._write_json_override = write_json
 
+    @property
+    def runs_dir(self) -> Path:
+        """Absolute root directory owned by this store."""
+        return self._runs_dir.resolve()
+
     def create_run(
         self,
         *,

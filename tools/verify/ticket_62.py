@@ -1284,7 +1284,9 @@ def case_worktrees_sibling_untouched() -> None:
         wt_root = root / ".se" / "worktrees"
         _write(wt_root / "wt1" / "project" / "file.txt", "worktree file\n")
         _write_run(wt_root / "wt1" / _rid("wtseal32"), sealed_at=OLD_SEALED_AT)
-        before = _snapshot(root / ".se")
+        # #158: a successful gc also appends .se/audit.jsonl (global ops audit);
+        # the safety assertion is that .se/worktrees itself stays untouched.
+        before = _snapshot(wt_root)
         proc = _gc(root, "--runs-dir", "runs", "--all-sealed", "--yes", "--json")
         _assert_ok(proc, "worktrees-default")
         data = _parse_report(proc, "worktrees-default")
@@ -1292,7 +1294,7 @@ def case_worktrees_sibling_untouched() -> None:
             raise AssertionError(f"worktrees-default: deleted 不符: {data['deleted']!r}")
         if (root / "runs" / run_id).exists():
             raise AssertionError("worktrees-default: 候选 run 未删除")
-        _assert_snapshot_unchanged(root / ".se", before, "worktrees-default")
+        _assert_snapshot_unchanged(wt_root, before, "worktrees-default")
 
     with tempfile.TemporaryDirectory(prefix="se-t62-wt-custom-") as tmp:
         root = Path(tmp)
@@ -1301,7 +1303,7 @@ def case_worktrees_sibling_untouched() -> None:
         wt_root = root / ".se" / "worktrees"
         _write(wt_root / "wt2" / "project" / "file.txt", "worktree file\n")
         _write_run(wt_root / "wt2" / _rid("wtseal33"), sealed_at=OLD_SEALED_AT)
-        before = _snapshot(root / ".se")
+        before = _snapshot(wt_root)
         proc = _gc(root, "--runs-dir", "state/runs", "--all-sealed", "--yes", "--json")
         _assert_ok(proc, "worktrees-custom")
         data = _parse_report(proc, "worktrees-custom")
@@ -1309,7 +1311,7 @@ def case_worktrees_sibling_untouched() -> None:
             raise AssertionError(f"worktrees-custom: deleted 不符: {data['deleted']!r}")
         if (root / "state" / "runs" / run_id).exists():
             raise AssertionError("worktrees-custom: 候选 run 未删除")
-        _assert_snapshot_unchanged(root / ".se", before, "worktrees-custom")
+        _assert_snapshot_unchanged(wt_root, before, "worktrees-custom")
 
 
 def case_empty_runs_dir_success() -> None:

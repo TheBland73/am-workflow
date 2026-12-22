@@ -89,6 +89,8 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 - `targets/`、`evaluations/`、`acceptances/` 是**只读展示来源**（允许读取/展示）；v1 不改 UI/页面，阶段 4 才实现评价面板与决策包表单；页面不得写入这些目录，也不得从事件重放猜正式决定。
 - **读清单之外的路径一律不碰**：`project/`、`.se/`、`control/done/`、`control/` 根下的待处理命令、`artifacts/` 之外未列出的目录、评价目录中未列出的文件等，均不得请求、列举或推断。`artifacts/proposal.md` 只作为当前可读副本展示，不当作冻结方案真源。
 
+> #158 的治理侧车 `.se/audit.jsonl` / `.se/pins.json` / `.se/budget/ledger.jsonl`（CLI 保留与预算治理用）同样在 `.se/` 下、**不在**页面服务读取白名单内；本票不新增 UI 面板 / 事件，只读 UI 契约不变。
+
 ### 2.2 逐文件降级规则
 
 | 文件 | 读什么 | 文件缺失 | 字段缺失 / 非法 |

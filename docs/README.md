@@ -26,6 +26,8 @@
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。
 
+**运行产物保留与预算治理**：[retention-budget.md](retention-budget.md)（#158；`se gc` / `se retention` / `se budget`、保留与归档、预算闸门与账单对账；D-111 ~ D-118 / G-102 ~ G-110）。
+
 ## 每个会话怎么开
 
 1. 先读 [glossary.md](glossary.md) 和 [DECISIONS.md](DECISIONS.md)。这两个必读，别的按需。

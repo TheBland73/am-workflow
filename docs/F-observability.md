@@ -169,6 +169,8 @@
 | 只读 | `control/rejected/` | 展示请求被拒原因 |
 | 写 | `control/<uuid>.json` | 四个命令文件；由 F 本地服务 `POST /control` 写；写完不再改动 |
 
+- **治理侧车（#158）**：`.se/audit.jsonl`（`ops-audit/1` 全局治理审计）、`.se/pins.json`、`.se/archive/`、`.se/budget/ledger.jsonl` 属于 CLI / 运维治理，**不在 F 读取清单内**（`.se/` 一律不碰）；UI 不新增事件、不显示治理数据；查询走 `se retention audit` / `se budget ...`。`se gc` / `se retention` 只整 run 删 / 移、不改 run 内文件，故 F 读取契约与既有事件表（main 现 28 条）不变。
+
 ## 9. 节点与连线（A12 / A15）
 
 - **节点文案**：按「7 个角色 + 动作」生成。`execute` / `rework` / `review` 显示角色岗位（如 `Coder`、`Fixer`、`Reviewer`）；`gate`、`merge`、`decision`、`verify` 显示动作（如 `Gate`、`Merge`、`Decision`、`Verify`）。不显示 agent 个体名。
@@ -183,7 +185,7 @@
 - 不提供图编辑器、节点拖拽入图、边增删、状态手工修改。
 - 不提供 `state.json` 写入入口；磁盘写只允许 `control/<uuid>.json` 与 `layout.json`，不写任何其他文件。
 - 不做事件重放、时间旅行恢复、event sourcing（D-013）。
-- 不做 tool / token 级观测契约；需要时从 harness 日志旁路查看。
+- 不做 tool / token 级观测契约；需要时从 harness 日志旁路查看。（#158 的预算账本只消费可选 `outcome["usage"]` 报告、不新增 UI 事件，不改变本边界；tool / token 级观测契约见 #157。）
 
 ## 11. 收尾产出
 
