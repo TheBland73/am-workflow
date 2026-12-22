@@ -617,6 +617,7 @@ class EvaluationRunner:
                 part_no=index + 1,
                 part_total=len(fragments),
                 original_part=original,
+                chunk_chars=limit,
             )
             t = self._author_ticket(eid, n, nno, nrid, pno, prid, ptext, rr, human, exp)
             t.update(id=f"{self.task_id}-a{self.attempt_no}-{eid}-author-r{nno}-p{index + 1}")
