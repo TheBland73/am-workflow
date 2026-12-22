@@ -1701,5 +1701,24 @@
       "独立 verify-author 编写 tools/verify/ticket_86.py（实现方只读），仅通过包根公开入口与离线 fake provider 产生可观察结果；独立 reviewer 无 blocking、QA 审计通过、全量门禁与 CI 四个 job 全绿；不调用真实 provider、不读取打印密钥、不启动真实 run、不修改旧 run"
     ],
     "note": "正式 run 20261222T003443764154Z-65697d67 根因证据：P-TEST 产出 artifacts/test.md 的 TC-01..TC-07 均缺 expected/deploy_cmd/probe_cmd（且重复 input 字段），但 P-TEST 仍 DONE 并封存任务图；T1.1 三次 attempt 均 probe exit 1，因为 ProbeRunner 读不到 deploy_cmd/probe_cmd 直接返回 1；se check 对同一 test.md 报 W1 missing TC field。根因是 PlanningExecutor.verify 的 P-TEST 分支只调用 check_test_syntax，而该函数只检查已解析块的内联语法/静态规则，不执行 test.md 的 W1/W3/W4 契约校验。本票只补 P-TEST 门禁契约校验，不改旧 run/test.md"
+  },
+  {
+    "no": "87",
+    "slug": "design-foundation",
+    "title": "V2-01 设计基础：语义主题变量与七类基础组件",
+    "deps": [],
+    "estimate": 0,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_87.py",
+    "acceptance": [
+      "src/ui/src/styles/tokens.css 建立语义化浅色/深色变量：背景、面板、文字、次要文字、边框、强调、成功/警告/错误、圆角、间距、字号层级、阴影、焦点环、动效时长；旧 --se-* 变量仍有效；system 跟随系统、light/dark 手动覆盖，根元素属性切换立即生效。",
+      "src/ui/src/shared/ui/ 下实现并从目录公开入口导出 Button（primary/secondary/quiet/danger，加载/禁用）、IconButton（必须有可读名称）、ListRow（默认/悬停/选中/禁用）、Section（标题+内容）、Badge（状态色且不只靠颜色表意）、Callout（info/warning/error/success，可带一个操作）、EmptyState（说明+可选主操作）；TypeScript 严格类型，支持 ref 透传或明确属性接口；新组件无散落硬编码颜色。",
+      "Button 与 ListRow 键盘可操作、焦点环在浅深背景上清晰；禁用与加载有 aria 语义且加载时阻止重复点击；prefers-reduced-motion 关闭非必要动效；使用透明材质时在 prefers-reduced-transparency 下降级为不透明表面。",
+      "每个组件关键状态均有组件测试；提供仅开发评审的独立预览入口、浅色/深色截图与可复现命令；不迁移旧页面、不改 App.tsx 默认业务流程、不引入 Electron、模块注册表、大型 UI 库或新依赖。",
+      "npm --prefix src/ui run build、npm --prefix src/ui run test、npx tsc --noEmit、uv run ruff check .、uv run mypy src/se、uv run pytest -q 全部通过；BACKLOG/PROGRESS/DEVLOG 同步；独立 verify-author 编写 tools/verify/ticket_87.py，验收覆盖该票并有变异红/恢复绿证据。"
+    ],
+    "note": "步骤 01 / V2-01（#87 design-foundation），从干净 main bc40d2d 开 worktree；完成语义主题变量、七类基础组件、独立预览与截图证据。src .py 0 个，不新增依赖；任务书 Docs/02-UI.md 作为后续设计依据，不迁移旧页面。"
   }
 ]

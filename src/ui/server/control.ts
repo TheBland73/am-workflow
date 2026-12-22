@@ -3,15 +3,19 @@
  * 只做纯校验与规范化，不做 I/O；由 server/index.ts 的 POST /control 调用。
  */
 
-export function plainObject(value) {
+export function plainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** 校验并规范化控制命令；不接受时返回 { code }，接受时返回 { command }。 */
-export function validateControl(body) {
+export type ValidatedControl =
+  | { code: string; command?: undefined }
+  | { command: { type: string; [key: string]: unknown }; code?: undefined };
+
+export function validateControl(body: unknown): ValidatedControl {
   if (!plainObject(body)) return { code: "INVALID_BODY" };
   const type = body.type;
-  if (!["pause", "resume", "rerun-ticket", "adjudicate", "evaluation-decision"].includes(type)) {
+  if (typeof type !== "string" || !["pause", "resume", "rerun-ticket", "adjudicate", "evaluation-decision"].includes(type)) {
     return { code: "INVALID_TYPE" };
   }
   if (type === "pause") {
@@ -22,7 +26,7 @@ export function validateControl(body) {
   if (type === "resume") return { command: { type } };
   if (type === "evaluation-decision") {
     if (typeof body.evaluation_id !== "string" || body.evaluation_id.trim() === "") return { code: "INVALID_BODY" };
-    if (!["accept", "request_revision", "terminate", "retry_evaluation"].includes(body.decision)) {
+    if (typeof body.decision !== "string" || !["accept", "request_revision", "terminate", "retry_evaluation"].includes(body.decision)) {
       return { code: "INVALID_BODY" };
     }
     if (typeof body.reason !== "string" || body.reason.trim() === "") return { code: "INVALID_BODY" };
@@ -42,7 +46,7 @@ export function validateControl(body) {
   }
   if (typeof body.task_id !== "string" || body.task_id === "") return { code: "INVALID_BODY" };
   if (type === "rerun-ticket") return { command: { type, task_id: body.task_id } };
-  if (!["accept", "reject", "retry"].includes(body.decision)) return { code: "INVALID_BODY" };
+  if (typeof body.decision !== "string" || !["accept", "reject", "retry"].includes(body.decision)) return { code: "INVALID_BODY" };
   if (typeof body.reason !== "string" || body.reason.trim() === "") return { code: "INVALID_BODY" };
   return { command: { type, task_id: body.task_id, decision: body.decision, reason: body.reason } };
 }
