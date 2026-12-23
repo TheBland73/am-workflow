@@ -1,3 +1,15 @@
+import {
+  TITLEBAR_OVERLAY_COLORS,
+  type DesktopBridge,
+  type TitleBarThemePayload,
+} from "../../../../shared/desktop-contract";
+
+declare global {
+  interface Window {
+    readonly seDesktop?: DesktopBridge;
+  }
+}
+
 export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
@@ -14,6 +26,14 @@ export function systemPrefersDark(): boolean {
 export function resolveTheme(preference: ThemePreference, prefersDark = systemPrefersDark()): ResolvedTheme {
   if (preference === "system") return prefersDark ? "dark" : "light";
   return preference;
+}
+
+function syncTitleBarTheme(resolved: ResolvedTheme): void {
+  if (typeof window === "undefined") return;
+  const desktop = window.seDesktop;
+  if (desktop === undefined || typeof desktop.setTitleBarTheme !== "function") return;
+  const palette: TitleBarThemePayload = TITLEBAR_OVERLAY_COLORS[resolved];
+  void desktop.setTitleBarTheme(palette).catch(() => undefined);
 }
 
 /**
@@ -34,6 +54,7 @@ export function applyTheme(preference: ThemePreference, root: HTMLElement = docu
     root.dataset.theme = resolved;
     root.dataset.themePreference = preference;
     root.style.colorScheme = resolved;
+    syncTitleBarTheme(resolved);
   };
 
   commit();

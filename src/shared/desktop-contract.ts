@@ -3,6 +3,7 @@ import type { DiagnosticsBundle } from './diagnostics-contract';
 export const DESKTOP_APP_INFO_CHANNEL = 'se-desktop:app-info' as const;
 export const DESKTOP_PICK_FOLDER_CHANNEL = 'se-desktop:pick-folder' as const;
 export const DESKTOP_SAVE_DIAGNOSTICS_CHANNEL = 'se-desktop:save-diagnostics' as const;
+export const DESKTOP_TITLEBAR_THEME_CHANNEL = 'desktop:titlebar-theme' as const;
 export const DESKTOP_BRIDGE_KEY = 'seDesktop' as const;
 export const DESKTOP_DEV_SERVER_URL = 'http://127.0.0.1:5173/' as const;
 
@@ -17,10 +18,22 @@ export interface DesktopAppInfo {
   readonly shellStatus: ShellStatus;
 }
 
+export interface TitleBarThemePayload {
+  color: string;
+  symbolColor: string;
+}
+
+export const TITLEBAR_OVERLAY_COLORS = {
+  light: { color: '#f3f1eb', symbolColor: '#1f1c16' },
+  dark: { color: '#10151c', symbolColor: '#eff3f8' },
+} as const;
+
 export interface DesktopBridge {
   getAppInfo(): Promise<DesktopAppInfo>;
   /** Opens the system directory picker; returns a normalized path or null. */
   pickFolder(): Promise<string | null>;
+  /** Synchronizes the native caption controls with the resolved UI theme. */
+  setTitleBarTheme(payload: TitleBarThemePayload): Promise<void>;
   /** Opens the native save dialog and writes the validated, sanitized bundle to the chosen path. */
   saveDiagnosticBundle(bundle: DiagnosticsBundle): Promise<DesktopSaveDiagnosticsResult>;
 }

@@ -2,12 +2,14 @@ import type {
   DesktopAppInfo,
   DesktopBridge,
   DesktopSaveDiagnosticsResult,
+  TitleBarThemePayload,
 } from '@shared/desktop-contract';
 import type { DiagnosticsBundle } from '@shared/diagnostics-contract';
 
 export interface DesktopBridgeTransport {
   invokeAppInfo(): Promise<DesktopAppInfo>;
   invokePickFolder(): Promise<unknown>;
+  invokeSetTitleBarTheme?(payload: TitleBarThemePayload): Promise<void>;
   invokeSaveDiagnostics?(bundle: DiagnosticsBundle): Promise<unknown>;
 }
 
@@ -28,6 +30,9 @@ export function createDesktopBridge(
       // No renderer-supplied arguments cross this boundary.
       const picked = await transport.invokePickFolder();
       return typeof picked === 'string' && picked.length > 0 ? picked : null;
+    },
+    async setTitleBarTheme(payload: TitleBarThemePayload): Promise<void> {
+      await transport.invokeSetTitleBarTheme?.(payload);
     },
   };
   const save = transport.invokeSaveDiagnostics;

@@ -6,9 +6,11 @@ import {
   DESKTOP_APP_INFO_CHANNEL,
   DESKTOP_PICK_FOLDER_CHANNEL,
   DESKTOP_SAVE_DIAGNOSTICS_CHANNEL,
+  DESKTOP_TITLEBAR_THEME_CHANNEL,
   type DesktopAppInfo,
   type DesktopRuntimeMode,
   type DesktopSaveDiagnosticsResult,
+  type TitleBarThemePayload,
 } from '@shared/desktop-contract';
 import { isDiagnosticsBundle } from '@shared/diagnostics-contract';
 import {
@@ -65,6 +67,13 @@ function configureIsolatedUserData(): void {
   app.setPath('userData', userDataPath);
 }
 
+function isTitleBarThemePayload(payload: unknown): payload is TitleBarThemePayload {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return false;
+  const record = payload as Record<string, unknown>;
+  const isColor = (value: unknown): boolean => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  return Object.keys(record).length === 2 && isColor(record.color) && isColor(record.symbolColor);
+}
+
 function registerAppInfoHandler(): void {
   if (ipcRegistered) {
     return;
@@ -91,6 +100,19 @@ function registerAppInfoHandler(): void {
     });
     const picked = result.canceled ? undefined : result.filePaths[0];
     return picked === undefined || picked.trim() === '' ? null : resolve(picked);
+  });
+  ipcMain.handle(DESKTOP_TITLEBAR_THEME_CHANNEL, (event, payload: unknown): void => {
+    const window = mainWindow;
+    if (window === null || window.isDestroyed()) {
+      return;
+    }
+    if (event.sender !== window.webContents) {
+      throw new Error('Desktop titlebar-theme request came from an unexpected sender.');
+    }
+    if (!isTitleBarThemePayload(payload)) {
+      throw new Error('Desktop titlebar-theme request carried an invalid palette.');
+    }
+    window.setTitleBarOverlay({ color: payload.color, symbolColor: payload.symbolColor });
   });
   ipcMain.handle(DESKTOP_SAVE_DIAGNOSTICS_CHANNEL, async (event, payload: unknown): Promise<DesktopSaveDiagnosticsResult> => {
     const window = mainWindow;
@@ -392,6 +414,7 @@ if (!hasSingleInstanceLock) {
       ipcMain.removeHandler(DESKTOP_APP_INFO_CHANNEL);
       ipcMain.removeHandler(DESKTOP_PICK_FOLDER_CHANNEL);
       ipcMain.removeHandler(DESKTOP_SAVE_DIAGNOSTICS_CHANNEL);
+      ipcMain.removeHandler(DESKTOP_TITLEBAR_THEME_CHANNEL);
       ipcRegistered = false;
     }
   });
