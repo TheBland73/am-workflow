@@ -2408,3 +2408,42 @@ PASS scenarios: registration/URL, confirmed/unknown/edge counts, filters/restore
 首次 PR CI 的 `ui` job 在真实预检用例失败（`ticket_102_preflight_start.test.ts:97`，`ready` 为 `false`）：该 job 原先只装 Node 依赖，没有 Python 运行层第三方依赖，`from se import load_config` 触发真实导入链并因缺少依赖而阻塞。这是测试环境的依赖缺口，不是预检放水理由。`ci.yml` 的 `ui` job 补上 `astral-sh/setup-uv@v5`（Python 3.13）与 `uv sync --locked`，让 UI job 能真正运行项目的 Python 配置加载器；其余源码与断言未改。
 
 依赖补齐后，Ubuntu 的同一用例在冲突夹具处暴露第二个 Linux 测试缺陷（`ticket_102_preflight_start.test.ts:136`，阻塞结果期望 `false` 实得 `true`）：`mkdtemp` 生成的随机目录名可能含大写字母，夹具却用 `project.toLowerCase()`，在区分大小写的 Linux 上不再指向同一项目；产品实现按平台归一化路径是正确的。夹具改为提交真实 `project` 路径（保留 Windows 的大小写归一覆盖），未放宽断言、未改产品逻辑。这是修复后的第二次 CI 运行；全量修复验证以最终 CI 结论及本记录为准。
+
+## 2026-12-23 · #103 首页（步骤08 / V2-08）
+
+### 交付范围与口径
+- 新分支 `feat/103-home`（worktree `.se/worktrees/103`）。新增 TypeScript UI 文件 `src/ui/src/modules/home/{manifest.ts,model.ts,api.ts,HomeView.tsx,home.css}` 及测试/证据，`src/*.py` 新增 0 个；`modules/index.ts` 注册 `homeModule`，`shell-main.tsx` 将默认位置指向注册表 `app-home/home`，启动壳不含首页业务。`/start` 与运行详情继续由既有模块处理。
+- **产品取舍（依据既有权威契约，无待用户拍板）**：工单验收同时要求“待你处理的运行”来自真实摘要、`needs_human` 才算人工等待、未知单列；真实 `app-service.ts` 的 `pending` 正是由 needs_human 状态、任务/工单 `NEEDS_HUMAN`、评估 `waiting_human` 汇总的布尔值。因此首页以待人工 = `pending === true` 或 `status === "needs_human"`；仅 `status === "unknown"` 且 `pending !== true` 才列为“状态待确认”，不把缺字段、空数组、加载中或请求失败当空状态/未知；摘要失败给独立错误与重试，不清空其他已成功区域；无缓存旧值冒充新结果。
+- 运行列表由真实 `GET /api/runs` 驱动，有效更新时间倒序，同时刻/缺失/非法时间保持服务返回次序并明确显示时间缺失/无法解析，不伪造日期；无记录有真空状态和“前往新建运行”。
+- 环境区域来自真实 `GET /api/environment` 与 `POST /api/environment/check`，首屏未检查不冒充就绪，缺失/格式错误给契约错误，阻塞说明来源，模型凭证缺省只给警告并保留修复指引；重新检查有独立 pending/结果反馈。
+- 能力只认 `GET /api/supervisor`：首页只展示继续已有运行/停止进程是否可用，不把未开放写成权限不足；停止先确认，再真实 `POST /api/supervisor/processes/:id/stop` `{force:false}`；继续确认后调用真实 `POST /api/supervisor/runs/:id/resume` `{}`。当前真实运行层 `resumeExistingRun=false`、`terminateProcessTree=true`；继续能力关闭时提示未有可用继续入口，停止可用时仅在监督器快照确有受管进程时提供。首页不启动/终止运行，不执行 shell，不修改运行夹具。
+- 术语来自项目 glossary / 既有 app-contract；本票无新 Python 公开 API。
+
+### 实现中发现并修复
+1. 审核自己的待处理归类时发现 `pending` 被旧逻辑降级为 uncertain 会让真实任务/工单/评估等待显示“0 待处理”。已修为权威 pending+needs_human 统一计入待人工；running/completed 但 pending 的行单独给“等待人工处理”徽章，unknown 且无 pending 仅列待确认且不计入数量；更新自写测试和说明。
+2. 独立验证作者 `verify-author-103` 实测指出浏览器点击“继续运行”失败：`api.ts` 曾发 `POST /api/runs/:id/resume`，而 `app-service.ts:805` 只受理 `POST /api/supervisor/runs/:id/resume`。已将 `api.ts:146` 改为后者并同步自写测试断言；重建 UI 后独立真实浏览器复测。
+3. 截图脚本初版只截滚动视口且底部留白大：改为落稳后量首页真实内容底边，自适应 1440×{clamp(bottom+36,900,2400)} 并用 `captureBeyondViewport:false`；三张尺寸 light/dark 1440×1316、empty-light 1440×1227。
+
+### 验证证据（本机，worktree）
+- `npm --prefix src/ui run build` exit 0；`npm --prefix src/ui run test`（等价 `vitest run`）`Test Files 34 passed (34) / Tests 381 passed (381)` exit 0；`npx tsc --noEmit` exit 0。新增 `ticket_103_home.test.tsx` 26 tests（组件/接缝契约，含真实 continue/stop 路由与请求体、pending 语义、错误/重试/陈旧/未知等）及 `ticket_103_home_service.test.ts` 2 tests（真实临时运行夹具 + 启真实 app-service，支持真实 UI 路由），本票合计 28 tests。
+- `npm --prefix src/desktop run build`、`npm --prefix src/desktop test`（8 files / 43 tests passed）、`npm --prefix src/desktop run typecheck` 均 exit 0。
+- `uv run ruff check .` `All checks passed!`；`uv run ruff format --check .` 通过；`uv run mypy`（配置范围 `src`）`Success: no issues found in 53 source files`。
+- `uv run pytest -q` 全量：`472 passed, 2 deselected in 144.59s` exit 0（未用 -m 排除 e2e；2 deselected 来自仓库既有 pytest 配置 default）。
+- 截图独立证据脚本 `node docs/evidence/ticket-103/capture-home.mjs` exit 0，真实构建 UI + 真实 app-service 临时运行夹具，浅/深/空三图均经人工 `read_image` 复核。详见 `docs/evidence/ticket-103/README.md`。
+
+### 独立验收与 D-098 变异验证（verify-author-103 编写，实现方只读）
+- 独立脚本 `tools/verify/ticket_103.py` 定稿（GitHub CI 首轮要求 `ruff format` 后：**1276 行**，SHA256 `EF8CE6C784871036D5924DBB5E983EE468CDC0776DCF345F3461EAF269F4F714`；仅格式化，未改判断逻辑；格式前 1075 行 / `D2E1717F…FC74` 的全量 30 checks 与变异证据见下）。它只写 `.se/verify-author-103/` 生成物，真实启 app-service + 临时运行夹具 + Chromium/Playwright 驱动构建 UI，并执行 UI/desktop/Python 全量门禁；不导入自写单测或实现 helper。
+- 独立全量（无 FAST）：`run-20261223-140430` `ok=true fast=false checks=30 failures=[]`，退出 0 `ALL GREEN`；pytest `472 passed, 2 deselected in 186.71s`。真实浏览器已走通：真实页面路由、15 条真实运行排序/时间降级、pending 权威集合、unknown 单列、环境未检查→检查→blocked→真实就绪/陈旧/故障降级、监督器能力 none/resume_only/stop_only/all、提醒 actionable 归属、关闭本地状态与重开恢复、真实 `stop sup-alive-103 {force:false}` 未确认不伪造退出、真实 `resume run-103-valid-new` 服务收到请求、空数据场景、运行夹具文件数前后不变。独立验收期间发现并反馈了实现方的 resume 路径错配（已修），也修正/澄清了验证脚本自身的若干过约束/夹具问题（待处理集合顺序非验收要求、Callout 图标前缀、无 supervisor 场景应使用真实 null、壳内导航不改变地址栏是既有壳行为）。
+- **D-098 变异**：对 `src/ui/src/modules/home/api.ts:147` 临时把正确模板 `` `/api/supervisor/runs/${encodeURIComponent(runId)}/resume` `` 改回错误路径 `` `/api/runs/${encodeURIComponent(runId)}/resume` ``。api.ts 原 SHA256 `A67D9A65907D8CFD2B9C40C996B8586937D014BE5E92FBC31E2E138B4913C280`，变异 SHA256 `BD6BE3AA210DFD4F91C1E6EBEFDCC3F1F7FBEBF04AC21014D64A7D7CFAA06770`。`SE_VERIFY_103_FAST=1 .venv/Scripts/python.exe tools/verify/ticket_103.py` 变异体 **exit 1**，run `run-20261223-140925`，原始输出尾部：
+  ```
+  === ticket #103 independent verification summary ===
+  checks=27 failures=4 summary=D:\Project\SE\.se\worktrees\103\.se\verify-author-103\run-20261223-140925\summary.json
+  FAILED: command ui-full-tests exits 0
+  FAILED: command ui-ticket-103-tests exits 0
+  FAILED: command browser-rich exits 0
+  FAILED: 监督端口实际收到一次对应 runId 的继续请求
+  ```
+- 用原字节备份恢复 api.ts，SHA256 回到 `A67D9A65907D8CFD2B9C40C996B8586937D014BE5E92FBC31E2E138B4913C280`，`:147` 回到 supervisor 正确路由。恢复后首次 FAST（`run-20261223-141044`）遇既有无关用例 `ticket_52a.test.tsx > refreshes overview and detail when state.evaluation advances on poll` 在并行高负载下偶发找不到 `evaluation-overview`，exit 1；未改该测试/断言，立即重跑 `SE_VERIFY_103_FAST=1 .venv/Scripts/python.exe tools/verify/ticket_103.py` **exit 0**（`run-20261223-141153`，含重建 UI、全量 UI tests、desktop、独立浏览器）：**`checks=27 failures=0` / `ALL GREEN`**。此前本机 `npm --prefix src/ui run test` 多次全绿 34 files/381 tests，独立全量（未变异）也全绿，确认该次为既有测试的时序抖动而非本票回归。
+@
+- CI 收口：GitHub Actions PR #249 首轮 ui / e2e-fake-llm 通过，python-ubuntu-latest 与 python-windows-latest 均在 Format check (ruff format) 报 `1 file would be reformatted`（独立脚本首版未按仓库 formatter 排版）。已执行 `uv run ruff format tools/verify/ticket_103.py`（`1 file reformatted`），`uv run ruff check tools/verify/ticket_103.py` → `All checks passed!`，格式后文件 1276 行 SHA256 `EF8CE6C784871036D5924DBB5E983EE468CDC0776DCF345F3461EAF269F4F714`，再跑独立 FAST 复验见后续 CI 提交。
+- 格式后本地复验：首跑 `SE_VERIFY_103_FAST=1` → exit 1，仅既有无关用例偶发 `ticket_50a.test.tsx` 几何布局 + `ticket_52a.test.tsx` 评价卡失败（2 failed / 379 passed，证据 `.se/verify-author-103/run-20261223-141727`）；不改任何断言，立即重跑 → exit 0，`checks=27 failures=0 … ALL GREEN`（`run-20261223-141841`）。格式化仅改脚本排版，无逻辑改动。

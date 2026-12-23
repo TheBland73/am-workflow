@@ -12,7 +12,7 @@ import { ErrorBoundary } from "./app";
 import "./styles/tokens.css";
 
 const preferencesClient = createHttpPreferencesClient();
-const DEFAULT_LOCATION: NavigationLocation = { moduleId: "app-settings", viewId: "preferences" };
+const DEFAULT_LOCATION: NavigationLocation = { moduleId: "app-home", viewId: "home" };
 const START_LOCATION: NavigationLocation = { moduleId: "app-start", viewId: "new" };
 
 function initialLocation(): NavigationLocation {
