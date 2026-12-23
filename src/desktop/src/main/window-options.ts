@@ -1,4 +1,5 @@
 import type { BrowserWindowConstructorOptions } from 'electron';
+import { TITLEBAR_OVERLAY_COLORS } from '@shared/desktop-contract';
 
 export function buildWindowOptions(
   preloadPath: string,
@@ -14,8 +15,7 @@ export function buildWindowOptions(
     frame: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#f3f1eb',
-      symbolColor: '#1f1c16',
+      ...TITLEBAR_OVERLAY_COLORS.light,
       height: 40,
     },
     transparent: false,

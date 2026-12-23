@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DESKTOP_APP_INFO_CHANNEL,
   DESKTOP_PICK_FOLDER_CHANNEL,
+  DESKTOP_TITLEBAR_THEME_CHANNEL,
+  TITLEBAR_OVERLAY_COLORS,
   buildContentSecurityPolicy,
   toDesktopPlatform,
   type DesktopAppInfo,
@@ -26,7 +28,7 @@ describe('preload bridge', () => {
       invokePickFolder: async () => null,
     });
     expect(Object.isFrozen(bridge)).toBe(true);
-    expect(Object.keys(bridge)).toEqual(['getAppInfo', 'pickFolder']);
+    expect(Object.keys(bridge)).toEqual(['getAppInfo', 'pickFolder', 'setTitleBarTheme']);
     const first = await bridge.getAppInfo();
     const second = await bridge.getAppInfo();
     expect(first).toEqual(sampleInfo);
@@ -59,6 +61,21 @@ describe('preload bridge', () => {
     const cancelled = createDesktopBridge({ invokeAppInfo: async () => sampleInfo, invokePickFolder: async () => undefined });
     expect(await cancelled.pickFolder()).toBeNull();
   });
+
+  it('forwards titlebar palettes and stays a no-op without a native transport', async () => {
+    const received: unknown[] = [];
+    const bridge = createDesktopBridge({
+      invokeAppInfo: async () => sampleInfo,
+      invokePickFolder: async () => null,
+      invokeSetTitleBarTheme: async (payload) => { received.push(payload); },
+    });
+    const dark = { color: '#10151c', symbolColor: '#eff3f8' };
+    await expect(bridge.setTitleBarTheme(dark)).resolves.toBeUndefined();
+    expect(received).toEqual([dark]);
+
+    const web = createDesktopBridge({ invokeAppInfo: async () => sampleInfo, invokePickFolder: async () => null });
+    await expect(web.setTitleBarTheme(dark)).resolves.toBeUndefined();
+  });
 });
 
 describe('shared desktop contract', () => {
@@ -69,6 +86,16 @@ describe('shared desktop contract', () => {
     expect(toDesktopPlatform('darwin')).toBe('darwin');
     expect(toDesktopPlatform('linux')).toBe('linux');
     expect(toDesktopPlatform('aix')).toBe('other');
+  });
+
+  it('registers one titlebar channel with matching light and dark palettes', () => {
+    expect(DESKTOP_TITLEBAR_THEME_CHANNEL).toBe('desktop:titlebar-theme');
+    expect(TITLEBAR_OVERLAY_COLORS).toEqual({
+      light: { color: '#f3f1eb', symbolColor: '#1f1c16' },
+      dark: { color: '#10151c', symbolColor: '#eff3f8' },
+    });
+    expect(TITLEBAR_OVERLAY_COLORS.dark.color).not.toBe(TITLEBAR_OVERLAY_COLORS.light.color);
+    expect(TITLEBAR_OVERLAY_COLORS.dark.symbolColor).not.toBe(TITLEBAR_OVERLAY_COLORS.light.symbolColor);
   });
 
   it('locks production CSP to self assets and no network access', () => {
