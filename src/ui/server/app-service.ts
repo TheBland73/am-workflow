@@ -35,6 +35,7 @@ import {
   isRunsList,
   makeApiError,
   makeApiSuccess,
+  parsePreflightRequest,
   parseStartRunRequest,
   type ApiResult,
   type AppErrorCode,
@@ -62,8 +63,9 @@ import {
   readSealState,
   stripBom,
 } from './run-access.ts';
-import { SupervisorError, parseSupervisorPauseRequest, parseSupervisorStopRequest, type SupervisorSnapshot } from '../../shared/supervisor-contract.ts';
+import { SupervisorError, parseSupervisorPauseRequest, parseSupervisorStopRequest, type SupervisorSnapshot, type SupervisorStartResult } from '../../shared/supervisor-contract.ts';
 import type { RunSupervisorPort } from './run-supervisor.ts';
+import { createPreflightService, type PreflightService } from './preflight-service.ts';
 import type { DiagnosticsAbout, DiagnosticsBundle } from '../../shared/diagnostics-contract.ts';
 import { createDiagnosticsExporter, createErrorLog, type ErrorLog } from './diagnostics.ts';
 import { createEnvironmentService, type EnvironmentProbe, type EnvironmentService } from './environment-service.ts';
@@ -149,6 +151,8 @@ export interface AppServiceOptions {
   readonly environmentService?: EnvironmentService;
   /** Test seam: inject an error ring buffer. Production keeps a bounded in-memory log. */
   readonly errorLog?: ErrorLog;
+  /** Test seam for project preflight and resumable-run discovery. */
+  readonly preflightService?: PreflightService;
 }
 
 export interface AppServiceAddress {
@@ -165,6 +169,16 @@ export interface AppServiceInstance {
 
 interface Session { readonly expiresAt: number; readonly bootstrapId: string }
 interface BootstrapTicket { readonly value: string; readonly expiresAt: number; used: boolean }
+interface IdempotentStart { readonly fingerprint: string; readonly promise: Promise<SupervisorStartResult> }
+
+class AppRequestError extends Error {
+  readonly code: AppErrorCode;
+  constructor(code: AppErrorCode, message: string) {
+    super(message);
+    this.name = 'AppRequestError';
+    this.code = code;
+  }
+}
 
 function toPlatform(platform: string): AppPlatform {
   return platform === 'win32' || platform === 'darwin' || platform === 'linux' ? platform : 'other';
@@ -649,6 +663,13 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   const secureCookies = options.secureCookies ?? true;
   const now = options.now ?? Date.now;
   const supervisor = options.supervisor;
+  const preflight: PreflightService = options.preflightService ?? createPreflightService({
+    projectRoot: resolve(options.projectRoot ?? process.cwd()),
+    env: process.env,
+    now,
+    getSupervisor: () => supervisor,
+  });
+  const idempotentStarts = new Map<string, IdempotentStart>();
   const sessions = new Map<string, Session>();
   let ticket: BootstrapTicket | null = null;
   let origin = '';
@@ -716,10 +737,53 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       sendError(res, code, error.message);
       return;
     }
+    if (error instanceof AppRequestError) {
+      sendError(res, error.code, error.message);
+      return;
+    }
     sendError(res, 'INTERNAL_ERROR', 'supervisor operation failed');
   }
 
-  async function handleSupervisorWrite(res: ServerResponse, rawParts: readonly string[], parsedBody: unknown): Promise<void> {
+  async function startGatedRun(owner: RunSupervisorPort, input: { readonly projectPath: string; readonly idea: string }): Promise<SupervisorStartResult> {
+    let result;
+    try {
+      result = await preflight.check(input.projectPath);
+    } catch {
+      throw new AppRequestError('INTERNAL_ERROR', '启动前检查执行失败，未启动运行');
+    }
+    if (!result.ready) {
+      const reason = result.checks.find((item) => item.level === 'block')?.reason ?? '存在阻塞项';
+      throw new AppRequestError('PREFLIGHT_BLOCKED', `启动前检查未通过：${reason}`);
+    }
+    return owner.startNewRun(input);
+  }
+
+  async function startIdempotentRun(owner: RunSupervisorPort, input: { readonly projectPath: string; readonly idea: string }, header: string | string[] | undefined): Promise<SupervisorStartResult> {
+    if (header === undefined || header === '') return startGatedRun(owner, input);
+    if (typeof header !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(header)) {
+      throw new AppRequestError('BAD_REQUEST', 'Idempotency-Key 必须是 8–128 位字母、数字或 . _ : -');
+    }
+    const fingerprint = `${input.projectPath}\0${input.idea}`;
+    const existing = idempotentStarts.get(header);
+    if (existing !== undefined) {
+      if (existing.fingerprint !== fingerprint) throw new AppRequestError('CONFLICT', '同一 Idempotency-Key 不能用于不同的启动内容');
+      return existing.promise;
+    }
+    const entry: IdempotentStart = { fingerprint, promise: startGatedRun(owner, input) };
+    idempotentStarts.set(header, entry);
+    if (idempotentStarts.size > 128) {
+      const oldest = idempotentStarts.keys().next().value;
+      if (oldest !== undefined && oldest !== header) idempotentStarts.delete(oldest);
+    }
+    try {
+      return await entry.promise;
+    } catch (error) {
+      if (idempotentStarts.get(header) === entry) idempotentStarts.delete(header);
+      throw error;
+    }
+  }
+
+  async function handleSupervisorWrite(req: IncomingMessage, res: ServerResponse, rawParts: readonly string[], parsedBody: unknown): Promise<void> {
     if (supervisor === undefined) {
       sendError(res, 'NOT_FOUND', 'write capability is not available in this step');
       return;
@@ -734,7 +798,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       if (parts.length === 2 && parts[0] === 'supervisor' && parts[1] === 'runs') {
         const parsed = parseStartRunRequest(parsedBody);
         if (!parsed.ok) { sendError(res, 'BAD_REQUEST', 'projectPath and idea are required'); return; }
-        const data = await supervisor.startNewRun(parsed.value);
+        const data = await startIdempotentRun(supervisor, parsed.value, req.headers['idempotency-key']);
         sendJson(res, 202, makeApiSuccess(data));
         return;
       }
@@ -832,8 +896,19 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       }
       const rawRest = rawPath.slice(APP_API_PREFIX.length);
       const rawParts = rawRest.split('/').slice(1);
+      if (rawParts.length === 1 && rawParts[0] === 'preflight') {
+        if (method !== 'POST') { sendError(res, 'BAD_REQUEST', 'preflight requires POST'); return; }
+        const parsed = parsePreflightRequest(parsedBody);
+        if (!parsed.ok) { sendError(res, 'BAD_REQUEST', 'projectPath is required'); return; }
+        try {
+          sendJson(res, 200, makeApiSuccess(await preflight.check(parsed.value.projectPath)));
+        } catch {
+          sendError(res, 'INTERNAL_ERROR', '启动前检查执行失败');
+        }
+        return;
+      }
       if (rawParts[0] === 'supervisor') {
-        await handleSupervisorWrite(res, rawParts, parsedBody);
+        await handleSupervisorWrite(req, res, rawParts, parsedBody);
         return;
       }
       if (rawParts.length === 2 && rawParts[0] === 'environment' && rawParts[1] === 'check') {
@@ -1044,11 +1119,11 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       sendError(res, 'BAD_REQUEST', 'invalid path encoding');
       return;
     }
-    // `/runs/:runId` and its `/run/:runId` alias are client-side workbench entries, not run files.
-    // Serve the built SPA document for canonical run routes only; keep malformed
+    // `/start`, `/runs/:runId` and its `/run/:runId` alias are client-side entries, not run files.
+    // Serve the built SPA document for these known routes only; keep malformed
     // or unrelated paths as static 404s instead of a catch-all history fallback.
     const runEntry = /^\/runs?\/([^/]+)\/?$/.exec(decoded);
-    if (decoded === '/' || (runEntry !== null && isRunId(runEntry[1]))) decoded = '/index.html';
+    if (decoded === '/' || decoded === '/start' || (runEntry !== null && isRunId(runEntry[1]))) decoded = '/index.html';
     if (decoded.includes('\\') || decoded.includes('\0')) {
       sendError(res, 'FORBIDDEN', 'path outside the static root');
       return;

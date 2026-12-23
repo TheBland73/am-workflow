@@ -2291,5 +2291,27 @@
       "UI build/test/tsc、desktop build/test/typecheck、ruff、mypy、全量 pytest 与独立 verify-author 脚本全绿；独立脚本有 D-098 临时改坏打红、原字节恢复哈希一致再绿的记录，工单/PROGRESS/DEVLOG 同步。"
     ],
     "note": "步骤 13 / V2-13 的子票 7/7；evaluation.css（376 行）和 docs/evidence/ticket-101 的真实截图。独立脚本由 verify-author-101 编写，实现方只读；旧 UI 测试仅把新模块注册纳入已有工作台契约，不改弱任何断言。最终全量独立验收 253 断言、9 截图、726 条真实 HTTP 请求；网关记录含 RunStore 的摘要/状态/图/布局消费，详见 DEVLOG。"
+  },
+  {
+    "no": "102",
+    "slug": "start-wizard",
+    "title": "V2-07 启动向导：预检、确认、幂等启动与继续门控",
+    "deps": [
+      "233"
+    ],
+    "estimate": 480,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_102.py",
+    "acceptance": [
+      "启动页可通过鼠标或键盘完成选项目、重新预检、填写想法与确认启动，不必进入终端；焦点与确认弹窗可用键盘完整操作。",
+      "预检结果来自真实项目检查（项目、配置、运行环境、工具、输出目录）；阻塞项阻止启动并说明如何修复，警告不冒充阻塞，换项目不显示旧结果。",
+      "重复点击、重试和同一幂等键不重复创建运行；只有真实返回的 run 被确认归属后才跳转，响应丢失时明确显示无法确认，不假报成功。",
+      "继续已有运行严格依据运行时真实能力；当前不支持时说明原因，假适配器声明支持时完整跑通继续流程，不伪装修复或新建。",
+      "错误摘要不泄漏内部凭证、token、绝对敏感路径；提交失败保留填写内容；切换项目或离开未提交流程有确认保护。",
+      "启动模块只通过注册表进入，应用壳没有 start 业务特判；新模块测试覆盖真实 app-service HTTP、预检与启动流程。"
+    ],
+    "note": "步骤 7 / V2-07：新增预检服务与启动模块；共享契约、服务路由、注册表/壳接线与三组 UI/预检测试；真实截图在 docs/evidence/ticket-102；最终验收见 DEVLOG。"
   }
 ]

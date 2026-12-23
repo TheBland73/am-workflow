@@ -58,6 +58,15 @@ export function AppShell({
   const notificationSequence = useRef(0);
   const commandTrigger = useRef<HTMLButtonElement>(null);
   const wasPaletteOpen = useRef(false);
+  const leaveGuard = useRef<(() => boolean) | null>(null);
+  const registerLeaveGuard = useCallback((guard: (() => boolean) | null): void => {
+    leaveGuard.current = guard;
+  }, []);
+  const guardedNavigate = useCallback((location: typeof navigation.location): void => {
+    const guard = leaveGuard.current;
+    if (guard !== null && !guard()) return;
+    navigation.navigate(location);
+  }, [navigation]);
 
   const notify = useCallback((input: NotificationInput): void => {
     notificationSequence.current += 1;
@@ -80,9 +89,10 @@ export function AppShell({
   const context = useMemo<ModuleContext>(() => ({
     capabilities,
     location: navigation.location,
-    navigate: navigation.navigate,
+    navigate: guardedNavigate,
+    registerLeaveGuard,
     notify,
-  }), [capabilities, navigation.location, navigation.navigate, notify]);
+  }), [capabilities, guardedNavigate, navigation.location, notify, registerLeaveGuard]);
 
   const closePalette = useCallback((): void => setPaletteOpen(false), []);
   const executeCommand = useCallback((entry: CommandEntry): void => {
@@ -169,7 +179,7 @@ export function AppShell({
                         aria-label={entry.title}
                         aria-current={active ? "page" : undefined}
                         title={entry.title}
-                        onClick={() => navigation.navigate({ moduleId: entry.moduleId, viewId: entry.viewId })}
+                        onClick={() => guardedNavigate({ moduleId: entry.moduleId, viewId: entry.viewId })}
                       >
                         <span className="se-shell__nav-icon" aria-hidden="true">{entry.icon ?? <Glyph name={group.icon} />}</span>
                         <span className="se-shell__nav-label">{entry.title}</span>
@@ -278,7 +288,7 @@ export function AppShell({
                 headingLevel={2}
                 title="当前能力还没有开启"
                 description={<span>视图「{resolution.view.title}」需要能力标记：<code>{resolution.missing.join("、")}</code>。视图加载器保持休眠。</span>}
-                action={firstAvailable ? <Button variant="secondary" onClick={() => navigation.navigate({ moduleId: firstAvailable.moduleId, viewId: firstAvailable.viewId })}>前往可用视图</Button> : undefined}
+                action={firstAvailable ? <Button variant="secondary" onClick={() => guardedNavigate({ moduleId: firstAvailable.moduleId, viewId: firstAvailable.viewId })}>前往可用视图</Button> : undefined}
               />
             </div>
           ) : (
@@ -287,7 +297,7 @@ export function AppShell({
                 headingLevel={2}
                 title="没有找到这个视图"
                 description={<span>位置 <code>{navigation.location.moduleId} / {navigation.location.viewId}</code> 不在当前注册表中，或已被移除。没有贡献被加载。</span>}
-                action={firstAvailable ? <Button variant="secondary" onClick={() => navigation.navigate({ moduleId: firstAvailable.moduleId, viewId: firstAvailable.viewId })}>回到第一个可用视图</Button> : undefined}
+                action={firstAvailable ? <Button variant="secondary" onClick={() => guardedNavigate({ moduleId: firstAvailable.moduleId, viewId: firstAvailable.viewId })}>回到第一个可用视图</Button> : undefined}
               />
             </div>
           )}

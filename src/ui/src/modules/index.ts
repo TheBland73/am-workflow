@@ -6,6 +6,7 @@ import { evidenceModule } from "./evidence/manifest";
 import { flowModule } from "./flow/manifest";
 import { evaluationModule } from "./evaluation/manifest";
 import { settingsModule } from "./settings/manifest";
+import { startModule } from "./start/manifest";
 
 /**
  * Production module aggregation entry.
@@ -28,4 +29,4 @@ export const workbenchRunModules: readonly ModuleManifest[] = [...runModules, fl
  * Complete module set mounted by the production workbench. Kept separate from
  * the two-specimen aggregate so existing #89/#91 registry contracts stay exact.
  */
-export const workbenchModules: readonly ModuleManifest[] = [...builtInModules, settingsModule];
+export const workbenchModules: readonly ModuleManifest[] = [...builtInModules, startModule, settingsModule];
