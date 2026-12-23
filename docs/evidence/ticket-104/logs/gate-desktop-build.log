@@ -1,0 +1,80 @@
+COMMAND: ['npm.cmd', 'run', 'build']
+CWD: D:\Project\SE\.se\worktrees\s14-final\src\desktop
+EXIT: 0
+--- STDOUT ---
+
+> se-desktop@0.1.0 build
+> npm run build:ui && electron-vite build
+
+
+> se-desktop@0.1.0 build:ui
+> npm --prefix ../ui run build
+
+
+> se-ui@0.1.0 build
+> vite build
+
+vite v5.4.11 building for production...
+transforming...
+✓ 159 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                 0.41 kB │ gzip:  0.28 kB
+dist/assets/index-DpOjF5x1.css                  0.37 kB │ gzip:  0.22 kB
+dist/assets/mount-Cyx6k4G7.css                  4.00 kB │ gzip:  1.01 kB
+dist/assets/HomeView-DuCWk98N.css               8.52 kB │ gzip:  1.63 kB
+dist/assets/InterventionsView-BBT5fYYS.css     11.69 kB │ gzip:  3.14 kB
+dist/assets/StartView-CCYX4KCB.css             16.81 kB │ gzip:  2.93 kB
+dist/assets/FlowView-BbdP2tgT.css              19.10 kB │ gzip:  3.75 kB
+dist/assets/SettingsView-TsmmaiYD.css          20.91 kB │ gzip:  3.31 kB
+dist/assets/RunOverviewView-bYDOi_83.css       21.21 kB │ gzip:  4.17 kB
+dist/assets/EvidenceView-D4E42IEm.css          21.55 kB │ gzip:  3.93 kB
+dist/assets/EvaluationView-D1REDKXq.css        41.03 kB │ gzip:  6.06 kB
+dist/assets/AppShell-g06iDTRE.css              54.95 kB │ gzip:  8.71 kB
+dist/assets/run-route-CvrSy4m2.js               0.27 kB │ gzip:  0.22 kB
+dist/assets/environment-contract-CIWzg_CY.js    0.34 kB │ gzip:  0.22 kB
+dist/assets/api-CleclOn2.js                     0.36 kB │ gzip:  0.24 kB
+dist/assets/BetaView-D2aqJrEH.js                1.58 kB │ gzip:  1.07 kB
+dist/assets/AlphaView-DKMKOd15.js               1.67 kB │ gzip:  1.14 kB
+dist/assets/shell-main-BG9sapAn.js              2.24 kB │ gzip:  1.42 kB
+dist/assets/index-ms6qWph1.js                   2.31 kB │ gzip:  1.18 kB
+dist/assets/app-contract-mKF4l-Y9.js            3.52 kB │ gzip:  1.25 kB
+dist/assets/preferences-B_CvwYp2.js             4.69 kB │ gzip:  2.44 kB
+dist/assets/mount-DZrQhplH.js                   5.62 kB │ gzip:  2.68 kB
+dist/assets/StartView-BmqnxoZO.js              17.46 kB │ gzip:  6.84 kB
+dist/assets/SettingsView-DcoaXCIg.js           19.75 kB │ gzip:  7.53 kB
+dist/assets/HomeView-B8CSsHt4.js               23.47 kB │ gzip:  8.14 kB
+dist/assets/InterventionsView-QHqWA_ZR.js      30.76 kB │ gzip: 13.73 kB
+dist/assets/RunOverviewView-KUYtiE4t.js        31.06 kB │ gzip: 10.90 kB
+dist/assets/http-port-6d5FiTIb.js              32.41 kB │ gzip: 10.35 kB
+dist/assets/FlowView-HYGlddqu.js               41.16 kB │ gzip: 14.77 kB
+dist/assets/EvidenceView-BxWCsEef.js           45.46 kB │ gzip: 15.31 kB
+dist/assets/EvaluationView-CkyDZlh-.js         65.68 kB │ gzip: 22.01 kB
+dist/assets/AppShell-D3gVxIPL.js              177.54 kB │ gzip: 57.73 kB
+✓ built in 856ms
+vite v8.4.5 building ssr environment for production...
+transforming...
+✓ 24 modules transformed.
+rendering chunks...
+out/main/index.js  176.79 kB
+
+✓ built in 36ms
+vite v8.4.5 building ssr environment for production...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/preload/index.js  2.13 kB
+
+✓ built in 11ms
+vite v8.4.5 building client environment for production...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/renderer/index.html                  3.93 kB
+out/renderer/assets/index-D6LBlBxE.css  10.81 kB
+out/renderer/assets/index-yLWLWcjG.js    1.59 kB
+
+✓ built in 34ms
+
+--- STDERR ---
+

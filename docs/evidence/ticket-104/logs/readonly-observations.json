@@ -1,0 +1,156 @@
+{
+  "title": "SE run view",
+  "theme": "light",
+  "themePreference": "system",
+  "width": 1440,
+  "height": 1020,
+  "scrollWidth": 1440,
+  "status": "等待人工",
+  "empty": "",
+  "todos": [
+    {
+      "index": 0,
+      "text": "01当前评价 · eval-0104评价等你作出取舍3 个受控选项",
+      "title": "评价等你作出取舍",
+      "source": "当前评价 · eval-0104",
+      "tag": "3 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 1,
+      "text": "02任务状态 · T-RISK任务 T-RISK 等待人工裁决3 个受控选项",
+      "title": "任务 T-RISK 等待人工裁决",
+      "source": "任务状态 · T-RISK",
+      "tag": "3 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 2,
+      "text": "03票状态 · T-RISK任务 T-RISK 可重跑1 个受控选项",
+      "title": "任务 T-RISK 可重跑",
+      "source": "票状态 · T-RISK",
+      "tag": "1 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 3,
+      "text": "04任务状态 · T-DRIFT任务 T-DRIFT 等待人工裁决2 个受控选项",
+      "title": "任务 T-DRIFT 等待人工裁决",
+      "source": "任务状态 · T-DRIFT",
+      "tag": "2 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 4,
+      "text": "05票状态 · T-DRIFT任务 T-DRIFT 可重跑1 个受控选项",
+      "title": "任务 T-DRIFT 可重跑",
+      "source": "票状态 · T-DRIFT",
+      "tag": "1 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 5,
+      "text": "06任务状态 · T-FAIL任务 T-FAIL 执行失败只读线索 · 暂无直接操作",
+      "title": "任务 T-FAIL 执行失败",
+      "source": "任务状态 · T-FAIL",
+      "tag": "只读线索 · 暂无直接操作",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 6,
+      "text": "07票状态 · T-ORPH票 TCK-ORPH 等待人工处理只读线索 · 暂无直接操作",
+      "title": "票 TCK-ORPH 等待人工处理",
+      "source": "票状态 · T-ORPH",
+      "tag": "只读线索 · 暂无直接操作",
+      "current": true,
+      "dot": false
+    }
+  ],
+  "context": {
+    "className": "iv-context",
+    "title": "票 TCK-ORPH 等待人工处理",
+    "text": "票状态票 TCK-ORPH 等待人工处理T-ORPH为什么在这里票状态为 NEEDS_HUMAN决定前，先看这些事实任务：T-ORPH；票：TCK-ORPH；来源：tickets当前只展示可追踪来源；人工决定入口按任务项提供。请打开所属任务上下文，不对票重复提交。回上下文核对工作流时间线证据文件运行概览",
+    "reason": "为什么在这里票状态为 NEEDS_HUMAN",
+    "facts": "决定前，先看这些事实任务：T-ORPH；票：TCK-ORPH；来源：tickets",
+    "links": [
+      "工作流",
+      "时间线",
+      "证据文件",
+      "运行概览"
+    ]
+  },
+  "info": "当前只展示可追踪来源；人工决定入口按任务项提供。请打开所属任务上下文，不对票重复提交。",
+  "orphan": "",
+  "footnote": "",
+  "form": true,
+  "fieldsetDisabled": false,
+  "key": "0f56be43-646a-4ca7-90fa-d60a7717cd60",
+  "keyShort": "幂等键 0f56be43…",
+  "badges": [
+    "草稿暂存在本页 · 尚未提交"
+  ],
+  "choices": [],
+  "optionLabels": [],
+  "reason": null,
+  "reasonPresent": false,
+  "reasonDisabled": false,
+  "changes": null,
+  "changesPresent": false,
+  "changesDisabled": false,
+  "changesLabel": "",
+  "killPresent": false,
+  "killChecked": false,
+  "killDisabled": false,
+  "primary": {
+    "text": "核对并提交",
+    "disabled": true,
+    "hidden": false
+  },
+  "primaryStyle": {
+    "transitionDuration": "0.15s, 0.15s",
+    "transitionProperty": "background, transform",
+    "animationDuration": "0s",
+    "backgroundColor": "rgb(162, 70, 44)",
+    "color": "rgb(255, 250, 240)",
+    "outlineStyle": "none",
+    "outlineWidth": "3px"
+  },
+  "secondary": [
+    {
+      "text": "刷新权威状态",
+      "disabled": false
+    }
+  ],
+  "quiet": [],
+  "errorSummary": "",
+  "errorRole": null,
+  "receipt": null,
+  "rejection": "",
+  "dialog": null,
+  "active": {
+    "tag": "BUTTON",
+    "cls": "iv-todo iv-todo-on",
+    "id": "",
+    "role": null,
+    "text": "07票状态 · T-ORPH票 TCK-ORPH 等待人工处理只读线索 · 暂无直接操作",
+    "outlineStyle": "none",
+    "outlineWidth": "3px",
+    "boxShadow": "rgb(162, 70, 44) 3px 0px 0px 0px inset"
+  },
+  "pageStyle": {
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "color": "rgb(36, 35, 31)"
+  },
+  "bodyStyle": {
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "color": "rgb(24, 34, 44)"
+  },
+  "buttonsWithoutNames": 0,
+  "radiosWithoutLabels": 0
+}

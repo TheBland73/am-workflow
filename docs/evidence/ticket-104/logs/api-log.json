@@ -1,0 +1,217 @@
+{
+  "requests": [
+    {
+      "name": "unauth-get",
+      "status": 401,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"UNAUTHENTICATED\",\"message\":\"a valid local session is required\"}}"
+    },
+    {
+      "name": "no-origin",
+      "status": 403,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"write Origin does not match this local application\"}}"
+    },
+    {
+      "name": "wrong-origin",
+      "status": 403,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"write Origin does not match this local application\"}}"
+    },
+    {
+      "name": "wrong-media",
+      "status": 415,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"UNSUPPORTED_MEDIA_TYPE\",\"message\":\"write requests require application/json\"}}"
+    },
+    {
+      "name": "bad-json",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"BAD_REQUEST\",\"message\":\"request body must be valid JSON\"}}"
+    },
+    {
+      "name": "missing-key",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_IDEMPOTENCY_KEY\",\"message\":\"Idempotency-Key must be a UUIDv4\"}}"
+    },
+    {
+      "name": "bad-key",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_IDEMPOTENCY_KEY\",\"message\":\"Idempotency-Key must be a UUIDv4\"}}"
+    },
+    {
+      "name": "bad-key",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_IDEMPOTENCY_KEY\",\"message\":\"Idempotency-Key must be a UUIDv4\"}}"
+    },
+    {
+      "name": "bad-key",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_IDEMPOTENCY_KEY\",\"message\":\"Idempotency-Key must be a UUIDv4\"}}"
+    },
+    {
+      "name": "not-object",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "missing-type",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_TYPE\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "unknown-type",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_TYPE\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "pause-nonbool",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "rerun-no-id",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "rerun-blank-id",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "adj-no-id",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "adj-bad-decision",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "adj-no-reason",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "eval-no-id",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "eval-bad-decision",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "eval-no-reason",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "eval-changes-string",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "eval-blank-change",
+      "status": 400,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"INVALID_BODY\",\"message\":\"command shape is invalid\"}}"
+    },
+    {
+      "name": "canonical-resume",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"15717dad-9355-4005-a9ba-c90adf196650.json\"}"
+    },
+    {
+      "name": "canonical-pause-default",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"3332f0ea-5023-4cac-a63a-c1e8de6d904c.json\"}"
+    },
+    {
+      "name": "canonical-pause-kill",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"13eb8b75-3bd0-4df3-ad55-9fb90dea8bc2.json\"}"
+    },
+    {
+      "name": "canonical-rerun",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"56dcdbbb-c0a3-4be1-8179-c062f4bfb03d.json\"}"
+    },
+    {
+      "name": "canonical-adjudicate",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"3556e4ab-188c-4586-b86e-c87c8834fafc.json\"}"
+    },
+    {
+      "name": "canonical-eval-accept",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"6e070312-c8bb-4e73-9d8c-797d39176b9c.json\"}"
+    },
+    {
+      "name": "canonical-eval-revision",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"eea702af-e7b6-4665-9645-1cd3bdb14756.json\"}"
+    },
+    {
+      "name": "canonical-eval-terminate",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"55d3440f-ea3e-4b73-b419-1edd5fec8030.json\"}"
+    },
+    {
+      "name": "duplicate-pending",
+      "status": 409,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"DUPLICATE_PENDING\",\"message\":\"command with this key is still pending\"}}"
+    },
+    {
+      "name": "done-precedence",
+      "status": 200,
+      "response": "{\"ok\":true,\"status\":\"already_processed\"}"
+    },
+    {
+      "name": "done-only",
+      "status": 200,
+      "response": "{\"ok\":true,\"status\":\"already_processed\"}"
+    },
+    {
+      "name": "run-104-sealed",
+      "status": 409,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"RUN_SEALED\",\"message\":\"run is sealed and read-only\"}}"
+    },
+    {
+      "name": "run-104-badmanifest",
+      "status": 500,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"MANIFEST_UNREADABLE\",\"message\":\"manifest.json is not a valid JSON object\"}}"
+    },
+    {
+      "name": "run-104-missing-run",
+      "status": 404,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"run directory or manifest.json not found\"}}"
+    },
+    {
+      "name": "bom-manifest",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"62523517-3931-414c-9a04-2472263da970.json\"}"
+    },
+    {
+      "name": "concurrent",
+      "status": 202,
+      "response": "{\"ok\":true,\"file\":\"8ad2af6b-2459-4f4c-a754-3f95aefe863a.json\"}"
+    },
+    {
+      "name": "concurrent",
+      "status": 409,
+      "response": "{\"ok\":false,\"error\":{\"code\":\"DUPLICATE_PENDING\",\"message\":\"command with this key is still pending\"}}"
+    },
+    {
+      "name": "rejection-sidecar-read",
+      "status": 200,
+      "response": "{\"ok\":true,\"data\":{\"path\":\"control/rejected/9855065a-4927-415d-a955-2af30e7baf47.reason.json\",\"kind\":\"file\",\"contentType\":\"application/json; charset=utf-8\",\"encoding\":\"utf8\",\"content\":\"{\\n  \\\"code\\\": \\\"EVAL_RISK_UNVERIFIED\\\",\\n  \\\"message\\\": \\\"阻断证据尚未解决\\\",\\n  \\\"at\\\": \\\"2026-12-22T12:00:00.000Z\\\"\\n}\\n\"}}"
+    }
+  ],
+  "scenarios": [
+    "auth/origin/media/json/key validation",
+    "malformed shapes rejected before write",
+    "canonical command persistence for resume/pause/rerun/adjudicate/evaluation-decision",
+    "409 DUPLICATE_PENDING preserves bytes; 200 already_processed has done precedence",
+    "sealed / invalid manifest / missing run gates and BOM acceptance",
+    "same-key concurrency publishes exactly one command without overwrite"
+  ]
+}
