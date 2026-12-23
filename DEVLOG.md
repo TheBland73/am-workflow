@@ -2985,3 +2985,66 @@ $LASTEXITCODE
 **A4 实读（同一还原 run）。** 该次 A4 检查 5/5：真实应用内有活动任务、原生关闭触发 `#32770`、标题与正文正确、三个按钮按序、取消后对话框关闭应用可用且任务仍活动。原始 `observations/a4-dialog-window.json`：点真实原生关闭按钮后前台由应用窗切换为对话框 `hwnd=2360964`、`title=仍有运行正在进行`、`class=#32770`、`rect=(969,634)-(1766,907)`、`797×273`、`visible=true`、`enabled=true`、`foreground=true`。`a4-dialog-uia.json`：正文说明正在运行任务的处理选择，`CommandButton_100`「最小化到后台」`[1186,838,208,41]`、`CommandButton_101`「停止运行并退出」`[1405,838,208,41]`、`CommandButton_102`「取消」`[1624,838,112,41]`，依次排列且均启用。已实际查看 `screenshots/a4-native-dialog.png`（797×273，SHA256 `759a539f44f73298129b62493a2f961b902c7725421977a5c89c5e7acf8fb3d0`），确为原生三选对话框。`observations/a4-after-cancel.json`：真实点击取消后 `dialogGone=true`、剩余对话框 0，主窗 `visible=true`、`minimized=false`、`zoomed=false`、rect 仍 `(319,116)-(2441,1529)`，任务 `stateStatus=running`、`seq=35`。三选分支中的取消与脚本 A4 五项均有本次原始观察；未把源码存在当作运行证据。
 
 **收尾。** `PROGRESS.md:235` 按只追加规则记录 107a 最终 DONE（保留 `:231` 历史 DONE、`:233` REOPENED）；本节记入同一工单的独立验收。`docs/DECISIONS.md:1070-1077` D-111 与 `:951-959` D-098 均已登记且内容足够，`docs/glossary.md:128-129` G-102/G-103 已存在，三者均不重复修改、不新造术语。文档提交仅含 `PROGRESS.md` 与 `DEVLOG.md`，消息 `docs: #107a record independent runtime acceptance and mutation`；不合并 main、不删 worktree、不 push。
+
+## 2026-12-24 · #107b 实现与独立验收
+
+**目标。** 无边框窗口原生标题栏浮层随渲染层灯光/深色主题同步，且 Web 无桌面桥时保持静默；实现提交 `b02f3e7771f60e8dbd589bbd722141968c752fac`（`feat/107b-titlebar-theme-sync`，基线 `ba6c5c2`，未合 `main` `cb6963c`）。本段由独立验收方 `verify107b-final` 记录，未改生产实现、验收脚本或断言。
+
+**范围与静态审阅。** `git diff --numstat ba6c5c2..HEAD` 为 8 个文件 `+165/-3`，总量低于 500；无 `src/**/*.py` 文件。`git diff --check ba6c5c2..HEAD` 退出 0，源码/测试改动与提交信息经检索不含禁用名称。关键实现：
+
+- 契约与两个主题：`src/shared/desktop-contract.ts:6` 固定通道 `DESKTOP_TITLEBAR_THEME_CHANNEL = 'desktop:titlebar-theme'`；`:7` 的唯一桥键 `DESKTOP_BRIDGE_KEY = 'seDesktop'`；`:21-24` 为 `TitleBarThemePayload { color; symbolColor }`；`:26-29` 的 `TITLEBAR_OVERLAY_COLORS` 为 light `{color:'#f3f1eb',symbolColor:'#1f1c16'}`、dark `{color:'#10151c',symbolColor:'#eff3f8'}`；`:36` 的 `DesktopBridge.setTitleBarTheme(payload)` 保持类型化。工单计划里的 `window.desktop` 是泛称，落地沿用现有真桥 `window.seDesktop`，未新增第二个全局对象。
+- preload 白名单与转发：`src/desktop/src/preload/bridge.ts:12` 可选传输方法 `invokeSetTitleBarTheme?`；`:34-36` 以可选链调用，无原生传输时为 no-op；`src/desktop/src/preload/index.ts:19-20` 将该方法接到 `ipcRenderer.invoke(DESKTOP_TITLEBAR_THEME_CHANNEL, payload)`，`:25` 仍只 `contextBridge.exposeInMainWorld(DESKTOP_BRIDGE_KEY, bridge)`。隔离配置未放宽。
+- main 受信通道：`src/desktop/src/main/index.ts:70-75` 只接受恰含两个十六进制颜色键的载荷；`:104-116` 注册 `ipcMain.handle`，`:109-111` 在更新前确认 `event.sender === window.webContents`，`:112-114` 验证载荷，`:115` 调 `window.setTitleBarOverlay({ color: payload.color, symbolColor: payload.symbolColor })`；`:417` 在退出清理中移除该 handler。`src/desktop/src/main/window-options.ts:15-20` 保持 `frame: true`、`titleBarStyle: 'hidden'`，初始 `titleBarOverlay` 从契约的浅色板解构并保留 `height: 40`。
+- 写后同步与静默降级：`src/ui/src/shared/ui/theme.ts:31-37` 的 `syncTitleBarTheme` 取 `window.seDesktop`，仅在桥方法为函数时调用并吞掉异步拒绝；`:54-57` 的 `applyTheme` 先写 `dataset.theme`、`dataset.themePreference` 与 `style.colorScheme`，再于 `:57` 调 `syncTitleBarTheme(resolved)`，系统主题通过既有 `matchMedia` 监听走同一 `commit`。
+- 需求驱动测试更新：`src/desktop/tests/preload-contract.test.ts:31` 将白名单期望扩为含 `setTitleBarTheme`（旧断言强化而非省略），`:65-78` 新增转发与无传输 no-op，`:91-99` 新增唯一通道与双主题断言；新文件 `src/ui/src/__tests__/theme-titlebar.test.ts:15-60` 验证浅/深/系统解析与写后调用顺序，`:62-68` 验证无桥不抛出且仍更新 `dataset`。未改旧断言求绿，无 `# type: ignore`。
+
+**实现方门禁/回归摘要（仅作佐证）。** 实读 `.se/ctx/107b/impl-final/report.json`：`ok=true`、`107b verifier PASS: 23 passed, 0 failed; failed gates=[]; blocked=False; elapsed=43.0s`；同目录完整日志显示 `desktop-test` exit 0（8 files / 45 tests）、`ui-build` exit 0（`✓ built in 853ms`）、`ui-test` exit 0（44 files / 422 tests）、`electron-result.json` ok=true；静态/桥探针 `impl-dev-static.json` 9/9、`impl-dev-bridge.json` 10/10。上述不是独立结论，以下均由验收方重新运行并实读。
+
+**独立基线绿（完整原始 stdout/stderr，exit 0）。** 在实现 worktree 运行：
+
+```text
+python -X utf8 tools/verify/ticket_107b.py --evidence-dir .se/ctx/107b/independent-final-green
+```
+
+基线首次与第二次未过，均为执行环境偶发且未改实现/工具/断言：第 1 次 exit 1、22/23 PASS，唯一 `failedGates=['B3-ui-test']` 是既有跨票 UI 测试 `ticket_50b.test.tsx > zooms monotonically...` 找不到 `layout-status` 的并发等待超时，非本票测试；原始完整输出与证据归档到 `.se/ctx/107b/independent-final-green-attempt1-fail.log`（474124 B，SHA256 `4e13c4a9…5946875`）及同名 `-fail/runtime`/日志目录。第 2 次 exit 1、17/23 PASS，`B1-runtime`/`B2-native-theme` 未过：Electron helper 选到已被开发渲染服务占用的 5173，`dev-electron.stderr.log` 报端口绑定失败并导致 CDP 等待超时；归档到 `.se/ctx/107b/independent-final-green-attempt2-fail.log`（280728 B，SHA256 `cf9a625e…cbf8bd`）及同名 `-fail/runtime`。两次不是同一断言错误，未触及重试三次上限；验收 helper/probe 也未改动（`ticket_107b.py` SHA256 `828d85e6…c0d90f`、`ticket_107b_probe.mjs` `cc4af2fe…b2ba40a`、`ticket_107b_electron.mjs` `3d4a9776…a70ec51c9`）。
+
+第 3 次在全新 canonical 证据目录 exit 0、`23/23 PASS`；完整原始输出 `.se/ctx/107b/independent-final-green.log`（279872 B，2188 行，SHA256 `6e9a5d32b6faa1ac0cf15f279d23aaf25ccc6aa4c5a0e90c20058e7ccef4b8bf`，末行 `[independent-final-green exit_code]=0`）。`independent-final-green/report.json` 原始关键行：
+
+```text
+VERDICT=PASS failedGates=[] blocked=False elapsed=43.2s
+PASS [B2-web] applyTheme without window.desktop updates dataset silently: light={"dataset":{"theme":"light","themePreference":"light"},"colorScheme":"light"} dark={"dataset":{"theme":"dark","themePreference":"dark"},"colorScheme":"dark"} system(dark media)={"dataset":{"theme":"dark","themePreference":"system"},"colorScheme":"dark"} thrown=none
+PASS [B2-bridge] applyTheme light then dark through real preload bridge invokes contract payload after dataset write: realKey=window.seDesktop expectedLight={"color":"#f3f1eb","symbolColor":"#1f1c16"} expectedDark={"color":"#10151c","symbolColor":"#eff3f8"} invocations=2 first={"channel":"desktop:titlebar-theme","payload":{"color":"#f3f1eb","symbolColor":"#1f1c16"},"dataset":{"theme":"light","themePreference":"light"}} second={"channel":"desktop:titlebar-theme","payload":{"color":"#10151c","symbolColor":"#eff3f8"},"dataset":{"theme":"dark","themePreference":"dark"}}
+=== [desktop-test] exit=0 elapsed=6.66s timedOut=False log=.se/ctx/107b/independent-final-green/logs/desktop-test.log
+=== [ui-build] exit=0 elapsed=1.45s timedOut=False log=.se/ctx/107b/independent-final-green/logs/ui-build.log
+=== [ui-test] exit=0 elapsed=16.76s timedOut=False log=.se/ctx/107b/independent-final-green/logs/ui-test.log
+=== [electron-runtime] exit=0 elapsed=17.66s timedOut=False log=.se/ctx/107b/independent-final-green/logs/electron-runtime.log
+```
+
+B3 三命令真实日志：`logs/desktop-test.log:23-24` 为 `Test Files 8 passed (8)` / `Tests 45 passed (45)`；`logs/ui-build.log:39` 为 `✓ built in 866ms`；`logs/ui-test.log:2032-2033` 为 `Test Files 44 passed (44)` / `Tests 422 passed (422)`。B2-web 是不提供桌面桥的 Web 路径，仍更新 `dataset` 且 `thrown=none`；B2-bridge 通过真实 preload 桥捕获两次通道/载荷，第一次 dataset 已为 light，第二次已为 dark，证明契约通道、载荷、写后调用顺序和真桥白名单均成立。
+
+**原生运行态独立实读。** `independent-final-green/runtime/electron-result.json`：`ok=true`、`cdpPort=11034`、`hwnd=2426506`、`failures=[]`，清理 `cdp=disconnected`、`electronProcessesForRepo=[]`；UIA 原生三键为最小化 `[2090,60,80,69]`、最大化 `[2168,60,81,69]`、关闭 `[2249,60,82,69]`。四态 `initial → light → dark → light-again` 的 `data-theme`/`data-theme-preference`/`colorScheme` 依次是 `light/system/light`、`light/light/light`、`dark/dark/dark`、`light/light/light`，各态 `window.seDesktop.setTitleBarTheme` 均为 `function` 且 `literalDesktop=false`。`runtime/native-palette-samples.json` 的 `issues=[]`、`minimumDominantShare=0.9`、`minimumExactSymbolPixels=8`，对 2122×1413 窗口的原生标题栏三键逐键采样：
+
+| 原生按钮（采样像素数） | 初态浅色 背景 / 符号 / 符号精准像素 | 显式浅色 | 显式深色 背景 / 符号 / 符号精准像素 | 回浅色 |
+| --- | --- | --- | --- | --- |
+| 最小化（4284） | `#f3f1eb` / `#1f1c16` / 36 | 同左 | `#10151c` / `#eff3f8` / 36 | `#f3f1eb` / `#1f1c16` / 36 |
+| 最大化（4347） | `#f3f1eb` / `#1f1c16` / 84 | 同左 | `#10151c` / `#eff3f8` / 84 | `#f3f1eb` / `#1f1c16` / 84 |
+| 关闭（4410） | `#f3f1eb` / `#1f1c16` / 100 | 同左 | `#10151c` / `#eff3f8` / 100 | `#f3f1eb` / `#1f1c16` / 100 |
+
+四态三键背景主色像素均为 4248/4185/4310（占比 99.16%/96.27%/97.73%），`expectedBackgroundCount` 和 `expectedSymbolCount` 与实际命中相等。截图文件哈希与验证报告一致：`light.png` 与 `light-again.png` 同为 SHA256 `687c4e6a67049a3ad9b0108a71069903790ee7e54ccefc11788de938672add20`（248529 B），`dark.png` 为 `e08c4ced422e40b021b07fd78e73cba92ec0aa3547833875868827102fb91525`（245522 B），深浅哈希不同。该证据直接来自连续操作真实 UI 后对原生控件像素的采样，不是复述实现方自测。
+
+**独立变异红（完整原始输出，exit 1）。** 变异前以 `Copy-Item` 精确保份 `src/ui/src/shared/ui/theme.ts`（2821 B，78 行，SHA256 `c0f268ffb79ccb3e9b159964a3f5f0c9533a4d1975d46645db07306108d375b4`）到 `.se/ctx/107b/independent-green-theme.ts.backup`。仅删除 `:57` 的 `syncTitleBarTheme(resolved);` 调用（保留前面两行 dataset 和 `colorScheme` 写入、保留 `:31-37` 的函数本体与 Web 静默逻辑）；变异后 2787 B，SHA256 `c763798d6c85aaed5de089e870218d512a64db034fd64299c007613d802712ea`，改动补丁存档 `.se/ctx/107b/independent-mutation-diff.patch`。同一完整验收命令、独立证据目录 `.se/ctx/107b/independent-mutation-red`：
+
+```text
+FAIL [B2-bridge] applyTheme light then dark through real preload bridge invokes contract payload after dataset write: realKey=window.seDesktop expectedLight={"color":"#f3f1eb","symbolColor":"#1f1c16"} expectedDark={"color":"#10151c","symbolColor":"#eff3f8"} invocations=0 first=null second=null
+FAIL [B2-native-theme] native caption buttons dark use contract dark palette: 最小化: background #f3f1eb != expected #10151c; 最小化: expected background absent; 最小化: glyph core #1f1c16 (0 exact expected px) != expected #eff3f8 (>= 8px); 最大化: background #f3f1eb != expected #10151c; 最大化: expected background absent; 最大化: glyph core #1f1c16 (0 exact expected px) != expected #eff3f8 (>= 8px); 关闭: background #f3f1eb != expected #10151c; 关闭: expected background absent; 关闭: glyph core #1f1c16 (0 exact expected px) != expected #eff3f8 (>= 8px); measured 最小化: background=#f3f1eb (4248px, 99.2%), glyphCore=#1f1c16 (36px), colors=2; 最大化: background=#f3f1eb (4185px, 96.3%), glyphCore=#1f1c16 (84px), colors=28; 关闭: background=#f3f1eb (4310px, 97.7%), glyphCore=#1f1c16 (100px), colors=2; native caption buttons did not follow the real UI theme switch [samples: .se/ctx/107b/independent-mutation-red/runtime/native-palette-samples.json]
+=== [ui-build] exit=0 elapsed=1.45s timedOut=False log=.se/ctx/107b/independent-mutation-red/logs/ui-build.log
+FAIL [B3-ui-test] npm --prefix src/ui run test: exit=1 elapsed=16.63s log=.se/ctx/107b/independent-mutation-red/logs/ui-test.log lastLine='Duration  15.94s (transform 3.72s, setup 10.03s, collect 11.67s, tests 65.94s, environment 22.44s, prepare 4.18s)'
+VERDICT=FAIL failedGates=['B2-bridge', 'B2-native-theme', 'B3-ui-test'] blocked=False elapsed=42.9s
+[independent-mutation-red exit_code]=1
+```
+
+`independent-mutation-red/report.json`：`ok=false`、`20 passed, 3 failed`、`failedGates` 恰为上述三门。真实 Electron 的 `runtime/native-palette-samples.json` 中，深色态三键仍实测背景 `#f3f1eb`、符号 `#1f1c16`，`expectedBackgroundCount=0`、`expectedSymbolCount=0`，与基线深色形成确定反差。`logs/ui-build.log` exit 0 表明 TS 编译仍通过，不是构建坏；目标测试 `logs/ui-test.log:4987-5005` 在 `theme-titlebar.test.ts:37:30` 报 `expected last "spy" call to have been called with [ { color: '#10151c', …(1) } ]`、`Received: undefined`。这次 UI 全集另有 3 条与本票无关的既有跨票等待超时（4 failed / 418 passed / 422），但目标断言同步明确失败，且 B2-bridge 的 `invocations=0` 与 B2-native-theme 的原生采样红由变异直接决定，不靠环境噪声判红。完整日志 `.se/ctx/107b/independent-mutation-red.log`（726668 B，8341 行，SHA256 `dec2a2cdfc2216118608d712bc6d18f4471108945f2b4b1888d42035303d29ae`，末行 `[independent-mutation-red exit_code]=1`）。
+
+**逐字节还原与还原后全量绿（exit 0）。** 从备份以字节写回 `theme.ts`，复核 2821 B、SHA256 回到 `c0f268ff…d375b4`，与变异前备份一致，`git diff --exit-code` 退出 0。随后同一命令使用全新证据目录 `.se/ctx/107b/independent-restored-green` 再跑完整 23 项：exit 0、`23/23 PASS`、`failedGates=[]`、`blocked=false`、`elapsed=43.0s`；完整原始 `.se/ctx/107b/independent-restored-green.log`（285998 B，2236 行，SHA256 `9294149bcdc50e294ccbc48b60b021c98a143d486f41d0b21159c9248948e18f`，末行 `[independent-restored-green exit_code]=0`）。该次 `desktop-test`/`ui-build`/`ui-test` 三命令均 exit 0，UI `44 files / 422 tests` 全过；runtime `ok=true`（新 `cdpPort=14520`、`hwnd=3999398`、清理无残留），B2-web 仍 `thrown=none`、B2-bridge 仍 `invocations=2`；原生三键采样又实测深色 `#10151c/#eff3f8` 与回浅 `#f3f1eb/#1f1c16`，`issues=[]`。三跑退出码按基线绿/变异红/还原绿为 `0 / 1 / 0`，分别对应独立证据目录与日志，满足 D-098 的变异验证要求；未改任何断言。
+
+**决策、术语与收尾。** `docs/DECISIONS.md:1070-1077` D-111 已登记原生标题栏浮层与配色基线，本票按 107b 契约扩展为两主题同步，无新决策，不改 D-111、不造新决策；无新术语。`PROGRESS.md:237` 按只追加规则记 107b `DONE`；本段记于 `DEVLOG.md`。文档提交仅 `PROGRESS.md` 与 `DEVLOG.md`，分支 `feat/107b-titlebar-theme-sync`，拟用提交消息 `docs: #107b record titlebar theme sync acceptance and mutation`；不合并 `main`、不删 worktree、不 push。
