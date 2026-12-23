@@ -1,0 +1,64 @@
+{
+  "seconds": 53.13,
+  "bulkSeconds": 47.83,
+  "total": 2000,
+  "droppedTotal": 25,
+  "ledgers": {
+    "run-105-bound": {
+      "retained": 200,
+      "dropped": 3
+    },
+    "run-105-bulk-01": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-02": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-03": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-04": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-05": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-06": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-07": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-08": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-bulk-09": {
+      "retained": 200,
+      "dropped": 0
+    },
+    "run-105-concurrent": {
+      "retained": 0,
+      "dropped": 17
+    },
+    "run-105-fault": {
+      "retained": 0,
+      "dropped": 1
+    },
+    "run-105-network": {
+      "retained": 0,
+      "dropped": 1
+    },
+    "run-105-sealed": {
+      "retained": 0,
+      "dropped": 3
+    }
+  }
+}

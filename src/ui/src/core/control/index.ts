@@ -108,6 +108,9 @@ export class HttpControlPort implements ControlPort {
   }
 }
 
+export { HttpReceiptsPort, failureCode } from "./receipts.ts";
+export type { ReceiptsPort } from "./receipts.ts";
+
 /** Read only the orchestrator's rejection note for this attempt. Missing means no note yet. */
 export async function readControlRejection(
   runId: string,

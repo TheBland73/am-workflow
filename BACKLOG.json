@@ -2419,5 +2419,90 @@
       "真实 app-service 与 Chromium/CDP 留下任务 NEEDS_HUMAN、评价 waiting_human、只读线索与可重跑的真实截图和文本观察；独立 verify、D-098 变异闭证与所有规定门禁通过。"
     ],
     "note": "步骤 14 / V2-14 子票 5/5；新增 modules/interventions/interventions.css、manifest.ts、index.ts 并修改 workbench/mount.tsx、node-builtins.d.ts，共 107 行新增 / 1 行删除（108 行）× 5 文件；真实截图与完整证据保存在 docs/evidence/ticket-104。"
+  },
+  {
+    "no": "105a",
+    "slug": "receipts-store-app-local",
+    "title": "V2-15a 本机提交回执存储、保留上限与清除",
+    "deps": ["104e"],
+    "estimate": 351,
+    "src_files": 2,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_105.py",
+    "acceptance": [
+      "回执只写入应用 userData 下的 local-receipts，按 run-id 隔离；记录操作内容、幂等键、提交时间、响应及草稿关联，明确标为非权威本机观察，不含会话令牌。",
+      "账本原子替换写入；每 run 保留最近 200 条、总量最近 2000 条并如实记录淘汰数；损坏或异 run 账本回退为不可读，不清空、不触碰运行目录，清除只影响指定 run 的本机记录。",
+      "真实应用服务重启后回执与淘汰数保留；坏账本、单 run 上限、总量上限及清除范围可由独立验收复现。"
+    ],
+    "note": "步骤 15 / V2-15 子票 1/5；src/shared/local-receipts.ts 96 行 + src/ui/server/local-receipts.ts 255 行 = 351 行新增。"
+  },
+  {
+    "no": "105b",
+    "slug": "receipts-http-wiring",
+    "title": "V2-15b 回执受控 HTTP 端口与提交接线",
+    "deps": ["105a"],
+    "estimate": 169,
+    "src_files": 3,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_105.py",
+    "acceptance": [
+      "既有 202/409/200、客户端校验失败及网络歧义观察经受控应用服务落到本机回执；客户端网络失联后仍能如实显示结果未知，不自动重发控制命令。",
+      "回执读取、追加失败观察与清除走独立会话端点；不开放控制根、control/done 或正式文件写入，不改变既有命令草稿幂等键与编排器语义。",
+      "真实服务覆盖 202 后等待、409 排队拒绝同键重试、200、400、网络失败、重启及清除的本机回执，且正式数据与运行目录不变。"
+    ],
+    "note": "步骤 15 / V2-15 子票 2/5；新增 core/control/receipts.ts 108 行，core/control/index.ts +3，app-service.ts +58，共 169 行新增。"
+  },
+  {
+    "no": "105c",
+    "slug": "history-formal-projection",
+    "title": "V2-15c 人工历史只读投影、关联与降级",
+    "deps": ["105b"],
+    "estimate": 324,
+    "src_files": 2,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_105.py",
+    "acceptance": [
+      "正式自动结论、HumanDecision、AcceptanceRecord 与审核/任务事件各自保留来源与编号，历史轮次不被新决定覆盖，字段缺失显示占位且不重复计数。",
+      "本机回执仅在可确定的幂等键线索下关联正式记录或编排器拒绝，不修改正式结论；无线索或仅同键拒绝时明确显示待核对并并列保留来源。",
+      "被拒目录只通过既有白名单读取原件与 reason；缺 reason 显示 rejected (no reason)，坏原件/坏原因原样保留，损坏来源不拖垮其他正式记录或本机回执。"
+    ],
+    "note": "步骤 15 / V2-15 子票 3/5；新增 modules/interventions/history.ts 322 行，modules/evaluation/index.ts +2，共 324 行新增。"
+  },
+  {
+    "no": "105d",
+    "slug": "history-view-readonly",
+    "title": "V2-15d 回执与正式结果分栏历史视图",
+    "deps": ["105c"],
+    "estimate": 196,
+    "src_files": 3,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_105.py",
+    "acceptance": [
+      "运行内 HistoryView 按来源分栏展示本机提交回执、被拒命令与正式人工/自动历史，状态和时间线可区分；202/200 不误报为已生效，等待、拒绝、正式结果与待核对均有明确反馈。",
+      "决定可展开理由、必须修改项、豁免与风险、条件及关联评价/接受记录；被拒尝试保留错误码、原始原因和尝试时间，坏/缺字段显示降级。",
+      "历史页无编辑、裁决、提交或清空正式数据入口；封存 run 仍可浏览回执与正式历史；清空仅本机且文案说明后果，不覆盖运行文件。"
+    ],
+    "note": "步骤 15 / V2-15 子票 4/5；新增 HistoryView.tsx 134 行、history.css 57 行，interventions/index.ts +4/-1，共 196 行改动。"
+  },
+  {
+    "no": "105e",
+    "slug": "receipts-readonly-integration",
+    "title": "V2-15e 提交页到历史的受控导航与封存只读收口",
+    "deps": ["105d"],
+    "estimate": 80,
+    "src_files": 2,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_105.py",
+    "acceptance": [
+      "提交页可返回所选 run 的历史与回执目标；陈旧或封存状态禁用手工写入口并说明原因，仍保留历史、证据和评价的只读浏览。",
+      "浏览器提交失败保留既有幂等键的重试语义；封存、错会话、路径穿越、白名单外读取、非法方法由服务端真实拒绝，布局写入在封存时被拒且不影响其他数据。",
+      "真实 Chromium 留下等待本机回执、排队被拒、正式人工结果、封存只读及清空仅本机等截图，独立验收和全部通用门禁通过。"
+    ],
+    "note": "步骤 15 / V2-15 子票 5/5；DraftForm.tsx +8/-5，InterventionsView.tsx +61/-6，共 80 行改动。五票合计新增 1108 行、删除 12 行，涉及 12 个 src 文件（新增 6、修改 6），单票均不超过 500 行与 5 个 src 文件；实际为同一集成工单的五个可独立验收因果单元，正式分支仍统一为 feat/105-receipts-readonly。"
   }
 ]

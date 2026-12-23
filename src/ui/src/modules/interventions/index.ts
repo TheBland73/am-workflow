@@ -6,4 +6,7 @@ export type { InterventionTodo, TodoOption, TodoKind, OptionValue } from "./mode
 export { DraftForm, buildCommand, makeDraft, parseChanges, validateDraft } from "./DraftForm";
 export type { Draft, Field, FieldError } from "./DraftForm";
 export { HttpControlPort, newControlKey, readControlRejection } from "../../core/control";
-export type { ControlOutcome, ControlPort, InterventionCommand } from "../../core/control";
+export type { ControlOutcome, ControlPort, InterventionCommand, ReceiptsPort } from "../../core/control";
+export { HttpReceiptsPort, failureCode } from "../../core/control";
+export { default as HistoryView } from "./HistoryView";
+export { buildManualHistory, loadHistorySnapshot, materializeHistory, projectFormal, projectLocal } from "./history";
