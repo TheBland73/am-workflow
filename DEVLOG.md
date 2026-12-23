@@ -3221,3 +3221,58 @@ VERDICT=PASS failedGates=[] elapsed=210.0s
 **107b 兼容独立复验（`exit 0`）。** 用 main 更新后的独立脚本对完全相同的 `ed3e6e7` worktree 执行 `python -X utf8 tools/verify/ticket_107b.py --repo D:\Project\SE\.se\worktrees\108a --evidence-dir D:\Project\SE\.se\ctx\107b\independent-108a-compat-green`：原始 stdout/stderr `.se/ctx/107b/independent-108a-compat-green.log`（143,171 B、2,222 行，SHA-256 `55f87ff54549478350ba78616edee62207a9fa8805b193b7f24a2b57d614909f`），`.exit` 为 `0`；`report.json`：`ok=true`、`23 passed, 0 failed`、`failedGates=[]`、`blocked=False`、`elapsed=42.6s`（42.64s）。原始桥行确认真 `window.seDesktop` 收到 `expectedLight={"color":"#f5f5f7","symbolColor":"#1d1d1f"}`、`expectedDark={"color":"#1c1c1e","symbolColor":"#f5f5f7"}`，`invocations=2`；无桥路径静默降级与往返主题仍绿。原始 `runtime/native-palette-samples.json` 四态 `initial / light / dark / light-again`：前两者及回浅三键背景均 `#f5f5f7`、符号 `#1d1d1f`；深色三键背景 `#1c1c1e`、符号 `#f5f5f7`；最小化/最大化/关闭背景命中 4248/4185/4310 px，符号核心 36/84/100 px，预期计数均精确相等、无问题。证明真实原生标题栏按钮和桥接在新色板四色下全部通过，而不仅是单元测试。
 
 **决策、收尾边界。** `docs/DECISIONS.md` 检查无 D-112/D-113 条目；本票仅调色板实现与契约同步，不新增架构决策，不造编号、不改已有 D-098/D-111；无新 glossary 术语，不改其他工单状态。`PROGRESS.md` 追加 108a `DONE` 并引用实现提交 `ed3e6e7`；本段为该票实现与独立验收记录。文档提交仅 `PROGRESS.md`、`DEVLOG.md`，位于 `feat/108a-neutral-palette`，不合并、不删除 worktree、不 push；最终文档提交 SHA 由提交后回报。
+
+#108b 实现：主题偏好收敛为显式 light / dark 与设置 schema v1 → v2
+
+**因果、范围与提交。** 旧实现把主题偏好开放为 `system` / `light` / `dark` 三态，并在运行期读取与监听系统颜色偏好，导致第三态、隐式外观切换及迁移/验收依赖运行环境。本票收敛为显式 `light` / `dark` 两态，并以 schemaVersion 2 对存量 v1 设置做确定性迁移；这是需求驱动的行为/契约变更，不是实现方放宽测试。实现分支 `feat/108b-light-dark-only`，唯一代码与测试提交 `238c8f697a394bc930fa0b01b3bfe269ac3b288f`（`feat(ui): converge theme preference to explicit light/dark (#108b)`），基线 `958b861`。`git show --numstat`：15 文件 `+151/-165`，其中生产/脚本 11 文件与需求驱动测试 4 文件；`src/` 下 Python 生产文件 0 个。108a 色板与真实原生标题栏颜色契约不改：提交不触碰 `src/ui/src/styles/tokens.css`、`src/shared/desktop-contract.ts`、`src/desktop/src/main/window-options.ts` 或桥协议；`theme.ts` 仍在显式应用主题后经 `window.seDesktop.setTitleBarTheme` 同步 `TITLEBAR_OVERLAY_COLORS[resolved]`，无桥时静默降级。
+
+**实现文件与行号。**
+
+- `src/shared/settings-contract.ts:2,4,8,23-28,58-63,73-82`：`APP_SETTINGS_SCHEMA_VERSION = 2`、`APP_THEMES = ['light', 'dark']`、默认主题 `light`；仅 `schemaVersion === 1` 可使用旧枚举 `LEGACY_V1_THEMES`（`system`/`light`/`dark`），解析后 `theme` 为旧 `system ? 'light' : 原值`，始终输出 `schemaVersion: 2`，`uiScale`/`reduceMotion` 原样保留且继续严格白名单校验；v2 与其它版本不享受旧枚举，非法 `theme` 以 `theme 必须是 light / dark 之一` 拒绝，不静默改写。
+- `src/ui/src/shared/ui/theme.ts:13-18,20-26,33-40`：`ThemePreference` 只剩 `light | dark`；`resolveTheme` 直接映射显式偏好；删除 `systemPrefersDark`、`prefers-color-scheme` 查询、`matchMedia` 监听及 `WeakMap` disposer 缓存，`applyTheme` 仅写 `data-theme` / `data-theme-preference` / `colorScheme` 并同步原生标题栏双色，返回幂等无操作 disposer。`src/ui/src/shared/ui/index.tsx:1` 同步公开导出收窄，未新增公开根 API。
+- `src/ui/src/modules/settings/AppearancePanel.tsx:14,30-33,55-56,68,96`：`useSystemMotionRevision` 只观察既有 `reduceMotion` 媒体查询；`THEME_OPTIONS` 仅“浅色”“深色”，当前生效直接取草稿主题；主题单选仅两列类名 `--two`，`settings.css:154,359` 两列与窄屏单列；动态偏好的系统跟随语义不在本票范围，保持原实现。
+- `src/ui/src/shell/preferences.tsx:14,123-131` 及 `src/ui/src/preview-main.tsx`、`preview-shell-main.tsx`、`workbench/RunWorkbench.tsx`、`workbench/mount.tsx`：移除 `resolveTheme` 主题调用与旧 system 选项/类型假设，显式草稿直接生效；未改实际持久化 API 或桥。
+- 测试与冒烟：`src/ui/src/__tests__/design-foundation.test.tsx:61-88`（显式写入根属性、不观察系统主题、显式切换无 watcher）、`theme-titlebar.test.ts:16-46`（显式浅/深继续同步 108a 标题栏两色、无桥静默）、`ticket_97_settings.test.tsx:89`（旧 v1 迁移、非法 v2 拒绝、不改写坏文件）、`ticket_97_settings_ui.test.tsx:120`（实渲染仅两显式选项并只观察动态偏好）、`src/desktop/scripts/settings-smoke.mjs:89-154`（初态/保存/重启期望 v2 与显式 dark，验证无 system 控件、切系统颜色不改变显式 dark）。未改 `tools/verify/*` 断言或任何类型抑制/跳过断言。
+
+**迁移与拒绝边界。**
+
+| 输入 | 结果 |
+| --- | --- |
+| v1 `theme: system`（任意合法 uiScale/reduceMotion） | 成功输出 schemaVersion 2、theme light，其余字段保持；即使运行环境颜色偏好为深色也固定 light |
+| v1 `theme: light` / `dark` | 成功升级 v2，原主题与其余字段保持 |
+| v1 未知主题 / 缺字段 / 未知字段 / 非法缩放或动态值 | 拒绝，不迁移、不猜测 |
+| v2 `theme: light` / `dark` | 接受并原样保留字段 |
+| v2 `theme: system` 或未知主题 | 以 theme 问题拒绝，不静默覆盖或降级改写；与 schemaVersion 问题可区分 |
+| 其它 schemaVersion | 拒绝并报 schemaVersion 问题 |
+| 真实 storage 读旧 v1 文件 | 返回内存快照 schemaVersion 2/theme light，显式保存后磁盘写 v2 且保留其它字段，重新加载仍 v2/light |
+| 真实 storage 遇坏 v2 `system` | 回退默认 v2 light 并标 `corrupt`/给出无效字段提示，原磁盘文件按字节保持不变；保存合法显式值可恢复 |
+| 真实 storage 尝试保存 v2 `system` | `SettingsValidationError`，内存快照与磁盘均不变 |
+
+**红基线（实现前，exit 1）。** 在干净基线 worktree 运行验证工具，证据 `.se/ctx/108b/impl-red-confirm/report.json` 与 `run.log`：`verdict=FAIL`、`failedGates=["B1-static","B1-ui","B2-migration","B2-persist","B3-invalid"]`。各失败门计数：B1-static 2/11、B1-ui 2/10、B2-migration 0/5、B2-persist 0/3、B3-invalid 3/9；B4 门在基线为既有全绿。原始关键行：
+
+```text
+FAIL [B1-static] settings-contract.ts APP_SETTINGS_SCHEMA_VERSION is literal 2: actual=1 line=src/shared/settings-contract.ts:2
+FAIL [B1-static] theme.ts contains no matchMedia reference: references=["src/ui/src/shared/ui/theme.ts:21","src/ui/src/shared/ui/theme.ts:22","src/ui/src/shared/ui/theme.ts:46","src/ui/src/shared/ui/theme.ts:47"]
+FAIL [B2-migration] v1 system (uiScale 110 / reduceMotion reduce) migrates to v2 light preserving other fields: input={"schemaVersion":1,"theme":"system","uiScale":"110","reduceMotion":"reduce"} actual={"ok":true,"settings":{"schemaVersion":1,"theme":"system","uiScale":"110","reduceMotion":"reduce"}} expected={"ok":true,"settings":{"schemaVersion":2,"theme":"light","uiScale":"110","reduceMotion":"reduce"}}
+FAIL [B3-invalid] v2 theme='system' is rejected with a theme issue (not a schemaVersion issue): actual={"ok":false,"issues":["schemaVersion 必须为 1"]}
+FAIL [B2-persist] real settings-store loads legacy v1 system file and exposes migrated v2 light snapshot: file=C:\Users\PL-um\AppData\Local\Temp\ticket_108b_iah4h_hj\persist-migrate\settings.json actual={"settings":{"schemaVersion":1,"theme":"system","uiScale":"120","reduceMotion":"reduce"},"status":"saved","warning":null} expected={"settings":{"schemaVersion":2,"theme":"light","uiScale":"120","reduceMotion":"reduce"},"status":"saved","warning":null}
+verdict=FAIL failedGates=["B1-static", "B1-ui", "B2-migration", "B2-persist", "B3-invalid"]
+```
+
+**全绿自测（提交后，exit 0）。** 命令 `uv run python -X utf8 tools/verify/ticket_108b.py --evidence-dir .se/ctx/108b/impl-ticket-final`，原始完整输出 `.se/ctx/108b/impl-ticket-final.log` 与 `impl-ticket-final/report.json`（`generatedAt=2026-12-23T20:45:54.680765+00:00`）。退出码 0，原始摘要：各门 11/11、10/10、5/5、3/3、9/9 与六个 B4 各 1/1，合计 30/30 checks；`verdict=PASS failedGates=[]`。真实门禁日志摘录（各日志 tail）：
+
+```text
+[B4-ruff-check] uv run ruff check . exit=0 -> All checks passed!
+[B4-ruff-format] uv run ruff format --check . exit=0 -> 270 files already formatted
+[B4-mypy] uv run mypy src/se exit=0 -> Success: no issues found in 53 source files
+[B4-ui-build] npm --prefix src/ui run build exit=0 -> ✓ built in 874ms
+[B4-pytest] uv run pytest -q exit=0 -> 472 passed, 2 deselected in 147.06s (0:02:27)
+[ui-test] npm --prefix src/ui run test exit=0 -> Test Files 44 passed (44); Tests 423 passed (423); Duration 15.87s
+[B4-desktop-test] npm --prefix src/desktop run test exit=0 -> Test Files 8 passed (8); Tests 45 passed (45); Duration 5.88s
+```
+
+**手动全量门禁与 UI 异步重试实录。** 另从 worktree 直接执行七条原始命令，记录 `impl-final/gates.json` 及 `impl-final/logs/`：ruff check、ruff format、mypy、UI build、pytest、desktop test 均 exit 0，原始关键输出分别为 `All checks passed!`、`270 files already formatted`、`Success: no issues found in 53 source files`、`✓ built in 886ms`、`472 passed, 2 deselected in 146.64s (0:02:26)`、desktop `8 files / 45 tests passed`；UI 全量首轮 exit 1 `Tests 1 failed | 422 passed (423)`，失败为既有 `ticket_52b.test.tsx:525 waitAttr` 经 `waitForWrapper` 的异步查询超时，不是本票主题断言失败。按已知异步波动策略，不改断言、额外单独执行 `npm --prefix src/ui run test` 重试一次，记录 `impl-final/logs/B4-ui-test-retry1.log` 与 `gates.json`，exit 0：`Test Files 44 passed (44)`、`Tests 423 passed (423)`、Duration 15.84s。随后独立工具完整重跑 UI exit 0 423/423，与重试及最终工具绿一致；同错未连续三次。实现方未修改 `ticket_52b.test.tsx` 或任何断言。
+
+**原生标题栏契约保持与已知局限。** 108a 的真实中性调色板（浅 `#f5f5f7`→标题栏 `#f5f5f7/#1d1d1f`，深 `#1c1c1e`→标题栏 `#1c1c1e/#f5f5f7`）与桥协议未改，本票主题解析只产生显式 light/dark 并继续驱动同一同步函数；`theme-titlebar.test.ts` 与 desktop 测试全部通过，`ticket_108b.py` 与自测未启动真实 Electron 进程、未做桌面截图（该工具 `limitations` 明示本票为纯契约/React/主题逻辑变更）。108a 已有独立真实 Electron 70/70 与 107b 兼容 23/23 证据留档在 `.se/ctx/108a/`、`.se/ctx/107b/independent-108a-compat-green.log`；本票独立验收与 D-098 变异验证由非实现方执行，本实现自测不代替独立验收。
+
+**决策与收尾。** `docs/DECISIONS.md:1079-1086` 登记 D-112（主题枚举收敛、schema v1→v2、确定性迁移与无运行期系统主题监听）；`:1088-1095` 按计划与既有 108a 证据补记 D-113（中性灰阶与石墨强调色，沿用 108a 已生效实现），变更记录 `:1175-1176`；不改既有 D-098/D-111，不新增术语（`docs/glossary.md` 无需改）。`PROGRESS.md` 只追加 #108b 状态 `DONE`。代码提交 `238c8f6` 仅 15 个实现/测试文件；本段、PROGRESS 与 DECISIONS 进入随后 docs 提交。所有写入在 worktree `.se/worktrees/108b`，不编辑 main 工作区、不合并、不 push、不删 worktree。实现证据归档到 main `.se/ctx/108b/impl-final/` 供独立验收读取。
