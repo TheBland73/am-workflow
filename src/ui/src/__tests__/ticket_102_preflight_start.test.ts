@@ -130,7 +130,7 @@ describe("#102 real project preflight", () => {
       projectRoot: APP_ROOT,
       env: process.env,
       timeoutMs: 20_000,
-      getSupervisor: () => supervisorWith([record("starting", project.toLowerCase(), null)]),
+      getSupervisor: () => supervisorWith([record("starting", project, null)]),
     });
     const blocked = await conflicted.check(project);
     expect(blocked.ready).toBe(false);

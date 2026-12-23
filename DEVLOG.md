@@ -2406,3 +2406,5 @@ PASS scenarios: registration/URL, confirmed/unknown/edge counts, filters/restore
 ### CI 修复记录
 
 首次 PR CI 的 `ui` job 在真实预检用例失败（`ticket_102_preflight_start.test.ts:97`，`ready` 为 `false`）：该 job 原先只装 Node 依赖，没有 Python 运行层第三方依赖，`from se import load_config` 触发真实导入链并因缺少依赖而阻塞。这是测试环境的依赖缺口，不是预检放水理由。`ci.yml` 的 `ui` job 补上 `astral-sh/setup-uv@v5`（Python 3.13）与 `uv sync --locked`，让 UI job 能真正运行项目的 Python 配置加载器；其余源码与断言未改。
+
+依赖补齐后，Ubuntu 的同一用例在冲突夹具处暴露第二个 Linux 测试缺陷（`ticket_102_preflight_start.test.ts:136`，阻塞结果期望 `false` 实得 `true`）：`mkdtemp` 生成的随机目录名可能含大写字母，夹具却用 `project.toLowerCase()`，在区分大小写的 Linux 上不再指向同一项目；产品实现按平台归一化路径是正确的。夹具改为提交真实 `project` 路径（保留 Windows 的大小写归一覆盖），未放宽断言、未改产品逻辑。这是修复后的第二次 CI 运行；全量修复验证以最终 CI 结论及本记录为准。
