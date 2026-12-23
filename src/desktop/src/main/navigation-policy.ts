@@ -4,6 +4,7 @@ import {
   DESKTOP_DEV_SERVER_URL,
   type DesktopRuntimeMode,
 } from '@shared/desktop-contract';
+import { isRunId } from '@shared/app-contract';
 
 export interface NavigationPolicy {
   readonly mode: DesktopRuntimeMode;
@@ -85,7 +86,9 @@ export function createNavigationPolicy(
 
 /**
  * Navigation policy for the random-port controlled service. Only the root
- * document and the one-time bootstrap route on that exact origin are allowed.
+ * document, the one-time bootstrap route and the controlled service's own
+ * read-only workbench entries (`/start`, `/runs/:runId`, `/run/:runId`) on
+ * that exact origin are allowed. API, asset and unknown paths stay blocked.
  */
 export function createControlledNavigationPolicy(origin: string): NavigationPolicy {
   const parsed = parseUrl(origin);
@@ -116,6 +119,18 @@ function comparePath(filePath: string): string {
   return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
 }
 
+/** Mirrors the app service's client-side entries; ids use the shared run-id contract. */
+function isControlledWorkbenchEntry(candidate: URL): boolean {
+  if (candidate.pathname === '/' || candidate.pathname === '/start') return true;
+  const match = /^\/runs?\/([^/]+)\/?$/.exec(candidate.pathname);
+  if (match === null) return false;
+  try {
+    return isRunId(decodeURIComponent(match[1] ?? ''));
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedNavigation(
   policy: NavigationPolicy,
   rawUrl: string,
@@ -128,13 +143,13 @@ export function isAllowedNavigation(
     if (candidate.origin !== policy.controlledOrigin || candidate.username !== '' || candidate.password !== '') {
       return false;
     }
-    if (candidate.pathname === '/' && candidate.search === '' && candidate.hash === '') {
+    if (candidate.search === '' && candidate.hash === '' && isControlledWorkbenchEntry(candidate)) {
       return true;
     }
+    if (candidate.hash !== '') return false;
     const keys = [...candidate.searchParams.keys()];
     return (
       candidate.pathname === '/bootstrap' &&
-      candidate.hash === '' &&
       keys.length === 1 &&
       keys[0] === 'ticket' &&
       (candidate.searchParams.get('ticket') ?? '') !== ''

@@ -19,6 +19,22 @@ listening on http://127.0.0.1:41998
 
 每收到一次请求打印一行 `REQUEST POST /v1/messages task_id=...`；Ctrl+C 退出。
 
+## 结构化运行与人工待办场景（步骤 18）
+
+同一个离线端点还支持 `DirectModelExecutor` 的结构化请求：当系统提示携带
+JSON Schema 时，按 schema 字段返回讨论发言、目标快照、规划文档、评审结论
+和评价复核，不访问网络、不读取真实凭据。默认 `--scenario clean`。
+
+```powershell
+uv run python tools/fake_provider.py --port 41998 --scenario owner-decision
+```
+
+`owner-decision` 让第一轮评价的需求席产出一条阻断性的
+`owner_decision` 发现，运行因此真实停在“等待人工”；其他席位/轮次保持干净。
+自动端到端由 `src/desktop/e2e/harness.mjs` 选空闲回环端口并拉起同一脚本，
+不占用固定 41998。作者修订回复（`part_content` / `author_response`）未扩展；
+桌面端到端走的是“带条件接受”，不伪造退回重生成。编排规则未为测试改动。
+
 ## 终端 B：跑一次离线 run
 
 ```powershell

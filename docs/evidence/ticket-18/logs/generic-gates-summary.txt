@@ -1,0 +1,10 @@
+ui-build exit=0 seconds=2.59
+ui-test exit=0 seconds=29.28
+ui-tsc exit=0 (src/ui/node_modules/.bin/tsc.cmd --noEmit -p tsconfig.json; no diagnostics)
+desktop-build exit=0 seconds=3.85
+desktop-test exit=0 seconds=11
+desktop-typecheck exit=0 seconds=3.23
+ruff-check exit=0 seconds=0.19
+ruff-format-check exit=0 (265 files already formatted)
+mypy exit=0 seconds=20.78
+pytest exit=0 seconds=196.52
