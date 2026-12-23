@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { capabilityReason, type CapabilityContext } from "../../core/registry";
 import { HttpRunDataPort } from "../../core/run/http-port";
 import { RunStore, useRunStore, type RunSnapshot } from "../../core/run";
 import { HttpControlPort, HttpReceiptsPort, failureCode, newControlKey, readControlRejection, type ControlOutcome, type ControlPort, type InterventionCommand, type ReceiptsPort } from "../../core/control";
@@ -46,8 +47,21 @@ function goTo(tab: string, extra: Record<string, string> = {}, guard = false): v
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
+function controlDenialReason(context: unknown): string | null {
+  // Isolated component harnesses omit context; the real shell always provides it.
+  if (context === undefined) return null;
+  if (typeof context !== "object" || context === null) return "能力上下文不可识别，控制队列能力未知；草稿修改与提交已停用。";
+  const candidate = (context as { capabilities?: unknown }).capabilities;
+  if (typeof candidate !== "object" || candidate === null || typeof (candidate as CapabilityContext).has !== "function") {
+    return "宿主没有提供可用的能力上下文，控制队列能力未知；草稿修改与提交已停用。";
+  }
+  const capabilities = candidate as CapabilityContext;
+  if (capabilities.has("run:control")) return null;
+  return `人工控制未开启（${capabilityReason(capabilities, "run:control")}）；草稿修改与提交已停用。`;
+}
+
 /** Run-scoped center. It projects todos from RunStore and submits only through the injected port. */
-export default function InterventionsView({ runId: injectedRunId, store: injectedStore, port: injectedPort, dataPort: injectedDataPort, receiptsPort: injectedReceiptsPort, rejectionReader }: Props) {
+export default function InterventionsView({ context, runId: injectedRunId, store: injectedStore, port: injectedPort, dataPort: injectedDataPort, receiptsPort: injectedReceiptsPort, rejectionReader }: Props) {
   const pathRunId = typeof window === "undefined" ? null : decodeURIComponent(window.location.pathname.split("/").filter(Boolean).pop() ?? "");
   const runId = injectedRunId === undefined ? pathRunId : injectedRunId;
   const store = useMemo(() => injectedStore ?? new RunStore(new HttpRunDataPort({ baseUrl: "" })), [injectedStore]);
@@ -226,10 +240,11 @@ export default function InterventionsView({ runId: injectedRunId, store: injecte
   // and discardable. Only the manifest-backed sealed capability locks the page.
   const sealedNow = rawStatus === "sealed" || (snapshot.summary.data as { sealed?: unknown } | null)?.sealed === true;
   const authorityReady = authoritySettled && snapshot.state.status === "ready" && rawState !== null;
-  const readonlyReason = authorityReady && !sealedNow ? null
+  const controlDenied = controlDenialReason(context);
+  const readonlyReason = controlDenied ?? (authorityReady && !sealedNow ? null
     : sealedNow ? "运行已封存：可以查看当前记录，但不能修改草稿或提交人工操作。"
     : authoritySettled ? "权威状态暂不可用：提交与草稿修改已停用，只读保留现有输入；请刷新核对后再操作。"
-    : "正在读取权威状态：读取完成前不开放草稿或提交。";
+    : "正在读取权威状态：读取完成前不开放草稿或提交。");
   const selectedResultLocked = selectedDraft?.result?.kind === "submitted" || selectedDraft?.result?.kind === "processed" || selectedDraft?.result?.kind === "duplicate_pending" || selectedDraft?.result?.kind === "sealed";
   const subject = selectedTodo ?? (selectedDraft ? null : todos[0] ?? null);
 

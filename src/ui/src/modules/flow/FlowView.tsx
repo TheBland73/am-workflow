@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ModuleContext } from "../../core/registry";
+import { capabilityReason, type CapabilityContext, type ModuleContext } from "../../core/registry";
 import {
   HttpRunDataPort,
   HttpRunLayoutPort,
@@ -110,13 +110,19 @@ export default function FlowView({ context }: { context: ModuleContext }) {
   activeRunRef.current = runId;
   const sequenceRef = useRef(0);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const layoutCapabilities: CapabilityContext | null =
+    typeof context?.capabilities?.has === "function" ? context.capabilities : null;
+  const layoutAllowed = layoutCapabilities?.has("run:layout:write") === true;
+  const layoutDeniedReason = layoutAllowed ? null : layoutCapabilities === null
+    ? "宿主没有提供能力上下文，布局写入能力未知；节点拖动与布局保存已停用。"
+    : `布局写入未开启（${capabilityReason(layoutCapabilities, "run:layout:write")}）；节点拖动与布局保存已停用。`;
   const sealedReadOnly = snapshot.summary.data?.sealed === true || saveState.kind === "sealed";
   const storeRunMatches = snapshot.runId === runId;
   const graphBusy = !storeRunMatches || ((snapshot.graph.status === "idle" || snapshot.graph.status === "loading") && snapshot.graph.data === null);
   const stateBusy = !storeRunMatches || ((snapshot.state.status === "idle" || snapshot.state.status === "loading") && snapshot.state.data === null);
   const summaryBusy = !storeRunMatches || ((snapshot.summary.status === "idle" || snapshot.summary.status === "loading") && snapshot.summary.data === null);
   const summaryKnown = storeRunMatches && snapshot.summary.data !== null;
-  const readOnly = sealedReadOnly || !summaryKnown;
+  const readOnly = sealedReadOnly || !summaryKnown || !layoutAllowed;
   const loading = graphBusy || stateBusy || summaryBusy || !layoutReady;
 
   useEffect(() => {
@@ -296,7 +302,7 @@ export default function FlowView({ context }: { context: ModuleContext }) {
     sliceMessage = `运行图切片不可用（${snapshot.graph.status}${snapshot.graph.error?.message ? `：${snapshot.graph.error.message}` : ""}）；当前没有可展示的流程结构。`;
   }
   const selectedCanonical = resolution.status === "found" ? resolution.canonical : null;
-  const layoutCanRetry = saveState.status === "error" && saveState.kind !== "sealed" && !sealedReadOnly;
+  const layoutCanRetry = saveState.status === "error" && saveState.kind !== "sealed" && !sealedReadOnly && layoutAllowed;
   const loadCanRetry = !loading && [snapshot.graph.status, snapshot.state.status].some((status) =>
     status === "request-error" || status === "parse-error" || status === "forbidden" || status === "stale");
 
@@ -314,6 +320,7 @@ export default function FlowView({ context }: { context: ModuleContext }) {
             <i aria-hidden="true" />{saveStatusText(saveState)}
           </span>
           {sealedReadOnly ? <span className="flow-readonly-note">封存只读：节点拖动与布局保存已停用。</span> : null}
+          {layoutDeniedReason !== null ? <span className="flow-readonly-note" data-layout-denied="true">{layoutDeniedReason}</span> : null}
           {snapshot.layout.status === "parse-error" || snapshot.layout.status === "request-error" || snapshot.layout.status === "forbidden" ? (
             <span className="flow-readonly-note">布局切片未采用（{snapshot.layout.status}），已使用默认位置。</span>
           ) : null}

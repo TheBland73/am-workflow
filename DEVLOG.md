@@ -2528,3 +2528,48 @@ UI build/test、ruff check/format、mypy、全量 pytest 由独立验收方记�
 **已知边界。** 不把本机记录包装成正式审计证明；不做跨设备同步、导出证明、全量应用数据清除、真实编排器远端消费或强杀在 rename 前的恢复注入。未开始步骤 16。
 
 **证据链接复核。** 主线合并后逐项核对归档清单，发现 README 链接的 UI 类型检查日志尚未落盘。仅补做文档证据：在正式合并内容上重跑 `npx tsc --noEmit`，原始无错误输出并追加 `ui-tsc exit=0` 到 `docs/evidence/ticket-105/logs/ui-tsc.log`；不改实现、验收脚本或断言，不开始步骤 16。
+
+## #106 步骤 17 界面加固（feat/106-hardening @ 73e2bb8）
+
+**结论。** 仅完成步骤 17 的界面加固，不开始步骤 18，不增加远端服务或产品流程。正式分支 `feat/106-hardening` 的代码与验收证据提交为 `73e2bb8`；本记录随文档提交引用该短号。四个可独立验收因果单元落在 `BACKLOG.json` 的 `106a`–`106d`（均为 DONE、`verify_placeholder:false`、`verify: uv run python tools/verify/ticket_106.py`）；本票为 UI/TS/CSS 改动，src Python 文件 0 个，按 D-102 不计文件数上限。
+
+**审查发现与实现。** 审查矩阵在 `docs/step17-hardening.md`。本轮加固四项：
+
+1. **能力事实（106a）**：`src/ui/server/app-service.ts` 的 `/api/capabilities` 每次请求从真实环境/监督器事实投影 `run:read`（只读快照接口）、`run:control`（本机控制队列接口存在，排队不代表执行）、`run:layout:write`（本机布局接口存在，实际只允许未封存、清单可解析且结构合法的布局）、`run:start` / `run:resume`（必须已附着 supervisor 且适配器明确声明）。`src/ui/src/core/registry/capabilities.ts`、`types.ts`、`index.ts` 扩展 `CapabilityFact`/原因解析：已声明未启用取宿主 detail，未声明返回“宿主未声明能力 ID”。`use-host-capabilities.ts` 在初次读取后监听 `se:capabilities-changed`、`focus`、可见性变化并 15 秒轮询，失败撤回活跃能力并报安全错误，请求序号丢弃迟到结果，卸载清理计时器/监听器。`RunCapabilityHost.tsx` 加载期间不渲染模块，出错仅显示重试页，成功后把能力与事实交给 `RunWorkbench`；`RunWorkbench` 缺项模块不进入页面，已挂载模块收到新上下文后再过滤。`shell-main.tsx` 将主壳静态注册校验与实时授权解耦：声明集取所有模块 `requires` 的并集，活动集只用于门控，使撤回 `settings:read` 时只禁用入口并显示原因，不把整壳打成注册表错误。
+2. **运行内写闸门（106b）**：`modules/flow/FlowView.tsx` 仅在 `run:read` 且 `run:layout:write` 可用、运行未封存、汇总可解析且结构合法时允许拖动/保存；缺能力/未知时禁用并显示原因，不提供重试保存。`modules/interventions/manifest.ts` 声明 `run:control`，`InterventionsView.tsx` 与导航按实际能力隐藏或禁用草稿与提交并解释原因，封存仍只读。服务端封存/合法性/来源校验保持最终边界，界面门控只防误操作。
+3. **命令面板键盘（106c）**：`shell/CommandPalette.tsx` 增加 `role=dialog`、`aria-modal`、`aria-labelledby`，打开聚焦搜索框，Tab/Shift+Tab 在可用项与输入框间循环，Escape 关闭并把焦点恢复到仍连接的触发元素；`shell.css` 增加可见焦点样式。
+4. **入口隔离与安全错误（106d）**：默认入口与 `workbench/mount.tsx` 直接引用生产页面/`app/ErrorBoundary`，不把归档 `app/index.ts` barrel 拉入生产链（barrel 仅旧测试兼容）。`ErrorBoundary.tsx` 的 `safeErrorText` 只放行不超过 160 字符、无控制字符、无盘符/UNC/Unix 路径、URL、栈帧、IPv4 或 `token/secret/password/authorization/cookie` 赋值样式的短消息；壳层通知、`AppShell`、`EvaluationView`、`TimelineView` 等错误展示统一走安全摘要，长文本/恶意文本仍按纯文本或有界预览处理。新增/调整的回归在 `ticket_106_capabilities_http.test.ts`、`ticket_106_ui_hardening.test.tsx`、`ticket_106_scale.test.tsx`、`ticket_106_legacy-entry.test.ts` 与既有流程测试中；大夹具仅验证有界渲染与稳定性，不作为生产数据规模 SLA。
+
+**独立验收（D-098）。** `tools/verify/ticket_106.py` 由独立 `verify-author-106` 编写/维护，实现方只读。首版 1355 行在提交门禁前由验收方为通过 lint/format 并消除对第三方 `websockets` 的依赖，改为标准库 WebSocket 承载 CDP，最终 1824 行 / 76573 字节，SHA256 `d4ccf36495a3b3e7a3319def3acf9ce18e7630a764c21523317a2ec95b1f7f45`，未改断言/验收逻辑。最终版全量 `uv run python tools/verify/ticket_106.py` exit 0，`[ticket106] checks=77 elapsed=7.03s`、`[ticket106] TICKET106 PASS`；真实生产 Vite 构建/组件夹具、真实 app-service + loopback HTTP、真实 Chromium/CDP；观测能力 GET 17 次、fetch overrides fulfilled 6 次、允许写场景布局 PUT 1 次、reader error 为 None；结束清理 11 个 Chromium profile 进程。覆盖真实 HTTP 能力投影与 inactive 原因、主壳能力撤回/恢复不白屏、流程只读时真实拖拽后零 PUT 且 `layout.json` 字节不变、恢复 `run:layout:write` 后可拖拽并真实 PUT 持久化、干预缺 `run:control` 时入口隐藏/字段与提交禁用、有控制能力时可起草 paused-run resume 命令、命令面板真实键盘 Tab 循环/Escape 恢复、7 类错误边界对 path/url/token/stack/oversized 的统一回退与 DOM 无泄漏。脚本归档 SHA、完整日志、结构化 report、5 张截图在 `docs/evidence/ticket-106/`；截图 01 主壳未启用原因、02 流程只读拒绝、03 工作台撤回控制能力、04 人工干预无控制原因与禁用、05 错误边界脱敏，均为真实生产构建件/夹具的 Chromium 页面，不是原生 Electron 窗口，也不是第三方真实运行目录。
+
+**D-098 变异红→恢复→绿（最终版脚本）。** 临时将 `src/ui/src/workbench/RunWorkbench.tsx:64` 的 `activeCapabilities ?? registry.capabilities` 改为 `registry.capabilities`，运行同一命令 exit 1，日志第 43 行：
+`[ticket106] TICKET106 FAIL: AssertionError: timed out waiting for FlowView is editable with real layout:write active; last=False; url=http://127.0.0.1:3203/runs/run-106-editable?tab=flow.flow; probe={...}`（`verification/mutation-red.log`，SHA256 `7962329f…6ed5`；`mutation-red-failure.json` 由同一红运行写出，时间 18:29:18）。随后把原始 `RunWorkbench.tsx` 9623 字节从备份逐字节写回，恢复后 SHA256 `99f0a1ed6047722adc86dfa64ad1856d040e391a3d2833546e5a71f1bd3f15a1`（变异前/后见 `mutation/before-after-mutation.json`、`restore-proof.json`、`closure-evidence.json`）；再跑 exit 0，`checks=77`、`TICKET106 PASS`，日志 `verification/green-final.log`（SHA256 `0834b87a…e078`）。按任务书顺序，恢复绿是在最终版脚本完成后执行；`report.json` 记录 77 项检查、5 张截图。
+
+**原始门禁输出（最终日志已归档 `docs/evidence/ticket-106/logs/`，`summary.log` 全部 exit 0）。**
+
+```text
+ui-build exit=0
+> vite v5.4.11 building for production...
+✓ built in 831ms
+ui-test exit=0
+ Test Files  42 passed (42)
+      Tests  418 passed (418)
+   Duration  16.92s
+ui-tsc exit=0
+desktop-build exit=0
+✓ built in 30ms
+desktop-test exit=0
+ Test Files  8 passed (8)
+      Tests  43 passed (43)
+desktop-typecheck exit=0
+ruff-check exit=0
+All checks passed!
+ruff-format-check exit=0
+263 files already formatted
+mypy exit=0
+Success: no issues found in 53 source files
+pytest exit=0
+472 passed, 2 deselected in 148.46s (0:02:28)
+```
+
+**边界与未做事项。** 本机缺少可用 Electron 可执行文件，未声称完成原生 Electron 启动/菜单/系统对话框键盘走查；桌面侧以 build/test/typecheck 为证，键盘与视图验证是真实 Chromium/CDP 加 jsdom。能力刷新最长可见延迟为一个 15 秒轮询周期（另有 focus/visibility/自定义事件），最终授权边界仍由服务端每个请求校验；`safeErrorText` 是有界展示脱敏，不代替服务端不返回敏感路径/凭据。`TimelineView` 200 行上限、`EvaluationView` 24 轮投影等由组件回归覆盖，本脚本不直接重复覆盖。未开始步骤 18；未 commit/push 到 main，特性分支经 GitHub PR 合并。

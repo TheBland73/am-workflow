@@ -19,23 +19,50 @@ function matches(entry: CommandEntry, query: string): boolean {
 export function CommandPalette({ commands, onClose, onExecute }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const filtered = useMemo(() => commands.filter((entry) => matches(entry, query)), [commands, query]);
 
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key === "Tab") {
+        const dialog = dialogRef.current;
+        if (dialog === null) return;
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        )).filter((element) => element.tabIndex >= 0 && !element.hasAttribute("hidden"));
+        if (focusable.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (previous?.isConnected === true) previous.focus({ preventScroll: true });
+    };
   }, [onClose]);
 
   return (
     <div className="se-command-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className="se-command" role="dialog" aria-modal="true" aria-labelledby="se-command-title">
+      <section ref={dialogRef} className="se-command" role="dialog" aria-modal="true" aria-labelledby="se-command-title">
         <header className="se-command__search">
           <span className="se-command__search-icon"><Glyph name="search" size={20} /></span>
           <label id="se-command-title" htmlFor="se-command-input" className="se-command__label">命令面板</label>

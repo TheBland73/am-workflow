@@ -1,0 +1,56 @@
+﻿{
+  "ticket": 106,
+  "decision": "D-098",
+  "script": {
+    "path": "D:\\Project\\SE\\tools\\verify\\ticket_106.py",
+    "lines": 1824,
+    "bytes": 76573,
+    "sha256": "d4ccf36495a3b3e7a3319def3acf9ce18e7630a764c21523317a2ec95b1f7f45"
+  },
+  "mutation": {
+    "file": "src/ui/src/workbench/RunWorkbench.tsx",
+    "line": 64,
+    "from": "() => createCapabilityContext(activeCapabilities ?? registry.capabilities, capabilityFacts),",
+    "to": "() => createCapabilityContext(registry.capabilities, capabilityFacts),",
+    "original_bytes": 9623,
+    "original_sha256": "99f0a1ed6047722adc86dfa64ad1856d040e391a3d2833546e5a71f1bd3f15a1",
+    "mutant_bytes": 9601,
+    "mutant_sha256": "d30d6d33a950626e3152c2bdeb8d5013e0b32a885aec8bb2b03d91e2d8b1fde3"
+  },
+  "red": {
+    "command": "uv run python tools/verify/ticket_106.py",
+    "exit_code": 1,
+    "wall_seconds": 28.12,
+    "log": ".se/ctx/106-verify/logs/mutation-final-red.log",
+    "log_bytes": 9915,
+    "log_sha256": "7962329f0ab91186b0ab58b19a300977373f1886998317268035b490628d6ed5",
+    "lines": 64,
+    "failure_line": 43,
+    "key_output": "[ticket106] TICKET106 FAIL: AssertionError: timed out waiting for FlowView is editable with real layout:write active; last=False; url=http://127.0.0.1:3203/runs/run-106-editable?tab=flow.flow",
+    "teardown_line": 64
+  },
+  "restore": {
+    "backup": ".se/ctx/106-verify/mutation-final/RunWorkbench.tsx.orig",
+    "proof": ".se/ctx/106-verify/mutation-final/restore-proof.json",
+    "bytes": 9623,
+    "sha256": "99f0a1ed6047722adc86dfa64ad1856d040e391a3d2833546e5a71f1bd3f15a1",
+    "byte_identical_to_backup": true,
+    "line64_restored": true
+  },
+  "green": {
+    "command": "uv run python tools/verify/ticket_106.py",
+    "exit_code": 0,
+    "wall_seconds": 7.62,
+    "log": ".se/ctx/106-verify/logs/green-final-after-restore.log",
+    "log_bytes": 17572,
+    "log_sha256": "0834b87a48f4b6e346ede23ac067f48c7bf133c2a46b371d406f5b22849de078",
+    "lines": 112,
+    "checks_line": 110,
+    "checks": 77,
+    "checks_elapsed_seconds": 7.03,
+    "pass_line": 111,
+    "teardown_line": 112,
+    "result": "TICKET106 PASS"
+  },
+  "residuals": {"chrome": 0, "profile_dirs": 0}
+}

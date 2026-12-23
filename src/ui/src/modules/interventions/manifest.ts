@@ -8,7 +8,7 @@ export const interventionsModule = {
   description: "从当前权威状态定位等待人工的任务、评价与运行控制，生成带后果说明的受控命令草稿。",
   scope: "run",
   order: 5,
-  requires: ["run:read"],
+  requires: ["run:read", "run:control"],
   views: [
     {
       id: "interventions.center",

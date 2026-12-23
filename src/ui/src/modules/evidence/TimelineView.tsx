@@ -7,6 +7,9 @@ import {
 } from "./model.ts";
 import { useEventPages } from "./useEventPages.ts";
 
+/** Upper bound on rendered event rows; older loaded rows stay reachable by window controls. */
+export const TIMELINE_RENDER_LIMIT = 200;
+
 export interface EvidenceReadOnlyProps {
   readonly port: RunDataPort;
   readonly runId: string;
@@ -134,6 +137,12 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
   }, [activeFocus, context, runId]);
 
   const filtered = useMemo(() => filterTimeline(pages.items, query.filters), [pages.items, query.filters]);
+  // Keep the DOM bounded even when a fallback port supplies a whole snapshot or
+  // the reader has walked many older pages. The full loaded set stays in the
+  // model; only this window is rendered at once.
+  const [windowShift, setWindowShift] = useState(0);
+  const filterKey = `${runId}\u0000${query.filters.task}\u0000${query.filters.ticket}\u0000${query.filters.event}\u0000${query.filters.keyword}`;
+  useEffect(() => { setWindowShift(0); }, [filterKey]);
   const counts = timelineCounts(snapshot.events);
   const matched = useMemo(() => pages.items.filter((item) => matchesFocus(item, activeFocus)), [pages.items, activeFocus]);
   const waitingForHistory = Boolean(activeFocus && activeFocus.kind !== "log" && !filtersActive && matched.length === 0 && pages.nextBefore !== null);
@@ -200,6 +209,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
     if (activeFocus) clearFocus();
     followLatest.current = true;
     setNewCount(0);
+    setWindowShift(0);
     requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; });
   };
   const setFollow = (): void => {
@@ -209,13 +219,31 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
     followLatest.current = atBottom;
     if (atBottom) setNewCount(0);
   };
+  const visibleWindow = (() => {
+    if (filtered.length <= TIMELINE_RENDER_LIMIT) return { start: 0, rows: filtered };
+    const latestStart = filtered.length - TIMELINE_RENDER_LIMIT;
+    let start = Math.max(0, latestStart - windowShift * TIMELINE_RENDER_LIMIT);
+    if (activeFocus && activeFocus.kind !== "log") {
+      const target = matched[matched.length - 1];
+      const targetIndex = target === undefined ? -1 : filtered.findIndex((item) => item.seq === target.seq);
+      if (targetIndex >= 0) start = Math.max(0, Math.min(targetIndex, latestStart));
+    }
+    return { start, rows: filtered.slice(start, start + TIMELINE_RENDER_LIMIT) };
+  })();
 
   return (
     <section className="evidence-view evidence-timeline" aria-labelledby="evidence-timeline-title">
       <header className="evidence-head">
         <div><p className="eyebrow">EVIDENCE / CONFIRMED EVENTS</p><h2 id="evidence-timeline-title">事件时间线</h2></div>
-        <p className="evidence-head__meta">已载入 {pages.items.length} 条已确认事件 · 当前显示 {filtered.length} 条{filtersActive ? "（仅当前已载入范围）" : ""}</p>
+        <p className="evidence-head__meta">已载入 {pages.items.length} 条已确认事件 · 当前显示 {visibleWindow.rows.length} 条{visibleWindow.rows.length !== filtered.length ? ` / 已筛出 ${filtered.length} 条（DOM 仅保留一个有界窗口）` : ""}{filtersActive ? "（仅当前已载入范围）" : ""}</p>
       </header>
+      {filtered.length > TIMELINE_RENDER_LIMIT ? (
+        <div className="evidence-inline-status" role="group" aria-label="时间线显示窗口" data-testid="timeline-window-controls">
+          <span>为保持页面流畅，只渲染 {TIMELINE_RENDER_LIMIT} 条已确认事件。</span>
+          <button type="button" className="evidence-link" disabled={activeFocus !== null && activeFocus.kind !== "log" || visibleWindow.start === Math.max(0, filtered.length - TIMELINE_RENDER_LIMIT)} onClick={() => setWindowShift((shift) => Math.max(0, shift - 1))}>显示更新 {TIMELINE_RENDER_LIMIT} 条</button>
+          <button type="button" className="evidence-link" disabled={activeFocus !== null && activeFocus.kind !== "log" || visibleWindow.start === 0} onClick={() => { followLatest.current = false; setWindowShift((shift) => shift + 1); }}>显示更早 {TIMELINE_RENDER_LIMIT} 条</button>
+        </div>
+      ) : null}
 
       <div className="evidence-diagnostics" role="group" aria-label="事件对齐计数" data-testid="timeline-counts">
         <span title="高于运行状态游标、尚待确认的事件，包含未识别类型">未确认<b>{counts.pending}</b></span>
@@ -251,7 +279,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
         {!pages.initialized && !pages.error ? <div className="evidence-empty" role="status">正在读取已确认事件…</div> : null}
         {pages.initialized && filtered.length === 0 ? <div className="evidence-empty"><strong>{filtersActive ? "没有符合筛选条件的事件" : "暂无已确认事件"}</strong>{filtersActive ? <p>调整或清空筛选条件后再查看。</p> : <p>服务端确认事件后，会在下一次只读刷新中出现在这里。</p>}</div> : null}
         <ol className="timeline-list">
-          {filtered.map((item) => {
+          {visibleWindow.rows.map((item) => {
             const focused = matchesFocus(item, activeFocus);
             const linkedFile = item.event === "quarantine_created" && typeof item.raw.quarantine_path === "string" ? item.raw.quarantine_path : null;
             const node = nodeTarget(item.raw);

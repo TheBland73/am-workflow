@@ -9,6 +9,14 @@ export type NavigationGroup = (typeof NAVIGATION_GROUPS)[number];
 /** Opaque, host-declared capability marker such as `run:inspect`. */
 export type CapabilityId = string;
 
+/** Host-supplied capability fact, including inactive entries and their reason. */
+export interface CapabilityFact {
+  readonly id: CapabilityId;
+  readonly active: boolean;
+  readonly label?: string;
+  readonly detail?: string;
+}
+
 export interface NavigationLocation {
   readonly moduleId: string;
   readonly viewId: string;
@@ -20,6 +28,10 @@ export interface NavigationLocation {
 export interface CapabilityContext {
   readonly active: readonly CapabilityId[];
   has(capability: CapabilityId): boolean;
+  /** Explain an unavailable or undeclared marker without inventing a reason. */
+  describe?(capability: CapabilityId): string;
+  /** Last host-provided facts, bounded and read-only. */
+  readonly facts?: readonly CapabilityFact[];
 }
 
 export type NotificationTone = "info" | "success" | "warning" | "error";

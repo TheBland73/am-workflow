@@ -14,6 +14,9 @@ import {
 } from "./model";
 import "./evaluation.css";
 
+/** Keep the round rail compact; older rounds load into the DOM only when unfolded. */
+export const EVALUATION_RECENT_ROUNDS = 24;
+
 interface RequestedRound {
   readonly id: string | null;
   readonly round: number | null;
@@ -163,32 +166,45 @@ function RoundRail({ ledger, raw, selected, request, missing, onSelect, currentH
   readonly request: RequestedRound; readonly missing: string | null; readonly onSelect?: (id: string) => void; readonly currentHref: string;
 }) {
   const currentId = typeof raw?.current_evaluation_id === "string" ? raw.current_evaluation_id : null;
+  const rounds = ledger.evaluations;
+  const older = rounds.length > EVALUATION_RECENT_ROUNDS ? rounds.slice(0, -EVALUATION_RECENT_ROUNDS) : [];
+  const recent = older.length > 0 ? rounds.slice(-EVALUATION_RECENT_ROUNDS) : rounds;
+  const selectedIsOlder = selected !== null && older.some((bundle) => bundle.id === selected.id);
+  const [olderOpen, setOlderOpen] = useState(false);
+  const showOlder = olderOpen || selectedIsOlder;
+  const renderRound = (bundle: EvaluationBundle, index: number) => {
+    const round = roundOf(bundle);
+    const active = selected?.id === bundle.id;
+    return (
+      <li key={bundle.id} data-selected={active || undefined}>
+        <DossierLink href={dossierHref(currentHref, bundle.id, round)} evaluationId={bundle.id} onSelect={onSelect} current={active} className="ev-round">
+          <span className="ev-round__num">{String(round ?? index + 1).padStart(2, "0")}</span>
+          <span className="ev-round__body">
+            <small>{round === null ? "轮次未记" : `第 ${round} 轮`}{currentId === bundle.id ? " · 当前指针" : ""}</small>
+            <strong>{bundle.id}</strong>
+            <span><code>{revisionOf(bundle) ?? "修订未记"}</code></span>
+          </span>
+          <span className="ev-round__arrow" aria-hidden="true">{active ? "●" : "↗"}</span>
+        </DossierLink>
+      </li>
+    );
+  };
   return (
     <nav className="ev-rounds" aria-label="评价轮次">
       <div className="ev-rounds__intro">
         <span className="ev-eyebrow">ROUND STACK / 轮次栈</span>
         <p><b>{ledger.evaluations.length}</b> 份评价记录<span>每次修订留下的一轮，独立成档。</span></p>
       </div>
-      {ledger.evaluations.length > 0 ? (
-        <ol className="ev-rounds__track">
-          {ledger.evaluations.map((bundle, index) => {
-            const round = roundOf(bundle);
-            const active = selected?.id === bundle.id;
-            return (
-              <li key={bundle.id} data-selected={active || undefined}>
-                <DossierLink href={dossierHref(currentHref, bundle.id, round)} evaluationId={bundle.id} onSelect={onSelect} current={active} className="ev-round">
-                  <span className="ev-round__num">{String(round ?? index + 1).padStart(2, "0")}</span>
-                  <span className="ev-round__body">
-                    <small>{round === null ? "轮次未记" : `第 ${round} 轮`}{currentId === bundle.id ? " · 当前指针" : ""}</small>
-                    <strong>{bundle.id}</strong>
-                    <span><code>{revisionOf(bundle) ?? "修订未记"}</code></span>
-                  </span>
-                  <span className="ev-round__arrow" aria-hidden="true">{active ? "●" : "↗"}</span>
-                </DossierLink>
-              </li>
-            );
-          })}
-        </ol>
+      {rounds.length > 0 ? (
+        <div className="ev-rounds__stack">
+          {older.length > 0 ? (
+            <details className="ev-rounds__older" open={showOlder} onToggle={(event) => setOlderOpen(event.currentTarget.open)}>
+              <summary>更早 {older.length} 轮评价已折叠 · 展开查看（最近 {recent.length} 轮保持可见）</summary>
+              {showOlder ? <ol className="ev-rounds__track">{older.map(renderRound)}</ol> : null}
+            </details>
+          ) : null}
+          <ol className="ev-rounds__track">{recent.map((bundle, offset) => renderRound(bundle, older.length + offset))}</ol>
+        </div>
       ) : <p className="ev-rounds__empty">还没有评价文件。空白不表示通过，也不表示尚未开始。</p>}
       {missing !== null || request.invalidRound !== null ? (
         <div className="ev-rounds__problem" role="status">
