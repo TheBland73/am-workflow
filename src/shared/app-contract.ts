@@ -22,6 +22,7 @@ export const APP_ERROR_STATUS = {
   SUPERVISOR_CONFLICT: 409,
   SUPERVISOR_PROCESS_LOST: 409,
   CAPABILITY_UNAVAILABLE: 409,
+  PREFLIGHT_BLOCKED: 409,
   SUPERVISOR_NOT_FOUND: 404,
   RUN_SEALED: 409,
   PAYLOAD_TOO_LARGE: 413,
@@ -178,24 +179,43 @@ export function isRunEventPage(value: unknown): value is RunEventPage {
   return value.startOffset > 0 ? value.nextBefore === value.startOffset : value.nextBefore === null;
 }
 
-/** Frozen P-TEST/preflight request for the later preflight route (not executed here). */
+/** Project-scoped checks shown before starting and enforced again by the start route. */
 export interface PreflightRequest {
   readonly projectPath: string;
 }
 
+export function parsePreflightRequest(body: unknown): ParseResult<PreflightRequest> {
+  if (!isPlainObject(body) || !hasOnlyKeys(body, ['projectPath']) || !isNonEmptyString(body.projectPath)) return { ok: false, code: 'INVALID_BODY' };
+  return { ok: true, value: { projectPath: body.projectPath } };
+}
+
+export const PREFLIGHT_CATEGORIES = ['project', 'config', 'runtime', 'tools', 'output', 'supervisor'] as const;
+export type PreflightCategory = (typeof PREFLIGHT_CATEGORIES)[number];
+
 export interface PreflightCheck {
   readonly id: string;
-  readonly status: 'pass' | 'warn' | 'fail';
-  readonly message: string;
+  readonly category: PreflightCategory;
+  readonly level: 'pass' | 'warn' | 'block';
+  readonly reason: string;
+  readonly hint: string | null;
+}
+
+export interface ResumableRun {
+  readonly runId: string;
+  readonly status: RunStatus;
+  readonly updatedAt: string | null;
 }
 
 export interface PreflightResult {
+  /** Canonical project directory when it exists; otherwise the submitted path. */
   readonly projectPath: string;
   readonly ready: boolean;
   readonly checks: readonly PreflightCheck[];
+  readonly resumableRuns: readonly ResumableRun[];
+  readonly checkedAt: string;
 }
 
-/** Frozen request for the later run start route (not executed here). */
+/** Request for the real start route. Retries carry the same Idempotency-Key header. */
 export interface StartRunRequest {
   readonly projectPath: string;
   readonly idea: string;
@@ -425,11 +445,6 @@ export function parseHumanCommand(body: unknown): ParseResult<HumanCommand> {
   if (type === 'rerun-ticket') return { ok: true, value: { type, task_id: body.task_id } };
   if (!['accept', 'reject', 'retry'].includes(body.decision as string) || !isNonEmptyString(body.reason)) return { ok: false, code: 'INVALID_BODY' };
   return { ok: true, value: { type: 'adjudicate', task_id: body.task_id, decision: body.decision as AdjudicateDecision, reason: body.reason } };
-}
-
-export function parsePreflightRequest(body: unknown): ParseResult<PreflightRequest> {
-  if (!isPlainObject(body) || !hasOnlyKeys(body, ['projectPath']) || !isNonEmptyString(body.projectPath)) return { ok: false, code: 'INVALID_BODY' };
-  return { ok: true, value: { projectPath: body.projectPath } };
 }
 
 export function parseStartRunRequest(body: unknown): ParseResult<StartRunRequest> {

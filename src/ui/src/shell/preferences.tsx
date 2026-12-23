@@ -27,24 +27,35 @@ interface ApiEnvelope<T> {
 /** Typed failure for API envelopes; the settings UI shows the message verbatim. */
 export class AppApiError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly code: string | null;
+  constructor(message: string, status: number, code: string | null = null) {
     super(message);
     this.name = "AppApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, init: RequestInit = {}, timeoutMs = 12_000): Promise<T> {
   let response: Response;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    response = await fetch(path, {
-      credentials: "same-origin",
-      cache: "no-store",
-      ...init,
-      headers: { Accept: "application/json", ...(init.headers ?? {}) },
-    });
-  } catch {
+    response = await Promise.race([
+      fetch(path, {
+        credentials: "same-origin",
+        cache: "no-store",
+        ...init,
+        headers: { Accept: "application/json", ...(init.headers ?? {}) },
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new AppApiError("本机应用服务响应超时，结果暂不确定，请重试。", 0, "TIMEOUT")), timeoutMs);
+      }),
+    ]);
+  } catch (error) {
+    if (error instanceof AppApiError) throw error;
     throw new AppApiError("无法连接本机应用服务，请确认应用仍在运行后重试。", 0);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
   let payload: ApiEnvelope<T> | null = null;
   try {
@@ -54,7 +65,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
   if (!response.ok || payload === null || payload.ok !== true || payload.data === undefined) {
     const message = payload?.error?.message ?? `本机应用服务返回了错误（HTTP ${response.status}）。`;
-    throw new AppApiError(message, response.status);
+    throw new AppApiError(message, response.status, payload?.error?.code ?? null);
   }
   return payload.data;
 }

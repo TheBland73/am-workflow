@@ -40,6 +40,8 @@ export interface ModuleContext {
   readonly capabilities: CapabilityContext;
   readonly location: NavigationLocation;
   navigate(location: NavigationLocation): void;
+  /** Register the mounted view's unsaved-work guard; pass null when it unmounts. */
+  registerLeaveGuard?(guard: (() => boolean) | null): void;
   notify(notification: NotificationInput): void;
 }
 

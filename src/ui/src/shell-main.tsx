@@ -13,6 +13,12 @@ import "./styles/tokens.css";
 
 const preferencesClient = createHttpPreferencesClient();
 const DEFAULT_LOCATION: NavigationLocation = { moduleId: "app-settings", viewId: "preferences" };
+const START_LOCATION: NavigationLocation = { moduleId: "app-start", viewId: "new" };
+
+function initialLocation(): NavigationLocation {
+  const path = window.location.pathname.replace(/\/+$/, "");
+  return path === "/start" ? START_LOCATION : DEFAULT_LOCATION;
+}
 
 interface CapabilityPayload {
   readonly items?: unknown;
@@ -27,7 +33,7 @@ function ShellRoot() {
   const [capabilities, setCapabilities] = useState<readonly { id: string; active: boolean }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [location, setLocation] = useState<NavigationLocation>(DEFAULT_LOCATION);
+  const [location, setLocation] = useState<NavigationLocation>(initialLocation);
 
   const loadCapabilities = useCallback(async (): Promise<void> => {
     try {
