@@ -22,7 +22,12 @@ _ACTIVE_GATE = "A1"
 
 def _fail(message: str) -> None:
     print(f"FAIL: {message}")
-    print("FAILED_GATES_JSON: " + json.dumps({"ok": False, "failedGates": [_ACTIVE_GATE], "summary": message}, ensure_ascii=False))
+    print(
+        "FAILED_GATES_JSON: "
+        + json.dumps(
+            {"ok": False, "failedGates": [_ACTIVE_GATE], "summary": message}, ensure_ascii=False
+        )
+    )
     raise SystemExit(1)
 
 
@@ -146,7 +151,10 @@ def _run_runtime(env: dict[str, str], evidence_dir: Path) -> None:
                 failed = []
         if failed:
             for item in failed:
-                print(f"RUNTIME_FAILURE [{item.get('gate')}] {item.get('name')}: {item.get('detail')}", flush=True)
+                print(
+                    f"RUNTIME_FAILURE [{item.get('gate')}] {item.get('name')}: {item.get('detail')}",
+                    flush=True,
+                )
             gates = sorted({str(item.get("gate")) for item in failed})
             _ACTIVE_GATE = "/".join(gates) if gates else "A3/A4"
         _fail(f"真实 Electron 运行态验收退出码 {returncode}；原始记录 {runtime_log}")
@@ -178,7 +186,13 @@ def main() -> None:
     _run_runtime(env, evidence_dir)
 
     print("\nPASS: ticket_107 全部验收通过")
-    print("RESULT_JSON: " + json.dumps({"ok": True, "failedGates": [], "evidenceDir": str(evidence_dir.relative_to(REPO))}, ensure_ascii=False))
+    print(
+        "RESULT_JSON: "
+        + json.dumps(
+            {"ok": True, "failedGates": [], "evidenceDir": str(evidence_dir.relative_to(REPO))},
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":

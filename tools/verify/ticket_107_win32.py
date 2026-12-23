@@ -17,7 +17,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import time
 
 U = ctypes.WinDLL("user32", use_last_error=True)
@@ -157,14 +156,16 @@ def _visible_windows(pids: set[int] | None = None) -> list[dict]:
             return True
         rect = wt.RECT()
         U.GetWindowRect(hwnd, ctypes.byref(rect))
-        found.append({
-            "hwnd": int(hwnd),
-            "pid": int(pid.value),
-            "title": _window_text(hwnd),
-            "className": _class_name(hwnd),
-            "rect": [rect.left, rect.top, rect.right, rect.bottom],
-            "area": max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top),
-        })
+        found.append(
+            {
+                "hwnd": int(hwnd),
+                "pid": int(pid.value),
+                "title": _window_text(hwnd),
+                "className": _class_name(hwnd),
+                "rect": [rect.left, rect.top, rect.right, rect.bottom],
+                "area": max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top),
+            }
+        )
         return True
 
     U.EnumWindows(callback, 0)
@@ -174,11 +175,14 @@ def _visible_windows(pids: set[int] | None = None) -> list[dict]:
 def find_main_window(root_pid: int) -> int:
     pids = _descendants(root_pid)
     windows = [
-        window for window in _visible_windows(pids)
+        window
+        for window in _visible_windows(pids)
         if window["className"] == "Chrome_WidgetWin_1" and window["title"] and window["area"] > 0
     ]
     if not windows:
-        raise RuntimeError(f"进程树 {root_pid} 下没有可见的 Chromium/Electron 顶层窗口（后代 PID={sorted(pids)}）")
+        raise RuntimeError(
+            f"进程树 {root_pid} 下没有可见的 Chromium/Electron 顶层窗口（后代 PID={sorted(pids)}）"
+        )
     return int(max(windows, key=lambda window: window["area"])["hwnd"])
 
 
@@ -208,7 +212,14 @@ def inspect_window(hwnd: int) -> dict:
         "pid": int(pid.value),
         "title": _window_text(hwnd),
         "className": _class_name(hwnd),
-        "rect": {"left": rect.left, "top": rect.top, "right": rect.right, "bottom": rect.bottom, "width": width, "height": height},
+        "rect": {
+            "left": rect.left,
+            "top": rect.top,
+            "right": rect.right,
+            "bottom": rect.bottom,
+            "width": width,
+            "height": height,
+        },
         "client": {"width": cw, "height": ch, "originX": origin.x, "originY": origin.y},
         "insets": {
             "left": origin.x - rect.left,
@@ -216,7 +227,13 @@ def inspect_window(hwnd: int) -> dict:
             "right": rect.right - (origin.x + cw),
             "bottom": rect.bottom - (origin.y + ch),
         },
-        "dwmFrame": {"left": dwm_rect.left, "top": dwm_rect.top, "right": dwm_rect.right, "bottom": dwm_rect.bottom, "hr": int(dwm_hr)},
+        "dwmFrame": {
+            "left": dwm_rect.left,
+            "top": dwm_rect.top,
+            "right": dwm_rect.right,
+            "bottom": dwm_rect.bottom,
+            "hr": int(dwm_hr),
+        },
         "dpi": dpi,
         "metrics": {"captionHeight": caption, "frameHeight": frame},
         "style": f"0x{U.GetWindowLongPtrW(hwnd, -16) & 0xFFFFFFFF:08x}",
@@ -240,8 +257,16 @@ def focus_window(hwnd: int) -> bool:
     current_tid = K.GetCurrentThreadId()
     foreground_tid = U.GetWindowThreadProcessId(U.GetForegroundWindow(), None)
     target_tid = U.GetWindowThreadProcessId(hwnd, None)
-    attached_fg = bool(U.AttachThreadInput(current_tid, foreground_tid, True)) if foreground_tid and foreground_tid != current_tid else False
-    attached_target = bool(U.AttachThreadInput(current_tid, target_tid, True)) if target_tid and target_tid != current_tid else False
+    attached_fg = (
+        bool(U.AttachThreadInput(current_tid, foreground_tid, True))
+        if foreground_tid and foreground_tid != current_tid
+        else False
+    )
+    attached_target = (
+        bool(U.AttachThreadInput(current_tid, target_tid, True))
+        if target_tid and target_tid != current_tid
+        else False
+    )
     try:
         U.BringWindowToTop(hwnd)
         U.SetForegroundWindow(hwnd)
@@ -265,7 +290,13 @@ def _powershell() -> str:
         shutil.which("pwsh") or "",
         shutil.which("pwsh.exe") or "",
         shutil.which("powershell.exe") or "",
-        str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"),
+        str(
+            Path(os.environ.get("SystemRoot", r"C:\Windows"))
+            / "System32"
+            / "WindowsPowerShell"
+            / "v1.0"
+            / "powershell.exe"
+        ),
     ]
     for candidate in candidates:
         if candidate and Path(candidate).exists():
@@ -274,12 +305,29 @@ def _powershell() -> str:
 
 
 def run_native_ps(mode: str, hwnd: int, out_path: str | None = None) -> dict:
-    command = [_powershell(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(PS1), "-Mode", mode, "-Hwnd", str(int(hwnd))]
+    command = [
+        _powershell(),
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(PS1),
+        "-Mode",
+        mode,
+        "-Hwnd",
+        str(int(hwnd)),
+    ]
     if out_path:
         command.extend(["-OutPath", str(Path(out_path).resolve())])
-    completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    completed = subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
+    )
     if completed.returncode != 0:
-        raise RuntimeError(f"native ps1 {mode} exit={completed.returncode}: stdout={completed.stdout.strip()} stderr={completed.stderr.strip()}")
+        raise RuntimeError(
+            f"native ps1 {mode} exit={completed.returncode}: stdout={completed.stdout.strip()} stderr={completed.stderr.strip()}"
+        )
     lines = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
     if not lines:
         raise RuntimeError(f"native ps1 {mode} 无输出: stderr={completed.stderr.strip()}")
@@ -315,7 +363,8 @@ def cmd_dialog(args: argparse.Namespace) -> dict:
     pids = _descendants(args.root_pid)
     # The dialog belongs to Electron (a descendant), not to the npm/cmd root.
     windows = [
-        window for window in _visible_windows(pids)
+        window
+        for window in _visible_windows(pids)
         if window["className"] == "#32770" and (not args.title or window["title"] == args.title)
     ]
     detailed = []
@@ -336,12 +385,22 @@ def cmd_process_tree(args: argparse.Namespace) -> dict:
         entry.dwSize = ctypes.sizeof(entry)
         ok = K.Process32FirstW(snapshot, ctypes.byref(entry))
         while ok:
-            processes.append({"pid": int(entry.th32ProcessID), "parentPid": int(entry.th32ParentProcessID), "name": entry.szExeFile})
+            processes.append(
+                {
+                    "pid": int(entry.th32ProcessID),
+                    "parentPid": int(entry.th32ParentProcessID),
+                    "name": entry.szExeFile,
+                }
+            )
             ok = K.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         K.CloseHandle(snapshot)
     wanted = _descendants(args.root_pid)
-    return {"ok": True, "rootPid": args.root_pid, "processes": [item for item in processes if item["pid"] in wanted]}
+    return {
+        "ok": True,
+        "rootPid": args.root_pid,
+        "processes": [item for item in processes if item["pid"] in wanted],
+    }
 
 
 def cmd_focus(args: argparse.Namespace) -> dict:
@@ -370,7 +429,9 @@ def cmd_click(args: argparse.Namespace) -> dict:
     actual = wt.POINT()
     U.GetCursorPos(ctypes.byref(actual))
     if (actual.x, actual.y) != (args.x, args.y):
-        raise RuntimeError(f"SetCursorPos 未生效: wanted=({args.x},{args.y}) actual=({actual.x},{actual.y})")
+        raise RuntimeError(
+            f"SetCursorPos 未生效: wanted=({args.x},{args.y}) actual=({actual.x},{actual.y})"
+        )
     for index in range(args.count):
         _mouse(MOUSEEVENTF_LEFTDOWN)
         time.sleep(0.045)
@@ -403,7 +464,9 @@ def cmd_drag(args: argparse.Namespace) -> dict:
     actual = wt.POINT()
     U.GetCursorPos(ctypes.byref(actual))
     if (actual.x, actual.y) != (args.x, args.y):
-        raise RuntimeError(f"SetCursorPos 未生效: wanted=({args.x},{args.y}) actual=({actual.x},{actual.y})")
+        raise RuntimeError(
+            f"SetCursorPos 未生效: wanted=({args.x},{args.y}) actual=({actual.x},{actual.y})"
+        )
     path: list[list[int]] = [[args.x, args.y]]
     _mouse(MOUSEEVENTF_LEFTDOWN)
     time.sleep(0.15)
@@ -437,7 +500,10 @@ def cmd_drag(args: argparse.Namespace) -> dict:
         "focusSucceeded": focus_before,
         "before": before,
         "after": after,
-        "delta": [after["rect"]["left"] - before["rect"]["left"], after["rect"]["top"] - before["rect"]["top"]],
+        "delta": [
+            after["rect"]["left"] - before["rect"]["left"],
+            after["rect"]["top"] - before["rect"]["top"],
+        ],
     }
 
 
@@ -493,7 +559,11 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except Exception as error:  # noqa: BLE001 - never emit an unparseable success-looking result
-        print(json.dumps({"ok": False, "error": f"{type(error).__name__}: {error}"}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"ok": False, "error": f"{type(error).__name__}: {error}"}, ensure_ascii=False
+            )
+        )
         return 1
 
 
