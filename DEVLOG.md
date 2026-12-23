@@ -3048,3 +3048,176 @@ VERDICT=FAIL failedGates=['B2-bridge', 'B2-native-theme', 'B3-ui-test'] blocked=
 **逐字节还原与还原后全量绿（exit 0）。** 从备份以字节写回 `theme.ts`，复核 2821 B、SHA256 回到 `c0f268ff…d375b4`，与变异前备份一致，`git diff --exit-code` 退出 0。随后同一命令使用全新证据目录 `.se/ctx/107b/independent-restored-green` 再跑完整 23 项：exit 0、`23/23 PASS`、`failedGates=[]`、`blocked=false`、`elapsed=43.0s`；完整原始 `.se/ctx/107b/independent-restored-green.log`（285998 B，2236 行，SHA256 `9294149bcdc50e294ccbc48b60b021c98a143d486f41d0b21159c9248948e18f`，末行 `[independent-restored-green exit_code]=0`）。该次 `desktop-test`/`ui-build`/`ui-test` 三命令均 exit 0，UI `44 files / 422 tests` 全过；runtime `ok=true`（新 `cdpPort=14520`、`hwnd=3999398`、清理无残留），B2-web 仍 `thrown=none`、B2-bridge 仍 `invocations=2`；原生三键采样又实测深色 `#10151c/#eff3f8` 与回浅 `#f3f1eb/#1f1c16`，`issues=[]`。三跑退出码按基线绿/变异红/还原绿为 `0 / 1 / 0`，分别对应独立证据目录与日志，满足 D-098 的变异验证要求；未改任何断言。
 
 **决策、术语与收尾。** `docs/DECISIONS.md:1070-1077` D-111 已登记原生标题栏浮层与配色基线，本票按 107b 契约扩展为两主题同步，无新决策，不改 D-111、不造新决策；无新术语。`PROGRESS.md:237` 按只追加规则记 107b `DONE`；本段记于 `DEVLOG.md`。文档提交仅 `PROGRESS.md` 与 `DEVLOG.md`，分支 `feat/107b-titlebar-theme-sync`，拟用提交消息 `docs: #107b record titlebar theme sync acceptance and mutation`；不合并 `main`、不删 worktree、不 push。
+
+#108a 实现与独立验收
+
+**因果、范围与提交。** 旧工作台以暖纸色画布、藏蓝交互强调和蓝偏阴影呈现；本票把视觉基座收敛为中性灰阶、浅色近白、深色中性灰和石墨强调，语义成功/警告/危险色保留色相而降低饱和度。实现位于 `feat/108a-neutral-palette`，基线 `f484ee6`，唯一实现提交 `ed3e6e71766d732e3d9db5bcdcd8fb3ddad90ffa`（`style(ui): converge on neutral grayscale palette (#108a)`）。`git diff --numstat f484ee6..ed3e6e7`：生产四文件 `+95/-93`（净 +2），测试三文件 `+16/-13`（净 +3），合计七文件 `+111/-106`，在单票与净生产预估上限内。没有改既有 token 名、布局、组件结构、桥接协议或公开入口；新增的声明名只有计划新色表明确要求的 `--se-color-canvas-raised`。实现 commit 中无类型抑制注释或禁名；验收方不编辑 worktree 生产实现/测试。
+
+**实现文件与行号（最终行号；均为 `ed3e6e7`）。**
+
+- `src/ui/src/styles/tokens.css:55-101,122-168`：浅/深根色板、语义色、焦点/遮罩/阴影颜色整体换值；既有声明名与主题选择器不改。`--se-color-on-danger`、`--se-color-transparent` 及暗色 `--se-shadow-color` 等保持原值；取值映射以实际 diff 为准。
+- `src/ui/src/styles/tokens.css:56,123`：新增 `--se-color-canvas-raised`，浅 `#ffffff`、深 `#232325`。原因是新色表把“抬高一层的中性画布”列为独立语义，需与既有 `--se-color-surface-raised` 的表面语义分开；本轮只增加定义，不重命名既有 token、不迁移消费方、不改变布局。
+- `src/desktop/src/main/window-options.ts:23`：默认窗口 `backgroundColor` 由 `#f4f1ea` 改 `#f5f5f7`，与浅色画布一致；`titleBarOverlay` 仍由共享契约生成，窗口选项/布局未改。
+- `src/shared/desktop-contract.ts:26-29`：标题栏浮层四色唯一来源改浅 `{color:'#f5f5f7',symbolColor:'#1d1d1f'}`、深 `{color:'#1c1c1e',symbolColor:'#f5f5f7'}`；通道、载荷、桥方法未改。
+- `src/ui/src/features/graph/GraphView.tsx:276,289,301,311,338`：五处旧石板灰硬编码改语义变量。`:276` 汇聚边 `stroke`、`:289` 端口圆 `stroke`、`:301` 汇聚点 `fill`、`:338` 节点未选中描边均以 `var(--se-color-border-strong)` 替代 `#334155`；`:311` 边标签 `fill` 改 `var(--se-color-text-secondary)`。`:338` 选中态原 `#111827`、节点填色与文字等非本票替换项不改；仅改颜色属性，无几何/布局变更。
+- `src/desktop/tests/window-options.test.ts:15,18-19`：默认窗背景和浅色浮层色按新契约更新，仍全量断言 `frame/titleBarStyle/autoHideMenuBar`、浮层高度与 `webPreferences`，不删测试、不降级。
+- `src/desktop/tests/preload-contract.test.ts:72,94-95`：真实桥的深色载荷示例及共享契约浅/深四色按新值更新，仍断言通道相等、载荷原样到达桥、两主题四色互异，未放宽。
+- `src/ui/src/__tests__/theme-titlebar.test.ts:6-7,18,40,43,45-46,56,58-59`：抽出 `expectedLight/expectedDark` 独立字面量，新增 `TITLEBAR_OVERLAY_COLORS` 等于四色的契约断言，跟随调用和 observed 序列改断言新字面量。旧版多处以产品常量自身作期望，改坏常量时可能自洽；新版同时钉住来源和实际桥参数，是需求驱动加强，未弱化断言。
+
+**旧值表口径。** 计划表中的旧值只作背景，和 `f484ee6` 真实文件有偏差：例如真实浅色 `--se-color-surface-subtle` 为 `#f0eee8`、`--se-color-text` 为 `#18222c`、`--se-color-accent-soft` 为 `#e8edfb`，且基线没有 `--se-color-canvas-raised` 声明；计划所列 `#f6f3ec/#1f1c16` 等不是真实基线。验收以真实基线、提交 diff、新中性目标和运行时结果为准，保留旧值以实际为准不是绕过。下表逐项来自 `git show f484ee6:src/ui/src/styles/tokens.css` 与 `git show ed3e6e7:src/ui/src/styles/tokens.css` 的声明比较；未列出的同名声明数值不变。
+
+**浅色最终旧→新（实际 diff）。**
+
+| token | 旧值 → 最终值 |
+| --- | --- |
+| `--se-color-canvas` | `#f3f1eb` → `#f5f5f7` |
+| `--se-color-canvas-raised` | 基线未定义 → `#ffffff` |
+| `--se-color-canvas-accent` | `#e8e6df` → `#ececef` |
+| `--se-color-surface` | `#fffefb` → `#ffffff` |
+| `--se-color-surface-subtle` | `#f0eee8` → `#f5f5f7` |
+| `--se-color-surface-inset` | `#ebe8df` → `#eaeaed` |
+| `--se-color-surface-hover` | `#f4f2ec` → `#ebebee` |
+| `--se-color-surface-active` | `#ebe7dc` → `#e2e2e5` |
+| `--se-color-surface-translucent` | `rgb(255 254 251 / 0.78)` → `rgba(255,255,255,0.78)` |
+| `--se-color-text` | `#18222c` → `#1d1d1f` |
+| `--se-color-text-secondary` | `#56616f` → `#4b4b50` |
+| `--se-color-text-tertiary` | `#6c7580` → `#8a8a8e` |
+| `--se-color-text-inverse` | `#fffefb` → `#ffffff` |
+| `--se-color-border` | `#d9d5cb` → `#e3e3e6` |
+| `--se-color-border-subtle` | `#e8e4db` → `#eeeeef` |
+| `--se-color-border-strong` | `#b7b1a5` → `#d2d2d6` |
+| `--se-color-border-focus` | `#1f4fc7` → `#1d1d1f` |
+| `--se-color-accent` | `#2450c8` → `#1d1d1f` |
+| `--se-color-accent-hover` | `#1b40ad` → `#000000` |
+| `--se-color-accent-soft` | `#e8edfb` → `rgba(29,29,31,0.08)` |
+| `--se-color-accent-soft-hover` | `#dce6fb` → `rgba(29,29,31,0.12)` |
+| `--se-color-accent-border` | `#aebfea` → `rgba(29,29,31,0.18)` |
+| `--se-color-accent-solid` | `#2853c8` → `#1d1d1f` |
+| `--se-color-accent-solid-hover` | `#2147b8` → `#2c2c2e` |
+| `--se-color-accent-solid-active` | `#1a3b9e` → `#3a3a3c` |
+| `--se-color-success` | `#196b4a` → `#3a6353` |
+| `--se-color-success-soft` | `#e4f2e9` → `#e9efec` |
+| `--se-color-success-border` | `#a7d1bb` → `#aec8bd` |
+| `--se-color-warning` | `#8a560d` → `#6f5c3f` |
+| `--se-color-warning-soft` | `#fff1d5` → `#f3eee5` |
+| `--se-color-warning-border` | `#e7c788` → `#d8cbb3` |
+| `--se-color-danger` | `#b02b45` → `#8d4b58` |
+| `--se-color-danger-soft` | `#fce8ec` → `#f5ebed` |
+| `--se-color-danger-border` | `#e4a8b2` → `#d9bcc2` |
+| `--se-color-danger-solid` | `#b3263f` → `#8f4a57` |
+| `--se-color-danger-solid-hover` | `#9f2037` → `#9d5562` |
+| `--se-color-danger-solid-active` | `#861a2e` → `#7a3c49` |
+| `--se-color-neutral-soft` | `#eeebe4` → `#ededf0` |
+| `--se-color-neutral-border` | `#cec9bd` → `#c9c9cd` |
+| `--se-color-focus-ring` | `#1f4fc7` → `#1d1d1f` |
+| `--se-color-focus-halo` | `rgb(31 79 199 / 0.18)` → `rgba(29,29,31,0.18)` |
+| `--se-color-scrim` | `rgb(16 24 34 / 0.42)` → `rgba(0,0,0,0.32)` |
+| `--se-shadow-color` | `24 34 44` → `0 0 0` |
+
+**深色最终旧→新（实际 diff）。**
+
+| token | 旧值 → 最终值 |
+| --- | --- |
+| `--se-color-canvas` | `#10151c` → `#1c1c1e` |
+| `--se-color-canvas-raised` | 基线未定义 → `#232325` |
+| `--se-color-canvas-accent` | `#0b1016` → `#161618` |
+| `--se-color-surface` | `#171e28` → `#232325` |
+| `--se-color-surface-raised` | `#1d2633` → `#2a2a2c` |
+| `--se-color-surface-subtle` | `#1b2430` → `#1f1f21` |
+| `--se-color-surface-inset` | `#0d1219` → `#151517` |
+| `--se-color-surface-hover` | `#212c3a` → `#2c2c2e` |
+| `--se-color-surface-active` | `#283547` → `#323235` |
+| `--se-color-surface-translucent` | `rgb(23 30 40 / 0.78)` → `rgba(35,35,37,0.78)` |
+| `--se-color-text` | `#eff3f8` → `#f5f5f7` |
+| `--se-color-text-secondary` | `#a8b4c4` → `#b8b8bd` |
+| `--se-color-text-tertiary` | `#8d9aac` → `#8e8e93` |
+| `--se-color-text-inverse` | `#10151c` → `#1c1c1e` |
+| `--se-color-border` | `#303c4c` → `#38383a` |
+| `--se-color-border-subtle` | `#263140` → `#2c2c2e` |
+| `--se-color-border-strong` | `#485970` → `#48484a` |
+| `--se-color-border-focus` | `#b7ceff` → `#f5f5f7` |
+| `--se-color-accent` | `#a8c2ff` → `#f5f5f7` |
+| `--se-color-accent-hover` | `#c2d3ff` → `#ffffff` |
+| `--se-color-accent-soft` | `#1f3259` → `rgba(245,245,247,0.10)` |
+| `--se-color-accent-soft-hover` | `#263e6e` → `rgba(245,245,247,0.16)` |
+| `--se-color-accent-border` | `#405f9f` → `rgba(245,245,247,0.22)` |
+| `--se-color-accent-solid` | `#a8c2ff` → `#f5f5f7` |
+| `--se-color-accent-solid-hover` | `#bdcfff` → `#ffffff` |
+| `--se-color-accent-solid-active` | `#91aeec` → `#dcdce0` |
+| `--se-color-on-accent` | `#10151c` → `#1c1c1e` |
+| `--se-color-success` | `#78d6ad` → `#9ec7b6` |
+| `--se-color-success-soft` | `#173c32` → `#24342e` |
+| `--se-color-success-border` | `#2b6553` → `#416053` |
+| `--se-color-warning` | `#f2c46d` → `#d6c5a3` |
+| `--se-color-warning-soft` | `#42321b` → `#363025` |
+| `--se-color-warning-border` | `#765b2d` → `#665942` |
+| `--se-color-danger` | `#ff98ac` → `#ddb9c0` |
+| `--se-color-danger-soft` | `#44212b` → `#35292c` |
+| `--se-color-danger-border` | `#79394a` → `#674850` |
+| `--se-color-danger-solid` | `#b8324c` → `#904b58` |
+| `--se-color-danger-solid-hover` | `#c63c57` → `#9c5563` |
+| `--se-color-danger-solid-active` | `#a72b45` → `#7b3d49` |
+| `--se-color-neutral-soft` | `#263140` → `#2e2e30` |
+| `--se-color-neutral-border` | `#43546a` → `#48484a` |
+| `--se-color-focus-ring` | `#b7ceff` → `#f5f5f7` |
+| `--se-color-focus-halo` | `rgb(183 206 255 / 0.2)` → `rgba(245,245,247,0.20)` |
+| `--se-color-scrim` | `rgb(3 7 12 / 0.64)` → `rgba(0,0,0,0.55)` |
+
+**实现方主验收/门禁摘要（实现方自测，不代替下文独立执行）。** 实现 worktree 的 `.se/ctx/108a/impl-final/report.json` 记 `ok=true`、`failedGates=[]`、70 passed / 0 failed、`elapsed=193.9s`（193.882s）。原始自测摘录：ruff check `All checks passed!`；ruff format `269 files already formatted`；mypy `Success: no issues found in 53 source files`；UI build `✓ built in 862ms`；pytest `472 passed, 2 deselected in 147.50s`；UI `44 passed (44) files / 422 passed (422) tests`；desktop `8 passed (8) / 45 passed (45)`；真实 Electron 运行成功。实现方旧版 107b 自测 `.se/ctx/108a/impl-107b-regression/report.json` 为 22/23，仅 `B2-bridge` 仍期待旧四色；该旧工具副本后由 main 的 `76959cb` / `2bfdccc` 更新兼容断言，最终以独立验收的 23/23 为准，见下。
+
+**非实现方校色与 D-098 工具版本。** 独立验收方首先用 main 原版工具完成基线绿、变异红、还原绿；初版真实变异只命中 A1 三项静态旧色，A3 仍 13/13，因为旧阈值（活动区 meanChroma≤5.0、blueExcess>4 share≤0.02、全窗 blueExcess>6 share≤0.025）过宽。该组旧证据原样留存并标为被取代，不冒称满足 A3 敏感度。经 lead 裁决，只由非实现方改 main 的 `tools/verify/ticket_108.py` 颜色判据，worktree 的实现、测试、断言文件未动：将 `SIDEBAR_ACTIVITY_MEAN_CHROMA_MAX` 5.0→3.3、`SIDEBAR_ACTIVITY_BLUE_EXCESS_GT4_SHARE_MAX` 0.02→0.012、`WHOLE_WINDOW_BLUE_EXCESS_GT6_SHARE_MAX` 0.025→0.0025；仍保持 13 项 A3、70 项总数与门名，不改亮度/中性阈值、测试命令、真实 Electron 流程或重试策略。校色后工具 SHA-256 `3be41fdd0e96aed0b2885ceb4ee5d436fecd247aba8faef441ee34a184f89f1a`，增量为 `+28/-7`，只存在校验逻辑/阈值并已通过 ruff/Py_compile。该校验器修改尚在 main 工作区、不进入实现提交；记录的 v2 三跑均由该同一 SHA 执行。下方数值全部由验收方独立读取原始 stdout/stderr、report、采样 JSON 与截图哈希所得。
+
+**独立基线绿（v2，`exit 0`）。** 在 main 执行 `python -X utf8 tools/verify/ticket_108.py --repo D:\Project\SE\.se\worktrees\108a --evidence-dir D:\Project\SE\.se\ctx\108a\independent-final-green-v2`。完整原始 stdout/stderr `.se/ctx/108a/independent-final-green-v2.log`（17,660 B、132 行，SHA-256 `479f7d8af3ef3740667488f6f8459218ad979060a515c7661c9c582143ec5184`），`.exit` 为 `0`；`.se/ctx/108a/independent-final-green-v2/report.json`：`ok=true`、`70 passed, 0 failed`、`failedGates=[]`、`elapsed=210.7s`（210.667s）。原始关键行：
+
+```text
+A1-static: 50/50 passed
+A2-gates: 7/7 passed
+A3-screenshots: 13/13 passed
+VERDICT=PASS failedGates=[] elapsed=210.7s
+```
+
+命令与真实 Electron 原始摘要：ruff-check exit0 `All checks passed!`；ruff-format exit0 `269 files already formatted`；mypy exit0 `Success: no issues found in 53 source files`；ui-build exit0 `✓ built in 857ms`；pytest exit0 `472 passed, 2 deselected`；desktop-test exit0 `45 passed`；electron-runtime-1 exit0、`ok=true`、`failures=None`、`setupFailures=[]`。跨票异步 UI 重试按校验器既有稳定性策略：`[verifier] UI test reported an async timeout; retrying once with a separate raw log`，首次日志真实失败为 `ticket_50b.test.tsx` 的 `layout-status` 异步查找超时（`1 failed / 43 passed` 文件、`421/422` tests），独立重试 `ui-test-retry1.log` 全过 `44 files / 422 tests`，总用时尚在约 194–211 秒区间；未改断言、未放宽或屏蔽。同错未连续三次。
+
+**独立变异红（v2，`exit 1`）。** 验收方先精确备份 `src/ui/src/styles/tokens.css` 到 main `.se/ctx/108a/tokens-before-d098-v2.css`，9690 B、SHA-256 `a67ed6c6a2edad0a218f0cf0fe458434498835ae00b205369705aaf0cc34611e`。只在 worktree 临时将 `tokens.css:73` 的浅色 `--se-color-accent: #1d1d1f;` 改为旧藏蓝 `--se-color-accent: #2450c8;`，保留变量名、长度、深色 accent `#f5f5f7` 与全部 renderer/测试；变异后同文件 9690 B、SHA-256 `af1d347d131fbb4718696110a4aa63745a3ed5e88f1839d27009dc86a9712f57`。在 main 用同一完整验收命令与全新目录 `.se/ctx/108a/independent-mutation-red-v2`。原始 `.se/ctx/108a/independent-mutation-red-v2.log`（16,813 B、118 行，SHA-256 `9a397f7708da9cbe3e64caa12da1d48660a0b2b175a45ef5221f5f5c00a00e6d`），`.exit` 为 `1`；`report.json`：`ok=false`、`65 passed, 5 failed`、`failedGates=['A1-static','A3-screenshots']`、`elapsed=192.4s`（192.379s），A1 47/50、A2 7/7、A3 11/13。原始关键行：
+
+```text
+FAIL [A1-static] light --se-color-accent = #1d1d1f: actual=#2450c8 (#2450c8); expected=#1d1d1f (#1d1d1f)
+FAIL [A1-static] tokens.css contains no legacy palette colour literals: hits=1; sample=[{"file": "src/ui/src/styles/tokens.css", "line": 73, "literal": "#2450c8", "canonical": "#2450c8", "legacy": ["#2450c8"]}]
+FAIL [A3-screenshots] light sidebar selection has no royal-blue cast: limits meanChroma<=3.3 and blueExcess>4 share<=0.012; avgRgb=[238.52, 239.072, 242.286] luminance=239.186 meanChroma=4.1853 chroma>6=0.02433 blueExcess>4=0.01901 dominant=[{'hex': '#f6f6f8', 'rgb': [246, 246, 248], 'share': 0.27364}, {'hex': '#f5f5f7', 'rgb': [245, 245, 247], 'share': 0.15103}]
+FAIL [A3-screenshots] light whole window has no dominant blue cast: limit blueExcess>6 share<=0.0025; avgRgb=[239.427, 239.468, 240.599] luminance=239.541 meanChroma=1.5031 chroma>6=0.00836 blueExcess>4=0.01112 dominant=[{'hex': '#ffffff', 'rgb': [255, 255, 255], 'share': 0.3947}, {'hex': '#f5f5f7', 'rgb': [245, 245, 247], 'share': 0.34995}]
+A1-static: 47/50 passed
+A2-gates: 7/7 passed
+A3-screenshots: 11/13 passed
+VERDICT=FAIL failedGates=['A1-static', 'A3-screenshots'] elapsed=192.4s
+```
+
+A1 第三项为生产源码旧色残留扫描 hits=1、仅 `tokens.css:73`；A2 七门全绿（pytest `472 passed, 2 deselected`、UI `422`、desktop `45`、Electron `ok=true`），证明不是环境或构建失败。真实浅色截图为 `.../independent-mutation-red-v2/runtime/screenshots/light.png`，242,569 B、SHA-256 `5a158bbd6bb50e0bb9f01336ee2772cf501155d3d6370a647afc573896fddd55`，与报告记录一致；活动区蓝偏统计相对绿基线 2.5324→4.1853、blueExcess>4 share 0.00544→0.01901、全窗强蓝 share 0.00151→0.00332，两个独立像素指针同时越线。深色截图哈希 `60c38b5e…c78ab` 与静止深色指标不变，故定位为浅色藏蓝回归。
+
+**逐字节还原核验与独立复绿（v2，`exit 0`）。** 从备份以原始字节写回 `tokens.css`，回读 9690 B、SHA-256 回到 `a67ed6c6a2edad0a218f0cf0fe458434498835ae00b205369705aaf0cc34611e`，逐字节相等；`git -C .se/worktrees/108a diff --exit-code` 退出 0，无跟踪差异及 Electron 残留。随后在 main 用同一完整命令和全新目录 `.se/ctx/108a/independent-restored-green-v2`：原始 `.se/ctx/108a/independent-restored-green-v2.log`（17,740 B、132 行，SHA-256 `7357da3e9ad9bf92f5a35991f2ccae177b19cec1ad3aa72000dafd2c423e1d27`），`.exit` 为 `0`；`report.json`：`ok=true`、`70 passed, 0 failed`、`failedGates=[]`、`elapsed=210.0s`（209.978s），A1 50/50、A2 7/7、A3 13/13。全局门禁实测 ruff check/format、mypy、UI build、pytest `472 passed, 2 deselected`、desktop `45 passed`、真实 Electron 均成功；UI 首次仍遇上述既有异步超时，校验器按既有策略单次独立重试后 `422/422`，不改断言。原始关键行：
+
+```text
+PASS [A3-screenshots] light sidebar selection has no royal-blue cast: limits meanChroma<=3.3 and blueExcess>4 share<=0.012; avgRgb=[238.418, 238.417, 240.119] luminance=238.54 meanChroma=2.5324 chroma>6=0.01297 blueExcess>4=0.00544 dominant=[{'hex': '#f6f6f8', 'rgb': [246, 246, 248], 'share': 0.27363}, {'hex': '#f5f5f7', 'rgb': [245, 245, 247], 'share': 0.15103}]
+PASS [A3-screenshots] light whole window has no dominant blue cast: limit blueExcess>6 share<=0.0025; avgRgb=[239.418, 239.398, 240.365] luminance=239.472 meanChroma=1.2958 chroma>6=0.00658 blueExcess>4=0.00924 dominant=[{'hex': '#ffffff', 'rgb': [255, 255, 255], 'share': 0.3947}, {'hex': '#f5f5f7', 'rgb': [245, 245, 247], 'share': 0.34995}]
+A1-static: 50/50 passed
+A2-gates: 7/7 passed
+A3-screenshots: 13/13 passed
+VERDICT=PASS failedGates=[] elapsed=210.0s
+```
+
+三次 v2 退出码依次 `0 / 1 / 0`，红跑五项失败由单一旧藏蓝颜色变异确定，还原后同样测试及真实截图恢复绿，D-098 满足；210 秒是含合法 UI 重试的总耗时，不是放松验收。
+
+**独立实读真实浅/深中性采样。** 不是抄自测：上述 v2 绿运行的 `runtime/electron-result.json` 记录真实 Electron `ok=true`、三态实际切换 `system→light→dark`、清理无残留；`runtime/color-samples.json` 的阈值均为收紧后的 3.3/0.012/0.0025，采样图像文件字节独立重算 SHA-256 与报告一致：浅色 `.../independent-restored-green-v2/runtime/screenshots/light.png` 242,658 B、`3e9d95df0f8277c6e77bdd3aedafeffbc3f3188d1905db2ae27d790e52bdaa3b`；深色 `.../dark.png` 235,569 B、`60c38b5ea06893cba1ba07fe75a9f1358b8d601d9867dd6a2d5966242c6c78ab`，与 v2 基线绿一致而浅色与红跑不同。
+
+| 实际像素区/指标 | 浅色实测 | 深色实测 |
+| --- | --- | --- |
+| 主背景平均 RGB / 亮度 / 平均色度 | `[244.998,244.998,246.998]` / 245.142 / 2.0003；主色 `#f5f5f7` 99.769% | `[28,28,30]` / 28.144 / 2.0002；主色 `#1c1c1e` 99.932% |
+| 空白侧栏平均 RGB / 亮度 / 平均色度 | `[245.046,245.046,247.034]` / 245.19 / 1.9885；主色 `#f5f5f7` 93.464% | `[28.047,28.047,30.047]` / 28.191 / 2.0；主色 `#1c1c1e` 95.32% |
+| 顶栏平均 RGB / 亮度 / 平均色度 | `[255,255,255]` / 255 / 0；100% `#ffffff` | `[35,35,37]` / 35.144 / 2.0；100% `#232325` |
+| 侧栏活动区平均色度 / blueExcess>4 占比 | 2.5324 / 0.00544（阈值 3.3 / 0.012） | 2.6231 / 0.00671 |
+| 全窗强蓝 blueExcess>6 占比 / 平均色度 | 0.00151 / 1.2958（阈值 0.0025） | 0.00152 / 2.2696 |
+
+浅色主区/侧栏近白，最高通道仅比红绿高 2，顶栏纯白、蓝偏超阈像素为零；深色主区/侧栏为中性炭灰，顶栏 `#232325` 稍抬高。浅色活动区与全窗指标对收紧阈值的余量分别约 0.77/0.0066、0.00099；深色约 0.68/0.0053、0.00098，绿基线与变异两侧皆有余量，故既非肉眼替代测量，也非临界碰巧过线。
+
+**107b 兼容独立复验（`exit 0`）。** 用 main 更新后的独立脚本对完全相同的 `ed3e6e7` worktree 执行 `python -X utf8 tools/verify/ticket_107b.py --repo D:\Project\SE\.se\worktrees\108a --evidence-dir D:\Project\SE\.se\ctx\107b\independent-108a-compat-green`：原始 stdout/stderr `.se/ctx/107b/independent-108a-compat-green.log`（143,171 B、2,222 行，SHA-256 `55f87ff54549478350ba78616edee62207a9fa8805b193b7f24a2b57d614909f`），`.exit` 为 `0`；`report.json`：`ok=true`、`23 passed, 0 failed`、`failedGates=[]`、`blocked=False`、`elapsed=42.6s`（42.64s）。原始桥行确认真 `window.seDesktop` 收到 `expectedLight={"color":"#f5f5f7","symbolColor":"#1d1d1f"}`、`expectedDark={"color":"#1c1c1e","symbolColor":"#f5f5f7"}`，`invocations=2`；无桥路径静默降级与往返主题仍绿。原始 `runtime/native-palette-samples.json` 四态 `initial / light / dark / light-again`：前两者及回浅三键背景均 `#f5f5f7`、符号 `#1d1d1f`；深色三键背景 `#1c1c1e`、符号 `#f5f5f7`；最小化/最大化/关闭背景命中 4248/4185/4310 px，符号核心 36/84/100 px，预期计数均精确相等、无问题。证明真实原生标题栏按钮和桥接在新色板四色下全部通过，而不仅是单元测试。
+
+**决策、收尾边界。** `docs/DECISIONS.md` 检查无 D-112/D-113 条目；本票仅调色板实现与契约同步，不新增架构决策，不造编号、不改已有 D-098/D-111；无新 glossary 术语，不改其他工单状态。`PROGRESS.md` 追加 108a `DONE` 并引用实现提交 `ed3e6e7`；本段为该票实现与独立验收记录。文档提交仅 `PROGRESS.md`、`DEVLOG.md`，位于 `feat/108a-neutral-palette`，不合并、不删除 worktree、不 push；最终文档提交 SHA 由提交后回报。

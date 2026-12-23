@@ -24,8 +24,8 @@ export interface TitleBarThemePayload {
 }
 
 export const TITLEBAR_OVERLAY_COLORS = {
-  light: { color: '#f3f1eb', symbolColor: '#1f1c16' },
-  dark: { color: '#10151c', symbolColor: '#eff3f8' },
+  light: { color: '#f5f5f7', symbolColor: '#1d1d1f' },
+  dark: { color: '#1c1c1e', symbolColor: '#f5f5f7' },
 } as const;
 
 export interface DesktopBridge {

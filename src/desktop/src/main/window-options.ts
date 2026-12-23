@@ -20,7 +20,7 @@ export function buildWindowOptions(
     },
     transparent: false,
     autoHideMenuBar: true,
-    backgroundColor: '#f4f1ea',
+    backgroundColor: '#f5f5f7',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

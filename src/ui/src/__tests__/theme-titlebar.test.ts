@@ -3,6 +3,8 @@ import { TITLEBAR_OVERLAY_COLORS } from "../../../shared/desktop-contract";
 import { applyTheme } from "../shared/ui/theme";
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+const expectedLight = { color: "#f5f5f7", symbolColor: "#1d1d1f" };
+const expectedDark = { color: "#1c1c1e", symbolColor: "#f5f5f7" };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -13,6 +15,7 @@ afterEach(() => {
 
 describe("native titlebar theme synchronization", () => {
   it("writes the UI theme before forwarding light, dark and system-resolved palettes", async () => {
+    expect(TITLEBAR_OVERLAY_COLORS).toEqual({ light: expectedLight, dark: expectedDark });
     let dark = true;
     const listeners = new Set<() => void>();
     const query = {
@@ -34,13 +37,13 @@ describe("native titlebar theme synchronization", () => {
     Object.defineProperty(window, "seDesktop", { configurable: true, value: { setTitleBarTheme } });
 
     const disposeSystem = applyTheme("system", root);
-    expect(setTitleBarTheme).toHaveBeenLastCalledWith(TITLEBAR_OVERLAY_COLORS.dark);
+    expect(setTitleBarTheme).toHaveBeenLastCalledWith(expectedDark);
     dark = false;
     for (const listener of [...listeners]) listener();
-    expect(setTitleBarTheme).toHaveBeenLastCalledWith(TITLEBAR_OVERLAY_COLORS.light);
+    expect(setTitleBarTheme).toHaveBeenLastCalledWith(expectedLight);
     expect(observed).toEqual([
-      { palette: TITLEBAR_OVERLAY_COLORS.dark, theme: "dark", preference: "system", scheme: "dark" },
-      { palette: TITLEBAR_OVERLAY_COLORS.light, theme: "light", preference: "system", scheme: "light" },
+      { palette: expectedDark, theme: "dark", preference: "system", scheme: "dark" },
+      { palette: expectedLight, theme: "light", preference: "system", scheme: "light" },
     ]);
     disposeSystem();
     dark = true;
@@ -50,10 +53,10 @@ describe("native titlebar theme synchronization", () => {
     const disposeDark = applyTheme("dark", root);
     const disposeLight = applyTheme("light", root);
     await Promise.resolve();
-    expect(setTitleBarTheme).toHaveBeenLastCalledWith(TITLEBAR_OVERLAY_COLORS.light);
+    expect(setTitleBarTheme).toHaveBeenLastCalledWith(expectedLight);
     expect(observed.slice(2)).toEqual([
-      { palette: TITLEBAR_OVERLAY_COLORS.dark, theme: "dark", preference: "dark", scheme: "dark" },
-      { palette: TITLEBAR_OVERLAY_COLORS.light, theme: "light", preference: "light", scheme: "light" },
+      { palette: expectedDark, theme: "dark", preference: "dark", scheme: "dark" },
+      { palette: expectedLight, theme: "light", preference: "light", scheme: "light" },
     ]);
     disposeDark();
     disposeLight();
