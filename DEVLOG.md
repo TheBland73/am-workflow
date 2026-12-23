@@ -2403,3 +2403,6 @@ PASS scenarios: registration/URL, confirmed/unknown/edge counts, filters/restore
   `PASS #102 verify: 99 checks green; summary=D:\Project\SE\.se\worktrees\102\.se\verify-author-102\summary.json`。summary `passed=99 failed=0 failures=[]`，覆盖真实启停 HTTP、`/start` SPA、预检 warn/block/超时0.43s及只读、续跑能力 false/true、同键同内容并发合并/异内容冲突、阻塞守卫、`pending`→`confirmed` 导航、`unconfirmed` 的 startup_timeout 不导航、最近项目及离开确认。
 - 全量门禁（已实测）：UI build exit0；UI Vitest 32 files/353 tests passed；UI tsc exit0；desktop build exit0；desktop Vitest 8 files/43 tests passed；desktop typecheck exit0；ruff check/format exit0；mypy 53 files passed；pytest `472 passed, 2 deselected`（利用 `--deselect` 仅排除既有 live provider 用例，未筛掉 e2e）。
 - 交付边界：只完成步骤07，08 及以后未开始；旧 runs 路由、运行监督状态机、进程树边界未改。
+### CI 修复记录
+
+首次 PR CI 的 `ui` job 在真实预检用例失败（`ticket_102_preflight_start.test.ts:97`，`ready` 为 `false`）：该 job 原先只装 Node 依赖，没有 Python 运行层第三方依赖，`from se import load_config` 触发真实导入链并因缺少依赖而阻塞。这是测试环境的依赖缺口，不是预检放水理由。`ci.yml` 的 `ui` job 补上 `astral-sh/setup-uv@v5`（Python 3.13）与 `uv sync --locked`，让 UI job 能真正运行项目的 Python 配置加载器；其余源码与断言未改。
