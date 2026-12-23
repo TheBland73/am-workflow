@@ -1076,6 +1076,24 @@
 - 影响：`src/desktop/src/main/window-options.ts`、`src/desktop/tests/window-options.test.ts`、`src/ui/src/shell/shell.css`、`docs/glossary.md`（G-102 窗口控制浮层、G-103 拖拽区）。仅影响桌面主窗口标题栏外观与顶栏拖拽，不改 `webPreferences` 隔离基线。
 - 状态：accepted
 
+## D-112 主题枚举收敛为显式 light / dark，设置 schema v1 → v2
+- 日期：2026-12-24
+- 域：F 桌面壳 / UI（票 #108b，依赖 #108a）
+- 决策：主题偏好只保留显式 `light` / `dark` 两个选项，`APP_THEMES = ['light', 'dark']`，默认值为 `light`；设置 `APP_SETTINGS_SCHEMA_VERSION = 2`。`parseAppSettings` 对 `schemaVersion === 1` 保留合法旧枚举 `system` / `light` / `dark`，其中旧 `system` 确定性地迁移为 `light`（不读取系统颜色偏好），旧显式 `light` / `dark` 原值保留，`uiScale` / `reduceMotion` 原样保留，结果统一输出 `schemaVersion: 2`。v2 是严格闭集：`theme: 'system'` 与其他非法值均报 theme 问题并拒绝，不静默改写；既有设置存储按损坏文件回退默认值、保留原文件并提示，且拒绝保存非法 v2 值。运行期主题模型只有显式偏好，`resolveTheme` 直接返回偏好，`applyTheme` 写入根属性及对应浅/深原生标题栏配色但不注册系统颜色偏好监听，也不读取 `matchMedia`；设置面板仅渲染“浅色 / 深色”两项并直接显示当前生效主题。`reduceMotion: 'system'` 及其独立监听不在本决策内，保持不变。证据：实现提交 `238c8f6`，`DEVLOG.md` #108b 与 `.se/ctx/108b/impl-final/`。
+- 背景：跟随系统在设置里形成第三态，实际外观随运行环境变化，迁移、文档与视觉验收难以复现；把旧设置确定映射到 `light` 可保留用户可识别的显式两态，用户可一键切换到 `dark`，同时保持契约纯净、可测试、跨平台一致。
+- 放弃方案：① 保留 `system` 隐藏第三态——继续引入运行期环境分支和不确定外观；② 迁移时读取当前系统颜色偏好——迁移结果依赖环境，破坏确定性；③ 对 v1 统一重置默认——丢失旧显式 `light` / `dark` 与缩放、动态偏好；④ 对 v2 的 `system` 宽容兼容——非法值会被静默覆盖，掩盖损坏配置。
+- 影响：`src/shared/settings-contract.ts`、`src/ui/src/shared/ui/theme.ts`、`src/ui/src/modules/settings/AppearancePanel.tsx`、`settings.css`、`src/ui/src/shell/preferences.tsx`、预览入口与相关测试/冒烟脚本；原生标题栏双色继续经既有桥同步，108a 中性色值不变。
+- 状态：accepted（已生效）
+
+## D-113 调色板改为中性灰阶与石墨强调色
+- 日期：2026-12-24
+- 域：F UI / 桌面壳（票 #108a）
+- 决策：视觉基座由暖纸底色与藏蓝强调收敛为中性灰阶加石墨强调色：浅色主画布 `#f5f5f7`、深色主画布 `#1c1c1e`，强调与焦点在浅色用 `#1d1d1f`、深色用 `#f5f5f7`，新增 `--se-color-canvas-raised`（浅 `#ffffff`、深 `#232325`）；`success` / `warning` / `danger` 保留色相语义但降低饱和度。既有 token 名、布局与组件结构不改，只替换颜色值与少量消费方硬编码为语义 token；原生窗口与标题栏配色同步为浅 `#f5f5f7` / 符号 `#1d1d1f`、深 `#1c1c1e` / 符号 `#f5f5f7`。证据：实现提交 `ed3e6e7`，`DEVLOG.md` #108a 与 `.se/ctx/108a/independent-restored-green-v2.log`（独立验收 70/70，另含变异红与逐字节还原绿记录）。
+- 背景：旧藏蓝交互色和大面积暖底造成明显蓝偏与暖纸观感，不符合中性、低干扰的工作台方向；只收敛颜色 token 能在不重构组件的前提下统一浅/深两态，并让原生标题栏与页面一致。
+- 放弃方案：① 只改亮色或仅替换单个强调色——侧栏活动区、焦点环、图表与原生标题栏仍出现旧蓝偏或暖色残留；② 重命名/重排 token 并重写组件——扩大回归面且越过单票边界；③ 保留高饱和语义色——在低色度中性底上形成新的视觉焦点。
+- 影响：`src/ui/src/styles/tokens.css`、`src/ui/src/features/graph/GraphView.tsx`、`src/desktop/src/main/window-options.ts`、`src/shared/desktop-contract.ts` 及对应主题测试；不改桥协议与窗口选项结构。
+- 状态：accepted（已生效）
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1154,3 +1172,5 @@
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |
 | 2026-12-24 | 新增 D-111（无边框窗口采用隐藏标题栏 + 原生 `titleBarOverlay` 浮层，不启用 `frame: false`；顶栏 / 品牌区 drag、交互控件 no-drag）；glossary 登记 G-102 / G-103；完成 #107a |
+| 2026-12-24 | 新增 D-112（主题枚举收敛为显式 `light` / `dark`，设置 schema v1→v2，存量 v1 `system` 确定性迁移为 `light`，运行期不读取系统主题偏好）；完成 #108b |
+| 2026-12-24 | 补记 D-113（调色板改为中性灰阶 + 石墨强调色，语义色保留去饱和，仅改 token 值与原生标题栏配色，不改名）；#108a 已独立验收 |

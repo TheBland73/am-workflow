@@ -2,7 +2,7 @@ import { createElement, forwardRef, useId } from "react";
 import type { ButtonHTMLAttributes, HTMLAttributes, MouseEventHandler, ReactNode } from "react";
 import "./ui.css";
 
-export { applyTheme, resolveTheme, systemPrefersDark } from "./theme";
+export { applyTheme, resolveTheme } from "./theme";
 export type { ResolvedTheme, ThemePreference } from "./theme";
 
 function cx(...parts: Array<string | false | null | undefined>): string {

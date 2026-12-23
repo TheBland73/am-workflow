@@ -86,7 +86,7 @@ try {
   assert.equal(initial.uiScale, '100');
   assert.equal(initial.fontSize, '100%');
   assert.equal(initial.motion, 'system');
-  assert.equal(initial.themePreference, 'system');
+  assert.equal(initial.themePreference, 'light');
   await page.waitForSelector('#settings-appearance');
   assert.equal(await page.locator('nav[aria-label="主导航"] [aria-label="设置与诊断"]').count(), 1);
   record('全局导航注册设置模块', initial.title);
@@ -116,7 +116,7 @@ try {
   assert.equal(existsSync(report.settingsPath), true);
   const persisted = JSON.parse(readFileSync(report.settingsPath, 'utf8'));
   console.log('SETTINGS_JSON', JSON.stringify(persisted));
-  assert.deepEqual(persisted, { schemaVersion: 1, theme: 'dark', uiScale: '120', reduceMotion: 'reduce' });
+  assert.deepEqual(persisted, { schemaVersion: 2, theme: 'dark', uiScale: '120', reduceMotion: 'reduce' });
   report.settings = persisted;
   record('保存写入应用数据目录', report.settingsPath);
 
@@ -136,16 +136,19 @@ try {
   assert.equal(await page.locator('input[name="settings-motion"][value="reduce"]').isChecked(), true);
   record('关闭并重启后偏好保留', 'dark/120/reduce');
 
-  // Follow-system preview responds to a real prefers-color-scheme change.
-  await page.locator('input[name="settings-theme"][value="system"]').check();
+  // Theme choice is explicit only: no system option and no live OS color-scheme response.
+  const themeValues = await page.locator('input[name="settings-theme"]').evaluateAll((nodes) => nodes.map((node) => node.value));
+  assert.deepEqual(themeValues, ['light', 'dark']);
+  assert.equal(await page.locator('input[name="settings-theme"][value="system"]').count(), 0);
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await delay(200);
+  assert.equal((await rootState(page)).theme, 'dark');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await delay(200);
+  assert.equal((await rootState(page)).theme, 'dark');
   assert.equal(existsSync(report.settingsPath) && JSON.parse(readFileSync(report.settingsPath, 'utf8')).theme, 'dark');
-  await page.locator('input[name="settings-theme"][value="dark"]').check();
   await page.emulateMedia({ colorScheme: null }).catch(() => undefined);
-  record('跟随系统动态响应并区分预览和保存', 'light -> dark');
+  record('主题仅显式浅色与深色且不随系统变化', 'theme options: light, dark; dark stays dark');
 
   // Real environment check against the local service.
   const checkButton = page.getByRole('button', { name: /开始检查|重新检查/ }).first();

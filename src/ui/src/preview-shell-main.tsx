@@ -19,7 +19,6 @@ const CAPABILITIES: readonly { id: CapabilityId; label: string }[] = [
 const ALL_CAPABILITIES = CAPABILITIES.map((item) => item.id);
 const THEMES: readonly { id: ThemePreference; label: string }[] = [
   { id: "light", label: "浅色" },
-  { id: "system", label: "系统" },
   { id: "dark", label: "深色" },
 ];
 
@@ -42,7 +41,7 @@ const PREVIEW = previewSettings();
 
 function initialTheme(): ThemePreference {
   const query = new URLSearchParams(window.location.search).get("theme");
-  return query === "light" || query === "dark" || query === "system" ? query : "light";
+  return query === "light" || query === "dark" ? query : "light";
 }
 
 function CapabilityControls({ active, onToggle }: { active: readonly CapabilityId[]; onToggle: (id: CapabilityId) => void }) {

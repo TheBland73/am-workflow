@@ -54,7 +54,7 @@ function writeTab(module: ModuleManifest, viewId: string, available: readonly Mo
 export function RunWorkbench({
   runId,
   modules,
-  initialTheme = "system",
+  initialTheme = "light",
   activeCapabilities,
   capabilityFacts,
   navigateTo,
@@ -205,9 +205,9 @@ export function RunWorkbench({
         ),
         trailing: (
           <div className="run-theme" role="group" aria-label="外观">
-            {(["light", "dark", "system"] as const).map((option) => (
+            {(["light", "dark"] as const).map((option) => (
               <button key={option} type="button" className="run-theme__option" aria-pressed={theme === option} onClick={() => setTheme(option)}>
-                {option === "light" ? "浅色" : option === "dark" ? "深色" : "跟随系统"}
+                {option === "light" ? "浅色" : "深色"}
               </button>
             ))}
           </div>

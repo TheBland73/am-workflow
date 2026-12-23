@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Badge, Button, Callout, resolveTheme } from "../../shared/ui";
+import { Badge, Button, Callout } from "../../shared/ui";
 import { usePreferences } from "../../shell/preferences";
 import type { AppMotionPreference, AppSettings, AppTheme, AppUiScale } from "../../../../shared/settings-contract";
 
@@ -10,30 +10,25 @@ function systemReducedMotion(): boolean {
     && window.matchMedia(MOTION_QUERY).matches;
 }
 
-/** Re-render the effective-value summary when the OS changes either media preference. */
-function useSystemMediaRevision(): number {
+/** Re-render the effective-motion summary when the OS reduced-motion preference changes. */
+function useSystemMotionRevision(): number {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const onChange = (): void => setRevision((value) => value + 1);
-    const lists = [window.matchMedia("(prefers-color-scheme: dark)"), window.matchMedia(MOTION_QUERY)];
-    for (const list of lists) {
-      if (typeof list.addEventListener === "function") list.addEventListener("change", onChange);
-      else list.addListener(onChange);
-    }
+    const list = window.matchMedia(MOTION_QUERY);
+    if (typeof list.addEventListener === "function") list.addEventListener("change", onChange);
+    else list.addListener(onChange);
     return () => {
-      for (const list of lists) {
-        if (typeof list.removeEventListener === "function") list.removeEventListener("change", onChange);
-        else list.removeListener(onChange);
-      }
+      if (typeof list.removeEventListener === "function") list.removeEventListener("change", onChange);
+      else list.removeListener(onChange);
     };
   }, []);
   return revision;
 }
 
 const THEME_OPTIONS: readonly { value: AppTheme; label: string; hint: string; glyph: string }[] = [
-  { value: "system", label: "跟随系统", hint: "随 Windows 的浅色或深色设置自动切换。", glyph: "◐" },
-  { value: "light", label: "浅色", hint: "始终使用暖白纸面与深色文字。", glyph: "☀" },
+  { value: "light", label: "浅色", hint: "始终使用浅色纸面与深色文字。", glyph: "☀" },
   { value: "dark", label: "深色", hint: "始终使用深色工作台，适合夜间环境。", glyph: "☾" },
 ];
 
@@ -57,8 +52,8 @@ export function AppearancePanel() {
   const corrupt = snapshot.status === "corrupt";
   const controlsDisabled = loading || saving || loadState === "error";
   const canSave = !loading && !saving && (dirty || corrupt);
-  useSystemMediaRevision();
-  const effectiveTheme = resolveTheme(draft.theme);
+  useSystemMotionRevision();
+  const effectiveTheme = draft.theme;
   const effectiveMotion = draft.reduceMotion === "reduce"
     || (draft.reduceMotion === "system" && systemReducedMotion());
 
@@ -70,8 +65,7 @@ export function AppearancePanel() {
           <h2 id="se-settings-appearance-title">外观与交互</h2>
           <p>点选后立即在这台设备上预览。预览不是保存：确认满意后，点击“保存设置”才会写入本机。</p>
           <p className="se-settings__effective" data-testid="effective-appearance">
-            当前生效：{effectiveTheme === "dark" ? "深色" : "浅色"}
-            {draft.theme === "system" ? "（跟随系统）" : ""} · 缩放 {draft.uiScale}% · {effectiveMotion ? "减少动态效果" : "允许动态效果"}
+            当前生效：{effectiveTheme === "dark" ? "深色" : "浅色"} · 缩放 {draft.uiScale}% · {effectiveMotion ? "减少动态效果" : "允许动态效果"}
             {draft.reduceMotion === "system" ? "（跟随系统）" : ""}
           </p>
         </div>
@@ -99,7 +93,7 @@ export function AppearancePanel() {
       <div className="se-settings__controls" aria-busy={loading || saving}>
         <fieldset className="se-settings__group" disabled={controlsDisabled}>
         <legend className="se-settings__legend">主题</legend>
-        <div className="se-settings__choice-grid se-settings__choice-grid--three" role="radiogroup" aria-label="主题">
+        <div className="se-settings__choice-grid se-settings__choice-grid--two" role="radiogroup" aria-label="主题">
           {THEME_OPTIONS.map((option) => (
             <label key={option.value} className="se-settings__choice" data-selected={draft.theme === option.value}>
               <input type="radio" name="settings-theme" value={option.value} checked={draft.theme === option.value}
