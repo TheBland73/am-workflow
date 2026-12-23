@@ -1,8 +1,11 @@
 /** Versioned user preferences. Stored only in the application data directory. */
-export const APP_SETTINGS_SCHEMA_VERSION = 1 as const;
+export const APP_SETTINGS_SCHEMA_VERSION = 2 as const;
 
-export const APP_THEMES = ['system', 'light', 'dark'] as const;
+export const APP_THEMES = ['light', 'dark'] as const;
 export type AppTheme = (typeof APP_THEMES)[number];
+
+/** Schema v1 stored an explicit follow-system choice; only those legacy files may contain it. */
+const LEGACY_V1_THEMES = ['system', 'light', 'dark'] as const;
 
 export const APP_UI_SCALES = ['90', '100', '110', '120'] as const;
 export type AppUiScale = (typeof APP_UI_SCALES)[number];
@@ -19,7 +22,7 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = Object.freeze({
   schemaVersion: APP_SETTINGS_SCHEMA_VERSION,
-  theme: 'system',
+  theme: 'light',
   uiScale: '100',
   reduceMotion: 'system',
 });
@@ -52,11 +55,13 @@ export function parseAppSettings(input: unknown): ParseSettingsResult {
   for (const key of KNOWN_KEYS) {
     if (!(key in record)) issues.push(`缺少字段：${key}`);
   }
-  if (record.schemaVersion !== APP_SETTINGS_SCHEMA_VERSION) {
+  const legacyV1 = record.schemaVersion === 1;
+  if (record.schemaVersion !== APP_SETTINGS_SCHEMA_VERSION && !legacyV1) {
     issues.push(`schemaVersion 必须为 ${APP_SETTINGS_SCHEMA_VERSION}`);
   }
-  if (typeof record.theme !== 'string' || !(APP_THEMES as readonly string[]).includes(record.theme)) {
-    issues.push(`theme 必须是 ${APP_THEMES.join(' / ')} 之一`);
+  const allowedThemes: readonly string[] = legacyV1 ? LEGACY_V1_THEMES : APP_THEMES;
+  if (typeof record.theme !== 'string' || !allowedThemes.includes(record.theme)) {
+    issues.push(`theme 必须是 ${allowedThemes.join(' / ')} 之一`);
   }
   if (typeof record.uiScale !== 'string' || !(APP_UI_SCALES as readonly string[]).includes(record.uiScale)) {
     issues.push(`uiScale 必须是 ${APP_UI_SCALES.join(' / ')} 之一`);
@@ -65,11 +70,12 @@ export function parseAppSettings(input: unknown): ParseSettingsResult {
     issues.push(`reduceMotion 必须是 ${APP_MOTION_PREFERENCES.join(' / ')} 之一`);
   }
   if (issues.length > 0) return { ok: false, issues };
+  const theme: AppTheme = legacyV1 && record.theme === 'system' ? 'light' : record.theme as AppTheme;
   return {
     ok: true,
     settings: {
       schemaVersion: APP_SETTINGS_SCHEMA_VERSION,
-      theme: record.theme as AppTheme,
+      theme,
       uiScale: record.uiScale as AppUiScale,
       reduceMotion: record.reduceMotion as AppMotionPreference,
     },

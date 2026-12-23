@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-const valid: AppSettings = { schemaVersion: 1, theme: "dark", uiScale: "120", reduceMotion: "reduce" };
+const valid: AppSettings = { schemaVersion: 2, theme: "dark", uiScale: "120", reduceMotion: "reduce" };
 
 describe("#97 preferences contract and controlled storage", () => {
   it("defaults missing files, persists a legal save across store instances and rejects unknown or out-of-range input without writing", async () => {
@@ -40,7 +40,8 @@ describe("#97 preferences contract and controlled storage", () => {
       { ...valid, theme: "neon" },
       { ...valid, uiScale: "125" },
       { ...valid, reduceMotion: true },
-      { ...valid, schemaVersion: 2 },
+      { ...valid, schemaVersion: 3 },
+      { ...valid, theme: "system" },
       { ...valid, uiScale: 120 },
       { theme: "light", uiScale: "100", reduceMotion: "system" },
       null, [], "dark",
@@ -76,12 +77,55 @@ describe("#97 preferences contract and controlled storage", () => {
     const store = createSettingsStore(file);
     const values = [
       { ...valid, theme: "light" as const },
-      { ...valid, theme: "system" as const },
       { ...valid, theme: "dark" as const, uiScale: "110" as const },
+      { ...valid, theme: "light" as const, uiScale: "120" as const },
     ];
     await Promise.all(values.map((value) => store.save(value)));
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(values[2]);
-    expect((await createSettingsStore(file).load()).settings).toEqual(values[2]);
+    const accepted = values[values.length - 1];
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(accepted);
+    expect((await createSettingsStore(file).load()).settings).toEqual(accepted);
+  });
+
+  it("migrates legacy v1 settings on read and rejects invalid v2 themes without rewriting files", async () => {
+    expect(parseAppSettings({ schemaVersion: 1, theme: "system", uiScale: "110", reduceMotion: "allow" })).toEqual({
+      ok: true,
+      settings: { schemaVersion: 2, theme: "light", uiScale: "110", reduceMotion: "allow" },
+    });
+    expect(parseAppSettings({ schemaVersion: 1, theme: "light", uiScale: "90", reduceMotion: "system" })).toEqual({
+      ok: true,
+      settings: { schemaVersion: 2, theme: "light", uiScale: "90", reduceMotion: "system" },
+    });
+    expect(parseAppSettings({ schemaVersion: 1, theme: "dark", uiScale: "120", reduceMotion: "reduce" })).toEqual({
+      ok: true,
+      settings: { schemaVersion: 2, theme: "dark", uiScale: "120", reduceMotion: "reduce" },
+    });
+    const rejectedV2 = parseAppSettings({ schemaVersion: 2, theme: "system", uiScale: "100", reduceMotion: "system" });
+    expect(rejectedV2.ok).toBe(false);
+    if (!rejectedV2.ok) {
+      expect(rejectedV2.issues.join(" ")).toMatch(/theme/i);
+      expect(rejectedV2.issues.join(" ")).not.toMatch(/schemaVersion/i);
+    }
+
+    const dir = await tempRoot();
+    const file = settingsFilePath(dir);
+    const legacy = JSON.stringify({ schemaVersion: 1, theme: "system", uiScale: "110", reduceMotion: "allow" });
+    await writeFile(file, legacy, "utf8");
+    const migrated = await createSettingsStore(file).load();
+    expect(migrated).toEqual({
+      settings: { schemaVersion: 2, theme: "light", uiScale: "110", reduceMotion: "allow" },
+      status: "saved",
+      warning: null,
+    });
+
+    const invalidV2 = JSON.stringify({ schemaVersion: 2, theme: "system", uiScale: "110", reduceMotion: "allow" });
+    await writeFile(file, invalidV2, "utf8");
+    const store = createSettingsStore(file);
+    const fallback = await store.load();
+    expect(fallback.status).toBe("corrupt");
+    expect(fallback.settings).toEqual(DEFAULT_APP_SETTINGS);
+    await expect(store.save({ schemaVersion: 2, theme: "system", uiScale: "110", reduceMotion: "allow" } as unknown as AppSettings))
+      .rejects.toBeInstanceOf(SettingsValidationError);
+    expect(await readFile(file, "utf8")).toBe(invalidV2);
   });
 });
 

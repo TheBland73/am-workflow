@@ -3,7 +3,7 @@
  * #97 settings surface at public component and registry boundaries.
  * Network and the Electron bridge are injected fakes; appearance writes only to jsdom's document root.
  */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppearancePanel } from "../modules/settings/AppearancePanel";
 import { EnvironmentPanel } from "../modules/settings/EnvironmentPanel";
@@ -56,7 +56,7 @@ function appearanceTree(client: PreferencesClient) {
   );
 }
 
-const persistedDark: AppSettings = { schemaVersion: 1, theme: "dark", uiScale: "120", reduceMotion: "reduce" };
+const persistedDark: AppSettings = { schemaVersion: 2, theme: "dark", uiScale: "120", reduceMotion: "reduce" };
 
 describe("#97 appearance previews on the root, persists only explicitly and reports truthful save states", () => {
   it("previews theme, zoom and reduced motion live without saving, then persists once on request", async () => {
@@ -64,7 +64,7 @@ describe("#97 appearance previews on the root, persists only explicitly and repo
     render(appearanceTree(client));
     const dark = await screen.findByRole("radio", { name: /^深色/ });
     expect(screen.getByRole("radio", { name: /^标准/ })).toBeChecked();
-    expect(screen.getByTestId("effective-appearance")).toHaveTextContent("当前生效：浅色（跟随系统） · 缩放 100% · 允许动态效果（跟随系统）");
+    expect(screen.getByTestId("effective-appearance")).toHaveTextContent("当前生效：浅色 · 缩放 100% · 允许动态效果（跟随系统）");
     fireEvent.click(dark);
     fireEvent.click(screen.getByRole("radio", { name: /^宽松/ }));
     fireEvent.click(screen.getByRole("radio", { name: /^减少动态效果/ }));
@@ -81,7 +81,7 @@ describe("#97 appearance previews on the root, persists only explicitly and repo
     expect(screen.getByText("当前正在预览未保存的设置")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save).toHaveBeenCalledWith({ schemaVersion: 1, theme: "dark", uiScale: "110", reduceMotion: "reduce" });
+    expect(save).toHaveBeenCalledWith({ schemaVersion: 2, theme: "dark", uiScale: "110", reduceMotion: "reduce" });
     await screen.findByText("保存成功");
     expect(screen.getByText("设置已保存到本机应用数据目录。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled();
@@ -98,7 +98,7 @@ describe("#97 appearance previews on the root, persists only explicitly and repo
     expect(screen.getByText("已同步")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "恢复默认值" }));
     await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute("data-theme-preference", "system");
+      expect(document.documentElement).toHaveAttribute("data-theme-preference", "light");
       expect(document.documentElement).toHaveAttribute("data-theme", "light");
       expect(document.documentElement).toHaveAttribute("data-motion", "system");
       expect(document.documentElement).toHaveAttribute("data-ui-scale", "100");
@@ -117,11 +117,11 @@ describe("#97 appearance previews on the root, persists only explicitly and repo
     expect(screen.queryByText("有未保存的更改")).toBeNull();
   });
 
-  it("shows the effective theme and motion when following system and follows live OS changes", async () => {
+  it("offers only explicit light and dark themes and observes only live motion changes", async () => {
     let dark = true;
     let reduced = false;
     const listeners = new Map<string, Set<() => void>>();
-    vi.stubGlobal("matchMedia", (query: string) => ({
+    const matchMedia = vi.fn((query: string) => ({
       media: query,
       get matches() { return query.includes("color-scheme") ? dark : reduced; },
       addEventListener(_event: "change", listener: () => void) {
@@ -131,23 +131,30 @@ describe("#97 appearance previews on the root, persists only explicitly and repo
       },
       removeEventListener(_event: "change", listener: () => void) { listeners.get(query)?.delete(listener); },
     }));
+    vi.stubGlobal("matchMedia", matchMedia);
     const { client } = statefulClient(appearanceSnapshot(DEFAULT_APP_SETTINGS, "defaults"));
     const view = render(appearanceTree(client));
     await screen.findByRole("radio", { name: /^深色/ });
     await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute("data-theme", "dark");
-      expect(screen.getByTestId("effective-appearance")).toHaveTextContent("当前生效：深色（跟随系统） · 缩放 100% · 允许动态效果（跟随系统）");
+      expect(document.documentElement).toHaveAttribute("data-theme", "light");
     });
+    expect(document.documentElement).toHaveAttribute("data-theme-preference", "light");
+    const themeGroup = screen.getByRole("radiogroup", { name: "主题" });
+    const themeRadios = within(themeGroup).getAllByRole("radio") as HTMLInputElement[];
+    expect(themeRadios.map((radio) => radio.value)).toEqual(["light", "dark"]);
+    expect(within(themeGroup).getByRole("radio", { name: /^浅色/ })).toBeChecked();
+    expect(themeGroup.textContent).not.toMatch(/跟随系统|系统/);
+    expect(screen.getByTestId("effective-appearance")).toHaveTextContent("当前生效：浅色 · 缩放 100% · 允许动态效果（跟随系统）");
+    expect(matchMedia.mock.calls.map(([query]) => query)).not.toContain("(prefers-color-scheme: dark)");
+    expect(listeners.get("(prefers-color-scheme: dark)")).toBeUndefined();
     act(() => {
       dark = false;
       reduced = true;
-      for (const query of ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)"]) {
-        for (const listener of listeners.get(query) ?? []) listener();
-      }
+      for (const listener of listeners.get("(prefers-reduced-motion: reduce)") ?? []) listener();
     });
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute("data-theme", "light");
-      expect(screen.getByTestId("effective-appearance")).toHaveTextContent("当前生效：浅色（跟随系统） · 缩放 100% · 减少动态效果（跟随系统）");
+      expect(screen.getByTestId("effective-appearance")).toHaveTextContent("当前生效：浅色 · 缩放 100% · 减少动态效果（跟随系统）");
     });
     view.unmount();
     for (const set of listeners.values()) expect(set.size).toBe(0);
@@ -161,10 +168,10 @@ describe("#97 appearance previews on the root, persists only explicitly and repo
     expect(screen.getByText("有未保存的更改")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "撤销更改" }));
     await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute("data-theme-preference", "system");
+      expect(document.documentElement).toHaveAttribute("data-theme-preference", "light");
       expect(document.documentElement).toHaveAttribute("data-theme", "light");
     });
-    expect(screen.getByRole("radio", { name: /^跟随系统 随/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^浅色/ })).toBeChecked();
     expect(screen.getByText("已同步")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "撤销更改" })).toBeDisabled();
     expect(save).not.toHaveBeenCalled();

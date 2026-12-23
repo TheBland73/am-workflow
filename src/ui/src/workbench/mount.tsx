@@ -18,7 +18,7 @@ export interface MountRunRouteOptions {
 
 function initialTheme(): ThemePreference {
   const requested = new URLSearchParams(window.location.search).get("theme");
-  return requested === "light" || requested === "dark" ? requested : "system";
+  return requested === "light" || requested === "dark" ? requested : "light";
 }
 
 /** Browser bootstrap for a run-scoped URL; returns false so other routes keep the host's default app. */

@@ -14,16 +14,10 @@ afterEach(() => {
 });
 
 describe("native titlebar theme synchronization", () => {
-  it("writes the UI theme before forwarding light, dark and system-resolved palettes", async () => {
+  it("writes the UI theme before forwarding explicit light and dark palettes without observing system preference", async () => {
     expect(TITLEBAR_OVERLAY_COLORS).toEqual({ light: expectedLight, dark: expectedDark });
-    let dark = true;
-    const listeners = new Set<() => void>();
-    const query = {
-      get matches() { return dark; },
-      addEventListener: (_type: string, listener: () => void) => { listeners.add(listener); },
-      removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener); },
-    };
-    Object.defineProperty(window, "matchMedia", { configurable: true, value: vi.fn(() => query) });
+    const matchMedia = vi.fn();
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: matchMedia });
     const root = document.createElement("div");
     const observed: Array<{ palette: unknown; theme: string; preference: string; scheme: string }> = [];
     const setTitleBarTheme = vi.fn(async (palette: unknown) => {
@@ -36,28 +30,15 @@ describe("native titlebar theme synchronization", () => {
     });
     Object.defineProperty(window, "seDesktop", { configurable: true, value: { setTitleBarTheme } });
 
-    const disposeSystem = applyTheme("system", root);
-    expect(setTitleBarTheme).toHaveBeenLastCalledWith(expectedDark);
-    dark = false;
-    for (const listener of [...listeners]) listener();
-    expect(setTitleBarTheme).toHaveBeenLastCalledWith(expectedLight);
-    expect(observed).toEqual([
-      { palette: expectedDark, theme: "dark", preference: "system", scheme: "dark" },
-      { palette: expectedLight, theme: "light", preference: "system", scheme: "light" },
-    ]);
-    disposeSystem();
-    dark = true;
-    for (const listener of [...listeners]) listener();
-    expect(setTitleBarTheme).toHaveBeenCalledTimes(2);
-
     const disposeDark = applyTheme("dark", root);
     const disposeLight = applyTheme("light", root);
     await Promise.resolve();
     expect(setTitleBarTheme).toHaveBeenLastCalledWith(expectedLight);
-    expect(observed.slice(2)).toEqual([
+    expect(observed).toEqual([
       { palette: expectedDark, theme: "dark", preference: "dark", scheme: "dark" },
       { palette: expectedLight, theme: "light", preference: "light", scheme: "light" },
     ]);
+    expect(matchMedia).not.toHaveBeenCalled();
     disposeDark();
     disposeLight();
   });

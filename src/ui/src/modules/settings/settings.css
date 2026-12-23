@@ -151,6 +151,7 @@
   text-transform: uppercase;
 }
 .se-settings__choice-grid { display: grid; gap: var(--se-space-3); }
+.se-settings__choice-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .se-settings__choice-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .se-settings__choice-grid--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .se-settings__choice {
@@ -355,6 +356,7 @@
   .se-diagnostics__policy { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
+  .se-settings__choice-grid--two { grid-template-columns: minmax(0, 1fr); }
   .se-settings__choice-grid--three { grid-template-columns: minmax(0, 1fr); }
   .se-settings__choice { min-height: 0; flex-direction: row; align-items: center; }
   .se-settings__choice-top { flex-direction: row-reverse; min-height: 0; }

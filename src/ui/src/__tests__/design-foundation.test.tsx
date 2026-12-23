@@ -12,7 +12,6 @@ import {
   ListRow,
   resolveTheme,
   Section,
-  systemPrefersDark,
 } from "../shared/ui";
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
@@ -60,23 +59,20 @@ function installMedia(initiallyDark: boolean) {
 }
 
 describe("语义主题", () => {
-  it("resolves explicit choices and follows the supplied system preference", () => {
-    expect(resolveTheme("system", true)).toBe("dark");
-    expect(resolveTheme("system", false)).toBe("light");
-    expect(resolveTheme("light", true)).toBe("light");
-    expect(resolveTheme("dark", false)).toBe("dark");
-    expect(systemPrefersDark()).toBe(false);
+  it("resolves only explicit light and dark choices", () => {
+    expect(resolveTheme("light")).toBe("light");
+    expect(resolveTheme("dark")).toBe("dark");
   });
 
-  it("writes root attributes immediately and follows system changes until disposed", () => {
+  it("writes root attributes immediately and never observes OS theme changes", () => {
     const media = installMedia(true);
     const root = document.createElement("div");
-    const dispose = applyTheme("system", root);
+    const dispose = applyTheme("light", root);
 
-    expect(media.matchMedia).toHaveBeenCalledWith("(prefers-color-scheme: dark)");
-    expect(root.dataset.theme).toBe("dark");
-    expect(root.dataset.themePreference).toBe("system");
-    expect(root.style.colorScheme).toBe("dark");
+    expect(media.matchMedia).not.toHaveBeenCalled();
+    expect(root.dataset.theme).toBe("light");
+    expect(root.dataset.themePreference).toBe("light");
+    expect(root.style.colorScheme).toBe("light");
 
     media.setDark(false);
     expect(root.dataset.theme).toBe("light");
@@ -89,25 +85,24 @@ describe("语义主题", () => {
     expect(() => dispose()).not.toThrow();
   });
 
-  it("manual overrides detach the system watcher and stale disposers are harmless", () => {
+  it("switches explicit themes without attaching watchers and stale disposers are harmless", () => {
     const media = installMedia(false);
     const root = document.createElement("div");
-    const disposeSystem = applyTheme("system", root);
-    expect(media.listeners.size).toBe(1);
-
     const disposeDark = applyTheme("dark", root);
     expect(media.listeners.size).toBe(0);
+    expect(media.matchMedia).not.toHaveBeenCalled();
     expect(root.dataset.theme).toBe("dark");
     expect(root.dataset.themePreference).toBe("dark");
     expect(root.style.colorScheme).toBe("dark");
 
-    disposeSystem();
-    expect(root.dataset.theme).toBe("dark");
     disposeDark();
     const disposeLight = applyTheme("light", root);
     expect(root.dataset.theme).toBe("light");
     expect(root.dataset.themePreference).toBe("light");
     expect(root.style.colorScheme).toBe("light");
+    expect(media.matchMedia).not.toHaveBeenCalled();
+    expect(media.listeners.size).toBe(0);
+    expect(() => disposeDark()).not.toThrow();
     disposeLight();
   });
 });

@@ -36,12 +36,6 @@ const ICONS = {
       <path d="M8 10V7a4 4 0 0 1 8 0v3" />
     </>
   ),
-  monitor: (
-    <>
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8M12 16v4" />
-    </>
-  ),
   moon: <path d="M20 15.2A8.5 8.5 0 0 1 8.8 4a8.5 8.5 0 1 0 11.2 11.2Z" />,
   more: (
     <>
@@ -105,13 +99,12 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; icon: IconName }> = [
   { value: "light", label: "浅色", icon: "sun" },
-  { value: "system", label: "系统", icon: "monitor" },
   { value: "dark", label: "深色", icon: "moon" },
 ];
 
 function initialTheme(): ThemePreference {
   const value = new URLSearchParams(window.location.search).get("theme");
-  return value === "light" || value === "dark" || value === "system" ? value : "system";
+  return value === "light" || value === "dark" ? value : "light";
 }
 
 interface QueueItem {

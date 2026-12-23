@@ -11,7 +11,7 @@ import {
   type AppSettings,
   type SettingsSnapshot,
 } from "../../../shared/settings-contract";
-import { applyTheme, resolveTheme, type ResolvedTheme, type ThemePreference } from "../shared/ui";
+import { applyTheme, type ResolvedTheme, type ThemePreference } from "../shared/ui";
 
 export interface PreferencesClient {
   get(): Promise<SettingsSnapshot>;
@@ -117,7 +117,7 @@ export interface AppliedAppearance {
 
 /**
  * Apply a candidate preference immediately to the document root. Does not save.
- * The returned disposer restores theme watchers (called before the next apply).
+ * The returned disposer is idempotent; explicit themes register no watchers.
  */
 export function applyAppearance(settings: AppSettings, root: HTMLElement = document.documentElement): () => void {
   const disposeTheme = applyTheme(settings.theme, root);
@@ -128,7 +128,7 @@ export function applyAppearance(settings: AppSettings, root: HTMLElement = docum
 }
 
 export function currentAppearance(settings: AppSettings): AppliedAppearance {
-  return { resolvedTheme: resolveTheme(settings.theme), uiScale: settings.uiScale, reduceMotion: settings.reduceMotion };
+  return { resolvedTheme: settings.theme, uiScale: settings.uiScale, reduceMotion: settings.reduceMotion };
 }
 
 export type PreferencesLoadState = "loading" | "ready" | "error";
