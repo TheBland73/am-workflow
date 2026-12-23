@@ -12,11 +12,11 @@ describe('desktop window configuration', () => {
       frame: true,
       titleBarStyle: 'hidden',
       autoHideMenuBar: true,
-      backgroundColor: '#f4f1ea',
+      backgroundColor: '#f5f5f7',
     });
     expect(options.titleBarOverlay).toEqual({
-      color: '#f3f1eb',
-      symbolColor: '#1f1c16',
+      color: '#f5f5f7',
+      symbolColor: '#1d1d1f',
       height: 40,
     });
     expect(options.webPreferences).toMatchObject({

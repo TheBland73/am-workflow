@@ -69,7 +69,7 @@ describe('preload bridge', () => {
       invokePickFolder: async () => null,
       invokeSetTitleBarTheme: async (payload) => { received.push(payload); },
     });
-    const dark = { color: '#10151c', symbolColor: '#eff3f8' };
+    const dark = { color: '#1c1c1e', symbolColor: '#f5f5f7' };
     await expect(bridge.setTitleBarTheme(dark)).resolves.toBeUndefined();
     expect(received).toEqual([dark]);
 
@@ -91,8 +91,8 @@ describe('shared desktop contract', () => {
   it('registers one titlebar channel with matching light and dark palettes', () => {
     expect(DESKTOP_TITLEBAR_THEME_CHANNEL).toBe('desktop:titlebar-theme');
     expect(TITLEBAR_OVERLAY_COLORS).toEqual({
-      light: { color: '#f3f1eb', symbolColor: '#1f1c16' },
-      dark: { color: '#10151c', symbolColor: '#eff3f8' },
+      light: { color: '#f5f5f7', symbolColor: '#1d1d1f' },
+      dark: { color: '#1c1c1e', symbolColor: '#f5f5f7' },
     });
     expect(TITLEBAR_OVERLAY_COLORS.dark.color).not.toBe(TITLEBAR_OVERLAY_COLORS.light.color);
     expect(TITLEBAR_OVERLAY_COLORS.dark.symbolColor).not.toBe(TITLEBAR_OVERLAY_COLORS.light.symbolColor);
