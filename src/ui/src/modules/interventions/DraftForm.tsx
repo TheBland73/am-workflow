@@ -99,9 +99,10 @@ interface Props {
   readonly onCheckOutcome: () => void;
   readonly rejectionNote: { readonly code: string; readonly message: string } | null;
   readonly checked: boolean;
+  readonly readonlyReason?: string | null;
 }
 
-export function DraftForm({ todo, draft, onChange, onDiscard, onSubmit, pending, onCheckOutcome, rejectionNote, checked }: Props) {
+export function DraftForm({ todo, draft, onChange, onDiscard, onSubmit, pending, onCheckOutcome, rejectionNote, checked, readonlyReason = null }: Props) {
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [confirming, setConfirming] = useState<{ command: InterventionCommand; option: TodoOption } | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -141,7 +142,9 @@ export function DraftForm({ todo, draft, onChange, onDiscard, onSubmit, pending,
   return <section className="iv-form-card" aria-label="受控命令草稿">
     <div className="iv-draft-meta"><span className={`iv-badge ${liveStale ? "iv-badge-warn" : ""}`}>{liveStale ? "草稿基于旧状态" : result && locked ? "草稿已锁定" : "草稿暂存在本页 · 尚未提交"}</span><code className="iv-key" title={draft.key}>幂等键 {draft.key.slice(0, 8)}…</code></div>
     {errors.length > 0 && <div className="iv-error-summary" role="alert" tabIndex={-1} ref={summaryRef}><strong>还不能提交，请先核对：</strong><ul>{errors.map((entry) => <li key={entry.field}><span id={entry.field === "stale" ? undefined : "iv-field-error"}>{entry.message}</span></li>)}</ul></div>}
-    <fieldset disabled={pending || locked || staleLocked(liveStale, result)}>
+    {readonlyReason && <p className="iv-info iv-readonly" role="note" data-testid="intervention-readonly"><strong>只读查看</strong>{readonlyReason}</p>}
+    {liveStale && readonlyReason === null && <p className="iv-info iv-readonly" role="note" data-testid="intervention-stale-readonly"><strong>目标状态已变化</strong>当前目标已离开待办或已更新；旧草稿仅供核对，修改与提交已停用。请刷新后从当前待办重新操作。</p>}
+    <fieldset disabled={pending || readonlyReason !== null || locked || staleLocked(liveStale, result)}>
       <legend>你要怎么处理？</legend>
       <div className="iv-options" role="radiogroup" aria-label="处理选项" aria-describedby={describedBy("choice")}>
         {todo?.options.map((candidate) => <label className={`iv-option ${option?.value === candidate.value ? "iv-option-on" : ""}`} key={candidate.value}>
@@ -167,12 +170,12 @@ export function DraftForm({ todo, draft, onChange, onDiscard, onSubmit, pending,
       <strong>{resultView.title}</strong><p>{resultView.detail}</p>
       {rejectionNote && <p className="iv-rejection"><b>编排器语义拒绝：</b>{rejectionNote.code} — {rejectionNote.message}。正式状态未因此改变，可核对后决定是否新建草稿重提。</p>}
       {checked && !rejectionNote && <p className="iv-muted">尚未读到该键的编排器拒绝记录；这不代表已生效，也不代表以后不会被拒绝。</p>}
-      <small>核对办法：查看上方权威状态是否刷新、本待办是否消失及对应评价/接受记录；完整追溯由下一步提供。</small>
+      <small>核对办法：查看上方权威状态是否刷新、本待办是否消失及对应评价/接受记录；提交回执可在「历史与回执」核对，仅存本机、不等于正式决定。</small>
       {locked && <button type="button" className="iv-secondary" onClick={onCheckOutcome} disabled={pending}>刷新并核对结果</button>}
     </div>}
     <div className="iv-actions">
-      <button type="button" className="iv-primary" onClick={attempt} disabled={locked || pending || liveStale || result?.kind === "sealed" || !todo?.options.length}>{pending ? "提交中…" : result?.kind === "network" || result?.kind === "failed" || result?.kind === "rejected" ? "沿用同键重新提交" : "核对并提交"}</button>
-      {!locked && (draft.choice !== null || draft.reason !== "" || draft.changesText !== "" || draft.killRunning) ? <button type="button" className="iv-quiet" onClick={() => { setConfirming(null); setErrors([]); onDiscard(); }} disabled={pending}>丢弃草稿</button> : null}
+      <button type="button" className="iv-primary" onClick={attempt} disabled={readonlyReason !== null || locked || pending || liveStale || result?.kind === "sealed" || !todo?.options.length}>{pending ? "提交中…" : result?.kind === "network" || result?.kind === "failed" || result?.kind === "rejected" ? "沿用同键重新提交" : "核对并提交"}</button>
+      {!locked && readonlyReason === null && (draft.choice !== null || draft.reason !== "" || draft.changesText !== "" || draft.killRunning) ? <button type="button" className="iv-quiet" onClick={() => { setConfirming(null); setErrors([]); onDiscard(); }} disabled={pending}>丢弃草稿</button> : null}
     </div>
     {confirming && todo && <div className="iv-confirm-backdrop"><div className="iv-confirm" role="alertdialog" aria-modal="true" aria-labelledby="iv-confirm-title" aria-describedby="iv-confirm-detail" onKeyDown={(event) => { if (event.key === "Escape" && !pending) setConfirming(null); }}>
       <span className="iv-eyebrow">受控命令 · 二次确认</span><h3 id="iv-confirm-title">确认要对「{todo.title}」执行此操作？</h3>

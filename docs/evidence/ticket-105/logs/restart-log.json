@@ -1,0 +1,180 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/runs/run-105-sealed/receipts",
+    "status": 200,
+    "json": {
+      "ok": true,
+      "data": {
+        "runId": "run-105-sealed",
+        "source": "local_non_authoritative",
+        "readable": true,
+        "receipts": [
+          {
+            "id": "859ee651-1382-429d-84b1-741ffaf67868",
+            "runId": "run-105-sealed",
+            "actionKey": "9698c5ac-a368-4c17-a898-f2260dfd9450",
+            "action": {
+              "type": "pause",
+              "taskId": null,
+              "evaluationId": null,
+              "decision": null,
+              "killRunning": false,
+              "reason": null,
+              "requiredChanges": []
+            },
+            "outcome": "sealed",
+            "httpStatus": 409,
+            "code": "RUN_SEALED",
+            "message": "run is sealed and read-only",
+            "recordedAt": "2026-12-23T09:21:04.189Z"
+          },
+          {
+            "id": "75d3e6e5-5836-4d72-8a15-edd7d0326ed0",
+            "runId": "run-105-sealed",
+            "actionKey": "725bfd88-7ac1-4aa3-99e5-87427b440524",
+            "action": {
+              "type": "pause",
+              "taskId": null,
+              "evaluationId": null,
+              "decision": null,
+              "killRunning": false,
+              "reason": null,
+              "requiredChanges": []
+            },
+            "outcome": "sealed",
+            "httpStatus": 409,
+            "code": "RUN_SEALED",
+            "message": "run is sealed and read-only",
+            "recordedAt": "2026-12-23T09:21:04.230Z"
+          },
+          {
+            "id": "ce13ffe9-bf4f-468b-b408-45c0b2446cd7",
+            "runId": "run-105-sealed",
+            "actionKey": "8c342b54-7637-49b4-b503-860c66ea8e1a",
+            "action": {
+              "type": "resume",
+              "taskId": null,
+              "evaluationId": null,
+              "decision": null,
+              "killRunning": null,
+              "reason": null,
+              "requiredChanges": []
+            },
+            "outcome": "sealed",
+            "httpStatus": 409,
+            "code": "RUN_SEALED",
+            "message": "run is sealed and read-only",
+            "recordedAt": "2026-12-23T09:21:10.785Z"
+          }
+        ],
+        "droppedCount": 0,
+        "limits": {
+          "perRun": 200,
+          "total": 2000
+        },
+        "message": null
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/runs/run-105-network/receipts",
+    "status": 200,
+    "json": {
+      "ok": true,
+      "data": {
+        "runId": "run-105-network",
+        "source": "local_non_authoritative",
+        "readable": true,
+        "receipts": [
+          {
+            "id": "1082a8ea-a9db-4e60-a0a7-cd4d1517198c",
+            "runId": "run-105-network",
+            "actionKey": "ea853d46-8b2a-448b-a8ea-b624b14e164e",
+            "action": {
+              "type": "resume",
+              "taskId": null,
+              "evaluationId": null,
+              "decision": null,
+              "killRunning": null,
+              "reason": null,
+              "requiredChanges": []
+            },
+            "outcome": "network_failure",
+            "httpStatus": null,
+            "code": "NETWORK_ERROR",
+            "message": "浏览器未能取得响应；请求结果未知，不代表命令已生效。",
+            "recordedAt": "2026-12-23T09:21:04.303Z"
+          }
+        ],
+        "droppedCount": 0,
+        "limits": {
+          "perRun": 200,
+          "total": 2000
+        },
+        "message": null
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/runs/run-105-fault/receipts",
+    "status": 200,
+    "json": {
+      "ok": true,
+      "data": {
+        "runId": "run-105-fault",
+        "source": "local_non_authoritative",
+        "readable": true,
+        "receipts": [
+          {
+            "id": "8f494724-d8e1-400e-9684-4c297785b228",
+            "runId": "run-105-fault",
+            "actionKey": "9b01d2be-86e0-4f6c-8ac2-e31a972d0018",
+            "action": {
+              "type": "pause",
+              "taskId": null,
+              "evaluationId": null,
+              "decision": null,
+              "killRunning": false,
+              "reason": null,
+              "requiredChanges": []
+            },
+            "outcome": "failed",
+            "httpStatus": 500,
+            "code": "MANIFEST_UNREADABLE",
+            "message": "manifest.json is not a valid JSON object",
+            "recordedAt": "2026-12-23T09:21:04.258Z"
+          }
+        ],
+        "droppedCount": 0,
+        "limits": {
+          "perRun": 200,
+          "total": 2000
+        },
+        "message": null
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/runs/run-105-api/receipts",
+    "status": 200,
+    "json": {
+      "ok": true,
+      "data": {
+        "runId": "run-105-api",
+        "source": "local_non_authoritative",
+        "readable": true,
+        "receipts": [],
+        "droppedCount": 0,
+        "limits": {
+          "perRun": 200,
+          "total": 2000
+        },
+        "message": null
+      }
+    }
+  }
+]

@@ -73,6 +73,8 @@ import type { EnvironmentCheckId } from '../../shared/environment-contract.ts';
 import { createSettingsStore, settingsFilePath, SettingsValidationError } from './settings-store.ts';
 import { LayoutWriteError, writeRunLayout } from './layout-store.ts';
 import { submitControl } from './control-store.ts';
+import { isLocalReceiptClear, isLocalReceiptLedger } from '../../shared/local-receipts.ts';
+import { createLocalReceiptsStore, LocalReceiptInputError } from './local-receipts.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -685,6 +687,8 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   let closed = false;
   const userDataDir = options.userDataDir === undefined ? null : resolve(options.userDataDir);
   const settingsStore = createSettingsStore(userDataDir === null ? null : settingsFilePath(userDataDir));
+  const localReceipts = createLocalReceiptsStore(userDataDir === null ? null : join(userDataDir, 'local-receipts'), now);
+  const RECEIPTS_PATH = /^\/api\/runs\/([^/]+)\/receipts$/;
   const errorLog = options.errorLog ?? createErrorLog({ now });
   const environment: EnvironmentService = options.environmentService ?? createEnvironmentService({
     projectRoot: resolve(options.projectRoot ?? process.cwd()),
@@ -874,6 +878,40 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       return;
     }
     const method = (req.method ?? 'GET').toUpperCase();
+    const receiptRoute = RECEIPTS_PATH.exec(rawPath);
+    const receiptRunId = receiptRoute === null ? null : decodeSegment(receiptRoute[1] ?? '');
+    if (receiptRoute !== null && method === 'GET') {
+      if (receiptRunId === null || !isRunId(receiptRunId)) {
+        sendError(res, 'BAD_REQUEST', 'invalid run id');
+        return;
+      }
+      try {
+        const ledger = await localReceipts.read(receiptRunId);
+        if (!isLocalReceiptLedger(ledger)) throw new Error('invalid local receipt ledger');
+        sendJson(res, 200, makeApiSuccess(ledger));
+      } catch {
+        sendError(res, 'INTERNAL_ERROR', 'could not read application-local receipts');
+      }
+      return;
+    }
+    if (receiptRoute !== null && method === 'DELETE') {
+      if (req.headers.origin !== origin) {
+        sendError(res, 'FORBIDDEN', 'write Origin does not match this local application');
+        return;
+      }
+      if (receiptRunId === null || !isRunId(receiptRunId)) {
+        sendError(res, 'BAD_REQUEST', 'invalid run id');
+        return;
+      }
+      try {
+        const cleared = await localReceipts.clear(receiptRunId);
+        if (!isLocalReceiptClear(cleared)) throw new Error('invalid local receipt clear result');
+        sendJson(res, 200, makeApiSuccess(cleared));
+      } catch {
+        sendError(res, 'INTERNAL_ERROR', 'could not clear application-local receipts');
+      }
+      return;
+    }
     const isWrite = !SAFE_METHODS.has(method);
     if (isWrite) {
       if (method === 'OPTIONS') {
@@ -935,12 +973,32 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       }
       const runId = rawParts[0] === 'runs' && rawParts[1] !== undefined ? decodeSegment(rawParts[1]) : null;
       if (runId !== null && isRunId(runId)) {
+        if (rawParts.length === 3 && rawParts[2] === 'receipts') {
+          if (method !== 'POST') {
+            sendError(res, 'NOT_FOUND', 'application-local receipt writes require POST');
+            return;
+          }
+          try {
+            const receipt = await localReceipts.recordClientFailure(runId, parsedBody);
+            sendJson(res, 201, makeApiSuccess(receipt));
+          } catch (error) {
+            if (error instanceof LocalReceiptInputError) {
+              sendError(res, 'BAD_REQUEST', 'only an observed client network failure can be recorded here');
+              return;
+            }
+            sendError(res, 'INTERNAL_ERROR', 'could not store application-local receipt');
+          }
+          return;
+        }
         if (rawParts.length === 3 && rawParts[2] === 'control') {
           if (method !== 'POST') {
             sendControlJson(res, 405, { ok: false, error: { code: 'METHOD_NOT_ALLOWED', message: 'control requires POST' } }, { Allow: 'POST' });
             return;
           }
           const queued = await submitControl(runsDir, runId, req.headers['idempotency-key'], parsedBody);
+          // Receipt persistence is an application-local convenience and never
+          // participates in the queue's result or in formal run evidence.
+          await localReceipts.recordControl(runId, req.headers['idempotency-key'], parsedBody, queued).catch(() => undefined);
           sendControlJson(res, queued.status, queued.body);
           return;
         }

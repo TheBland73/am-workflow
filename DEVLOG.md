@@ -2487,3 +2487,42 @@ PASS scenarios: registration/URL, confirmed/unknown/edge counts, filters/restore
 - **变化前**：`src/ui/server/control-store.ts` 86 行，SHA-256 `48a866a2180cf87aab64304ff344491d789562e313d7684b749251444d88d34a`。仅把 `:65` 的 `${JSON.stringify(checked.command)}\n` 改成 `${JSON.stringify(checked.command, null, 2)}\n`，故意破坏队列正文“单行紧凑 JSON + 换行”的落盘格式；其余文件不改。原始 diff 与摘要见 `docs/evidence/ticket-104/mutation/red-mutation.diff`、`red-control-store.before.sha256`。
 - **变异红**：全量重跑同一脚本非零退出；`verification-summary.json` → `ok: false`、`checks: 74`、`error: AssertionError: resume: command file must be one compact JSON document + newline`。原始 traceback 见 `mutation/red-failure.txt`（断言在独立脚本的 API 校验 `tools/verify/ticket_104.py:1049`）。该变异由独立端到端规范正文断言捕获，不靠改弱单测。
 - **逐字节恢复绿**：以变异前备份恢复；当前文件 SHA-256 回到 `48a866a2180cf87aab64304ff344491d789562e313d7684b749251444d88d34a`，与原字节逐字节相等，`git diff -- src/ui/server/control-store.ts` 为 0 字节。恢复后不跳过任何门禁复跑同一脚本，`full-restored` 退出 0：`ok: true`、`checks: 137`、137/137 浏览器检查全真、204.5 秒；九项门禁再次全部退出 0（UI tests 15.75s、pytest `143.58s`）。恢复后摘要见 `mutation/green-restored-summary.json`。
+
+
+### #105 · 步骤 15 回执、只读保护与人工动作追溯（2026-12-23）
+
+**结论。** V2-15 拆为 105a 回执存储/保留上限、105b 受控 HTTP 与提交接线、105c 正式历史投影与降级、105d 历史视图、105e 只读与提交页集成五票，逐票记录于 `BACKLOG.json` 并均 DONE。分支 `feat/105-receipts-readonly`；统一证据入口 `docs/evidence/ticket-105/README.md`。
+
+**存储与失败口径。** `src/shared/local-receipts.ts:5-18` 固定来源 `local_non_authoritative`、上限 `{perRun:200,total:2000}`、七类结果；`src/ui/server/local-receipts.ts:87-124` 用 Promise 串行事务、同目录临时文件写入/fsync/rename，`app-service.ts:690-691` 将根设在应用 `userData/local-receipts`，不写运行目录，不存会话令牌。`:129-175` 区分 missing/ok/unreadable，坏 JSON、形状不符、run-id 错配只报告不可读且不覆写，超限先保留最近 200 再按 UTC 时间与 id 淘汰全局最旧，`droppedCount` 累加；`:177-253` 追加、读取、清空仅影响指定 run，清空坏文件也会明确计数未知而非伪造条数。`outcomeOf` 将 202/200/409 DUPLICATE_PENDING/409 RUN_SEALED/400或403/其余错误/浏览器网络未知分别落为 `submitted`/`processed`/`duplicate_pending`/`sealed`/`rejected_by_service`/`failed`/`network_failure`；最后一次实际尝试各留一条观察，同幂等键在重试时因此可能有多条本机回执，但不会成为第二条正式命令。本机存写失败被隔离，不改变已由 `submitControl` 决定的 HTTP 结果；浏览器仅在结果 `network` 时提交受限失败观察，没有自动重送。
+
+**受控接线。** `src/ui/src/core/control/receipts.ts:26-107` 实现读/网络失败记录/清除端口和超时、中止、非法响应归类；`core/control/index.ts` 与 `modules/interventions/index.ts` 只重导出所需端口。`app-service.ts:881-915` 的 GET/DELETE 与 `:974-1002` 的 POST 挂在既有受会话保护的真实应用服务；读取、清除和写入都要合法 run-id，写入另要同源 Origin，客户端端点只接受 `network_failure`，不能伪造成功/已处理，控制提交没有新白名单或写通道。`InterventionsView.tsx:175-188` 在既有提交流程后记录失败观察，提交成功没有被包装成已生效；`:84-92,226-234` 接收 `?iv=history` 切至当前 run 历史，不更改草稿或查询 `control/done/`。
+
+**来源、关联、时间线。** `src/ui/src/modules/interventions/history.ts:127-196` 投影既有评价账本的自动结论、HumanDecision、AcceptanceRecord 与 RunStore 已确认事件，同正式 ID（人工决定/接受/事件）去重，缺失 run 数据保留问题提示。`:198-225` 将本机观察标签与正式权威分开，只有正式条目自身携带的 `command_file`/`action_key`/`idempotency_key` 线索可关联；无线索、多个正式线索或只有同键拒绝时诚实显示待核对，均不覆盖自动决定、不猜处理人/结果。`:228-250` 将本机与正式按有效时间稳定合并，保留旧自动结论与人工决定的先后，缺失/非法时间降级；`:253-322` 只经既有白名单读拒绝原件和 `.reason.json`，missing reason 原样显示 `rejected (no reason)`，坏原因原文保留，各读取独立隔离。`HistoryView.tsx:56-132` 四段只读展示、刷新与显式仅清本机；决定详情列理由、要求修改、豁免/风险、条件与原始字段，正式卡保持来源标签。
+
+**只读边界。** `InterventionsView.tsx:226-234` 与 `DraftForm.tsx:144-146,172-178` 在封存、权威状态未就绪/不可用、陈旧目标时保留输入但禁用编辑、提交与丢弃入口，并明确原因；可核对历史/证据。服务端封存和布局/白名单检查仍由既有真实服务把关：本票未添加 state/graph/manifest/评价/接受/人工决定编辑或 IPC 通道，也未改命令语义、幂等键或编排器。
+
+**独立验收与门禁。** `tools/verify/ticket_105.py`（1645 行，SHA-256 `5b23b1a502c89bdaed347fa623f670121b8d3f0aa32a3d470b130b7be10a88ac`）及 `ticket_105_ui.py`（834 行，SHA-256 `276faa896c6fe9ab764c78aa35991c3cb46f1ff1cc90b4ef8278e76ee70b65cb`）由独立 verify-105 编写维护，实现方只读，无占位断言补写。末次全量 `python tools/verify/ticket_105.py --evidence-dir .se/verify-105/full-final` exit 0，原始结果 `TICKET105 PASS assertions=304/304 seconds=65.04`，摘要 `ok:true,error:"",seconds:65.02`，304/304 项全真：99 HTTP（真实 app-service、会话、封存/布局/白名单、202/409/200/400/500/网络）、33 UI（真实 Chromium/CDP、真实构建、历史/封存/清除/绕过）、重启 6 项及批量上限；压力阶段实存 2000 且总淘汰 25，见归档 `docs/evidence/ticket-105/logs/limits-summary.json`、`restart-log.json` 与 compact 检查索引。
+
+**原始门禁输出（最终日志已归档 `docs/evidence/ticket-105/logs/`）。**
+
+```text
+> vite v5.4.11 building for production...
+✓ built in 830ms
+Test Files  38 passed (38)
+     Tests  406 passed (406)
+Duration  14.61s
+ui-tsc exit=0
+desktop-build exit=0
+Test Files  8 passed (8)
+     Tests  43 passed (43)
+desktop-typecheck exit=0
+All checks passed!
+259 files already formatted
+Success: no issues found in 53 source files
+472 passed, 2 deselected in 142.57s (0:02:22)
+TICKET105 PASS assertions=304/304 seconds=65.04
+```
+
+UI build/test、ruff check/format、mypy、全量 pytest 由独立验收方记录；桌面 build/test/typecheck 与 UI tsc 在其后主流程复跑并留档，均 exit 0，未改实现。既有 UI 406 与 desktop 43 项保持通过；新增 304 项黑盒验收独立于实现方。六张真实截图在 `docs/evidence/ticket-105/screenshots/`：等待本机 202、排队重复 409、正式自动/人工/接受、封存已有草稿、封存无草稿、仅清本机；其中 01/03/04 已由主流程直接看图复核。真实终端的临时路径以该目录 README 为准；均无远端模型/公网依赖。
+
+**已知边界。** 不把本机记录包装成正式审计证明；不做跨设备同步、导出证明、全量应用数据清除、真实编排器远端消费或强杀在 rename 前的恢复注入。未开始步骤 16。

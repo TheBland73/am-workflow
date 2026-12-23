@@ -1,0 +1,26 @@
+
+> se-desktop@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 D:/Project/SE/.se/worktrees/105/src/desktop
+
+ ✓ tests/window-security.test.ts (4 tests) 6ms
+ ✓ tests/preload-contract.test.ts (6 tests) 6ms
+ ✓ tests/navigation-policy.test.ts (6 tests) 7ms
+ ✓ tests/window-options.test.ts (3 tests) 5ms
+ ✓ tests/runtime-paths.test.ts (2 tests) 4ms
+ ✓ tests/app-service.test.ts (11 tests) 176ms
+ ✓ tests/run-supervisor.test.ts (8 tests) 1743ms
+   ✓ trusted run supervisor (8)
+     ✓ refuses ambiguous ownership when two run directories appear after launch 1236ms
+ ✓ tests/run-supervisor.integration.test.ts (3 tests) 5753ms
+   ✓ real Node adapter probes (3)
+     ✓ finishes a short-lived process and observes its actual exit 714ms
+     ✓ terminates a real parent and its child as one verified tree 801ms
+     ✓ probes the installed Python CLI and advertises only observed capabilities 4237ms
+
+ Test Files  8 passed (8)
+      Tests  43 passed (43)
+   Start at  17:27:35
+   Duration  5.91s (tests 96%, import 2%, transform 1%)
