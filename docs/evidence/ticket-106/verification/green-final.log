@@ -1,0 +1,112 @@
+﻿[ticket106] workspace=D:\Project\SE evidence=D:\Project\SE\.se\ctx\106-verify
+[ticket106] stage 1/4 isolated production build and fixtures
+[ticket106] PASS isolated production Vite build created index.html and JS bundle :: D:\Project\SE\.se\ctx\106-verify\dist
+[ticket106] PASS production build emitted shell assets :: {"js_files": 19}
+[ticket106] dist index=83f98fc044f7b771 assets=30
+[ticket106] PASS real component harness bundle built: harness-error.js
+[ticket106] PASS real component harness bundle built: harness-interventions.js
+[ticket106] interventions harness JS bundle; error harness bundled against production ErrorBoundary
+[ticket106] stage 2/4 real app-service + loopback HTTP
+[ticket106] PASS real app-service bootstrap issues same-origin session cookie :: 303
+[ticket106] app-service origin=http://127.0.0.1:6895 pid=26376
+[ticket106] PASS real HTTP GET /api/capabilities returns 200 :: 200
+[ticket106] PASS real HTTP /api/capabilities envelope ok=true
+[ticket106] PASS real HTTP capability run:read is active :: {"id": "run:read", "label": "查看运行记录", "active": true, "detail": "本机只读运行快照接口可用。"}
+[ticket106] PASS real HTTP capability run:read carries its detail :: 本机只读运行快照接口可用。
+[ticket106] PASS real HTTP capability run:control is active :: {"id": "run:control", "label": "提交运行控制", "active": true, "detail": "本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。"}
+[ticket106] PASS real HTTP capability run:control carries its detail :: 本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。
+[ticket106] PASS real HTTP capability run:layout:write is active :: {"id": "run:layout:write", "label": "保存运行布局", "active": true, "detail": "本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。"}
+[ticket106] PASS real HTTP capability run:layout:write carries its detail :: 本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。
+[ticket106] PASS real HTTP capability run:start is inactive without a supervisor :: {"id": "run:start", "label": "启动新运行", "active": false, "detail": "尚未通过环境检查或宿主监督器未接入。"}
+[ticket106] PASS real HTTP inactive capability run:start explains the missing supervisor :: 尚未通过环境检查或宿主监督器未接入。
+[ticket106] PASS real HTTP capability run:resume is inactive without a supervisor :: {"id": "run:resume", "label": "恢复运行", "active": false, "detail": "未接入运行监督器，不能恢复已有运行。"}
+[ticket106] PASS real HTTP inactive capability run:resume explains the missing supervisor :: 未接入运行监督器，不能恢复已有运行。
+[ticket106] real HTTP capabilities active=["run:read", "settings:read", "environment:probe", "diagnostics:export", "run:control", "run:layout:write"] inactive=["library:read", "run:resume", "run:start"]
+[ticket106] stage 3/4 real headless Chromium over CDP
+[ticket106] PASS real Chromium exposes a local page target over CDP :: ws://127.0.0.1:6898/devtools/page/548475A755FEA8F615560373AF8E11E8
+[ticket106] chromium=C:\Program Files\Google\Chrome\Application\chrome.exe debug_port=6898
+[ticket106] PASS real Chromium receives the app-service HttpOnly session cookie :: {"success": true}
+[ticket106] PASS CDP Fetch interception armed for capability withdrawal/restore scenarios
+[ticket106] stage 4/4 live browser acceptance scenarios
+[ticket106] -- (1)(2) real HTTP capabilities + real shell live hide/restore/reason
+[ticket106] PASS real Chromium shell fetched real /api/capabilities over loopback HTTP :: {"requests": 1, "fulfilled_overrides": 0}
+[ticket106] PASS baseline shell requests were not intercepted or overridden :: {"fulfilled": 0}
+[ticket106] PASS unavailable-modules section is visibly rendered in the real shell :: {"visible": true, "itemText": "设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。", "missingText": "settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。", "navCount": 3}
+[ticket106] PASS disabled settings entry displays capability marker and live reason :: settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。
+[ticket106] PASS unavailable explanation names the hidden module :: 设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。
+[ticket106] screenshot D:\Project\SE\.se\ctx\106-verify\screenshots\01-shell-settings-withdrawn.png (150191 bytes)
+[ticket106] shell live withdrawal: settings tab hidden; reason='settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。'; fulfilled_overrides=1
+[ticket106] PASS live restore via real HTTP brings back settings entry and clears unavailable notice
+[ticket106] PASS synthetic scale fixture keeps required shell entries enabled without spurious unavailable modules :: {"nav": 4, "unavailable": 0, "text": "设置与诊断"}
+[ticket106] synthetic scale fixture facts=409 nav=4 fulfilled_overrides=2
+[ticket106] -- (3) FlowView layout write gate with positive drag control
+[ticket106] PASS editable flow node has a real on-page pointer target :: {"x": 537, "y": 570.9375, "width": 184, "height": 68, "transform": "translate(140 160)"}
+[ticket106] PASS editable run drag persisted new node coordinates :: {"before": {"x": 140, "y": 160}, "after": {"x": 210, "y": 196}}
+[ticket106] PASS editable run layout persistence used real PUT /api/runs/:id/layout :: [{"url": "http://127.0.0.1:6895/api/runs/run-106-editable/layout", "postData": "{\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1},\"nodes\":{\"N_one\":{\"x\":210,\"y\":196},\"N_two\":{\"x\":460,\"y\":160}}}"}]
+[ticket106] PASS PUT body matches the persisted editable layout :: {"viewport":{"x":0,"y":0,"zoom":1},"nodes":{"N_one":{"x":210,"y":196},"N_two":{"x":460,"y":160}}}
+[ticket106] positive FlowView drag: N_one {'x': 140, 'y': 160} -> {'x': 210, 'y': 196}; PUTs=1
+[ticket106] PASS FlowView read-only note explains missing run:layout:write with live detail :: 布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。
+[ticket106] PASS FlowView exposes read-only state in its status marker :: {"note": "布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。", "readOnly": "true", "saveStatus": "idle", "retryLayout": 0}
+[ticket106] PASS FlowView does not offer retry-save while layout write is withdrawn :: {"note": "布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。", "readOnly": "true", "saveStatus": "idle", "retryLayout": 0}
+[ticket106] PASS read-only flow node still rendered for drag attempt :: {"x": 537, "y": 570.9375, "width": 184, "height": 68}
+[ticket106] PASS read-only FlowView does not move a node after real drag attempt :: {"before": "translate(140 160)", "after": "translate(140 160)"}
+[ticket106] PASS read-only FlowView leaves layout.json byte-identical after drag attempt :: {"sha_before": "a830b40412ba7914", "sha_after": "a830b40412ba7914"}
+[ticket106] PASS read-only FlowView issues zero PUT /layout requests :: {"puts_before": 1, "puts_after": 1}
+[ticket106] screenshot D:\Project\SE\.se\ctx\106-verify\screenshots\02-flow-readonly-denied.png (243260 bytes)
+[ticket106] read-only FlowView: reason='布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。'; layout unchanged=True; PUTs delta=0
+[ticket106] PASS restoring run:layout:write does not itself rewrite layout or issue PUT :: {"puts": 1}
+[ticket106] -- (4) run:control gate in workbench and real InterventionsView
+[ticket106] PASS real run subnav hides interventions but retains flow when only run:control is withdrawn :: ["run-overview", "evaluation", "flow", "evidence"]
+[ticket106] PASS unavailable-modules visibly explains the withdrawn interventions entry :: run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。
+[ticket106] PASS flow remains available and editable when only run:control is withdrawn :: {"tabs": ["run-overview", "evaluation", "flow", "evidence"], "reason": "run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。", "visible": true, "flowStillVisible": true, "readOnly": "false"}
+[ticket106] screenshot D:\Project\SE\.se\ctx\106-verify\screenshots\03-workbench-control-withdrawn.png (202810 bytes)
+[ticket106] run workbench control withdrawal: tabs=['run-overview', 'evaluation', 'flow', 'evidence']; reason='run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。'
+[ticket106] PASS disabled interventions view is not mounted from a direct URL :: [{"id": "run-overview", "current": "page"}, {"id": "evaluation", "current": "run-subnav__tab"}, {"id": "flow", "current": "run-subnav__tab"}, {"id": "evidence", "current": "run-subnav__tab"}]
+[ticket106] PASS fallback still explains missing run:control :: run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。
+[ticket106] direct disabled tab fallback: tabs=['run-overview', 'evaluation', 'flow', 'evidence']; unavailable='run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。'
+[ticket106] PASS InterventionsView without run:control shows read-only reason from real capability context :: 只读查看人工控制未开启（人工控制（run:control）：验收受控事实：控制队列能力已关闭。）；草稿修改与提交已停用。
+[ticket106] PASS InterventionsView disables the submit button without run:control :: {"submitText": "核对并提交", "disabled": true}
+[ticket106] PASS InterventionsView disables draft fieldset and every draft control without run:control :: {"note": "只读查看人工控制未开启（人工控制（run:control）：验收受控事实：控制队列能力已关闭。）；草稿修改与提交已停用。", "submitText": "核对并提交", "submitDisabled": true, "fieldsetDisabled": true, "reasonDisabled": null, "resumeExists": true, "resumeDisabled": true, "controls": [{"tag": "input", "name": "intervention-choice", "disabled": true}], "staleReadonly": false}
+[ticket106] screenshot D:\Project\SE\.se\ctx\106-verify\screenshots\04-interventions-no-control.png (130913 bytes)
+[ticket106] InterventionsView denied: note='只读查看人工控制未开启（人工控制（run:control）：验收受控事实：控制队列能力已关闭。）；草稿修改与提交已停用。'; submitDisabled=True; fieldsetDisabled=True
+[ticket106] PASS InterventionsView keeps draft submission enabled with run:control active :: {"submitDisabled": false, "submitText": "核对并提交", "readonlyNote": false, "resumeExists": true, "fieldsetDisabled": false}
+[ticket106] PASS InterventionsView positive control drafts a real paused-run resume command :: {"submitDisabled": false, "submitText": "核对并提交", "readonlyNote": false, "resumeExists": true, "fieldsetDisabled": false}
+[ticket106] InterventionsView enabled control: submitDisabled=False fieldsetDisabled=False
+[ticket106] -- (5) CommandPalette Tab focus loop and Escape restore
+[ticket106] PASS command trigger has real click target :: {"x": 1108.765625, "y": 36.6875, "width": 256, "height": 40}
+[ticket106] PASS palette input is first focusable; real options are focusable :: {"count": 6, "index": 0, "inside": true, "activeId": "se-command-input", "activeRole": "combobox", "activeClass": "", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS Shift+Tab wraps to the last command option without leaving dialog :: {"count": 6, "index": 5, "inside": true, "activeId": null, "activeRole": "option", "activeClass": "se-command__item", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS Tab wraps from last option back to first input :: {"count": 6, "index": 0, "inside": true, "activeId": "se-command-input", "activeRole": "combobox", "activeClass": "", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS focus remains inside command dialog on Tab step 1 :: {"count": 6, "index": 1, "inside": true, "activeId": null, "activeRole": "option", "activeClass": "se-command__item", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS focus remains inside command dialog on Tab step 2 :: {"count": 6, "index": 2, "inside": true, "activeId": null, "activeRole": "option", "activeClass": "se-command__item", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS focus remains inside command dialog on Tab step 3 :: {"count": 6, "index": 3, "inside": true, "activeId": null, "activeRole": "option", "activeClass": "se-command__item", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS focus remains inside command dialog on Tab step 4 :: {"count": 6, "index": 4, "inside": true, "activeId": null, "activeRole": "option", "activeClass": "se-command__item", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS focus remains inside command dialog on Tab step 5 :: {"count": 6, "index": 5, "inside": true, "activeId": null, "activeRole": "option", "activeClass": "se-command__item", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS focus remains inside command dialog on Tab step 6 :: {"count": 6, "index": 0, "inside": true, "activeId": "se-command-input", "activeRole": "combobox", "activeClass": "", "optionCount": 5, "triggerFocused": false, "open": true}
+[ticket106] PASS complete forward Tab cycle visits every focusable then returns to input :: {"count": 6, "sequence": [1, 2, 3, 4, 5, 0], "expected": [1, 2, 3, 4, 5, 0]}
+[ticket106] command palette focusables=6 options=5 shift+tab->last Tab->first cycle=[1, 2, 3, 4, 5, 0]
+[ticket106] PASS Escape restores keyboard focus to the real command trigger
+[ticket106] PASS trigger reports collapsed and focused after palette close :: {"focused": true, "expanded": "false"}
+[ticket106] command palette closed via Escape and restored focus to trigger
+[ticket106] -- (6) ErrorBoundary redaction
+[ticket106] PASS ErrorBoundary withholds sensitive/oversized path message :: 页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。
+[ticket106] PASS ErrorBoundary path renders stable fallback heading and reload action :: {"heading": "页面遇到了一点问题", "button": "重新加载页面"}
+[ticket106] PASS ErrorBoundary withholds sensitive/oversized url message :: 页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。
+[ticket106] PASS ErrorBoundary url renders stable fallback heading and reload action :: {"heading": "页面遇到了一点问题", "button": "重新加载页面"}
+[ticket106] PASS ErrorBoundary withholds sensitive/oversized token message :: 页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。
+[ticket106] PASS ErrorBoundary token renders stable fallback heading and reload action :: {"heading": "页面遇到了一点问题", "button": "重新加载页面"}
+[ticket106] PASS ErrorBoundary withholds sensitive/oversized stack message :: 页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。
+[ticket106] PASS ErrorBoundary stack renders stable fallback heading and reload action :: {"heading": "页面遇到了一点问题", "button": "重新加载页面"}
+[ticket106] PASS ErrorBoundary withholds sensitive/oversized oversized message :: 页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。
+[ticket106] PASS ErrorBoundary oversized renders stable fallback heading and reload action :: {"heading": "页面遇到了一点问题", "button": "重新加载页面"}
+[ticket106] PASS ErrorBoundary preserves short deliberate UI message :: 模块响应超时
+[ticket106] PASS ErrorBoundary strips control characters from otherwise short message :: 坏消息 尾部
+[ticket106] PASS ErrorBoundary DOM contains no path, URL, token, stack or oversized message fragments :: {"leaked": []}
+[ticket106] PASS all seven boundaries render the production app-error fallback :: 7
+[ticket106] PASS redacted error messages do not survive in the rendered page text :: {"leaked": []}
+[ticket106] screenshot D:\Project\SE\.se\ctx\106-verify\screenshots\05-error-boundary-redacted.png (81483 bytes)
+[ticket106] ErrorBoundary redaction: path/url/token/stack/oversized -> FALLBACK; benign='模块响应超时'; control='坏消息 尾部'; leaked=[]
+[ticket106] browser network observations: cap GETs=17 overrides_fulfilled=6 layout PUTs=1 reader_error=None
+[ticket106] checks=77 elapsed=7.03s report=D:\Project\SE\.se\ctx\106-verify\report.json
+[ticket106] TICKET106 PASS
+[ticket106] teardown stopped 11 Chromium profile process(es)

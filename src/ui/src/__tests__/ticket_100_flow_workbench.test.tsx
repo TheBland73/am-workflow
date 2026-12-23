@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModuleContext } from "../core/registry";
+import { createCapabilityContext, type ModuleContext } from "../core/registry";
 import { builtInModules, runModules, workbenchRunModules } from "../modules";
 import FlowView from "../modules/flow/FlowView";
 import { GraphCanvas } from "../modules/flow/GraphCanvas";
@@ -29,7 +29,10 @@ afterEach(async () => {
 });
 
 function context(runId: string): ModuleContext {
-  return { location: { moduleId: "flow", viewId: "flow.flow", runId } } as unknown as ModuleContext;
+  return {
+    location: { moduleId: "flow", viewId: "flow.flow", runId },
+    capabilities: createCapabilityContext(["run:read", "run:layout:write"]),
+  } as unknown as ModuleContext;
 }
 
 function setupRun(options: { sealed?: boolean; interceptPut?: () => boolean } = {}) {

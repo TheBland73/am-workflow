@@ -1,9 +1,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  capabilityReason,
   isModuleEnabled,
   listCommands,
   listNavigation,
+  missingCapabilities,
   resolveView,
 } from "../core/registry";
 import type {
@@ -19,6 +21,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Glyph } from "./icons";
 import type { GlyphName } from "./icons";
 import type { AppShellProps } from "./types";
+import { safeErrorText } from "../app/ErrorBoundary";
 import "../styles/tokens.css";
 import "./shell.css";
 
@@ -36,7 +39,7 @@ const TONE_MARK: Record<ShellNotification["tone"], string> = {
 };
 
 function describeError(error: Error): string {
-  return error.message.trim() || "贡献在执行时抛出了未知错误。";
+  return safeErrorText(error);
 }
 
 /** App shell: renders only host-supplied registry and context; never imports a feature module. */
@@ -86,6 +89,16 @@ export function AppShell({
     () => registry.modules.filter((module) => isModuleEnabled(module, capabilities)).length,
     [registry, capabilities],
   );
+  const unavailableModules = useMemo(() => registry.modules
+    .filter((module) => !isModuleEnabled(module, capabilities))
+    .map((module) => ({
+      id: module.id,
+      title: module.title,
+      missing: missingCapabilities(module, capabilities).map((marker) => ({
+        marker,
+        reason: capabilityReason(capabilities, marker),
+      })),
+    })), [registry, capabilities]);
   const context = useMemo<ModuleContext>(() => ({
     capabilities,
     location: navigation.location,
@@ -197,6 +210,21 @@ export function AppShell({
               <p>当前能力上下文下没有可用的导航视图。</p>
             </div>
           ) : null}
+          {unavailableModules.length > 0 ? (
+            <section className="se-shell__unavailable" aria-label="未启用的模块" data-testid="unavailable-modules">
+              <h2>未启用</h2>
+              <ul>
+                {unavailableModules.map((module) => (
+                  <li key={module.id} data-module-disabled={module.id}>
+                    <strong>{module.title}</strong>
+                    {module.missing.map((item) => (
+                      <span key={item.marker} data-missing-capability={item.marker}>{item.marker}：{item.reason}</span>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </nav>
         <div className="se-shell__sidebar-foot">
           <div className="se-shell__readiness" title={`${registry.modules.length} 个已注册模块`}>
@@ -287,7 +315,16 @@ export function AppShell({
               <EmptyState
                 headingLevel={2}
                 title="当前能力还没有开启"
-                description={<span>视图「{resolution.view.title}」需要能力标记：<code>{resolution.missing.join("、")}</code>。视图加载器保持休眠。</span>}
+                description={(
+                  <span>
+                    视图「{resolution.view.title}」需要以下能力；视图加载器保持休眠。
+                    <span className="se-shell__missing-list">
+                      {resolution.missing.map((marker) => (
+                        <span key={marker}><code>{marker}</code>：{capabilityReason(capabilities, marker)}</span>
+                      ))}
+                    </span>
+                  </span>
+                )}
                 action={firstAvailable ? <Button variant="secondary" onClick={() => guardedNavigate({ moduleId: firstAvailable.moduleId, viewId: firstAvailable.viewId })}>前往可用视图</Button> : undefined}
               />
             </div>

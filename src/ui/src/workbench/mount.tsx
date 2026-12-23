@@ -1,9 +1,10 @@
 import { createRoot } from "react-dom/client";
-import { ErrorBoundary } from "../app";
+import { ErrorBoundary } from "../app/ErrorBoundary";
 import { workbenchRunModules } from "../modules";
 import { interventionsModule } from "../modules/interventions/manifest";
 import { runIdFromPath } from "./run-route";
 import { RunWorkbench } from "./RunWorkbench";
+import { RunCapabilityHost } from "./RunCapabilityHost";
 import type { ThemePreference } from "../shared/ui";
 import type { CapabilityId } from "../core/registry";
 
@@ -24,14 +25,15 @@ function initialTheme(): ThemePreference {
 export function mountRunRoute(container: HTMLElement, options: MountRunRouteOptions = {}): boolean {
   const runId = runIdFromPath(window.location.pathname);
   if (runId === null) return false;
+  const modules = [...workbenchRunModules, interventionsModule];
+  const theme = initialTheme();
   createRoot(container).render(
     <ErrorBoundary>
-      <RunWorkbench
-        runId={runId}
-        modules={[...workbenchRunModules, interventionsModule]}
-        initialTheme={initialTheme()}
-        activeCapabilities={options.activeCapabilities ?? HOST_RUN_CAPABILITIES}
-      />
+      {options.activeCapabilities === undefined ? (
+        <RunCapabilityHost runId={runId} modules={modules} initialTheme={theme} />
+      ) : (
+        <RunWorkbench runId={runId} modules={modules} initialTheme={theme} activeCapabilities={options.activeCapabilities} />
+      )}
     </ErrorBoundary>,
   );
   return true;

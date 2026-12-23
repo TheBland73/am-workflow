@@ -1,0 +1,17 @@
+{
+  "before": {
+    "path": "D:\\Project\\SE\\src\\ui\\src\\workbench\\RunWorkbench.tsx",
+    "bytes": 9623,
+    "sha256": "99f0a1ed6047722adc86dfa64ad1856d040e391a3d2833546e5a71f1bd3f15a1"
+  },
+  "mutant": {
+    "bytes": 9601,
+    "sha256": "d30d6d33a950626e3152c2bdeb8d5013e0b32a885aec8bb2b03d91e2d8b1fde3",
+    "replacement": "activeCapabilities ?? registry.capabilities -> registry.capabilities"
+  },
+  "backup": {
+    "path": "D:\\Project\\SE\\.se\\ctx\\106-verify\\mutation-final\\RunWorkbench.tsx.orig",
+    "bytes": 9623,
+    "sha256": "99f0a1ed6047722adc86dfa64ad1856d040e391a3d2833546e5a71f1bd3f15a1"
+  }
+}

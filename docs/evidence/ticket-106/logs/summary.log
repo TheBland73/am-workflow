@@ -1,0 +1,10 @@
+﻿ui-build exit=0
+ui-test exit=0
+ui-tsc exit=0
+desktop-build exit=0
+desktop-test exit=0
+desktop-typecheck exit=0
+ruff-check exit=0
+ruff-format-check exit=0
+mypy exit=0
+pytest exit=0

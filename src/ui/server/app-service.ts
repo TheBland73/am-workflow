@@ -698,10 +698,15 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
     hostCapabilities: () => {
       const snapshot = supervisor?.snapshot();
       const caps = snapshot?.capabilities as { startNewRun?: boolean; resumeExistingRun?: boolean } | undefined;
+      const attached = supervisor !== undefined;
       return [
-        { id: 'run:control', label: '控制运行', active: supervisor !== undefined, detail: supervisor !== undefined ? '已连接本机运行监督器。' : '未接入运行监督器，仅可只读查看。' },
-        { id: 'run:resume', label: '恢复运行', active: supervisor !== undefined && caps?.resumeExistingRun === true, detail: caps?.resumeExistingRun === true ? '适配器声明支持恢复已有运行。' : '当前适配器未声明支持恢复已有运行。' },
-        { id: 'run:start', label: '启动新运行', active: supervisor !== undefined && caps?.startNewRun === true, detail: caps?.startNewRun === true ? '适配器声明支持启动新运行。' : '当前适配器未声明支持启动新运行。' },
+        // These two capabilities describe the mounted local service surfaces,
+        // not whether a queued human command has been executed. Queue acceptance
+        // is deliberately separate from the supervisor's adapter capabilities.
+        { id: 'run:control', label: '提交运行控制', active: true, detail: '本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。' },
+        { id: 'run:layout:write', label: '保存运行布局', active: true, detail: '本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。' },
+        { id: 'run:resume', label: '恢复运行', active: attached && caps?.resumeExistingRun === true, detail: caps?.resumeExistingRun === true ? '适配器声明支持恢复已有运行。' : attached ? '当前适配器未声明支持恢复已有运行。' : '未接入运行监督器，不能恢复已有运行。' },
+        { id: 'run:start', label: '启动新运行', active: attached && caps?.startNewRun === true, detail: caps?.startNewRun === true ? '适配器声明支持启动新运行。' : attached ? '当前适配器未声明支持启动新运行。' : '未接入运行监督器，不能启动新运行。' },
       ];
     },
   });

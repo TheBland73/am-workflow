@@ -6,7 +6,7 @@ import {
   resolveView,
   validateRegistry,
 } from "../core/registry";
-import type { CapabilityId, ModuleManifest, ModuleRegistry, NavigationLocation } from "../core/registry";
+import type { CapabilityFact, CapabilityId, ModuleManifest, ModuleRegistry, NavigationLocation } from "../core/registry";
 import { isRunId } from "../../../shared/app-contract.ts";
 import { AppShell } from "../shell/AppShell";
 import { applyTheme } from "../shared/ui";
@@ -20,6 +20,8 @@ export interface RunWorkbenchProps {
   readonly initialTheme?: ThemePreference;
   /** Host-granted capabilities. Omitted means every capability declared by the contributions. */
   readonly activeCapabilities?: readonly CapabilityId[];
+  /** Host-provided active/inactive facts used only to explain disabled entries. */
+  readonly capabilityFacts?: readonly CapabilityFact[];
   /** Optional navigation adapter; production defaults to a full-page same-origin navigation. */
   readonly navigateTo?: (path: string) => void;
 }
@@ -54,12 +56,13 @@ export function RunWorkbench({
   modules,
   initialTheme = "system",
   activeCapabilities,
+  capabilityFacts,
   navigateTo,
 }: RunWorkbenchProps) {
   const registry = useMemo(() => createRegistry(modules), [modules]);
   const capabilities = useMemo(
-    () => createCapabilityContext(activeCapabilities ?? registry.capabilities),
-    [activeCapabilities, registry],
+    () => createCapabilityContext(activeCapabilities ?? registry.capabilities, capabilityFacts),
+    [activeCapabilities, capabilityFacts, registry],
   );
   const available = useMemo(
     () => [...registry.modules].sort((a, b) => a.order - b.order).filter((module) => isModuleEnabled(module, capabilities)),

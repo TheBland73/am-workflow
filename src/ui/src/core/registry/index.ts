@@ -1,10 +1,11 @@
 /** Public contract for UI modules. Consumers import only from this directory entry. */
-export { createCapabilityContext } from "./capabilities";
+export { createCapabilityContext, capabilityReason } from "./capabilities";
 export { validateRegistry } from "./validate";
 export { isModuleEnabled, listCommands, listNavigation, missingCapabilities, resolveView } from "./selectors";
 export { NAVIGATION_GROUPS } from "./types";
 export type {
   CapabilityContext,
+  CapabilityFact,
   CapabilityId,
   CommandContribution,
   CommandEntry,

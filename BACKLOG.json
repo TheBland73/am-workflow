@@ -2504,5 +2504,79 @@
       "真实 Chromium 留下等待本机回执、排队被拒、正式人工结果、封存只读及清空仅本机等截图，独立验收和全部通用门禁通过。"
     ],
     "note": "步骤 15 / V2-15 子票 5/5；DraftForm.tsx +8/-5，InterventionsView.tsx +61/-6，共 80 行改动。五票合计新增 1108 行、删除 12 行，涉及 12 个 src 文件（新增 6、修改 6），单票均不超过 500 行与 5 个 src 文件；实际为同一集成工单的五个可独立验收因果单元，正式分支仍统一为 feat/105-receipts-readonly。"
+  },
+  {
+    "no": "106a",
+    "slug": "capabilities-live-facts",
+    "title": "步骤17a 真实宿主能力事实与运行入口授权",
+    "deps": [],
+    "estimate": 260,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_106.py",
+    "acceptance": [
+      "服务端 /api/capabilities 按每次请求的真实宿主事实计算 run:read/run:control/run:layout:write/run:start/run:resume 及其说明，未接入监督器或适配器未声明时不授予启动与恢复能力。",
+      "主壳和运行工作台从真实能力接口读取活跃能力与原因；加载中不渲染运行模块，读取失败或能力撤回时隐藏/禁用入口并给出服务端原因，恢复或刷新后入口重新可用，迟到响应不覆盖新状态。",
+      "主壳静态注册与实时授权解耦：撤回 settings:read 只让对应入口进入未启用区并显示原因，不导致整壳白屏；真实 Chromium/CDP 与真实 HTTP 覆盖撤回、恢复和运行内模块正反路径。"
+    ],
+    "note": "步骤 17 / 106a；src Python 0 个（D-102，本票为 src/ui TS 改动）；app-service 真宿主能力投影、use-host-capabilities 刷新/撤回、RunCapabilityHost/RunWorkbench/mount 接线与注册表原因解析；独立验收 ticket_106.py 覆盖 HTTP 能力事实与真实组件/页面。"
+  },
+  {
+    "no": "106b",
+    "slug": "run-module-capability-gates",
+    "title": "步骤17b 人工干预与流程布局的能力闸门",
+    "deps": [
+      "106a"
+    ],
+    "estimate": 42,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_106.py",
+    "acceptance": [
+      "人工干预模块必须同时满足 run:read 与 run:control；缺 run:control 时直接页面与运行内导航均不展示可操作入口，已挂载视图禁用草稿字段和提交按钮并说明缺失原因。",
+      "流程布局保存必须同时满足 run:read 与 run:layout:write；缺写能力或写能力未知时只读、不提供重试保存、不发出布局 PUT，真实拖拽后布局文件保持字节不变。",
+      "能力恢复后流程仍可真实拖拽并通过既有受控 PUT 持久化，人工干预正例仍可生成暂停运行的恢复命令草稿；封存/未知上下文与服务端校验继续作为最终只读边界。"
+    ],
+    "note": "步骤 17 / 106b；src Python 0 个；FlowView、InterventionsView、manifest 及相关回归/夹具；独立验收真实 Chromium/CDP 检查只读写零 PUT、布局字节不变、恢复写入与干预草稿正反路径。"
+  },
+  {
+    "no": "106c",
+    "slug": "command-palette-focus-trap",
+    "title": "步骤17c 命令面板对话框语义与焦点约束",
+    "deps": [
+      "106a"
+    ],
+    "estimate": 39,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_106.py",
+    "acceptance": [
+      "命令面板声明对话框语义并让搜索输入成为初始焦点；Tab 与 Shift+Tab 只在输入框和可用命令项之间循环，焦点不逃出对话框。",
+      "Escape 关闭命令面板后把焦点恢复到仍连接的触发元素；触发元素报告已收起并重新获得焦点，关闭后不保留失焦状态。",
+      "真实 Chromium 键盘输入与 jsdom 回归覆盖完整 Tab 循环、Shift+Tab 反向回绕、Escape 恢复和禁用能力项不进入可用焦点序列。"
+    ],
+    "note": "步骤 17 / 106c；src Python 0 个；CommandPalette 与 shell.css 可见焦点/对话框语义；独立 ticket_106.py 通过真实 Chromium/CDP 执行 Tab 循环与 Escape 焦点恢复。"
+  },
+  {
+    "no": "106d",
+    "slug": "entry-isolation-safe-errors",
+    "title": "步骤17d 生产入口隔离与安全错误展示",
+    "deps": [
+      "106a"
+    ],
+    "estimate": 210,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_106.py",
+    "acceptance": [
+      "默认入口与运行工作台直接引用所需的生产页面/错误边界，不经过仅用于旧测试兼容的归档 app/index.ts barrel；入口依赖静态测试证明生产路径不依赖旧页面或旧状态。",
+      "根错误边界、壳层通知和模块视图错误统一使用有界 safeErrorText：超长文本、路径、URL、栈帧、IPv4、控制字符与常见凭据赋值样式统一回退为安全提示，短且无害的显式 UI 文本保留。",
+      "七类真实错误注入边界在 Chromium/生产组件夹具中渲染稳定回退与重新加载动作，页面文本和 DOM 不包含路径、URL、凭据样式文本、栈帧或超长错误片段；相关既有回归与大夹具/错误展示测试通过。"
+    ],
+    "note": "步骤 17 / 106d；src Python 0 个；ErrorBoundary、AppShell、EvaluationView、TimelineView、shell-main、workbench/mount、app/index 等入口与脱敏接线，新增 legacy-entry/scale/UI 回归；独立 ticket_106.py 对 path/url/token/stack/oversized 五类输入和七边界断言无泄漏。"
   }
 ]

@@ -1,0 +1,64 @@
+﻿[ticket106] workspace=D:\Project\SE evidence=D:\Project\SE\.se\ctx\106-verify
+[ticket106] stage 1/4 isolated production build and fixtures
+[ticket106] PASS isolated production Vite build created index.html and JS bundle :: D:\Project\SE\.se\ctx\106-verify\dist
+[ticket106] PASS production build emitted shell assets :: {"js_files": 19}
+[ticket106] dist index=983d80991186f037 assets=30
+[ticket106] PASS real component harness bundle built: harness-error.js
+[ticket106] PASS real component harness bundle built: harness-interventions.js
+[ticket106] interventions harness JS bundle; error harness bundled against production ErrorBoundary
+[ticket106] stage 2/4 real app-service + loopback HTTP
+[ticket106] PASS real app-service bootstrap issues same-origin session cookie :: 303
+[ticket106] app-service origin=http://127.0.0.1:3203 pid=32672
+[ticket106] PASS real HTTP GET /api/capabilities returns 200 :: 200
+[ticket106] PASS real HTTP /api/capabilities envelope ok=true
+[ticket106] PASS real HTTP capability run:read is active :: {"id": "run:read", "label": "查看运行记录", "active": true, "detail": "本机只读运行快照接口可用。"}
+[ticket106] PASS real HTTP capability run:read carries its detail :: 本机只读运行快照接口可用。
+[ticket106] PASS real HTTP capability run:control is active :: {"id": "run:control", "label": "提交运行控制", "active": true, "detail": "本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。"}
+[ticket106] PASS real HTTP capability run:control carries its detail :: 本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。
+[ticket106] PASS real HTTP capability run:layout:write is active :: {"id": "run:layout:write", "label": "保存运行布局", "active": true, "detail": "本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。"}
+[ticket106] PASS real HTTP capability run:layout:write carries its detail :: 本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。
+[ticket106] PASS real HTTP capability run:start is inactive without a supervisor :: {"id": "run:start", "label": "启动新运行", "active": false, "detail": "尚未通过环境检查或宿主监督器未接入。"}
+[ticket106] PASS real HTTP inactive capability run:start explains the missing supervisor :: 尚未通过环境检查或宿主监督器未接入。
+[ticket106] PASS real HTTP capability run:resume is inactive without a supervisor :: {"id": "run:resume", "label": "恢复运行", "active": false, "detail": "未接入运行监督器，不能恢复已有运行。"}
+[ticket106] PASS real HTTP inactive capability run:resume explains the missing supervisor :: 未接入运行监督器，不能恢复已有运行。
+[ticket106] real HTTP capabilities active=["run:read", "settings:read", "environment:probe", "diagnostics:export", "run:control", "run:layout:write"] inactive=["library:read", "run:resume", "run:start"]
+[ticket106] stage 3/4 real headless Chromium over CDP
+[ticket106] PASS real Chromium exposes a local page target over CDP :: ws://127.0.0.1:3206/devtools/page/8099D10206B631B7F0CA2B14E8C19FCC
+[ticket106] chromium=C:\Program Files\Google\Chrome\Application\chrome.exe debug_port=3206
+[ticket106] PASS real Chromium receives the app-service HttpOnly session cookie :: {"success": true}
+[ticket106] PASS CDP Fetch interception armed for capability withdrawal/restore scenarios
+[ticket106] stage 4/4 live browser acceptance scenarios
+[ticket106] -- (1)(2) real HTTP capabilities + real shell live hide/restore/reason
+[ticket106] PASS real Chromium shell fetched real /api/capabilities over loopback HTTP :: {"requests": 1, "fulfilled_overrides": 0}
+[ticket106] PASS baseline shell requests were not intercepted or overridden :: {"fulfilled": 0}
+[ticket106] PASS unavailable-modules section is visibly rendered in the real shell :: {"visible": true, "itemText": "设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。", "missingText": "settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。", "navCount": 3}
+[ticket106] PASS disabled settings entry displays capability marker and live reason :: settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。
+[ticket106] PASS unavailable explanation names the hidden module :: 设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。
+[ticket106] screenshot D:\Project\SE\.se\ctx\106-verify\screenshots\01-shell-settings-withdrawn.png (150244 bytes)
+[ticket106] shell live withdrawal: settings tab hidden; reason='settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。'; fulfilled_overrides=1
+[ticket106] PASS live restore via real HTTP brings back settings entry and clears unavailable notice
+[ticket106] PASS synthetic scale fixture keeps required shell entries enabled without spurious unavailable modules :: {"nav": 4, "unavailable": 0, "text": "设置与诊断"}
+[ticket106] synthetic scale fixture facts=409 nav=4 fulfilled_overrides=2
+[ticket106] -- (3) FlowView layout write gate with positive drag control
+[ticket106] TICKET106 FAIL: AssertionError: timed out waiting for FlowView is editable with real layout:write active; last=False; url=http://127.0.0.1:3203/runs/run-106-editable?tab=flow.flow; probe={'text': 'SE\nSoftware Engine\nRUN · RUN-106-EDITABLE\n运行\nRUN / 05\n概览\n待处理\n评价档案\n流程\n证据\n壳已就绪\n5 个模块可用 · 2 项能力声明\n运行\n/\n流程\n切换运行\n前往\n浅色\n深色\n跟随系统\n搜索或运行命令\nCtrl K\n检查器\n运行概览\nRUN / run-overview\n待处理\nRUN / interventions\n评价档案\nRUN / evaluation\n流程\nRUN / flow\n证据\nRUN / evidence\n只读工作区 · run-106-editable\nFLOW / READ-ONLY INSPECTION\n运行流程\n\n沿节点、任务项、票和尝试检查运行证据。图与树共享同一份投影；检查器只读取当前运行。\n\n权威运行图\n2 节点 · 1 边 · 0 任务项 · 0 票 · 0 尝试\n01\n运行图\n节点与边\n02\n结构化树\n任务 / 票 / 尝试 / 依赖\n布局：默认位置（尚未修改）\n布局写入未开启（保存运行布局（run:layout:write）：本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。）；节点拖动与布局保存已停用。\n−\n100%\n+\n适应视图\n重置视图\n滚轮缩放 · 拖动空白平移 · 封存只读\n合成节点 One\nexecute · 无角色\n状态：未记录\n合成节点 Two\ngate · 无角色\n状态：未记录\nINSPECTOR\n选择一个流程对象\n\n在图或树中选择节点、任务项、票或尝试，查看它的状态、依赖、尝试、审查合并信息与证据入口。', 'unavailable': None, 'unavailableHtml': None, 'appError': None}
+Traceback (most recent call last):
+  File "D:\Project\SE\tools\verify\ticket_106.py", line 1748, in main
+    flow_checks(cdp, baseline)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "D:\Project\SE\tools\verify\ticket_106.py", line 1072, in flow_checks
+    wait_js(
+    ~~~~~~~^
+        cdp,
+        ^^^^
+        "document.querySelector('.flow-save-status')?.getAttribute('data-read-only') === 'false' && document.querySelector('.flow-save-status')?.getAttribute('data-save-status') !== 'pending'",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "FlowView is editable with real layout:write active",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "D:\Project\SE\tools\verify\ticket_106.py", line 761, in wait_js
+    raise AssertionError(
+        f"timed out waiting for {description}; last={last!r}; url={url}; probe={probe!r}"
+    )
+AssertionError: timed out waiting for FlowView is editable with real layout:write active; last=False; url=http://127.0.0.1:3203/runs/run-106-editable?tab=flow.flow; probe={'text': 'SE\nSoftware Engine\nRUN · RUN-106-EDITABLE\n运行\nRUN / 05\n概览\n待处理\n评价档案\n流程\n证据\n壳已就绪\n5 个模块可用 · 2 项能力声明\n运行\n/\n流程\n切换运行\n前往\n浅色\n深色\n跟随系统\n搜索或运行命令\nCtrl K\n检查器\n运行概览\nRUN / run-overview\n待处理\nRUN / interventions\n评价档案\nRUN / evaluation\n流程\nRUN / flow\n证据\nRUN / evidence\n只读工作区 · run-106-editable\nFLOW / READ-ONLY INSPECTION\n运行流程\n\n沿节点、任务项、票和尝试检查运行证据。图与树共享同一份投影；检查器只读取当前运行。\n\n权威运行图\n2 节点 · 1 边 · 0 任务项 · 0 票 · 0 尝试\n01\n运行图\n节点与边\n02\n结构化树\n任务 / 票 / 尝试 / 依赖\n布局：默认位置（尚未修改）\n布局写入未开启（保存运行布局（run:layout:write）：本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。）；节点拖动与布局保存已停用。\n−\n100%\n+\n适应视图\n重置视图\n滚轮缩放 · 拖动空白平移 · 封存只读\n合成节点 One\nexecute · 无角色\n状态：未记录\n合成节点 Two\ngate · 无角色\n状态：未记录\nINSPECTOR\n选择一个流程对象\n\n在图或树中选择节点、任务项、票或尝试，查看它的状态、依赖、尝试、审查合并信息与证据入口。', 'unavailable': None, 'unavailableHtml': None, 'appError': None}
+[ticket106] teardown stopped 11 Chromium profile process(es)
