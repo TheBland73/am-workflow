@@ -136,21 +136,81 @@ def run_command(
 
 
 EXPECTED_RUNS: list[dict[str, str]] = [
-    {"id": "run-103-valid-new", "label": "验收·有效时间较新", "status": "running", "timeKind": "valid"},
-    {"id": "run-103-valid-old", "label": "验收·有效时间较旧", "status": "completed", "timeKind": "valid"},
+    {
+        "id": "run-103-valid-new",
+        "label": "验收·有效时间较新",
+        "status": "running",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-valid-old",
+        "label": "验收·有效时间较旧",
+        "status": "completed",
+        "timeKind": "valid",
+    },
     {"id": "run-103-tie-b", "label": "验收·同时刻乙", "status": "completed", "timeKind": "valid"},
     {"id": "run-103-tie-a", "label": "验收·同时刻甲", "status": "running", "timeKind": "valid"},
-    {"id": "run-103-wait-needs-human", "label": "验收·状态待人工", "status": "needs_human", "timeKind": "valid"},
-    {"id": "run-103-wait-task", "label": "验收·任务待人工", "status": "running", "timeKind": "valid"},
-    {"id": "run-103-wait-eval-status", "label": "验收·评估状态待人工", "status": "completed", "timeKind": "valid"},
-    {"id": "run-103-wait-eval-flag", "label": "验收·评估标记待人工", "status": "completed", "timeKind": "valid"},
-    {"id": "run-103-wait-ticket", "label": "验收·工单待人工", "status": "running", "timeKind": "valid"},
-    {"id": "run-103-pending-false", "label": "验收·无待办", "status": "running", "timeKind": "valid"},
-    {"id": "run-103-uncertain-unknown", "label": "验收·状态未知", "status": "unknown", "timeKind": "valid"},
-    {"id": "run-103-miss-b", "label": "验收·缺失时间乙", "status": "running", "timeKind": "missing"},
-    {"id": "run-103-miss-a", "label": "验收·缺失时间甲", "status": "completed", "timeKind": "missing"},
+    {
+        "id": "run-103-wait-needs-human",
+        "label": "验收·状态待人工",
+        "status": "needs_human",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-wait-task",
+        "label": "验收·任务待人工",
+        "status": "running",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-wait-eval-status",
+        "label": "验收·评估状态待人工",
+        "status": "completed",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-wait-eval-flag",
+        "label": "验收·评估标记待人工",
+        "status": "completed",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-wait-ticket",
+        "label": "验收·工单待人工",
+        "status": "running",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-pending-false",
+        "label": "验收·无待办",
+        "status": "running",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-uncertain-unknown",
+        "label": "验收·状态未知",
+        "status": "unknown",
+        "timeKind": "valid",
+    },
+    {
+        "id": "run-103-miss-b",
+        "label": "验收·缺失时间乙",
+        "status": "running",
+        "timeKind": "missing",
+    },
+    {
+        "id": "run-103-miss-a",
+        "label": "验收·缺失时间甲",
+        "status": "completed",
+        "timeKind": "missing",
+    },
     {"id": "run-103-bad-z", "label": "验收·非法时间乙", "status": "running", "timeKind": "invalid"},
-    {"id": "run-103-bad-a", "label": "验收·非法时间甲", "status": "completed", "timeKind": "invalid"},
+    {
+        "id": "run-103-bad-a",
+        "label": "验收·非法时间甲",
+        "status": "completed",
+        "timeKind": "invalid",
+    },
 ]
 
 MISSING_IDS = {"run-103-miss-b", "run-103-miss-a"}
@@ -179,7 +239,10 @@ def create_runs(runs_dir: Path, count: int = 15) -> None:
     }
     extras: dict[str, dict[str, Any]] = {
         "run-103-wait-needs-human": {"status": "needs_human"},
-        "run-103-wait-task": {"status": "running", "tasks": [{"id": "T-1", "status": "NEEDS_HUMAN"}]},
+        "run-103-wait-task": {
+            "status": "running",
+            "tasks": [{"id": "T-1", "status": "NEEDS_HUMAN"}],
+        },
         "run-103-wait-eval-status": {
             "status": "completed",
             "evaluation": {"status": "waiting_human", "waiting_human": False},
@@ -188,7 +251,10 @@ def create_runs(runs_dir: Path, count: int = 15) -> None:
             "status": "completed",
             "evaluation": {"status": "running", "waiting_human": True},
         },
-        "run-103-wait-ticket": {"status": "running", "tickets": [{"id": "K-1", "status": "NEEDS_HUMAN"}]},
+        "run-103-wait-ticket": {
+            "status": "running",
+            "tickets": [{"id": "K-1", "status": "NEEDS_HUMAN"}],
+        },
         "run-103-pending-false": {
             "status": "running",
             "tasks": [{"id": "T-2", "status": "DONE"}],
@@ -216,8 +282,12 @@ def create_runs(runs_dir: Path, count: int = 15) -> None:
         if updated is not None:
             state["updated_at"] = updated
         state.update(extras.get(run_id, {}))
-        (target / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        (target / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        (target / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        (target / "state.json").write_text(
+            json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
 
 def tree_fingerprint(root: Path) -> dict[str, str]:
@@ -230,7 +300,9 @@ def tree_fingerprint(root: Path) -> dict[str, str]:
             result[rel + "/"] = "dir"
         elif path.is_file():
             stat = path.stat()
-            result[rel] = f"{stat.st_size}:{stat.st_mtime_ns}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+            result[rel] = (
+                f"{stat.st_size}:{stat.st_mtime_ns}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+            )
     return result
 
 
@@ -852,7 +924,9 @@ class FixtureService:
     def start(self) -> dict[str, Any]:
         self.ready_path.unlink(missing_ok=True)
         full = dict(self.cfg)
-        full.update({"readyFile": str(self.ready_path), "callLogPath": str(self.base / "actions.jsonl")})
+        full.update(
+            {"readyFile": str(self.ready_path), "callLogPath": str(self.base / "actions.jsonl")}
+        )
         write_text(self.config_path, json.dumps(full, ensure_ascii=False, indent=2))
         self.log_file = open(self.log_path, "w", encoding="utf-8")
         self.proc = subprocess.Popen(
@@ -908,9 +982,17 @@ class FixtureService:
             self.log_file = None
 
 
-def scenario_cfg(name: str, base: Path, with_runs: bool, with_supervisor: bool, caps: str = "all",
-                 probe_statuses: dict[str, str] | None = None, delay_probe: str | None = None,
-                 delay_ms: int = 0, now_offset_ms: int | None = None) -> tuple[dict[str, Any], Path]:
+def scenario_cfg(
+    name: str,
+    base: Path,
+    with_runs: bool,
+    with_supervisor: bool,
+    caps: str = "all",
+    probe_statuses: dict[str, str] | None = None,
+    delay_probe: str | None = None,
+    delay_ms: int = 0,
+    now_offset_ms: int | None = None,
+) -> tuple[dict[str, Any], Path]:
     runs_dir = base / "scenarios" / name / "runs"
     if with_runs:
         create_runs(runs_dir)
@@ -919,61 +1001,103 @@ def scenario_cfg(name: str, base: Path, with_runs: bool, with_supervisor: bool, 
     user_dir = base / "scenarios" / name / "userdata"
     user_dir.mkdir(parents=True, exist_ok=True)
     statuses = probe_statuses or {
-        "os-architecture": "ready", "python-runtime": "ready", "project-access": "ready",
-        "loopback-port": "ready", "git": "ready", "uv": "ready", "model-credential": "ready",
+        "os-architecture": "ready",
+        "python-runtime": "ready",
+        "project-access": "ready",
+        "loopback-port": "ready",
+        "git": "ready",
+        "uv": "ready",
+        "model-credential": "ready",
     }
     cfg: dict[str, Any] = {
-        "worktree": str(ROOT), "runsDir": str(runs_dir), "userDataDir": str(user_dir),
-        "capsMode": caps, "withSupervisor": with_supervisor, "probeStatuses": statuses,
-        "delayProbeId": delay_probe, "delayMs": delay_ms,
+        "worktree": str(ROOT),
+        "runsDir": str(runs_dir),
+        "userDataDir": str(user_dir),
+        "capsMode": caps,
+        "withSupervisor": with_supervisor,
+        "probeStatuses": statuses,
+        "delayProbeId": delay_probe,
+        "delayMs": delay_ms,
     }
     if now_offset_ms is not None:
         cfg["nowOffsetMs"] = now_offset_ms
     return cfg, runs_dir
 
 
-def run_browser_mode(mode: str, helper_path: Path, driver_path: Path, base: Path,
-                     service_cfg: dict[str, Any], runs_dir: Path, extra_cfg: dict[str, Any] | None = None,
-                     verify_runs_unchanged: bool = False, assert_actions: bool = False) -> None:
+def run_browser_mode(
+    mode: str,
+    helper_path: Path,
+    driver_path: Path,
+    base: Path,
+    service_cfg: dict[str, Any],
+    runs_dir: Path,
+    extra_cfg: dict[str, Any] | None = None,
+    verify_runs_unchanged: bool = False,
+    assert_actions: bool = False,
+) -> None:
     svc = FixtureService(helper_path, base, mode, service_cfg)
     before_tree = tree_fingerprint(runs_dir)
     try:
         info = svc.start()
         result_path = svc.base / "browser-result.json"
         cfg: dict[str, Any] = {
-            "mode": mode, "worktree": str(ROOT), "baseUrl": info["origin"],
-            "bootstrapUrl": info["bootstrapUrl"], "chromePath": str(CHROME),
-            "resultPath": str(result_path), "callLogPath": str(svc.base / "actions.jsonl"),
+            "mode": mode,
+            "worktree": str(ROOT),
+            "baseUrl": info["origin"],
+            "bootstrapUrl": info["bootstrapUrl"],
+            "chromePath": str(CHROME),
+            "resultPath": str(result_path),
+            "callLogPath": str(svc.base / "actions.jsonl"),
         }
         if extra_cfg:
             cfg.update(extra_cfg)
         cfg_path = svc.base / "browser-config.json"
         write_text(cfg_path, json.dumps(cfg, ensure_ascii=False, indent=2))
         ok = run_command(f"browser-{mode}", [NODE, str(driver_path), str(cfg_path)], timeout=150)
-        record_ok(svc.log_path.exists(), f"browser-{mode} real app-service log retained", str(svc.log_path))
+        record_ok(
+            svc.log_path.exists(),
+            f"browser-{mode} real app-service log retained",
+            str(svc.log_path),
+        )
         if result_path.exists():
             try:
                 evidence = json.loads(result_path.read_text(encoding="utf-8"))
-                say(f"[browser-{mode}] driver checks={len(evidence.get('checks', []))} ok={evidence.get('ok')} "
-                    f"apiRequests={len(evidence.get('apiRequests', []))} result={result_path}")
+                say(
+                    f"[browser-{mode}] driver checks={len(evidence.get('checks', []))} ok={evidence.get('ok')} "
+                    f"apiRequests={len(evidence.get('apiRequests', []))} result={result_path}"
+                )
             except json.JSONDecodeError as exc:
                 record_ok(False, f"browser-{mode} result JSON is readable", str(exc))
         if verify_runs_unchanged:
             after_tree = tree_fingerprint(runs_dir)
-            record_ok(before_tree == after_tree, "首页读取、轮询、继续/停止动作均未写入运行夹具目录",
-                      {"filesBefore": len(before_tree), "filesAfter": len(after_tree)})
+            record_ok(
+                before_tree == after_tree,
+                "首页读取、轮询、继续/停止动作均未写入运行夹具目录",
+                {"filesBefore": len(before_tree), "filesAfter": len(after_tree)},
+            )
             if assert_actions:
                 calls_path = svc.base / "actions.jsonl"
                 calls = []
                 if calls_path.exists():
-                    calls = [json.loads(line) for line in calls_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                    calls = [
+                        json.loads(line)
+                        for line in calls_path.read_text(encoding="utf-8").splitlines()
+                        if line.strip()
+                    ]
                 stop_calls = [c for c in calls if c.get("method") == "stop"]
                 resume_calls = [c for c in calls if c.get("method") == "resume"]
-                record_ok(len(stop_calls) == 1 and stop_calls[0].get("supervisionId") == "sup-alive-103"
-                          and stop_calls[0].get("options") == {"force": False},
-                          "监督端口实际收到一次 force=false 的停止请求", stop_calls)
-                record_ok(len(resume_calls) == 1 and resume_calls[0].get("runId") == "run-103-valid-new",
-                          "监督端口实际收到一次对应 runId 的继续请求", resume_calls)
+                record_ok(
+                    len(stop_calls) == 1
+                    and stop_calls[0].get("supervisionId") == "sup-alive-103"
+                    and stop_calls[0].get("options") == {"force": False},
+                    "监督端口实际收到一次 force=false 的停止请求",
+                    stop_calls,
+                )
+                record_ok(
+                    len(resume_calls) == 1 and resume_calls[0].get("runId") == "run-103-valid-new",
+                    "监督端口实际收到一次对应 runId 的继续请求",
+                    resume_calls,
+                )
         if not ok:
             say(f"[browser-{mode}] raw result directory: {svc.base}")
     finally:
@@ -985,23 +1109,47 @@ def main() -> int:
     say(f"ticket #103 independent verify; root={ROOT}")
     say(f"raw logs and generated isolated harness: {RUN_DIR}")
     record_ok(CHROME.exists(), "Chromium executable exists", str(CHROME))
-    record_ok((UI / "node_modules" / "playwright-core").exists() or (DESKTOP / "node_modules" / "playwright-core").exists(),
-               "playwright-core is already installed in the desktop dependencies")
+    record_ok(
+        (UI / "node_modules" / "playwright-core").exists()
+        or (DESKTOP / "node_modules" / "playwright-core").exists(),
+        "playwright-core is already installed in the desktop dependencies",
+    )
 
     ui_built = run_command("ui-build", [NPM, "--prefix", "src/ui", "run", "build"], timeout=240)
     run_command("ui-full-tests", [NPM, "--prefix", "src/ui", "test"], timeout=300)
-    run_command("ui-ticket-103-tests", [NPM, "--prefix", "src/ui", "test", "--",
-                                       "src/__tests__/ticket_103_home.test.tsx",
-                                       "src/__tests__/ticket_103_home_service.test.ts",
-                                       "src/__tests__/ticket_102_start_wizard.test.tsx"], timeout=180)
-    run_command("ui-tsc", [NODE, "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json"], cwd=UI, timeout=180)
+    run_command(
+        "ui-ticket-103-tests",
+        [
+            NPM,
+            "--prefix",
+            "src/ui",
+            "test",
+            "--",
+            "src/__tests__/ticket_103_home.test.tsx",
+            "src/__tests__/ticket_103_home_service.test.ts",
+            "src/__tests__/ticket_102_start_wizard.test.tsx",
+        ],
+        timeout=180,
+    )
+    run_command(
+        "ui-tsc",
+        [NODE, "node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.json"],
+        cwd=UI,
+        timeout=180,
+    )
     run_command("desktop-build", [NPM, "--prefix", "src/desktop", "run", "build"], timeout=300)
     run_command("desktop-full-tests", [NPM, "--prefix", "src/desktop", "test"], timeout=300)
-    run_command("desktop-typecheck", [NPM, "--prefix", "src/desktop", "run", "typecheck"], timeout=240)
+    run_command(
+        "desktop-typecheck", [NPM, "--prefix", "src/desktop", "run", "typecheck"], timeout=240
+    )
     if FAST:
         say("[fast] SE_VERIFY_103_FAST=1: repository-wide ruff/mypy/pytest skipped")
     else:
-        run_command("python-ruff", [PY, "-m", "ruff", "check", "src", "tests", "tools/verify/ticket_103.py"], timeout=180)
+        run_command(
+            "python-ruff",
+            [PY, "-m", "ruff", "check", "src", "tests", "tools/verify/ticket_103.py"],
+            timeout=180,
+        )
         run_command("python-mypy", [PY, "-m", "mypy", "src"], timeout=300)
         run_command("python-pytest", [PY, "-m", "pytest"], timeout=900)
 
@@ -1014,38 +1162,91 @@ def main() -> int:
         write_text(driver_path, BROWSER_DRIVER)
         try:
             rich_cfg, rich_runs = scenario_cfg(
-                "rich", RUN_DIR / "fixtures", with_runs=True, with_supervisor=True, caps="all",
+                "rich",
+                RUN_DIR / "fixtures",
+                with_runs=True,
+                with_supervisor=True,
+                caps="all",
                 probe_statuses={
-                    "os-architecture": "fail", "python-runtime": "ready", "project-access": "ready",
-                    "loopback-port": "ready", "git": "warning", "uv": "ready", "model-credential": "warning",
+                    "os-architecture": "fail",
+                    "python-runtime": "ready",
+                    "project-access": "ready",
+                    "loopback-port": "ready",
+                    "git": "warning",
+                    "uv": "ready",
+                    "model-credential": "warning",
                 },
-                delay_probe="os-architecture", delay_ms=1400,
+                delay_probe="os-architecture",
+                delay_ms=1400,
             )
-            run_browser_mode("rich", helper_path, driver_path, RUN_DIR / "fixtures", rich_cfg, rich_runs,
-                             {"expectedRuns": EXPECTED_RUNS}, verify_runs_unchanged=True, assert_actions=True)
+            run_browser_mode(
+                "rich",
+                helper_path,
+                driver_path,
+                RUN_DIR / "fixtures",
+                rich_cfg,
+                rich_runs,
+                {"expectedRuns": EXPECTED_RUNS},
+                verify_runs_unchanged=True,
+                assert_actions=True,
+            )
 
             resilience_cfg, resilience_runs = scenario_cfg(
-                "resilience", RUN_DIR / "fixtures", with_runs=True, with_supervisor=True, caps="all",
+                "resilience",
+                RUN_DIR / "fixtures",
+                with_runs=True,
+                with_supervisor=True,
+                caps="all",
             )
-            run_browser_mode("resilience", helper_path, driver_path, RUN_DIR / "fixtures", resilience_cfg, resilience_runs,
-                             {"expectedRuns": EXPECTED_RUNS}, verify_runs_unchanged=True)
+            run_browser_mode(
+                "resilience",
+                helper_path,
+                driver_path,
+                RUN_DIR / "fixtures",
+                resilience_cfg,
+                resilience_runs,
+                {"expectedRuns": EXPECTED_RUNS},
+                verify_runs_unchanged=True,
+            )
 
             empty_cfg, empty_runs = scenario_cfg(
-                "empty", RUN_DIR / "fixtures", with_runs=False, with_supervisor=False, caps="all",
+                "empty",
+                RUN_DIR / "fixtures",
+                with_runs=False,
+                with_supervisor=False,
+                caps="all",
             )
-            run_browser_mode("empty", helper_path, driver_path, RUN_DIR / "fixtures", empty_cfg, empty_runs)
+            run_browser_mode(
+                "empty", helper_path, driver_path, RUN_DIR / "fixtures", empty_cfg, empty_runs
+            )
 
             stale_cfg, stale_runs = scenario_cfg(
-                "stale", RUN_DIR / "fixtures", with_runs=False, with_supervisor=False, caps="all",
+                "stale",
+                RUN_DIR / "fixtures",
+                with_runs=False,
+                with_supervisor=False,
+                caps="all",
                 now_offset_ms=-2 * 60 * 60 * 1000,
             )
-            run_browser_mode("stale", helper_path, driver_path, RUN_DIR / "fixtures", stale_cfg, stale_runs)
+            run_browser_mode(
+                "stale", helper_path, driver_path, RUN_DIR / "fixtures", stale_cfg, stale_runs
+            )
 
-            for mode, caps_mode in [("caps_none", "none"), ("caps_resume_only", "resume_only"), ("caps_stop_only", "stop_only")]:
+            for mode, caps_mode in [
+                ("caps_none", "none"),
+                ("caps_resume_only", "resume_only"),
+                ("caps_stop_only", "stop_only"),
+            ]:
                 cap_cfg, cap_runs = scenario_cfg(
-                    mode, RUN_DIR / "fixtures", with_runs=False, with_supervisor=True, caps=caps_mode,
+                    mode,
+                    RUN_DIR / "fixtures",
+                    with_runs=False,
+                    with_supervisor=True,
+                    caps=caps_mode,
                 )
-                run_browser_mode(mode, helper_path, driver_path, RUN_DIR / "fixtures", cap_cfg, cap_runs)
+                run_browser_mode(
+                    mode, helper_path, driver_path, RUN_DIR / "fixtures", cap_cfg, cap_runs
+                )
         except Exception as exc:
             record_ok(False, "independent browser/service scenarios start and complete", repr(exc))
 
