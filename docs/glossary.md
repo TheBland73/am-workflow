@@ -125,6 +125,8 @@
 | G-99 | 评价请求 | `EvaluationRequest` | 一轮评价的冻结输入包 `evaluations/<eval-id>/request.json`：绑定运行/轮次身份、GoalSnapshot、EvaluationPlan、方案修订全文与哈希、三席、prior blocking findings、作者回应与讨论未决问题；`schema_version = se.evaluation.request.v1` | 输入快照（≠，G-100）、评审请求（口语） | D-105 ~ D-107、spec-evaluation §4.5 | 已定 |
 | G-100 | 输入快照 | `InputSnapshot` | 一轮冻结输入的哈希绑定记录 `evaluations/<eval-id>/input-snapshot.json`：含 `request_ref`/`request_hash`、`goal_hash`、`plan_hash`、方案修订 ID 与哈希、`prior_findings_hash`、`author_response_hash` 与 `input_hash`；`schema_version = se.evaluation.input_snapshot.v1` | 评价请求（≠，G-99）、方案快照（≠，G-86） | D-105 ~ D-107、spec-evaluation §4.6 | 已定 |
 | G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
+| G-102 | 窗口控制浮层 | `titleBarOverlay` | 窗口隐藏系统标题栏后，由原生系统绘制在窗口右上角的「最小化 / 最大化 / 关闭」控制区；由 `BrowserWindow` 的 `titleBarOverlay` 配置底色 `color`、图标色 `symbolColor` 与高度 `height`，渲染层不接管按钮与窗口行为 | 自绘标题栏按钮、无边框（太泛）、`frame: false`（≠，D-111 放弃） | D-111、#107a | 已定 |
+| G-103 | 拖拽区 | drag region | 渲染层中声明 `-webkit-app-region: drag` 的区域，按住可拖动原生窗口；区域内的交互元素（`button` / `a` / `input` / `.se-shell__toolbar-slot`）必须声明 `no-drag` 以保留点击 | 自定义拖拽手柄、标题栏（≠，系统标题栏已隐藏） | D-111、#107a | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

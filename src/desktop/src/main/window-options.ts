@@ -12,7 +12,12 @@ export function buildWindowOptions(
     show: false,
     title: 'SE',
     frame: true,
-    titleBarStyle: 'default',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#f3f1eb',
+      symbolColor: '#1f1c16',
+      height: 40,
+    },
     transparent: false,
     autoHideMenuBar: true,
     backgroundColor: '#f4f1ea',

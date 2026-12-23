@@ -2713,3 +2713,105 @@ D:\Project\SE\.se\start.log
 物理点击 `确定`（真实指针坐标 1412,928；`OK_CLICK_UTC=2026-12-23T16:03:06.753Z sent=2 foreground=0x330790 err=0`）后，Win32 进程句柄给出 `PROCESS_WAIT_RESULT=0 (WAIT_OBJECT_0) exitCode=1`；再观察 3 秒得到 `DIALOGS_CLEAR_AFTER_OK=True DIALOGS_AT_END=0 processSignaled=True`，确认没有第二个弹窗。期间被创建过的 cmd/conhost/node/esbuild 共 24 个后代全部消失。失败日志快照 `.se/launcher-verification/failure-start.log`（5,651 字节，SHA-256 `A3F599A085EC0F87E7E885D1F96E637C0752C4C6E6C0D939ABC9B142611EBA30`）完整保留启动行、构建输出、`error during start dev server and electron app:\nError: Port 5173 is already in use`、最后一行 `[SE] Startup failed. Exit code: 1`；点击确定后哈希不变。截图 `.se/launcher-verification/desktop-failure-dialog.png` 确认错误图标/标题/路径/按钮确实显示在桌面；该图含验证时桌面叠加层，仅作本地过程证据，不纳入交付。
 
 **收尾。** 释放仅属验证工具的端口占位器后 `PORT5173_SOCKETS_AFTER_RELEASE=0 LISTENERS_AFTER_RELEASE=0`，`curl` exit 7；启动器、Electron、监视器与占位器均无残留，不重写正常启动的失败日志（当前 `.se/start.log` 是随后故障注入的日志快照原件）。本次实际改动仅 `tools/start-launcher.cs`、`tools/build-start-launcher.ps1`、重新构建的未跟踪 `start.exe` 与本记录/台账；未 commit/push，未启动仓库全量门禁。
+
+---
+
+## 2026-12-24 · #107a 无边框窗口：隐藏系统标题栏、原生窗口控制浮层与顶栏拖拽区
+
+**工单与范围。** 按 `.se/plans/2026-12-24-ui-rework/01-工单107-无边框窗口.md` 的 107a 实施，worktree `D:/Project/SE/.se/worktrees/107a`，分支 `feat/107a-frameless-window`，基于 main `5dac9c0`。改动 3 个源文件（另 1 个术语表、3 个台账）：
+
+- `src/desktop/src/main/window-options.ts:14-21`：保留 `frame: true` 与全部隔离基线；`titleBarStyle` 由 `'default'` 改为 `'hidden'`（第 15 行），第 16-20 行新增原生 `titleBarOverlay: { color: '#f3f1eb', symbolColor: '#1f1c16', height: 40 }`。
+- `src/desktop/tests/window-options.test.ts:6-21`：需求变更驱动的测试更新（D-111 把窗口策略从默认系统标题栏改为「隐藏标题栏 + 原生控制浮层」）：用例名改为 `hides the title bar behind a native overlay and keeps every Electron isolation baseline`，期望 `titleBarStyle: 'hidden'` 并新增 `titleBarOverlay` 等值断言；`webPreferences` 等隔离基线断言全部保留、未放宽，未新增忽略类型检查的注释。
+- `src/ui/src/shell/shell.css:34`：`.se-shell__brand` 追加 `-webkit-app-region: drag;`。`:149-166`：`.se-shell__topbar` 的 `min-height` 由 `4.65rem` 改为 `2.5rem`（=40px，与浮层高度对齐，第 155 行），块末声明 `-webkit-app-region: drag;`（第 161 行），第 162-166 行新增 `.se-shell__topbar button,` / `a,` / `input,` / `.se-shell__topbar .se-shell__toolbar-slot { -webkit-app-region: no-drag; }`。`:341` 的窄屏媒体查询去掉对顶栏 `min-height` 的覆盖，只保留 padding/gap，使窄屏同样继承 2.5rem。未改 `AppShell.tsx` 等其它源文件。
+- `docs/glossary.md`：新增 G-102「窗口控制浮层 / `titleBarOverlay`」、G-103「拖拽区 / drag region」。
+- `docs/DECISIONS.md`：新增 D-111（隐藏标题栏 + 原生 `titleBarOverlay`，不启用 `frame: false`），并在变更记录表追加一行；`PROGRESS.md` 追加 107a 行。
+
+**verify 脚本只读。** `tools/verify/ticket_107.py`（104 行，SHA-256 `9B27DD81ECBF970835EA5F19107352A5FA7C1B5799A1D0BE7A15B2160739FB26`）由非实现方提供，在 main 为未跟踪文件；本实现全程未编辑它，也未把任何东西写进 `tools/verify/`。因它用 `Path(__file__).resolve().parents[2]` 定位仓库，而 worktree 创建自主干提交、不含该未跟踪脚本，故使用 worktree 区域外的只读装载器 `D:/Project/SE/.se/ticket_107_worktree_runner.py`：仅把模块全局 `REPO`/`WINDOW_OPTIONS`/`SHELL_CSS` 重定向到 worktree，再调用脚本原有 `main()`，脚本内容一行未改。
+
+**红基线（main 未改动，先跑）。** 命令：`uv run python tools/verify/ticket_107.py`，原始输出：
+
+```text
+FAIL: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden' 不满足
+EXIT_CODE=1
+```
+
+**实现后首轮 verify（worktree）。** 命令：`uv run python D:/Project/SE/.se/ticket_107_worktree_runner.py D:/Project/SE/.se/worktrees/107a`，关键原始输出（全量存档 `D:/Project/SE/.se/ticket_107_worktree_run1.txt`，内含既有的 React `act(...)` stderr 噪声）：
+
+```text
+PASS: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden'
+PASS: src\desktop\src\main\window-options.ts titleBarOverlay 配置
+PASS: src\desktop\src\main\window-options.ts 禁止遗留 frame: false
+PASS: src\ui\src\shell\shell.css .se-shell__topbar 声明 -webkit-app-region: drag
+Test Files  8 passed (8)
+Tests  43 passed (43)
+PASS: desktop test 退出码 0
+✓ built in 807ms
+PASS: ui build 退出码 0
+Test Files  43 passed (43)
+Tests  420 passed (420)
+PASS: ui test 退出码 0
+PASS: ticket_107 全部验收通过
+EXIT_CODE=0 elapsed=30s
+```
+
+**变异验证（D-098）。** 改坏：把 worktree `src/desktop/src/main/window-options.ts:15` 的 `'hidden'` 临时改回 `'default'`，运行同一 runner，原始输出：
+
+```text
+MUTATION_EXIT_CODE=1
+FAIL: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden' 不满足
+```
+
+（全量存档 `D:/Project/SE/.se/ticket_107_mutation_fail.txt`。）还原：逐字节恢复为 `'hidden'`，变异前与还原后 SHA-256 均为 `9053CA8430CF1F53602B292EC3E1B2204CEB7AF1A78D4D0EA4D319DC8B25E1EC`；再次运行同一 runner，原始输出：
+
+```text
+RESTORE_EXIT_CODE=0
+PASS: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden'
+PASS: src\desktop\src\main\window-options.ts titleBarOverlay 配置
+PASS: src\desktop\src\main\window-options.ts 禁止遗留 frame: false
+PASS: src\ui\src\shell\shell.css .se-shell__topbar 声明 -webkit-app-region: drag
+Test Files  8 passed (8)
+Tests  43 passed (43)
+PASS: desktop test 退出码 0
+✓ built in 841ms
+PASS: ui build 退出码 0
+Test Files  43 passed (43)
+Tests  420 passed (420)
+PASS: ui test 退出码 0
+PASS: ticket_107 全部验收通过
+```
+
+（全量存档 `D:/Project/SE/.se/ticket_107_restore_pass.txt`。）
+
+**全量门禁（worktree，顺序执行）。** 原始输出关键行：
+
+```text
+$ uv run ruff check .
+All checks passed!
+RUFF_CHECK_EXIT=0
+$ uv run ruff format --check .
+265 files already formatted
+RUFF_FORMAT_EXIT=0
+$ uv run mypy src/se
+Success: no issues found in 53 source files
+MYPY_EXIT=0
+$ npm --prefix src/ui run build
+✓ built in 939ms
+UI_BUILD_EXIT=0
+$ uv run pytest -q
+472 passed, 2 deselected in 149.47s (0:02:29)
+PYTEST_EXIT=0
+$ npm --prefix src/ui run test
+Test Files  43 passed (43)
+Tests  420 passed (420)
+UI_TEST_EXIT=0
+$ npm --prefix src/desktop run test
+Test Files  8 passed (8)
+Tests  43 passed (43)
+DESKTOP_TEST_EXIT=0
+```
+
+pytest 运行时清除了宿主可能注入的 provider 相关变量（`SE_PROVIDER`/`SE_MODEL_PROVIDER`/`SE_MODEL`/`ANTHROPIC_BASE_URL`/`OPENAI_BASE_URL`/`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/`SE_API_KEY`/`SE_LLM_PROVIDER`）。各门禁全量日志存档于 `D:/Project/SE/.se/ticket_107_*.txt`。
+
+**未覆盖说明。** `tools/verify/ticket_107.py` 的验收为静态源码/CSS 断言 + desktop vitest + UI build + UI vitest，未启动真实 Electron 进程或截图；本票未声称做过真实窗口启动验收，真实运行态观察留待集成或人工验证。
+
+**分支与合并。** 实现、测试、术语表提交在 `feat/107a-frameless-window @ aacfbb1`（`aacfbb18a2ecb836ee406e07511d75f1d2e68346`）；本台账/决策/进度在其后的文档提交中，随后以 `--no-ff` 本地合并回 main（不 push），再删除 worktree。

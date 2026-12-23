@@ -1067,6 +1067,15 @@
 - 影响：`config`、`contracts` 草稿校验、`evaluation` prompts/runner、`orchestrator` 作者票校验、`spec-evaluation` / `spec-doc-contracts` / `spec-infra` / `spec-ui` / `glossary` 与离线测试。
 - 状态：accepted
 
+## D-111 无边框窗口采用隐藏标题栏与原生窗口控制浮层，不启用 frame: false
+- 日期：2026-12-24
+- 域：F 桌面壳 / UI（票 #107a）
+- 决策：桌面主窗口保留 `frame: true` 与既有隔离基线，以 `titleBarStyle: 'hidden'` 隐藏系统标题栏，并用 Electron 原生 `titleBarOverlay: { color: '#f3f1eb', symbolColor: '#1f1c16', height: 40 }` 在右上角绘制最小化 / 最大化 / 关闭控件；窗口行为由原生系统接管，渲染层不自绘按钮。渲染层把 `.se-shell__topbar`（高 `2.5rem` 与浮层 40px 对齐，声明 `-webkit-app-region: drag`）与 `.se-shell__brand` 声明为拖拽区；顶栏内 `button` / `a` / `input` / `.se-shell__toolbar-slot` 声明 `no-drag` 以保留点击；窄屏媒体查询不再覆盖顶栏最小高度。外观沿用中性、灰阶、收敛的配色（底色 `#f3f1eb`、图标色 `#1f1c16`）。
+- 背景：#107 无边框窗口拆票 107a 要求隐藏系统标题栏、保留原生窗口控制并让顶栏可拖动；Chromium 中 `-webkit-app-region: drag` 会吞掉区域内的点击，需要显式切出 `no-drag` 区。
+- 放弃方案：① `frame: false`——需在渲染层自绘窗口按钮并重实现最小化 / 最大化 / 关闭与拖拽行为，破坏既有 `frame: true` 隔离基线，且验收脚本明确禁止遗留 `frame: false`；② 保留默认系统标题栏——占用纵向空间，不满足 107a 的无边框目标；③ 渲染层自绘控制按钮——与原生浮层重复并增加窗口控制 IPC。
+- 影响：`src/desktop/src/main/window-options.ts`、`src/desktop/tests/window-options.test.ts`、`src/ui/src/shell/shell.css`、`docs/glossary.md`（G-102 窗口控制浮层、G-103 拖拽区）。仅影响桌面主窗口标题栏外观与顶栏拖拽，不改 `webPreferences` 隔离基线。
+- 状态：accepted
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1144,3 +1153,4 @@
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |
+| 2026-12-24 | 新增 D-111（无边框窗口采用隐藏标题栏 + 原生 `titleBarOverlay` 浮层，不启用 `frame: false`；顶栏 / 品牌区 drag、交互控件 no-drag）；glossary 登记 G-102 / G-103；完成 #107a |
