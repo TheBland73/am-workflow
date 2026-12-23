@@ -2899,3 +2899,89 @@ MUTATION_EXIT_CODE=1
 4. 以上补齐后在隔离 worktree 上先对未修复代码跑红基线、修复后绿，并按 D-098 记录变异验证两次原始输出；证据齐备前 107a 保持 REOPENED，不得写 DONE。
 
 **收尾。** `PROGRESS.md` 末尾追加一行 `| 107a | REOPENED | ... |`（遵守 `PROGRESS.md:3` 只追加不改历史行，#231 的原 DONE 行保留为历史）；`docs/DECISIONS.md` 无需新决策（D-111 已登记，`docs/DECISIONS.md:1070-1077`）；`docs/glossary.md` 术语已存在（G-102 `docs/glossary.md:128`、G-103 `:129`）。本次未 commit / push。
+
+---
+
+## 2026-12-24 · #107a REOPENED 根因修复与独立验收
+
+**结论。** 独立验收通过：`ok=true`，A1/A2/A3/A4 全绿，`failedGates=[]`。验收对象为 worktree `D:\Project\SE\.se\worktrees\107a`，分支 `feat/107a-frameless-window-fix @ 01c1d19`（合入 main `b097419` 的 `fdae866` 之上，含修复 commit `01c1d191c00e0a07e4471204be537cced1e7b0ac`）；该分支尚未合入 main。本次仅做验收、变异及收尾文档，不改生产实现、`tools/verify/`、测试断言；实现方自测与本次独立运行分开记账。
+
+**范围审阅。**
+
+```text
+$ git -C D:\Project\SE\.se\worktrees\107a diff main...HEAD --stat
+ src/ui/src/shell/shell.css | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+```
+
+- 修复 commit `01c1d19` 与 `main...HEAD` 均只含 `src/ui/src/shell/shell.css`，当前 365 行；未越出本票一个因果单元及行数上限，新增内容无禁用品牌名称。
+- **根因与改动。** 修复前顶栏铺到窗口右边缘，右侧 padding 未计入隐藏系统标题栏后原生浮层的宽度；窄屏固定检查器抽屉还会盖到顶栏拖拽区，其上控件与头部需要避开原生控制区。现 `src/ui/src/shell/shell.css:149-167` 以 `env(titlebar-area-x)` / `env(titlebar-area-width)` 计算右侧浮层宽度并加入顶栏右内边距，无浮层时回退值相消；停靠检查器本身已隔开窗口右缘，故不重复预留。`:256-257` 给检查器声明 `no-drag`，头部上内边距取原间距与 `env(titlebar-area-height)` 加余量之较大值；`:327-330` 窄屏检查器改为固定抽屉时恢复预留，`:348` 窄屏顶栏 padding 同步计入。改动仅 CSS，保留原生三键与既有窗口配置。
+
+**独立三跑（基线绿 → 变异红 → 还原绿；满足 D-098）。** 在 worktree 以 UTF-8 合并全部 stdout/stderr 到日志，并从进程取真实退出码：
+
+```powershell
+$env:PYTHONUTF8='1'; $env:PYTHONIOENCODING='utf-8'
+& uv run python tools/verify/ticket_107.py *> <日志路径>
+$LASTEXITCODE
+```
+
+1. **基线首绿，exit 0（约 66s）。** 原始日志 `.se/ctx/107a/independent-final-green.log`，287144 字节，SHA256 `6FA221CB68937BDD5E1C2EBC7908D841E77FD5762638A5270DCED0B491AF323B`。关键原文：
+
+   ```text
+   PASS: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden'
+   PASS: src\desktop\src\main\window-options.ts titleBarOverlay 配置
+   PASS: src\desktop\src\main\window-options.ts 禁止遗留 frame: false
+   PASS: src\ui\src\shell\shell.css .se-shell__topbar 声明 -webkit-app-region: drag
+   Test Files  8 passed (8)
+        Tests  43 passed (43)
+   PASS: desktop test 退出码 0
+   ✓ built in 915ms
+   PASS: ui build 退出码 0
+   Test Files  43 passed (43)
+        Tests  420 passed (420)
+   PASS: ui test 退出码 0
+   RUNTIME_RESULT {"ok":true,"A3":"PASS","A4":"PASS","failures":[],"evidenceDir":".se/ctx/107a/run-20261223T183956Z-40204"}
+   PASS: ticket_107 全部验收通过
+   ```
+
+   该次运行目录 `runtime-result.json` 实读 `ok=true`、A3 8/8、A4 5/5、failures=0。清理阶段 dev 停止器对已自行退出的子 PID 返回 128；验收方随即核对无本票进程或端口残留。为免把清理噪声带入最终状态，变异还原后再做一次完整独立运行，以还原绿为最新基线。
+
+2. **变异红，exit 1。** 先以 `Copy-Item` 备份 `src/desktop/src/main/window-options.ts` 精确字节至 `.se/ctx/107a/independent-window-options.before.bin`（1017 字节）；只将 `:15` 的唯一 `titleBarStyle: 'hidden'` 改为 `titleBarStyle: 'default'`。`git diff` 仅该行 `-hidden / +default`。用同一脚本运行，完整原始输出存档 `.se/ctx/107a/independent-mutation-red.log`（434 字节，SHA256 `3694F5886F7510BFBCF9D0DDF934C007A56801011B6E91ADFA3E022580748897`），全文：
+
+   ```text
+   FAIL: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden' 不满足
+   FAILED_GATES_JSON: {"ok": false, "failedGates": ["A1"], "summary": "src\\desktop\\src\\main\\window-options.ts titleBarStyle: 'hidden' 不满足"}
+   ```
+
+   脚本在静态 A1 即判红退出，未改断言。随后由备份逐字节写回：还原后 1017 字节，SHA256 `9053CA8430CF1F53602B292EC3E1B2204CEB7AF1A78D4D0EA4D319DC8B25E1EC` 与备份及变异前一致，`git diff -- src/desktop/src/main/window-options.ts` 为空。
+
+3. **还原后全量绿，exit 0（约 65s）。** 原始日志 `.se/ctx/107a/independent-restored-green.log`，283628 字节，SHA256 `2AFEE1F41F1C07002956276523C015061C1B4A4E4D98639EE332E702E7E806BE`。关键原文：
+
+   ```text
+   PASS: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden'
+   Test Files  8 passed (8)
+        Tests  43 passed (43)
+   PASS: desktop test 退出码 0
+   ✓ built in 814ms
+   PASS: ui build 退出码 0
+   Test Files  43 passed (43)
+        Tests  420 passed (420)
+   PASS: ui test 退出码 0
+   PASS [A3] 真实按住顶栏空白区拖拽使窗口跟随移动: pointer [902,114]→[1022,184] ...
+   PASS [A3] 双击顶栏可观察行为（不关闭/不崩溃/不最小化）: observed IsZoomed false→true, ... visible=true, minimized=false; 原生双击最大化，符合工单保留原生最大化行为的约定，不属于意外行为
+   PASS [A4] 对话框包含并按顺序呈现三个按钮: ...
+   CLEANUP {"cdp":"disconnected","dev":{"pid":21604,"status":0,..."stderr":""},"provider":{"pid":34672,"status":0,..."stderr":""}}
+   RUNTIME_RESULT {"ok":true,"A3":"PASS","A4":"PASS","failures":[],"evidenceDir":".se/ctx/107a/run-20261223T184156Z-35796"}
+   PASS: ticket_107 全部验收通过
+   ```
+
+   还原跑清理 `cdp=disconnected`、dev 与 provider 均 `status=0`、stderr 为空。收尾另查无匹配本票的 Electron/Python/Node 残留进程，相关监听端口为空。此次同脚本四门全绿证明还原真实生效；红与还原绿两份完整原始输出已入档，D-098 对补写 verify 的变异要求由本次独立三跑满足。
+
+**A3 实读（还原 run `run-20261223T184156Z-35796`）。** 直接读取 `runtime-result.json`、`observations/a3-initial-window.json`、`a3-main-uia.json`、`a3-real-drag.json`、`a3-real-doubleclick.json`、`a3-restore-normal.json` 及截图，不转抄实现方结论。该次 A3 检查 8/8：窗可见、无系统标题栏（物理客户区上内缩为 0）、右上原生三键可见、顶栏交互按钮不被原生浮层遮挡、真实拖拽跟随、真实双击无关闭/崩溃/意外最小化、双击最大化后可还原、真实点顶栏按钮可打开命令面板（`no-drag` 有效）。
+
+- 原始窗口：`rect=(219,58)-(2341,1471)`、`2122×1413`；客户区 `2098×1401`，原点 `(231,58)`；非客户区 insets 左12 / 上0 / 右12 / 下12；DPI 168；`zoomed=false`、`minimized=false`、`visible=true`。UIA 根窗口 `Software Engine · 工作台`，最小化 rect `[2090,60,80,69]`、最大化 `[2168,60,81,69]`、关闭 `[2249,60,82,69]`，三者 `enabled=true`、`offscreen=false`。
+- 正常窗截图 `screenshots/a3-main-normal.png`（2122×1413，SHA256 `3d815410ca92e637c8231c4ad55c1f81277906483a5baeb0584e03f5c9432451`）已实际查看：顶部无系统标题栏，右上原生三键完整，顶栏交互按钮止于其左，无压盖；`a3-after-doubleclick.png` 亦实看。真实拖拽 `from=[902,114]`、`to=[1022,184]`，持续按住的原生输入使窗口 `(219,58)→(319,116)`，位移 `[100,58]`，同向跟随。真实双击点 `[1002,172]`、间隔 80ms，`IsZoomed false→true`、`minimizedAfter=false`、`visibleAfter=true`，rect `(319,116)-(2441,1529)` → `(-12,-12)-(2572,1528)`；随后 `a3-restore-normal.json` 记录回到普通窗 `IsZoomed=false`、`IsIconic=false`、rect `(319,116)-(2441,1529)`，脚本 PASS。属工单允许的原生最大化，并非意外行为。
+
+**A4 实读（同一还原 run）。** 该次 A4 检查 5/5：真实应用内有活动任务、原生关闭触发 `#32770`、标题与正文正确、三个按钮按序、取消后对话框关闭应用可用且任务仍活动。原始 `observations/a4-dialog-window.json`：点真实原生关闭按钮后前台由应用窗切换为对话框 `hwnd=2360964`、`title=仍有运行正在进行`、`class=#32770`、`rect=(969,634)-(1766,907)`、`797×273`、`visible=true`、`enabled=true`、`foreground=true`。`a4-dialog-uia.json`：正文说明正在运行任务的处理选择，`CommandButton_100`「最小化到后台」`[1186,838,208,41]`、`CommandButton_101`「停止运行并退出」`[1405,838,208,41]`、`CommandButton_102`「取消」`[1624,838,112,41]`，依次排列且均启用。已实际查看 `screenshots/a4-native-dialog.png`（797×273，SHA256 `759a539f44f73298129b62493a2f961b902c7725421977a5c89c5e7acf8fb3d0`），确为原生三选对话框。`observations/a4-after-cancel.json`：真实点击取消后 `dialogGone=true`、剩余对话框 0，主窗 `visible=true`、`minimized=false`、`zoomed=false`、rect 仍 `(319,116)-(2441,1529)`，任务 `stateStatus=running`、`seq=35`。三选分支中的取消与脚本 A4 五项均有本次原始观察；未把源码存在当作运行证据。
+
+**收尾。** `PROGRESS.md:235` 按只追加规则记录 107a 最终 DONE（保留 `:231` 历史 DONE、`:233` REOPENED）；本节记入同一工单的独立验收。`docs/DECISIONS.md:1070-1077` D-111 与 `:951-959` D-098 均已登记且内容足够，`docs/glossary.md:128-129` G-102/G-103 已存在，三者均不重复修改、不新造术语。文档提交仅含 `PROGRESS.md` 与 `DEVLOG.md`，消息 `docs: #107a record independent runtime acceptance and mutation`；不合并 main、不删 worktree、不 push。
