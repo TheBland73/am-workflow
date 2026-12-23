@@ -2526,3 +2526,5 @@ TICKET105 PASS assertions=304/304 seconds=65.04
 UI build/test、ruff check/format、mypy、全量 pytest 由独立验收方记录；桌面 build/test/typecheck 与 UI tsc 在其后主流程复跑并留档，均 exit 0，未改实现。既有 UI 406 与 desktop 43 项保持通过；新增 304 项黑盒验收独立于实现方。六张真实截图在 `docs/evidence/ticket-105/screenshots/`：等待本机 202、排队重复 409、正式自动/人工/接受、封存已有草稿、封存无草稿、仅清本机；其中 01/03/04 已由主流程直接看图复核。真实终端的临时路径以该目录 README 为准；均无远端模型/公网依赖。
 
 **已知边界。** 不把本机记录包装成正式审计证明；不做跨设备同步、导出证明、全量应用数据清除、真实编排器远端消费或强杀在 rename 前的恢复注入。未开始步骤 16。
+
+**证据链接复核。** 主线合并后逐项核对归档清单，发现 README 链接的 UI 类型检查日志尚未落盘。仅补做文档证据：在正式合并内容上重跑 `npx tsc --noEmit`，原始无错误输出并追加 `ui-tsc exit=0` 到 `docs/evidence/ticket-105/logs/ui-tsc.log`；不改实现、验收脚本或断言，不开始步骤 16。
