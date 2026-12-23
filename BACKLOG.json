@@ -2333,5 +2333,91 @@
       "组件化首页经注册表作为默认入口且不向应用壳添加业务特判；测试含假服务与真实 app-service 临时 run 目录集成，三张真实深浅/空截图留档，全量门禁通过并记录。"
     ],
     "note": "步骤 8 / V2-08：新增 home 模块（清单/视图/API/样式/注册），由工作台壳默认打开；真实 app-service HTTP 集成与真实 Chromium 截图；最终验收见 DEVLOG。"
+  },
+
+  {
+    "no": "104a",
+    "slug": "interventions-control-queue",
+    "title": "V2-14a 受控命令队列、幂等回执与 HTTP 运输",
+    "deps": [],
+    "estimate": 374,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_104.py",
+    "acceptance": [
+      "本机应用服务只接受经验证的会话、Origin 与封闭词表命令，仅原子写入 runs/<run>/control/<uuid>.json；不直接写 state、不判词语义、不消耗命令。",
+      "相同幂等键的未消费命令返回 DUPLICATE_PENDING 且不覆盖，已处理返回 already_processed，拒绝后可重用；封存/越界/坏形状零新增文件，并发双击只落一份。",
+      "HTTP 端口区分 202、已处理、重复待处理、封存、拒绝、服务失败与未知网络结果；不重造幂等键，不将回执当正式状态，并读取白名单拒绝说明。"
+    ],
+    "note": "步骤 14 / V2-14 子票 1/5；新增 server/control-store.ts、core/control/index.ts、app-service.ts 控制路由与真实 app-service 集成测试，共 374 行 / 4 文件。control/<uuid>.json 为权威任务书和真实消费槽，修正早期草稿的 control/pending/ 偏差。"
+  },
+  {
+    "no": "104b",
+    "slug": "interventions-todo-projection",
+    "title": "V2-14b 待办真相投影与重跑资格",
+    "deps": [],
+    "estimate": 321,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_104.py",
+    "acceptance": [
+      "只从 ready、未封存、未终结的权威快照投影待办；历史回执、终态与坏/空快照不产生可操作卡，未知或缺失原因不猜动作。",
+      "任务 NEEDS_HUMAN、评价 waiting_human/execution_failed、ticket NEEDS_HUMAN、失败任务、重跑资格、运行暂停/恢复/未指明等待各自按真相展示；隔离 FAIL_DRIFT 仅允许拒绝或重试。",
+      "重跑仅按未耗尽预算且无运行中票等真实门生下发给任务项，不携历史票 ID；评价执行失败只给重试评价或终止，不消耗修订预算。"
+    ],
+    "note": "步骤 14 / V2-14 子票 2/5；新增 modules/interventions/model.ts 与 night_s14_model.test.ts，共 321 行 / 2 文件；公开符号由模块入口按现有工作台约定转入。"
+  },
+  {
+    "no": "104c",
+    "slug": "interventions-draft-confirm",
+    "title": "V2-14c 受控草稿、风险确认与提交语义",
+    "deps": ["104a", "104b"],
+    "estimate": 299,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_104.py",
+    "acceptance": [
+      "纯构建器把用户选择映射到五类封闭命令；任务/评价必须写明理由，风险接受与要求修订必须逐条写下游条件或修改要求；无选项、失效指纹与空输入不发送。",
+      "风险动作与勾选终止运行中票须二次确认；核对弹出层明示目标及后果、焦点受控、Escape 可取消且确认沿用同一草稿幂等键。",
+      "提交中锁定控件；202/已提交仅提示等待编排器而非生效，重复待处理沿用旧键，403/400 保留输入供修正，网络歧义可同键重试；封存后禁用提交。"
+    ],
+    "note": "步骤 14 / V2-14 子票 3/5；新增 modules/interventions/DraftForm.tsx 与 night_s14_form.test.tsx，共 299 行 / 2 文件；无选项时禁用提交，复核弹层与同键重试由组件测试和真实浏览器共同覆盖。"
+  },
+  {
+    "no": "104d",
+    "slug": "interventions-workbench-center",
+    "title": "V2-14d 待处理中心、刷新闭环与失效保护",
+    "deps": ["104a", "104b", "104c"],
+    "estimate": 430,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_104.py",
+    "acceptance": [
+      "待处理中心接入真实 RunStore、HTTP 控制端口与权威快照；只有快照稳定后才生成可操作待办，未编辑草稿跟随后续权威真相，已编辑或已提交草稿不被静默覆盖，目标消失时保留现场且阻止提交。",
+      "提交后刷新以取得权威结果，旧指纹动作不能继续提交；网络或错误结果保留输入和幂等键；锁定回执提供可点击核对，核对不重复发送命令，并正确显示空、只读与加载状态。",
+      "视图测试覆盖未定稿不固化、干净草稿刷新、已编辑草稿保护与孤立草稿；独立 Chromium 验收用真实应用服务复现风险评价竞争、原始 400/403/500/网络重试、只读和重跑路径。"
+    ],
+    "note": "步骤 14 / V2-14 子票 4/5；新增 modules/interventions/InterventionsView.tsx 与 night_s14_interventions_view.test.tsx，共 430 行 / 2 文件；修复首张风险评价草稿在权威 decision 到达前被固化的竞争问题。"
+  },
+  {
+    "no": "104e",
+    "slug": "interventions-registration-accessibility-evidence",
+    "title": "V2-14e 模块注册、可访问样式与真实观察证据",
+    "deps": ["104d"],
+    "estimate": 108,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "uv run python tools/verify/ticket_104.py",
+    "acceptance": [
+      "interventions 懒加载模块注册进真实运行工作台，待办列表与决定区共享状态；模块入口、清单、工作台挂载与样式共同形成可进入的受控待办页面。",
+      "浅/深主题与跟随系统、键盘焦点、减少动态和窄屏布局可用；风险、只读、无选项与未知状态不只靠颜色区分，运行入口可到受控待办。",
+      "真实 app-service 与 Chromium/CDP 留下任务 NEEDS_HUMAN、评价 waiting_human、只读线索与可重跑的真实截图和文本观察；独立 verify、D-098 变异闭证与所有规定门禁通过。"
+    ],
+    "note": "步骤 14 / V2-14 子票 5/5；新增 modules/interventions/interventions.css、manifest.ts、index.ts 并修改 workbench/mount.tsx、node-builtins.d.ts，共 107 行新增 / 1 行删除（108 行）× 5 文件；真实截图与完整证据保存在 docs/evidence/ticket-104。"
   }
 ]

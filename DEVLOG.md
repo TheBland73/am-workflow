@@ -2446,3 +2446,44 @@ PASS scenarios: registration/URL, confirmed/unknown/edge counts, filters/restore
 - 用原字节备份恢复 api.ts，SHA256 回到 `A67D9A65907D8CFD2B9C40C996B8586937D014BE5E92FBC31E2E138B4913C280`，`:147` 回到 supervisor 正确路由。恢复后首次 FAST（`run-20261223-141044`）遇既有无关用例 `ticket_52a.test.tsx > refreshes overview and detail when state.evaluation advances on poll` 在并行高负载下偶发找不到 `evaluation-overview`，exit 1；未改该测试/断言，立即重跑 `SE_VERIFY_103_FAST=1 .venv/Scripts/python.exe tools/verify/ticket_103.py` **exit 0**（`run-20261223-141153`，含重建 UI、全量 UI tests、desktop、独立浏览器）：**`checks=27 failures=0` / `ALL GREEN`**。此前本机 `npm --prefix src/ui run test` 多次全绿 34 files/381 tests，独立全量（未变异）也全绿，确认该次为既有测试的时序抖动而非本票回归。
 - CI 收口：GitHub Actions PR #249 首轮 ui / e2e-fake-llm 通过，python-ubuntu-latest 与 python-windows-latest 均在 Format check (ruff format) 报 `1 file would be reformatted`（独立脚本首版未按仓库 formatter 排版）。已执行 `uv run ruff format tools/verify/ticket_103.py`（`1 file reformatted`），`uv run ruff check tools/verify/ticket_103.py` → `All checks passed!`，格式后文件 1276 行 SHA256 `EF8CE6C784871036D5924DBB5E983EE468CDC0776DCF345F3461EAF269F4F714`，再跑独立 FAST 复验见后续 CI 提交。
 - 格式后本地复验：首跑 `SE_VERIFY_103_FAST=1` → exit 1，仅既有无关用例偶发 `ticket_50a.test.tsx` 几何布局 + `ticket_52a.test.tsx` 评价卡失败（2 failed / 379 passed，证据 `.se/verify-author-103/run-20261223-141727`）；不改任何断言，立即重跑 → exit 0，`checks=27 failures=0 … ALL GREEN`（`run-20261223-141841`）。格式化仅改脚本排版，无逻辑改动。
+
+## 工单 104a–104e / V2-14 干预工作台：步骤 14 夜间续作最终验收（2026-12-23）
+
+### 交付范围与决定
+
+- 本步只交付步骤 14（V2-14），未开始步骤 15。此前 `step-14` 探索实现和 `night-s14-a2` 草稿不作为最终验收对象；以正式 `main`（`d2ec0cc`）为基线，在独立 worktree `D:\Project\SE\.se\worktrees\s14-final`、分支 `feat/104-interventions` 重建并收口。
+- 实现 commit `558dc34`（`feat(step14): restore controlled interventions workbench`）：15 个文件，1531 行新增、1 行删除；新增 4 个测试文件，真实 HTTP 集成测试放在 `src/ui/src/__tests__/night_s14_control_store.test.ts`。旧 `night-s14-a2` 修复“首张风险评价草稿在权威 decision 到达前被固化”的逻辑已纳入最终实现；`InterventionsView.tsx:88-89` 表示未编辑/未提交前跟随最新权威并换新指纹与幂等键。
+- 为满足单票 ≤500 行且每票独立验收/回滚，正式拆成 `104a`–`104e` 五票并写入 `BACKLOG.json`：a 控制队列/HTTP 374 行 4 文件；b 待办真相投影/重跑资格 321 行 2 文件；c 草稿/条件/风险确认 299 行 2 文件；d 待处理中心/刷新与失效保护 430 行 2 文件；e 注册/样式/真实证据 108 行变动 × 5 文件。五票最终状态均为 `done`，verify 指向同一独立脚本。
+- 边界仍是“干预工作台与待处理命令写入协议”：`control-store.ts:32-78` 只原子写 `runs/<run>/control/<uuid>.json`；校验确认 UI 不直接改 state、不消费命令、不把回执冒充正式结果。未声称在真实运行中执行过暂停、终止、重启或评价裁决。
+
+### 实现与关键约束
+
+- `src/ui/server/control-store.ts:32-78`：`submitControl` 对完整命令键／值形状作校验；单行规范 JSON + 换行写入同目录临时文件后原子落最终文件；相同键检查 pending/done，未消费返回 `409 DUPLICATE_PENDING`，已处理返回 `200 already_processed`，失败/拒绝后可重用；封存、坏形状或越界不新增文件。
+- `src/ui/server/app-service.ts:75,943`：会话和 Origin 保护下接入控制 POST，只调用 `submitControl` 并把 202、已处理、重复 pending、封存/语义拒绝、服务错误等映射到稳定 HTTP 结果；`src/ui/src/core/control/index.ts:19-65` 的 `ControlPort`/`HttpControlPort` 保留当前草稿幂等键，不重造键，区分拒绝说明与未知网络结果。
+- `src/ui/src/modules/interventions/model.ts:61` 的 `projectTodos` 只投影 ready、未封存、未终结的权威快照并派生重跑资格；`DraftForm.tsx:17-177` 构建五类封闭命令，任务/评价理由及接受/要求修订的逐条下游条件必填；风险及终止运行中票须确认，弹层为 `alertdialog`（`:177`），焦点与 Escape 取消/保留输入覆盖在真实浏览器断言。
+- `InterventionsView.tsx:34-225`（`:88-89` 权威跟随，`:132-155` 提交流程，`:183` 回执锁定，`:222` 孤立现场）接入真实 `RunStore` 与端口，覆盖 202 待处理、409 重复、200 已处理、400/403/500、连接断开同键重试、同状态指纹变化、目标消失竞态、刷新/核对不二次 POST；`manifest.ts:5`、`index.ts:5-9`、`interventions.css`、`workbench/mount.tsx:31` 与 `node-builtins.d.ts` 完成懒加载模块、响应式/主题/减少动态/可见焦点接线。
+
+### 独立验收（`verifier-104` 编写并维护，实现方只读）
+
+- 独立脚本 `tools/verify/ticket_104.py`，最终 2010 行，SHA-256 `f44bae38be2f5b4844450c935f1e4ca385e8368ea2a9ad7aab318da722bba439`；`uv run ruff format --check tools/verify/ticket_104.py` → `1 file already formatted`。实现方未编辑脚本、driver 或断言。适配期间独立方还修正了自己驱动的错误标记聚合与竞态 Hits 重置，并把 UI build、UI test/tsc、desktop build/test/typecheck、ruff、mypy、全量 pytest 纳入最终脚本；此前不完整脚本的绿灯不用于完成结论。
+- 最终实现全量基线（`full-baseline-final`）退出 0：`ok: true`、`checks: 137`、约 205.5 秒，137 条浏览器检查全真，运行时异常与 console error 均为空。九项门禁全部退出 0，原始输出留档在 `docs/evidence/ticket-104/logs/`：
+
+| 门禁 | 原始结果 |
+|---|---|
+| UI build | 159 modules transformed；built in 976ms |
+| UI test | `Test Files 38 passed (38)`；`Tests 406 passed (406)` |
+| UI `tsc --noEmit` | exit 0 |
+| Desktop build | 主进程、preload、渲染端构建成功 |
+| Desktop test | `Test Files 8 passed (8)`；`Tests 43 passed (43)` |
+| Desktop `npm run typecheck` | exit 0 |
+| `uv run ruff check .` | `All checks passed!` |
+| `uv run mypy src/se` | `Success: no issues found in 53 source files` |
+| `uv run pytest -q` | `472 passed, 2 deselected in 143.19s` |
+
+- 真实证据为 `docs/evidence/ticket-104/`：24 张真实 Chromium 截图、冻结后的 “现在/下一步” 记录、稳定格式化的 9 门禁原始日志、浏览器逐项结果 `logs/verification-summary.json`、`logs/browser-observations.json`、`logs/readonly-observations.json`、`logs/gateway-hits.jsonl`、`logs/api-log.json` 与复现说明 `README.md`。本机 scratch 原始运行路径为 `D:\Project\SE\.se\ctx\night-stage2\step-14\indie-104\`；纳入仓库的副本供 PR 与正式目录复核。
+
+### D-098 变异验证（同一最终脚本）
+
+- **变化前**：`src/ui/server/control-store.ts` 86 行，SHA-256 `48a866a2180cf87aab64304ff344491d789562e313d7684b749251444d88d34a`。仅把 `:65` 的 `${JSON.stringify(checked.command)}\n` 改成 `${JSON.stringify(checked.command, null, 2)}\n`，故意破坏队列正文“单行紧凑 JSON + 换行”的落盘格式；其余文件不改。原始 diff 与摘要见 `docs/evidence/ticket-104/mutation/red-mutation.diff`、`red-control-store.before.sha256`。
+- **变异红**：全量重跑同一脚本非零退出；`verification-summary.json` → `ok: false`、`checks: 74`、`error: AssertionError: resume: command file must be one compact JSON document + newline`。原始 traceback 见 `mutation/red-failure.txt`（断言在独立脚本的 API 校验 `tools/verify/ticket_104.py:1049`）。该变异由独立端到端规范正文断言捕获，不靠改弱单测。
+- **逐字节恢复绿**：以变异前备份恢复；当前文件 SHA-256 回到 `48a866a2180cf87aab64304ff344491d789562e313d7684b749251444d88d34a`，与原字节逐字节相等，`git diff -- src/ui/server/control-store.ts` 为 0 字节。恢复后不跳过任何门禁复跑同一脚本，`full-restored` 退出 0：`ok: true`、`checks: 137`、137/137 浏览器检查全真、204.5 秒；九项门禁再次全部退出 0（UI tests 15.75s、pytest `143.58s`）。恢复后摘要见 `mutation/green-restored-summary.json`。
