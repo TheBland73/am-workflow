@@ -72,6 +72,7 @@ import { createEnvironmentService, type EnvironmentProbe, type EnvironmentServic
 import type { EnvironmentCheckId } from '../../shared/environment-contract.ts';
 import { createSettingsStore, settingsFilePath, SettingsValidationError } from './settings-store.ts';
 import { LayoutWriteError, writeRunLayout } from './layout-store.ts';
+import { submitControl } from './control-store.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -195,6 +196,11 @@ function send(res: ServerResponse, status: number, body: string | Buffer, header
 }
 
 function sendJson<T>(res: ServerResponse, status: number, payload: ApiResult<T>, headers: Headers = {}): void {
+  send(res, status, JSON.stringify(payload), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+}
+
+/** Control queue responses use the published raw {ok,file}|{error} envelope, not the app-service envelope. */
+function sendControlJson(res: ServerResponse, status: number, payload: unknown, headers: Headers = {}): void {
   send(res, status, JSON.stringify(payload), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
 }
 
@@ -929,6 +935,15 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
       }
       const runId = rawParts[0] === 'runs' && rawParts[1] !== undefined ? decodeSegment(rawParts[1]) : null;
       if (runId !== null && isRunId(runId)) {
+        if (rawParts.length === 3 && rawParts[2] === 'control') {
+          if (method !== 'POST') {
+            sendControlJson(res, 405, { ok: false, error: { code: 'METHOD_NOT_ALLOWED', message: 'control requires POST' } }, { Allow: 'POST' });
+            return;
+          }
+          const queued = await submitControl(runsDir, runId, req.headers['idempotency-key'], parsedBody);
+          sendControlJson(res, queued.status, queued.body);
+          return;
+        }
         const seal = await readSealState(join(runsDir, runId)).catch(() => ({ kind: 'invalid' as const }));
         if (seal.kind === 'sealed') {
           sendError(res, 'RUN_SEALED', 'run is sealed and read-only');

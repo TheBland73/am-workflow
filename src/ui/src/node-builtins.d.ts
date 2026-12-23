@@ -143,6 +143,7 @@ declare module "node:fs/promises" {
   export function readdir(path: string, options: { withFileTypes: true }): Promise<NodeDirent[]>;
   export function realpath(path: string): Promise<string>;
   export function rename(oldPath: string, newPath: string): Promise<void>;
+  export function link(existingPath: string, newPath: string): Promise<void>;
   export function stat(path: string): Promise<NodeStat>;
   export function access(path: string, mode?: number): Promise<void>;
   export function unlink(path: string): Promise<void>;
