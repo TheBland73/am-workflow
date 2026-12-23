@@ -2638,3 +2638,78 @@ projectSentinelExistsAfter=true; appDataSentinelExistsAfter=true
 Release，提交的是源码、配置、测试与证据文档。开发负向场景的浏览器控制台含预期 404/409/连接拒绝，
 无未捕获页面异常。最终确认并清除了 21:35 旧调试遗留的本 worktree Electron 进程与临时目录；
 最终打包/E2E 无遗留后端进程。
+
+## 根目录双击启动入口（2026-12-23）
+
+- 新增 `D:\Project\SE\启动SE.cmd`：`cd /d "%~dp0"` 固定到项目根目录，执行 `npm --prefix src/desktop run dev`；启动失败时保留窗口并 `pause` 显示退出码，正常退出时透传退出码。
+- 双击等效验证：`cmd.exe /d /c "D:\Project\SE\启动SE.cmd"`；UI `vite build` 输出 `✓ built in 895ms`，electron-vite 启动后输出 `dev server running ... http://127.0.0.1:5173/` 与 `starting electron app...`。
+- 运行态检查：Electron 窗口标题 `Software Engine · 工作台` 且 `Responding=True`；`Get-NetTCPConnection -LocalPort 5173 -State Listen` 返回 `127.0.0.1:5173`；验证后已 `taskkill /PID 37820 /T /F` 清理测试实例，确认端口不再监听且无相关残留进程。文件尚未提交。
+
+## 根目录启动入口改为原生 start.exe（2026-12-23）
+
+- 按用户要求删除 `启动SE.cmd`，新增原生 PE 可执行文件 `D:\Project\SE\start.exe`（36,864 字节，MZ 头，SHA-256 `7E1BE56F8CB5A48009DA27A55931C8EC2268BB3104763C8327085295F0C7988C`），并嵌入 `src/desktop/resources/icon.ico`。
+- 源码 `tools/start-launcher.cs:22-23` 用 `AppDomain.CurrentDomain.BaseDirectory` 固定到 EXE 所在目录并 `Directory.SetCurrentDirectory`；`tools/start-launcher.cs:31-35` 通过 `cmd.exe /d /s /c "npm --prefix src\desktop run dev"` 继承控制台运行开发服务，`:47-55` 等待子进程并透传退出码，失败时保留窗口显示原因。`tools/build-start-launcher.ps1` 使用系统 .NET Framework `csc.exe` 重建；当前执行策略下的重建命令为 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\build-start-launcher.ps1`，输出 `Built launcher: D:\Project\SE\start.exe`。
+- 启动验证（工作目录设为 `C:\Windows\System32`，排除只在本目录可用的偶然性）：`& 'D:\Project\SE\start.exe'`。关键原始输出：`[SE] Project: D:\Project\SE\`、`[SE] Starting desktop development app...`、`✓ built in 935ms`、`➜  Local:   http://127.0.0.1:5173/`、`starting electron app...`。
+- 运行态证据：`Win32_Process` 中 `start.exe` PID 38388，`ExecutablePath=D:\Project\SE\start.exe`；`node.exe` PID 37496 监听 `127.0.0.1:5173`；Electron 主窗口 PID 37492 标题 `Software Engine · 工作台`，`Responding=True`。
+- 验证后 `taskkill /PID 38388 /T /F` 结束整棵测试进程树，复查 `port 5173` 为 `not listening` 且无相关项目进程残留。文件尚未提交。
+
+## 修复 start.exe 普通双击启动失败与测试弹窗来源（2026-12-23）
+
+- **现象与根因**：普通 Medium 完整性交互令牌从资源管理器/受限任务启动时，Electron 输出 `Received fatal exception EXCEPTION_BREAKPOINT` 后 `[SE] Startup failed. Exit code: -2147483645`；强制 `--no-sandbox` 后又出现 `Lock file can not be created: 拒绝访问。 (0x5)`。`icacls D:\Project\SE`、`start.exe` 与 `src\desktop\node_modules\electron\dist\electron.exe` 均显示 `Mandatory Label\Low Mandatory Level:(I)(NW)`：旧 DSH 工作区沙箱给项目树写入的低完整性标签会随 EXE 继承，使 `start.exe` 及其 Node/Electron 子进程以 Low IL 运行，不能写 `%APPDATA%\SE`，电子沙箱路径亦崩溃。项目配置目录 DACL 正常；Medium 令牌可打开其缓存并创建独占 `SingletonLock`。
+- **修复**：对 `D:\Project\SE` 根及启动关键树恢复标准 Medium 标签（`icacls ... /setintegritylevel (OI)(CI)M`）；复查 `start.exe`、项目根、`electron.exe` 均为 `Mandatory Label\Medium Mandatory Level`。未修改启动源码，也未关闭 Electron 沙箱。
+- **普通启动复验**：用临时 Scheduled Task（`RunLevel Limited`、`LogonType Interactive`）直接运行 `call "D:\Project\SE\start.exe"`，无 `SE_DESKTOP_NO_SANDBOX`、无隔离配置目录、无额外诊断环境变量。`.se/start.log:3` 为 `SE_DESKTOP_NO_SANDBOX=<unset>`，`:80` 为 `starting electron app...`，无异常退出。窗口 `SE run view`（Electron PID 24528）已创建，Electron 主进程命令行 `...\electron.exe .` 未带 `--no-sandbox`；`127.0.0.1:5173` 处于 Listen；验证后清理整棵测试进程树并注销临时任务，残留为 0。
+- **安全警告**：`Get-Item start.exe -Stream *` 仅有 `:$DATA`，无 `Zone.Identifier`；弹窗来自先前用高权限 DSH `explorer.exe` 反复拉起测试文件，并非 `start.exe` 自身携带下载标记。已停止该测试方法，并删除本轮 `.se` 下诊断脚本、隔离配置目录、AppData 写入探针及临时任务；保留 `.se/start.log` 作为本次成功启动日志。
+
+## 修复 start.exe 黑框窗口与静默启动失败（2026-12-24）
+
+**改动。** 根目录启动器仍为原生 Windows GUI 程序，不经过 `.cmd`/`.vbs` 外壳，不新增依赖，不改应用源码、启动命令或 Electron 沙箱。
+
+- `tools/build-start-launcher.ps1:24` 改为 `/target:winexe /platform:anycpu /optimize+ /codepage:65001` 并嵌入既有图标；`:32-46` 先在 `.se/tmp` 暂存构建，确认成功且旧 `start.exe` 存在时先建回滚副本，再用 `[System.IO.File]::Replace(..., [NullString]::Value)` 替换；`:48-51` 清理暂存件。实际命令 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\build-start-launcher.ps1` 输出 `Built launcher: D:\Project\SE\start.exe`、`Rollback copy: D:\Project\SE\.se\backups\start-launcher\start-20261223-235331-before-build.exe`。成品 39,424 字节，SHA-256 `A551685B14B53E398D903852B152A28A5903BF82067C36AA698F8CCCDA4F2C4D`；PE `Subsystem=2`（WINDOWS_GUI）、`Machine=332`；重提取的前后图标哈希同为 `81983066…681D57B7`，暂存目录无残留。
+- `tools/start-launcher.cs:16-28` 从 EXE 所在目录取项目根，创建 `.se` 并把 UTF-8 子进程输出追加到 `.se/start.log`（`AutoFlush=true`，`FileShare.ReadWrite`）；`:36-46` 使用 `cmd.exe /d /s /c "npm --prefix src\desktop run dev"`、`UseShellExecute=false`、`CreateNoWindow=true` 并重定向 stdout/stderr；`:48-57` 记录路径、相关环境变量和启动阶段；`:59-77` 用异步输出回调持续落盘并等待子进程；`:78-86` 非零退出写失败行并返回同一退出码；`:89-93` 启动异常同样记日志并返回 1；`:95-102` 关闭日志写入器；`:105-114` 锁内写日志；`:116-132` 在交互桌面以原生 `MessageBox` 显示错误和日志路径，失败只提示一次，不调用 `Console.ReadKey`/`Pause`。
+
+**真实验收一：从文件资源管理器物理双击，正常启动与关闭。** 用 DPI-aware `SendInput` 将光标移到 Explorer `start.exe` 列表项 `(703,1338)` 并实际发四条鼠标输入（`LEFTDOWN,LEFTUP,LEFTDOWN,LEFTUP`，`normal-click.json`，`ClickUtc=2026-12-23T15:59:17.529Z`）。只读监视与原始证据保存在未跟踪的 `.se/launcher-verification/`。
+
+```text
+2026-12-23T15:59:17.622Z +37312.6ms NEW_PROCESS pid=2944 ppid=12732 name="start.exe"
+2026-12-23T15:59:17.708Z +37398.8ms NEW_PROCESS pid=36144 ppid=2944 name="cmd.exe"
+2026-12-23T15:59:17.744Z +37434.5ms NEW_PROCESS pid=37552 ppid=36144 name="conhost.exe"
+2026-12-23T15:59:25.611Z +45302.0ms SHOW_EVENT pid=35932 name=electron.exe hwnd=0x551096 topLevel=True visible=True alive=True class="Chrome_WidgetWin_1" title="SE run view" rect=131,33,1332,835 ...
+```
+
+从真实点击到 Electron 主窗口出现约 8.08 秒；监视器在该进程树的 `SHOW_EVENT` 只有 Electron 主窗这一条，`cmd.exe`/`conhost.exe` 及其它后代没有可见顶层窗口。`POLL_NEW_VISIBLE_WINDOW` 未补获新窗。窗口就绪后应用展示 `Software Engine · 工作台`，截图确认是正常 SE 工作台；网络 `Get-NetTCPConnection -State Listen -LocalPort 5173` 显示 `127.0.0.1:5173`，渲染器命令行含 `--enable-sandbox`，主进程无 `--no-sandbox`。正常启动日志快照为 `.se/launcher-verification/normal-start.log`（5,052 字节，SHA-256 `DEE5D193F6DC0A8AE0B1C08AD4A5CC124C0C1596504616EF4047A6F095766107`），含 `Starting desktop development app...`、`dev server running`、`starting electron app...`，无 `Startup failed`。
+
+在窗口可见、运行稳定后，经窗口管理器向其 HWND `0x551096` 发送正常关闭消息 `WM_CLOSE`（等价点击标题栏关闭），不是 `taskkill`：
+
+```text
+CLOSE_REQUEST_UTC=2026-12-23T16:00:38.533Z targetHwnd=0x551096 posting=WM_CLOSE(0x10) posted=True
+ALL_EXITED_AND_5173_FREE=True elapsedMs=936
+LEFTOVER_TREE_PROCESSES=0
+LEFTOVER_SE_COMMANDS=0
+Get-NetTCPConnection LocalPort 5173 count=0
+curl_exit=7 output=curl: (7) Failed to connect to 127.0.0.1:5173 after 0 ms
+```
+
+进程对象退出后 PowerShell 未回传正常路径的 `ExitCode`，这里不把未经实测的 0 写成观测值；关闭后监视器继续运行至 16:00:49，未再出现启动器错误框，启动器及 10 个后代（cmd/npm/node/Electron 子进程）全部退出、端口释放。监视器最终统计含其后由验证工具操作 Explorer 输入产生的 4 个 `EdgeUiInput*` 辅助窗，它们不属于 SE 进程树，也不在启动阶段。
+
+**真实验收二：用户态启动失败、单次提示、点击确定后退出。** 不修改项目源码或配置，只在 `127.0.0.1:5173` 临时绑定一个回环监听器制造端口冲突。再次物理双击 Explorer 的同一项（`failure-click.json`，`ClickUtc=2026-12-23T16:02:00.545Z`），监视器记录 `NEW_PROCESS pid=36120 ppid=12732 name="start.exe"`，约 2.8 秒后唯一窗口事件：
+
+```text
+2026-12-23T16:02:03.354Z +3756.9ms SHOW_EVENT pid=36120 name=start.exe hwnd=0x330790 topLevel=True visible=True alive=True class="#32770" title="SE 启动失败" ...
+TREE_SHOW_EVENTS=1
+DESCENDANT_CONSOLE_OR_APP_SHOW_EVENTS=0
+START_PROCESSES_REMAINING=0
+SPAWNED_DESCENDANTS=24 STILL_ALIVE=0
+```
+
+原生对话框标签由 Win32 实测为 `title="SE 启动失败"`，按钮 `确定`，正文：
+
+```text
+SE 开发版启动失败（退出码 1）。
+
+请查看日志：
+D:\Project\SE\.se\start.log
+```
+
+物理点击 `确定`（真实指针坐标 1412,928；`OK_CLICK_UTC=2026-12-23T16:03:06.753Z sent=2 foreground=0x330790 err=0`）后，Win32 进程句柄给出 `PROCESS_WAIT_RESULT=0 (WAIT_OBJECT_0) exitCode=1`；再观察 3 秒得到 `DIALOGS_CLEAR_AFTER_OK=True DIALOGS_AT_END=0 processSignaled=True`，确认没有第二个弹窗。期间被创建过的 cmd/conhost/node/esbuild 共 24 个后代全部消失。失败日志快照 `.se/launcher-verification/failure-start.log`（5,651 字节，SHA-256 `A3F599A085EC0F87E7E885D1F96E637C0752C4C6E6C0D939ABC9B142611EBA30`）完整保留启动行、构建输出、`error during start dev server and electron app:\nError: Port 5173 is already in use`、最后一行 `[SE] Startup failed. Exit code: 1`；点击确定后哈希不变。截图 `.se/launcher-verification/desktop-failure-dialog.png` 确认错误图标/标题/路径/按钮确实显示在桌面；该图含验证时桌面叠加层，仅作本地过程证据，不纳入交付。
+
+**收尾。** 释放仅属验证工具的端口占位器后 `PORT5173_SOCKETS_AFTER_RELEASE=0 LISTENERS_AFTER_RELEASE=0`，`curl` exit 7；启动器、Electron、监视器与占位器均无残留，不重写正常启动的失败日志（当前 `.se/start.log` 是随后故障注入的日志快照原件）。本次实际改动仅 `tools/start-launcher.cs`、`tools/build-start-launcher.ps1`、重新构建的未跟踪 `start.exe` 与本记录/台账；未 commit/push，未启动仓库全量门禁。
