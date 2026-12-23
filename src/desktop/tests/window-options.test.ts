@@ -3,16 +3,21 @@ import { createDesktopAppInfo } from '../src/main/app-info';
 import { buildWindowOptions } from '../src/main/window-options';
 
 describe('desktop window configuration', () => {
-  it('keeps a native frame and enables every Electron isolation baseline', () => {
+  it('hides the title bar behind a native overlay and keeps every Electron isolation baseline', () => {
     const options = buildWindowOptions('/app/out/preload/index.js', false);
     expect(options).toMatchObject({
       width: 1200,
       height: 800,
       show: false,
       frame: true,
-      titleBarStyle: 'default',
+      titleBarStyle: 'hidden',
       autoHideMenuBar: true,
       backgroundColor: '#f4f1ea',
+    });
+    expect(options.titleBarOverlay).toEqual({
+      color: '#f3f1eb',
+      symbolColor: '#1f1c16',
+      height: 40,
     });
     expect(options.webPreferences).toMatchObject({
       preload: '/app/out/preload/index.js',

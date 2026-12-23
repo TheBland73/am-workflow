@@ -31,7 +31,7 @@
   border-right: var(--se-border-width) solid var(--se-color-border);
   z-index: 2;
 }
-.se-shell__brand { display: flex; align-items: center; gap: var(--se-space-3); padding: var(--se-space-1) var(--se-space-2) var(--se-space-4); min-height: 3.75rem; }
+.se-shell__brand { display: flex; align-items: center; gap: var(--se-space-3); padding: var(--se-space-1) var(--se-space-2) var(--se-space-4); min-height: 3.75rem; -webkit-app-region: drag; }
 .se-shell__brand-mark {
   display: grid;
   place-items: center;
@@ -152,13 +152,18 @@
   display: flex;
   align-items: center;
   gap: var(--se-space-3);
-  min-height: 4.65rem;
+  min-height: 2.5rem;
   padding: var(--se-space-3) clamp(var(--se-space-4), 2.1vw, var(--se-space-8));
   background: var(--se-color-surface-translucent);
   border-bottom: var(--se-border-width) solid var(--se-color-border-subtle);
   backdrop-filter: blur(var(--se-blur-glass));
   -webkit-backdrop-filter: blur(var(--se-blur-glass));
+  -webkit-app-region: drag;
 }
+.se-shell__topbar button,
+.se-shell__topbar a,
+.se-shell__topbar input,
+.se-shell__topbar .se-shell__toolbar-slot { -webkit-app-region: no-drag; }
 .se-shell__toolbar-slot { display: flex; align-items: center; min-width: 0; gap: var(--se-space-2); }
 .se-shell__toolbar-slot:empty { display: none; }
 .se-shell__toolbar-slot--center { flex: 1; justify-content: center; }
@@ -333,7 +338,7 @@
   .se-shell__sidebar-foot { flex-direction: column; padding-left: 0; padding-right: 0; border-top-color: transparent; margin-top: auto; }
   .se-shell__rail-toggle { margin-top: auto; }
   .se-shell__rail-caption { display: block; }
-  .se-shell__topbar { min-height: 4.1rem; padding: var(--se-space-2) var(--se-space-3); gap: var(--se-space-2); }
+  .se-shell__topbar { padding: var(--se-space-2) var(--se-space-3); gap: var(--se-space-2); }
   .se-shell__command-trigger { min-width: var(--se-control-height-md); width: var(--se-control-height-md); padding: 0; justify-content: center; }
   .se-shell__command-trigger > span, .se-shell__command-trigger kbd, .se-shell__inspector-toggle span, .se-shell__toolbar-slot--center, .se-shell__actions-rule { display: none; }
   .se-shell__inspector-toggle { width: var(--se-control-height-md); padding: 0; }
