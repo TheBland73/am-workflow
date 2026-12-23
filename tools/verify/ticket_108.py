@@ -29,6 +29,23 @@ HERE = Path(__file__).resolve().parent
 ELECTRON_DRIVER = HERE / "ticket_108_electron.mjs"
 GATE_ORDER = ["A1-static", "A2-gates", "A3-screenshots"]
 
+# A3 is a colour-regression gate, not just a whole-window tint check.  The
+# seven neutral captures (three independent green runs plus the producer's
+# final/attempt captures) are byte-stable: the activity strip is at most
+# meanChroma=2.6231 with blueExcess>4 share at most 0.00671, and the whole
+# window's blueExcess>6 share is at most 0.00152.  A D-098 mutation restoring
+# only light --se-color-accent=#2450c8 makes the selected navigation and
+# eyebrow text visibly blue: activity rises to meanChroma=4.1853 and
+# blueExcess>4 share=0.01901, while strong blue in the whole window rises to
+# 0.00332.  Keep thresholds between those populations with headroom on both
+# sides; the local activity limits catch accent leakage before it colours a
+# large fraction of the window, and the whole-window ceiling independently
+# rejects the diluted strong-blue increase.  The older 5.0/0.02/0.025 limits
+# passed that mutation and are superseded by these calibrated limits.
+SIDEBAR_ACTIVITY_MEAN_CHROMA_MAX = 3.3
+SIDEBAR_ACTIVITY_BLUE_EXCESS_GT4_SHARE_MAX = 0.012
+WHOLE_WINDOW_BLUE_EXCESS_GT6_SHARE_MAX = 0.0025
+
 EXPECTED_RAW: dict[str, dict[str, str]] = {
     "light": {
         "--se-color-canvas": "#f5f5f7",
@@ -1078,21 +1095,24 @@ def evaluate_palette(theme: str, analysis: dict[str, Any]) -> list[tuple[str, bo
         )
     )
     sidebar_activity_ok = (
-        sidebar_activity["meanChroma"] <= 5.0 and sidebar_activity["blueExcessGt4Share"] <= 0.02
+        sidebar_activity["meanChroma"] <= SIDEBAR_ACTIVITY_MEAN_CHROMA_MAX
+        and sidebar_activity["blueExcessGt4Share"] <= SIDEBAR_ACTIVITY_BLUE_EXCESS_GT4_SHARE_MAX
     )
     results.append(
         (
             f"{theme} sidebar selection has no royal-blue cast",
             sidebar_activity_ok,
-            "limits meanChroma<=5.0 and blueExcess>4 share<=0.02; " + metric(sidebar_activity),
+            f"limits meanChroma<={SIDEBAR_ACTIVITY_MEAN_CHROMA_MAX} and "
+            f"blueExcess>4 share<={SIDEBAR_ACTIVITY_BLUE_EXCESS_GT4_SHARE_MAX}; "
+            + metric(sidebar_activity),
         )
     )
-    whole_ok = whole["blueExcessGt6Share"] <= 0.025
+    whole_ok = whole["blueExcessGt6Share"] <= WHOLE_WINDOW_BLUE_EXCESS_GT6_SHARE_MAX
     results.append(
         (
             f"{theme} whole window has no dominant blue cast",
             whole_ok,
-            f"limit blueExcess>6 share<=0.025; {metric(whole)}",
+            f"limit blueExcess>6 share<={WHOLE_WINDOW_BLUE_EXCESS_GT6_SHARE_MAX}; {metric(whole)}",
         )
     )
     return results
@@ -1280,9 +1300,9 @@ def check_runtime(
                 "thresholds": {
                     "mainBgAndSidebarBgMeanChromaMax": 3.5,
                     "topbarMeanChromaMax": 3.0,
-                    "sidebarActivityMeanChromaMax": 5.0,
-                    "sidebarActivityBlueExcessGt4ShareMax": 0.02,
-                    "wholeWindowBlueExcessGt6ShareMax": 0.025,
+                    "sidebarActivityMeanChromaMax": SIDEBAR_ACTIVITY_MEAN_CHROMA_MAX,
+                    "sidebarActivityBlueExcessGt4ShareMax": SIDEBAR_ACTIVITY_BLUE_EXCESS_GT4_SHARE_MAX,
+                    "wholeWindowBlueExcessGt6ShareMax": WHOLE_WINDOW_BLUE_EXCESS_GT6_SHARE_MAX,
                     "lightMainSidebarMinLuminance": 230,
                     "lightTopbarMinLuminance": 235,
                     "darkMainSidebarLuminanceRange": [18, 60],
