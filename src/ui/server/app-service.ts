@@ -140,6 +140,8 @@ export interface AppServiceOptions {
   readonly userDataDir?: string;
   /** Project whose configuration and tools the environment page inspects. Defaults to the process directory. */
   readonly projectRoot?: string;
+  /** Environment used by the bounded environment and project probes (defaults to process.env). */
+  readonly environment?: NodeJS.ProcessEnv;
   /** Real runtime versions supplied by the Electron main process; absent outside Electron. */
   readonly runtimeInfo?: {
     readonly electron?: string | null;
@@ -673,7 +675,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   const supervisor = options.supervisor;
   const preflight: PreflightService = options.preflightService ?? createPreflightService({
     projectRoot: resolve(options.projectRoot ?? process.cwd()),
-    env: process.env,
+    env: options.environment ?? process.env,
     now,
     getSupervisor: () => supervisor,
   });
@@ -692,6 +694,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   const errorLog = options.errorLog ?? createErrorLog({ now });
   const environment: EnvironmentService = options.environmentService ?? createEnvironmentService({
     projectRoot: resolve(options.projectRoot ?? process.cwd()),
+    env: options.environment ?? process.env,
     now,
     probes: options.environmentProbes,
     timeoutMs: options.environmentTimeoutMs,

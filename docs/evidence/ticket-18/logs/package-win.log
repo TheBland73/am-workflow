@@ -1,0 +1,100 @@
+
+> se-desktop@0.1.0 package:win
+> npm run build && node scripts/prepare-runtime.mjs && electron-builder --win --x64 --config electron-builder.yml
+
+
+> se-desktop@0.1.0 build
+> npm run build:ui && electron-vite build
+
+
+> se-desktop@0.1.0 build:ui
+> npm --prefix ../ui run build
+
+
+> se-ui@0.1.0 build
+> vite build
+
+vite v5.4.11 building for production...
+transforming...
+✓ 141 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                   0.41 kB │ gzip:  0.28 kB
+dist/assets/index-DpOjF5x1.css                    0.37 kB │ gzip:  0.22 kB
+dist/assets/mount-Cyx6k4G7.css                    4.00 kB │ gzip:  1.01 kB
+dist/assets/HomeView-DuCWk98N.css                 8.52 kB │ gzip:  1.63 kB
+dist/assets/StartView-CCYX4KCB.css               16.81 kB │ gzip:  2.93 kB
+dist/assets/InterventionsView-Co-Bmdfn.css       17.97 kB │ gzip:  4.20 kB
+dist/assets/FlowView-BbdP2tgT.css                19.10 kB │ gzip:  3.75 kB
+dist/assets/SettingsView-TsmmaiYD.css            20.91 kB │ gzip:  3.31 kB
+dist/assets/RunOverviewView-bYDOi_83.css         21.21 kB │ gzip:  4.17 kB
+dist/assets/EvidenceView-D4E42IEm.css            21.55 kB │ gzip:  3.93 kB
+dist/assets/evaluation-CzZatMUk.css              41.59 kB │ gzip:  6.12 kB
+dist/assets/use-host-capabilities-CdMwKNnQ.css   55.78 kB │ gzip:  8.86 kB
+dist/assets/environment-contract-CIWzg_CY.js      0.34 kB │ gzip:  0.22 kB
+dist/assets/BetaView-B11vBNIB.js                  1.60 kB │ gzip:  1.08 kB
+dist/assets/AlphaView-CXSTkvWf.js                 1.68 kB │ gzip:  1.15 kB
+dist/assets/shell-main-Wt_Iu4SF.js                1.86 kB │ gzip:  1.22 kB
+dist/assets/index-R7K2Nu1Z.js                     2.21 kB │ gzip:  1.12 kB
+dist/assets/mount-Cx0hu2sJ.js                     6.41 kB │ gzip:  3.02 kB
+dist/assets/evaluation-CPMSwTSG.js               10.49 kB │ gzip:  4.75 kB
+dist/assets/StartView-Cti2tQwB.js                17.43 kB │ gzip:  6.83 kB
+dist/assets/SettingsView-D2CyaOBP.js             19.92 kB │ gzip:  7.60 kB
+dist/assets/HomeView-CiYTw2f_.js                 23.40 kB │ gzip:  8.12 kB
+dist/assets/RunOverviewView-CYoEJyhV.js          31.00 kB │ gzip: 10.87 kB
+dist/assets/http-port-DV2hiouV.js                32.38 kB │ gzip: 10.34 kB
+dist/assets/FlowView-DIgUGc9r.js                 41.50 kB │ gzip: 14.92 kB
+dist/assets/EvidenceView-D6nwpMsO.js             46.49 kB │ gzip: 15.68 kB
+dist/assets/InterventionsView-BhDkThh9.js        55.33 kB │ gzip: 22.36 kB
+dist/assets/EvaluationView-D4Ky5oTw.js           57.26 kB │ gzip: 18.62 kB
+dist/assets/use-host-capabilities-BnD5VAYb.js   188.35 kB │ gzip: 61.82 kB
+✓ built in 1.45s
+vite v8.4.5 building ssr environment for production...
+transforming...
+✓ 26 modules transformed.
+rendering chunks...
+out/main/index.js  193.44 kB
+
+✓ built in 117ms
+vite v8.4.5 building ssr environment for production...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/preload/index.js  2.13 kB
+
+✓ built in 15ms
+vite v8.4.5 building client environment for production...
+transforming...
+✓ 4 modules transformed.
+rendering chunks...
+out/renderer/index.html                  3.93 kB
+out/renderer/assets/index-D6LBlBxE.css  10.81 kB
+out/renderer/assets/index-yLWLWcjG.js    1.59 kB
+
+✓ built in 52ms
+[prepare-runtime] Python base: C:\Users\PL-um\AppData\Local\Programs\Python\Python313
+[prepare-runtime] bundled runtime: D:\Project\SE\.se\worktrees\18\src\desktop\build\runtime (84.2 MB)
+  • electron-builder  version=26.18.0 os=10.0.26300
+  • loaded configuration  file=D:\Project\SE\.se\worktrees\18\src\desktop\electron-builder.yml
+  • skipped dependencies rebuild  reason=npmRebuild is set to false
+  • packaging       platform=win32 arch=x64 electron=45.8.2 appOutDir=dist\win-unpacked
+  • using custom unpacked Electron distribution  electronDist=node_modules\electron\dist
+  • copying unpacked Electron  source=D:\Project\SE\.se\worktrees\18\src\desktop\node_modules\electron\dist destination=D:\Project\SE\.se\worktrees\18\src\desktop\dist\win-unpacked
+  • searching for node modules  pm=npm searchDir=D:\Project\SE\.se\worktrees\18\src\desktop
+  • no node modules found in collection, trying next search directory  pm=npm searchDir=D:\Project\SE\.se\worktrees\18\src\desktop
+  • searching for node modules  pm=traversal searchDir=D:\Project\SE\.se\worktrees\18\src\desktop
+  • using manual traversal of node_modules to build dependency tree
+  • no node modules found in collection, trying next search directory  pm=traversal searchDir=D:\Project\SE\.se\worktrees\18\src\desktop
+  • no node modules returned while searching directories  searchDirectories=[""]
+  • updating asar integrity executable resource  executablePath=dist\win-unpacked\SE.exe
+  • no code signing certificate configured, signing is skipped  path=dist\win-unpacked\resources\runtime\python\pythonw.exe
+  • no code signing certificate configured, signing is skipped  path=dist\win-unpacked\resources\runtime\python\python.exe
+  • no code signing certificate configured, signing is skipped  path=dist\win-unpacked\SE.exe
+  • building        target=nsis file=dist\SE-Setup-0.1.0-x64.exe archs=x64 oneClick=false perMachine=false
+  • no code signing certificate configured, signing is skipped  path=C:\Users\PL-um\AppData\Local\Temp\t-efC7uF\elevate-staging-1\resources\elevate.exe
+  • no code signing certificate configured, signing is skipped  path=dist\SE-Setup-0.1.0-x64.__uninstaller.exe
+  • no code signing certificate configured, signing is skipped  path=dist\SE-Setup-0.1.0-x64.exe
+  • building block map  blockMapFile=dist\SE-Setup-0.1.0-x64.exe.blockmap
+  • building        target=portable file=dist\SE-Portable-0.1.0-x64.exe archs=x64
+  • no code signing certificate configured, signing is skipped  path=C:\Users\PL-um\AppData\Local\Temp\t-efC7uF\elevate-staging-4\resources\elevate.exe
+  • no code signing certificate configured, signing is skipped  path=dist\SE-Portable-0.1.0-x64.exe

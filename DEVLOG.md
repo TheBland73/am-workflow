@@ -2573,3 +2573,68 @@ pytest exit=0
 ```
 
 **边界与未做事项。** 本机缺少可用 Electron 可执行文件，未声称完成原生 Electron 启动/菜单/系统对话框键盘走查；桌面侧以 build/test/typecheck 为证，键盘与视图验证是真实 Chromium/CDP 加 jsdom。能力刷新最长可见延迟为一个 15 秒轮询周期（另有 focus/visibility/自定义事件），最终授权边界仍由服务端每个请求校验；`safeErrorText` 是有界展示脱敏，不代替服务端不返回敏感路径/凭据。`TimelineView` 200 行上限、`EvaluationView` 24 轮投影等由组件回归覆盖，本脚本不直接重复覆盖。未开始步骤 18；未 commit/push 到 main，特性分支经 GitHub PR 合并。
+
+## 2026-12-23 · 步骤 18 · 真实 Electron E2E 与 Windows 交付包
+
+**交付。** `feat/18-e2e-package`（实现与证据 `cec6cd1`；只做到步骤 18，停在交付报告，不开始步骤 19）。
+新增真实桌面 E2E：Electron 主进程 + Node 回环 app-service + 真实 Python 运行时 + 临时项目，
+只有模型 HTTP 用离线 fake provider；未 mock UI/服务业务。六场景 accept、sealed、stale、offline、
+degraded、isolation 可整套或单独运行。结构化 fake provider 保留旧规划模式，新增讨论/目标/文档/
+评审/评价回复与 `owner-decision` 触发真实等待人工；不生成作者修订。新增 Windows 打包配置与
+runtime 准备脚本，Node 侧为随包 Python/后端注入受限环境；修复首页合法工作台 URL 进入工作台的
+导航，放行仅限同源、无 query/hash、合法 run-id 的 `/runs/:id` 与 `/run/:id`。说明与矩阵见
+`docs/step18-e2e-package.md`，证据索引见 `docs/evidence/ticket-18/README.md`。
+
+**最终门禁原文摘要。**
+
+```text
+Test Files  43 passed (43)
+     Tests  420 passed (420)
+ui-tsc exit=0 (src/ui 项目自带 tsc --noEmit -p tsconfig.json，无诊断)
+Test Files  8 passed (8)
+     Tests  43 passed (43)
+desktop-typecheck exit=0
+All checks passed!
+265 files already formatted
+Success: no issues found in 53 source files
+472 passed, 2 deselected in 194.47s (0:03:14)
+```
+
+**最终 E2E 原文摘要。**
+
+```text
+SUMMARY total=6 passed=6 failed=0
+RESULT accept: PASS
+RESULT sealed: PASS
+RESULT stale: PASS
+RESULT offline: PASS
+RESULT degraded: PASS
+RESULT isolation: PASS
+```
+
+六场景耗时 29.1s / 38.7s / 24.9s / 24.4s / 43.0s / 63.0s，`pageErrors` 全为空。已归档报告为
+`docs/evidence/ticket-18/verification/dev-e2e-report.json`，最终截图 44 张。
+
+**打包与安装卸载。**
+
+```text
+packaged smoke PASS in 58056ms (仓库外 win-unpacked 副本，21 checks)
+packaged smoke PASS in 68101ms (静默安装目录 installed\SE.exe，21 checks)
+uninstallerExitCode=0; installDirExistsAfter=false; registryAfter=[]
+projectSentinelExistsAfter=true; appDataSentinelExistsAfter=true
+```
+
+安装副本与 win-unpacked `SE.exe` 均为 250,923,008 字节，SHA-256
+`2B86131B2E4294AC6046FA346D5BA2413645E67342FB9BB2F2739800496D3F97`。
+`SE-Setup-0.1.0-x64.exe` 145,062,950 字节，SHA-256
+`9117814718ED7DB72885BF06BA489699B2A7A18E6F44C0C21D158C488FF25C6D`。
+`SE-Portable-0.1.0-x64.exe` 128,416,320 字节，SHA-256
+`DCA9F36475A15C0AFD0C71D6F218388F0E494BF960E192639FA737F4191B4467`。
+
+**边界与未做事项。** 构建未配置签名证书；安装器仅验证静默当前用户安装/卸载，未验证交互向导、
+系统级安装、自动更新或 SmartScreen。便携单文件已产出并校验哈希，但冒烟启动的是仓库外复制的
+`win-unpacked\SE.exe` 与安装副本，未声称便携外壳已直接启动。打包冒烟不重复六种故障注入。
+假 provider 只在离线验收路径启用，未伪造作者修订或步骤 19 能力。安装包二进制不入 Git/GitHub
+Release，提交的是源码、配置、测试与证据文档。开发负向场景的浏览器控制台含预期 404/409/连接拒绝，
+无未捕获页面异常。最终确认并清除了 21:35 旧调试遗留的本 worktree Electron 进程与临时目录；
+最终打包/E2E 无遗留后端进程。

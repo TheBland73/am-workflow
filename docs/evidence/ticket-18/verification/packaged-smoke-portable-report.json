@@ -1,0 +1,179 @@
+{
+  "kind": "packaged-smoke",
+  "startedAt": "2026-12-23T14:14:14.793Z",
+  "os": "win32 10.0.26300 x64",
+  "source": "src/desktop/dist/win-unpacked",
+  "checks": [
+    {
+      "name": "packaged executable launched with isolated userData",
+      "ok": true,
+      "detail": "http://127.0.0.1:1556/"
+    },
+    {
+      "name": "renderer served from local loopback",
+      "ok": true,
+      "detail": "http://127.0.0.1:1556/"
+    },
+    {
+      "name": "bundled runtime environment check produced a valid result",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "bundled runtime environment check is ready with no blocking items",
+      "ok": true,
+      "detail": "就绪 · 阻断项 0 · 提醒 0 · 待确认 0"
+    },
+    {
+      "name": "home reports unavailable continuation honestly",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "real run created by packaged backend",
+      "ok": true,
+      "detail": "20261223T141452130325Z-14f7bc12"
+    },
+    {
+      "name": "renderer has no exception after run creation",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "control POST carries UUID v4 idempotency key",
+      "ok": true,
+      "detail": "857391fd-3529-4b6d-82b9-5145e3912134"
+    },
+    {
+      "name": "control POST is the operator terminate decision",
+      "ok": true,
+      "detail": "/api/runs/20261223T141452130325Z-14f7bc12/control"
+    },
+    {
+      "name": "sealed run outcome is failed / terminated / manifest sealed",
+      "ok": true,
+      "detail": "seq=23 sealed_at=2026-12-23T14:14:54.504353Z"
+    },
+    {
+      "name": "local receipt recorded submitted HTTP 202 for the same key",
+      "ok": true,
+      "detail": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-e2e-packaged-W8ioiL\\userdata\\local-receipts\\20261223T141452130325Z-14f7bc12.json"
+    },
+    {
+      "name": "UI refreshed from authority to sealed read-only",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "history shows local receipt key in packaged UI",
+      "ok": true,
+      "detail": "1fd-3529-4b6d-82b9-5145e3912134\nHTTP 状态\n202\n代码\nnull\n服务消息\nnull\n工单\nnull\n评价\neval-0001\n决定\nterminate\n同时终止运行\nnull\n理由\n打包版冒烟：操作者决定终止这次评价并封存，保留只读记录。\n要求修改\n[]\n查看完整记录（原始字段）"
+    },
+    {
+      "name": "formal history records terminate separately",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "only the expected unsaved-draft leave confirmation appeared",
+      "ok": true,
+      "detail": "[{\"type\":\"confirm\",\"message\":\"当前有尚未安全提交的草稿。离开会清除本页草稿，仍要离开吗？\"}]"
+    },
+    {
+      "name": "renderer has no exception before restart",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "restarted home lists recent run with failed status",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home 查看详情 reopens the sealed run read-only after restart",
+      "ok": true,
+      "detail": "http://127.0.0.1:1548/runs/20261223T141452130325Z-14f7bc12?tab=interventions"
+    },
+    {
+      "name": "restarted renderer has no exception",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "sealed formal state unchanged across restart",
+      "ok": true,
+      "detail": "seq=23"
+    },
+    {
+      "name": "restarted history still shows the local receipt",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "evidence": {
+    "formal": {
+      "runId": "20261223T141452130325Z-14f7bc12",
+      "key": "857391fd-3529-4b6d-82b9-5145e3912134",
+      "seq": 23,
+      "status": "failed",
+      "evaluation": "terminated",
+      "sealedAt": "2026-12-23T14:14:54.504353Z",
+      "failedAt": "2026-12-23T14:14:54.504353Z",
+      "receiptOutcome": "submitted",
+      "receiptHttpStatus": 202
+    },
+    "restart": {
+      "stateBeforeClose": "failed"
+    },
+    "afterRestart": {
+      "seq": 23,
+      "status": "failed",
+      "evaluation": "terminated",
+      "receipts": 1
+    }
+  },
+  "screenshots": [
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\01-packaged-home.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\02-packaged-env-check.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\03-packaged-waiting-human.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\04-packaged-confirm.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\05-packaged-sealed.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\06-packaged-evaluation.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\07-packaged-evidence-preview.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\08-packaged-history-receipts.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\09-packaged-restarted-home.png",
+    "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\artifacts\\e2e\\packaged-20261223141417-34228\\10-packaged-restarted-detail.png"
+  ],
+  "artifact": {
+    "source": "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\dist\\win-unpacked",
+    "copiedExe": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-e2e-packaged-W8ioiL\\portable-app\\SE.exe",
+    "copiedExeSha256": "2B86131B2E4294AC6046FA346D5BA2413645E67342FB9BB2F2739800496D3F97",
+    "bytes": 250923008,
+    "portable": {
+      "path": "D:\\Project\\SE\\.se\\worktrees\\18\\src\\desktop\\dist\\SE-Portable-0.1.0-x64.exe",
+      "sha256": "DCA9F36475A15C0AFD0C71D6F218388F0E494BF960E192639FA737F4191B4467",
+      "bytes": 128416320
+    }
+  },
+  "environment": {
+    "scenario": "owner-decision",
+    "provider": "fake loopback http://127.0.0.1:10488",
+    "droppedEnv": [
+      "SE_PYTHON",
+      "SE_E2E_PYTHON",
+      "PYTHONPATH",
+      "PYTHONHOME",
+      "PYTHONSTARTUP",
+      "VIRTUAL_ENV",
+      "CONDA_PREFIX"
+    ],
+    "userData": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-e2e-packaged-W8ioiL\\userdata",
+    "runsDir": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-e2e-packaged-W8ioiL\\project\\runs",
+    "cwd": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-e2e-packaged-W8ioiL\\outside"
+  },
+  "ok": true,
+  "durationMs": 58056,
+  "leftoverBackendPids": [],
+  "tempRemoved": true,
+  "finishedAt": "2026-12-23T14:15:15.782Z"
+}

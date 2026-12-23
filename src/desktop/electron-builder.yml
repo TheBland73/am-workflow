@@ -1,0 +1,43 @@
+appId: com.se.desktop
+productName: SE
+copyright: Copyright © 2026 SE
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: build/runtime
+    to: runtime
+  - from: ../ui/dist
+    to: ui/dist
+asar: true
+npmRebuild: false
+# 复用已安装的 Electron 二进制，避免打包阶段再次访问 GitHub 下载；版本由 package.json 固定。
+electronDist: node_modules/electron/dist
+win:
+  icon: resources/icon.ico
+  executableName: SE
+  requestedExecutionLevel: asInvoker
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  artifactName: SE-Setup-${version}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SE
+  deleteAppDataOnUninstall: false
+  runAfterFinish: false
+portable:
+  artifactName: SE-Portable-${version}-${arch}.${ext}
+  requestExecutionLevel: user

@@ -9,6 +9,7 @@ import { useHostCapabilities } from "./shell/use-host-capabilities";
 import { createHttpPreferencesClient, PreferencesProvider } from "./shell/preferences";
 import { Button, EmptyState } from "./shared/ui";
 import { ErrorBoundary } from "./app/ErrorBoundary";
+import { runPathFromNavigation } from "./workbench/run-route";
 import "./styles/tokens.css";
 
 const preferencesClient = createHttpPreferencesClient();
@@ -40,7 +41,14 @@ function ShellRoot() {
   // so revoking one capability must disable its views inside AppShell instead of crashing the shell.
   const registryResult = useMemo(() => validateRegistry({ modules: workbenchModules, capabilities: declaredIds }), [declaredIds]);
   const capabilityContext = useMemo(() => createCapabilityContext(activeIds, host.facts), [activeIds, host.facts]);
-  const navigate = useCallback((next: NavigationLocation) => setLocation(next), []);
+  const navigate = useCallback((next: NavigationLocation) => {
+    const runPath = runPathFromNavigation(next);
+    if (runPath !== null) {
+      window.location.assign(runPath);
+      return;
+    }
+    setLocation(next);
+  }, []);
   const navigation = useMemo<NavigationContext>(() => ({ location, navigate }), [location, navigate]);
 
   if (host.status === "error") {

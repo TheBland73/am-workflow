@@ -125,14 +125,53 @@ function ensureAppService(): Promise<AppServiceAddress> {
   if (appService !== null && appServiceAddress !== null) return Promise.resolve(appServiceAddress);
   if (startingService !== null) return startingService;
   const { runsDir, assetsDir } = resolveDesktopRuntimePaths(__dirname, process.env.SE_DESKTOP_RUNS_DIR);
-  const projectRoot = resolve(__dirname, '../../../..');
+  // A packaged build carries its own CPython, src/se and roles under
+  // resources/runtime. It never resolves a repository checkout or trusted
+  // inherited PYTHONPATH/SE_PYTHON from the machine that launches it.
+  const bundled = app.isPackaged
+    ? {
+        runtimeDir: resolve(process.resourcesPath, 'runtime'),
+        pythonExecutable: resolve(process.resourcesPath, 'runtime', 'python', 'python.exe'),
+        backendDir: resolve(process.resourcesPath, 'runtime', 'backend'),
+      }
+    : null;
+  // In a packaged build the probes inspect the directory the operator launched
+  // from (a project with se.toml), while Python/imports come from the bundled
+  // environment below. Pointing config probes at resources/runtime made the
+  // model-credential check indeterminate for every real project.
+  const projectRoot = bundled !== null ? resolve(process.cwd()) : resolve(__dirname, '../../../..');
+  // The environment page and project preflight must inspect the same bundled
+  // interpreter that runs projects; inheriting the launcher PATH would make a
+  // self-contained install report a missing runtime.
+  const serviceEnvironment: NodeJS.ProcessEnv | undefined = bundled !== null
+    ? {
+        ...process.env,
+        PYTHONPATH: bundled.backendDir,
+        PYTHONNOUSERSITE: '1',
+        PYTHONDONTWRITEBYTECODE: '1',
+        SE_PYTHON: bundled.pythonExecutable,
+      }
+    : undefined;
   const epoch = serviceEpoch;
   let attempt: Promise<AppServiceAddress> | undefined;
   const operation = (async (): Promise<AppServiceAddress> => {
     let instance: AppServiceInstance | null = null;
     let supervisor: RunSupervisor | null = null;
     try {
-      const adapter = await createNodeSeRuntimeAdapter({ cwd: resolve(process.cwd()) });
+      const adapter = await createNodeSeRuntimeAdapter(
+        bundled !== null
+          ? {
+              cwd: bundled.runtimeDir,
+              pythonExecutable: bundled.pythonExecutable,
+              env: {
+                PYTHONPATH: bundled.backendDir,
+                PYTHONNOUSERSITE: '1',
+                PYTHONDONTWRITEBYTECODE: '1',
+                SE_PYTHON: '',
+              },
+            }
+          : { cwd: resolve(process.cwd()) },
+      );
       supervisor = await createRunSupervisor({
         adapter,
         userDataDir: app.getPath('userData'),
@@ -151,6 +190,7 @@ function ensureAppService(): Promise<AppServiceAddress> {
         assetsDir,
         secureCookies: runtimeMode() === 'production',
         projectRoot,
+        environment: serviceEnvironment,
         supervisor,
         userDataDir: app.getPath('userData'),
         runtimeInfo: {
