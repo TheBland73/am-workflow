@@ -27,7 +27,10 @@ const resultPath = path.resolve(options.result || path.join(repo, '.se', 'ctx', 
 const requireFromDesktop = createRequire(path.join(repo, 'src', 'desktop', 'package.json'));
 const ts = requireFromDesktop('typescript');
 const EXPECTED_CHANNEL = 'desktop:titlebar-theme';
-const LEGACY_LIGHT = { color: '#f3f1eb', symbolColor: '#1f1c16' };
+const REQUIRED_TITLEBAR_OVERLAY_COLORS = {
+  light: { color: '#f5f5f7', symbolColor: '#1d1d1f' },
+  dark: { color: '#1c1c1e', symbolColor: '#f5f5f7' },
+};
 const checks = [];
 const notes = [];
 
@@ -240,15 +243,17 @@ function staticProbe() {
     && !colorEquivalent(colors.light.color, colors.light.symbolColor) && !colorEquivalent(colors.dark.color, colors.dark.symbolColor);
   record('B1-static', 'TITLEBAR_OVERLAY_COLORS runtime shape and color syntax', shapeOk, `actual=${JSON.stringify(colors)}`);
   if (shapeOk) {
-    const lightKept = colorEquivalent(colors.light.color, LEGACY_LIGHT.color) && colorEquivalent(colors.light.symbolColor, LEGACY_LIGHT.symbolColor);
+    const required = REQUIRED_TITLEBAR_OVERLAY_COLORS;
+    const exactLight = colorEquivalent(colors.light.color, required.light.color) && colorEquivalent(colors.light.symbolColor, required.light.symbolColor);
+    const exactDark = colorEquivalent(colors.dark.color, required.dark.color) && colorEquivalent(colors.dark.symbolColor, required.dark.symbolColor);
     const darkDiffers = !colorEquivalent(colors.light.color, colors.dark.color) && !colorEquivalent(colors.light.symbolColor, colors.dark.symbolColor);
     const rgbLight = parseColor(colors.light.color);
     const rgbDark = parseColor(colors.dark.color);
     const rgbLightSymbol = parseColor(colors.light.symbolColor);
     const rgbDarkSymbol = parseColor(colors.dark.symbolColor);
-    record('B2-bridge', 'contract light keeps 107a palette and dark is a distinct parseable palette', lightKept && darkDiffers && rgbLight && rgbDark && rgbLightSymbol && rgbDarkSymbol, `light=${JSON.stringify(colors.light)} dark=${JSON.stringify(colors.dark)} legacyLight=${JSON.stringify(LEGACY_LIGHT)} rgbParsed=${Boolean(rgbLight && rgbDark && rgbLightSymbol && rgbDarkSymbol)}`);
+    record('B2-bridge', 'contract overlay palette matches the required 108a light and dark four colors exactly', exactLight && exactDark && darkDiffers && rgbLight && rgbDark && rgbLightSymbol && rgbDarkSymbol, `light=${JSON.stringify(colors.light)} dark=${JSON.stringify(colors.dark)} required=${JSON.stringify(required)} exactLight=${exactLight} exactDark=${exactDark} distinctLightDark=${darkDiffers} rgbParsed=${Boolean(rgbLight && rgbDark && rgbLightSymbol && rgbDarkSymbol)}`);
   } else {
-    record('B2-bridge', 'contract light keeps 107a palette and dark is a distinct parseable palette', false, 'palette unavailable because TITLEBAR_OVERLAY_COLORS is absent or malformed');
+    record('B2-bridge', 'contract overlay palette matches the required 108a light and dark four colors exactly', false, `palette unavailable because TITLEBAR_OVERLAY_COLORS is absent or malformed; required=${JSON.stringify(REQUIRED_TITLEBAR_OVERLAY_COLORS)}`);
   }
 
   let bridgeInterface = null;
