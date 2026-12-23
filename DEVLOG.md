@@ -2815,3 +2815,87 @@ pytest 运行时清除了宿主可能注入的 provider 相关变量（`SE_PROVI
 **未覆盖说明。** `tools/verify/ticket_107.py` 的验收为静态源码/CSS 断言 + desktop vitest + UI build + UI vitest，未启动真实 Electron 进程或截图；本票未声称做过真实窗口启动验收，真实运行态观察留待集成或人工验证。
 
 **分支与合并。** 实现、测试、术语表提交在 `feat/107a-frameless-window @ aacfbb1`（`aacfbb18a2ecb836ee406e07511d75f1d2e68346`）；本台账/决策/进度在其后的文档提交中，随后以 `--no-ff` 本地合并回 main（不 push），再删除 worktree。
+
+---
+
+## 2026-12-24 · #107a 独立验收（main @ 433c50e）：A3/A4 无证据，判不通过并置 REOPENED
+
+**依据与结论。** 工单 `01-工单107-无边框窗口.md:29-34` 的 observable acceptance A1–A4 逐条核对；验收规则 `workflow.js:75`（任何一条无证据即判不通过并把工单状态置 REOPENED）、`CLAUDE.md:20`（verify 必须覆盖 acceptance 的可观察结果，不许降级成内部单元）、`CLAUDE.md:22`（REOPENED = 曾判 DONE 后发现 verify 未覆盖 acceptance）。结论：**不通过（ok=false），#107a 由 DONE 重开为 REOPENED**；A1、A2 有真实命令原始输出支撑；A3、A4 没有任何运行态观察证据，且 `tools/verify/ticket_107.py` 本身不含能产生 A3/A4 结果的命令。本次验收未改生产代码、未改 verify 脚本、未改任何测试、未 commit/push。
+
+**先读。** `01-工单107-无边框窗口.md:29-34`（A1–A4）、`:36-41`（verify 规格与变异验证）、`workflow.js:69-76`、`CLAUDE.md` 全文、`tools/verify/ticket_107.py:1-104`（104 行，SHA-256 `9B27DD81ECBF970835EA5F19107352A5FA7C1B5799A1D0BE7A15B2160739FB26`，与实现 agent 在 DEVLOG:2729 记录一致，验收期间未改）。
+
+**验收运行（main @ 433c50e，`git status --short` 仅 `?? tools/verify/ticket_107.py`）。** 命令（先设 UTF-8 输出，原因见下文环境观察）：
+
+```powershell
+$env:PYTHONUTF8='1'; $env:PYTHONIOENCODING='utf-8'; uv run python tools/verify/ticket_107.py
+```
+
+退出码 0，耗时 26s；stdout 102,850 字节存档 `.se/ticket_107_acc_restore_pass.stdout.txt`，stderr 140,320 字节（既有 React `act(...)` 警告噪声）存档 `.se/ticket_107_acc_restore_pass.stderr.txt`。脚本自身 verdict 行与关键原始输出：
+
+```text
+PASS: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden'
+PASS: src\desktop\src\main\window-options.ts titleBarOverlay 配置
+PASS: src\desktop\src\main\window-options.ts 禁止遗留 frame: false
+PASS: src\ui\src\shell\shell.css .se-shell__topbar 声明 -webkit-app-region: drag
+
+===== desktop test =====
+ ✓ tests/window-options.test.ts (3 tests) 4ms
+ Test Files  8 passed (8)
+      Tests  43 passed (43)
+PASS: desktop test 退出码 0
+
+===== ui build =====
+✓ built in 871ms
+PASS: ui build 退出码 0
+
+===== ui test =====
+ Test Files  43 passed (43)
+      Tests  420 passed (420)
+PASS: ui test 退出码 0
+
+PASS: ticket_107 全部验收通过
+```
+
+（vitest 大量 `stdout | ... page server listening on http://127.0.0.1:...` 行属 UI 既有测试噪声，完整原件见上述存档；脚本没有 Electron 启动步骤，26s 内只有 vitest 与 vite build。）
+
+**逐条核对。**
+
+- **A1：有证据，成立。** 上节 desktop test 实际输出 `Test Files  8 passed (8)` / `Tests  43 passed (43)` / `PASS: desktop test 退出码 0`；断言在 `src/desktop/tests/window-options.test.ts:13` `titleBarStyle: 'hidden'`（由 vitest 执行），被测配置 `src/desktop/src/main/window-options.ts:15`。verify 静态项 `tools/verify/ticket_107.py:26` 对源码正则匹配 `'hidden'`。
+- **A2：有证据，成立。** 同次运行：`✓ built in 871ms` / `PASS: ui build 退出码 0`；`Test Files  43 passed (43)` / `Tests  420 passed (420)` / `PASS: ui test 退出码 0`。
+- **A3：无证据，不通过。** 「`npm --prefix src/desktop run dev` 启动的窗口无系统标题栏；右上角存在原生三键；拖拽顶栏空白处窗口跟随移动；双击顶栏不触发意外行为」四项观察结果均无原始证据：`tools/verify/ticket_107.py:23-54` 只做源码文本 / CSS 正则，`:96-98` 的动态门禁只跑 desktop vitest、ui build、ui vitest，全程不启动桌面进程、不截图、不测窗口坐标或点击事件。`DEVLOG.md:2815` 自述「未启动真实 Electron 进程或截图；本票未声称做过真实窗口启动验收」。静态上 `window-options.ts:15-20` 写了 `titleBarStyle: 'hidden'` 与 `titleBarOverlay`、`shell.css:34,149-166` 有 drag / no-drag 声明，最多只能证明配置与样式存在，不能观察三键是否显示、拖拽是否移动窗口、双击是否意外最大化。
+- **A4：无证据，不通过。** 「关闭按钮仍触发既有最小化 / 停止并退出 / 取消三选对话框」没有运行态证据：`src/desktop/src/main/index.ts:309-327` 的 `window.on('close', ...)` 与 `dialog.showMessageBoxSync(window, { ... buttons: ['最小化到后台','停止运行并退出','取消'] ... })` 代码路径未被任何验收命令执行或观察（desktop 8 个测试文件 43 条均为 vitest 单元 / 集成测试，无桌面主进程运行）；`ticket_107.py:1-104` 无相关断言；工单所引 `index.ts:26-57` 行号已漂移，既有实现位于 `:309-327`。
+
+**变异验证（main 工作区，同一次会话）。** 按 `01-工单107-无边框窗口.md:41` 与 `workflow.js:74`：改坏 → FAIL → 还原 → PASS。
+
+1) 改坏前 `Get-FileHash -Algorithm SHA256 src/desktop/src/main/window-options.ts` → `9053CA8430CF1F53602B292EC3E1B2204CEB7AF1A78D4D0EA4D319DC8B25E1EC`。将 `src/desktop/src/main/window-options.ts:15` 的 `titleBarStyle: 'hidden',` 改为 `titleBarStyle: 'default',`。`git diff -U0` 原始输出：
+
+```text
+ src/desktop/src/main/window-options.ts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+-    titleBarStyle: 'hidden',
++    titleBarStyle: 'default',
+```
+
+2) 变异后运行 `uv run python tools/verify/ticket_107.py`（同样设置 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8`）完整 stdout（stderr 为空，0 字节）：
+
+```text
+FAIL: src\desktop\src\main\window-options.ts titleBarStyle: 'hidden' 不满足
+MUTATION_EXIT_CODE=1
+```
+
+存档 `.se/ticket_107_acc_mutation_fail.stdout.txt`（150 字节，含换行）/ `.se/ticket_107_acc_mutation_fail.stderr.txt`（0 字节）。
+
+3) 还原：`git checkout -- src/desktop/src/main/window-options.ts`；`git status --short` 仅 `?? tools/verify/ticket_107.py`；还原后 SHA-256 `9053CA8430CF1F53602B292EC3E1B2204CEB7AF1A78D4D0EA4D319DC8B25E1EC` 与改坏前逐字节一致。
+
+4) 还原后再跑同一命令 → `RESTORE_EXIT_CODE=0`（26s），完整 stdout 即上文「验收运行」节（存档 `.se/ticket_107_acc_restore_pass.stdout.txt` 102,850 字节，stderr 存档 140,320 字节）；脚本自身输出行全部为 PASS，末行 `PASS: ticket_107 全部验收通过`。变异 FAIL 与还原 PASS 均成立，证明现有 verify 的 titleBarStyle 断言是活的；但这只覆盖 A1 对应的配置项，不改变 A3/A4 无证据的判断。
+
+**环境观察（verify 脚本缺陷，复验时一并修）。** 直接 `uv run python tools/verify/ticket_107.py` 且 stdout 为管道 / cp936 时，脚本在 `tools/verify/ticket_107.py:74` `sys.stdout.write(completed.stdout)` 处崩溃：`UnicodeEncodeError: 'gbk' codec can't encode character '\u2713' in position 88: illegal multibyte sequence`（vitest 输出的 `✓` 字符；退出码 1，并非验收断言 FAIL，全文见 `.se/ticket_107_acc_main_pass1.txt`）。仓库其他 verify 脚本在入口有 `sys.stdout.reconfigure(encoding="utf-8", errors="replace")`（如 `tools/verify/ticket_106.py:65-66`），本脚本缺；本次以 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8` 规避。另：静态项未覆盖 `shell.css` 的 `.se-shell__brand` drag 声明、`no-drag` 交互后代与 `min-height: 2.5rem`，也未断言 `titleBarOverlay` 的字段值（只匹配 `titleBarOverlay:` 字面量），与工单「修改点」有差距，建议补 verify 时一起覆盖（断言由非实现方写）。
+
+**缺失项与复验方案（#107a 重开后的验收口径）。**
+
+1. A3 运行态证据：由非实现方把真实桌面进程启动纳入 verify（如在 `ticket_107.py` 中后台执行 `npm --prefix src/desktop run dev` 或等价桌面启动命令，等待 5173 与应用窗口就绪），产出可核对原始记录：应用窗口截图显示顶部无系统标题栏且右上角有三个原生控制按钮；记录拖拽前后窗口矩形坐标（如 Win32 `GetWindowRect`）证明按住 `.se-shell__topbar` 空白处拖动后窗口位置变化；在顶栏空白处双击后再次取窗口状态（是否意外最大化 / 还原）并截图 / 记录；每次只清理本测试启动的进程。全部命令、坐标数值、原始 stdout、截图路径写入 DEVLOG；无法自动化的视觉项至少以真实进程截图为证。
+2. A4 运行态证据：在同一真实进程里让至少一个受监督任务处于活动状态，点击原生关闭按钮，枚举 / 截图原生对话框并确认按钮为「最小化到后台 / 停止运行并退出 / 取消」三项，分别验证取消（窗口仍在、任务继续）、最小化到后台（进程与任务仍在）、停止运行并退出（任务被停止且进程退出）三条分支；记录原始观测。
+3. 给 verify 增加 `sys.stdout.reconfigure(encoding="utf-8", errors="replace")` 或等价处理，保证 `uv run python tools/verify/ticket_107.py` 在任意代码页直接可跑；静态断言补齐 `.se-shell__brand` drag、`no-drag` 后代、`min-height: 2.5rem`、`titleBarOverlay` 字段值。
+4. 以上补齐后在隔离 worktree 上先对未修复代码跑红基线、修复后绿，并按 D-098 记录变异验证两次原始输出；证据齐备前 107a 保持 REOPENED，不得写 DONE。
+
+**收尾。** `PROGRESS.md` 末尾追加一行 `| 107a | REOPENED | ... |`（遵守 `PROGRESS.md:3` 只追加不改历史行，#231 的原 DONE 行保留为历史）；`docs/DECISIONS.md` 无需新决策（D-111 已登记，`docs/DECISIONS.md:1070-1077`）；`docs/glossary.md` 术语已存在（G-102 `docs/glossary.md:128`、G-103 `:129`）。本次未 commit / push。
