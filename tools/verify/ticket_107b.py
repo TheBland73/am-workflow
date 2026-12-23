@@ -27,7 +27,10 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 PROBE = HERE / "ticket_107b_probe.mjs"
 ELECTRON_DRIVER = HERE / "ticket_107b_electron.mjs"
-LEGACY_LIGHT = {"color": "#f3f1eb", "symbolColor": "#1f1c16"}
+REQUIRED_TITLEBAR_OVERLAY_COLORS = {
+    "light": {"color": "#f5f5f7", "symbolColor": "#1d1d1f"},
+    "dark": {"color": "#1c1c1e", "symbolColor": "#f5f5f7"},
+}
 NATIVE_INSET_X = 6
 NATIVE_INSET_Y = 3
 MIN_DOMINANT_SHARE = 0.90
@@ -283,14 +286,22 @@ def sample_native(
         return checks, notes, issues
 
     contract = contract_colors if isinstance(contract_colors, dict) else {}
-    light_rgb = palette_rgb(contract.get("light")) or palette_rgb(LEGACY_LIGHT)
-    dark_rgb = palette_rgb(contract.get("dark"))
+    required_palettes = {
+        role: palette_rgb(value) for role, value in REQUIRED_TITLEBAR_OVERLAY_COLORS.items()
+    }
+    contract_palettes = {role: palette_rgb(contract.get(role)) for role in ("light", "dark")}
+    light_rgb = required_palettes["light"]
+    dark_rgb = required_palettes["dark"]
     expected_palettes: dict[str, dict[str, list[int]] | None] = {
         "light": {key: list(value) for key, value in light_rgb.items()} if light_rgb else None,
         "dark": {key: list(value) for key, value in dark_rgb.items()} if dark_rgb else None,
     }
     notes["expectedPalettes"] = expected_palettes
-    notes["lightFallback"] = palette_rgb(contract.get("light")) is None
+    notes["contractPalettes"] = {
+        role: {key: list(value) for key, value in palette.items()} if palette else None
+        for role, palette in contract_palettes.items()
+    }
+    notes["contractMatchesRequiredPalettes"] = contract_palettes == required_palettes
     screenshots = data.get("screenshots") if isinstance(data.get("screenshots"), dict) else {}
     states = data.get("states") if isinstance(data.get("states"), dict) else {}
     specs = [
