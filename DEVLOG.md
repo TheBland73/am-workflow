@@ -3571,3 +3571,42 @@ BUILD_EXIT=0 UI_TEST_EXIT=0 DESKTOP_TEST_EXIT=0
 - 测试（1 个测试文件扩展 + 2 个旧断言按新规范修正）：`tests/unit/test_state_consistency.py` 覆盖成功/失败/待裁决/诊断失败/损坏/非终止/排队依赖矩阵；`tests/unit/test_attempts.py` 覆盖耗尽后事件与最终状态一致；`test_fake_ticket.py`、`test_rework_events.py` 仅把旧的矛盾期望改为 T04 规范。
 - 证据（`.se/ctx/chain-hardening/T04/`）：`truth-table.md` 原始矩阵、`red.log` 红态、`review-findings.md` 审查记录、`green.log`、`full-gates.json`、`full-pytest.log`。最终命令：`ruff check .` → `All checks passed!`；`ruff format --check .` → `275 files already formatted`；`mypy src/se` → `Success: no issues found in 54 source files`；`npm --prefix src/ui run build` → 成功；`npm --prefix src/ui run test` → `423 passed`；`npm --prefix src/desktop run test` → `45 passed`；`uv run pytest -q` → `666 passed, 2 deselected in 468.90s (0:07:48)`。中途两轮真实红态（`6 failed, 660 passed`）及修复过程保留，未删断言规避失败。
 - 边界记录：仓库没有 `tools/verify/ticket_T04.py`；独立审查方为只读子代理，未执行 D-098 要求的外部实现方变异签核。本票声明为“实现与全量门禁通过”，不宣称已有外部验收脚本。未 push。
+
+---
+
+## T04 独立验收与交付收尾（2026-12-24，t04-acceptor）
+
+**身份、范围与结论。** 上方为实现期记录，保留不改；其中“没有独立脚本/尚未 D-098 签核”是当时边界，不替代本次结论。`t04-acceptor` 在未参与 T04 实现的新上下文独立验收：**PASS / APPROVE，ok=true，blocking_issues=[]**。被验收实现 `6590488b34ff9451fe5b23cd016a594c9be8cfca`（父 `9881bb1594610a90ef3e6b19dfb44ab6f7cac035`，生产改动仅 `orchestrator.py +42/-8`、`_internal/outcome.py +7/-4`、`_internal/sealer.py +67` 三个文件）；验收者仅在 `feat/t04-state-dependency-gates` 提交自己的 `tools/verify/ticket_T04.py`（`fb82e73dd042b09f8167a3043379bb5ab1ac5311`，697 行，SHA-256 `25ece45d74c31fb84722c1659a251c93c59460718ad268ccc0fd74f42404215d`），最终候选为该提交。未改任何实现、实现方测试、旧证据或 main/T05。
+
+**独立脚本覆盖与原始关键输出。** 脚本从真实 `python -m se run`、公开 `se.run`/`Orchestrator`/`Sealer`、真实独立假执行器子进程、真实 probe 与持久化 `state.json`/`events.jsonl`/`manifest.json`/子进程日志验收；未直调内部私有函数。`T04/mutation/mutation-green.log:1-6` 原始输出：
+
+```text
+OK scenario_cli_success (4.07s): run=20261224T140426496189Z-8d0193fa tasks=DONE evaluation=accepted sealed=True child_pid=30636
+OK scenario_gate_failure_exit0 (2.45s): exit_code=[0,0,0] outcome=[FAIL_GATE,FAIL_GATE,FAIL_GATE] ticket=[FAILED,FAILED,NEEDS_HUMAN] error='probe exit 1' sealed=None
+OK scenario_dependency_block_and_recovery (6.30s): blocked_phase: T1.1=NEEDS_HUMAN T2.1=BLOCKED attempts=0 T3.1=DONE sealed=None; recovered: T1.1 outcomes=['FAIL_GATE', 'FAIL_GATE', 'FAIL_GATE', 'PASS'] T2.1 attempts=1 outcome=PASS sealed=True pass_seq=51 dispatch_seq=52
+OK scenario_retry_does_not_inherit_old_pass (2.48s): a1 gate PASS then review NOT_CONFIRMED => FAIL_REVIEW; a2/a3 child exit0 without artifact => FAIL_GATE; outcomes=['FAIL_REVIEW', 'FAIL_GATE', 'FAIL_GATE'] attempts=[1,2,3] child_pids=[32904, 23016, 38524] sealed=None
+OK scenario_sealer_guard (0.06s): ValueError='存在悬空 running/queue，拒绝封存: running=1 queue=0' sealed_at=None
+T04_INDEPENDENT_VERIFY_PASS
+```
+
+后者证明：三次 executor exit 0 但 `probe exit 1` 时所有 attempt 为 `FAIL_GATE`、票面 `[FAILED,FAILED,NEEDS_HUMAN]`、任务 `NEEDS_HUMAN`，保留原始退出码/错误且未封存；依赖 T2.1 阻塞期间 `attempt=0`、无票无派发，独立分支 T3.1 继续，修复上游后第 4 次 attempt 才 PASS，验证通过事件 `seq=51` 先于 T2.1 派发 `seq=52`；新 attempt 各有新 PID，第一轮 gate PASS 后被评审拒绝，后两轮未继承旧 PASS；篡改 completed 状态留下 running 时 `Sealer.seal` 抛可读 `ValueError` 且不改 `sealed_at`。逐条任务书 §7 映射与风险见 `.se/ctx/chain-hardening/T04/independent-acceptance.md`、`independent-acceptance.json`。
+
+**D-098 变异红/恢复/绿。** 验收者临时把 `_internal/outcome.py:48` 的 probe 非 0 票面状态 `FAILED` 改为 `DONE`（保留 `FAIL_GATE`），归档 `.se/ctx/chain-hardening/T04/mutation/gate-invariant.diff:5-11`。同脚本实跑红 **exit 1 / 9.088s**：`mutation/mutation-red.log:1-14` 先成功场景通过，随后 `ticket_T04.py:263` 断言实际 coder/fixer tickets 被错误写为 `DONE` 而打红；`red-result.json:4-9` 记录脚本 SHA 未变与变异前后源 SHA。逐字节恢复后源 SHA-256 回到 `3ed989b5d144a02cbadec3aa7c65f176975c67514b9991464330700cea5a119c`、`git diff --exit-code=0`、status 空（`green-result.json:6-18`），随后**同脚本 exit 0 / 18.161s**，原始输出见上段（`mutation/green-result.json:4-23`）。首次采集因 PowerShell stderr 提前中断的旧输出另留 `mutation/red-attempt1.stdout-only.log`，旧 `red.log`/`green.log` 未改；完整红绿均重新真实进程采集，无拼接。
+
+**最终候选七门禁（全部 exit 0）。** 干净 `fb82e73` 上按序独立真实进程，cwd `.se/worktrees/t04`，`UV_CACHE_DIR=D:\Project\SE\.se\uv-cache`、`UV_OFFLINE=1`；完整命令/时间/原始日志索引 `T04/full-gates.json:1-264`，旧记录另存 `full-gates.before-independent-acceptance.json`：
+
+| 顺序 | 实际命令 | 退出 | 耗时(s) | 原始关键输出 |
+|---:|---|---:|---:|---|
+| 1 | `uv run ruff check .` | 0 | 1.073 | `All checks passed!` |
+| 2 | `uv run ruff format --check .` | 0 | 1.064 | `276 files already formatted` |
+| 3 | `uv run mypy src/se` | 0 | 2.069 | `Success: no issues found in 54 source files` |
+| 4 | `npm --prefix src/ui run build` | 0 | 2.069 | `✓ built in 904ms` |
+| 5 | `uv run pytest -q` | 0 | 467.112 | `666 passed, 2 deselected in 465.20s (0:07:45)` |
+| 6 | `npm --prefix src/ui run test` | 0 | 19.203 | `Test Files 44 passed (44)`；`Tests 423 passed (423)` |
+| 7 | `npm --prefix src/desktop run test` | 0 | 7.115 | `Test Files 8 passed (8)`；`Tests 45 passed (45)` |
+
+pytest 的 `2 deselected` 为默认配置真实输出，不表述为无跳过；UI stderr 的既有 `act`/page-server 警告下仍 exit 0 且全测通过。审阅测试 diff 未见删测试、弱化断言或新增 `type: ignore`；既有恢复/隔离/合并/评估回归在全量 pytest 中通过。
+
+**合并与最终状态。** 合并前核对 `.se/worktrees/chain`：branch `feat/chain-hardening`、干净、HEAD `9881bb1594610a90ef3e6b19dfb44ab6f7cac035`。本地执行 `git merge --no-ff feat/t04-state-dependency-gates`（exit 0，无冲突），生成 merge **`adde0d356883b299e1a11f415208292d82037ebc`**，父提交 `9881bb1…` 与 `fb82e73…`；`git merge-base --is-ancestor 6590488… HEAD` exit 0，merge tree 与候选 tree 均为 `efa66468bb706211a6c00bed6a8a1f21c6b2bf0b`，status 干净。随后仅追加 T04 所需文档（根任务书不在 chain 提交中，chain 仅 PROGRESS/DEVLOG）；该独立文档提交是 chain 最终 HEAD，精确 SHA 与最终干净状态记录在根 `T04/summary.json` 与最终回报。未 push、无远端操作，T05 原样。
+
+**残余风险。** ① 离线合成假执行器/确定性评审 fixture 不调用真实模型或外部网络；评审票在重试场景经公开 `PlanningExecutor` 返回固定结论，coding 尝试均为不同 PID 真实子进程；全量回归覆盖真实执行器/CLI 路径。② 旧 run 缺历史集合仍只读兼容，已封存历史文件不回溯改写；显式损坏字段拒绝。③ 单候选串行全量门禁，不新增多进程并发写同一 run 的安全承诺，`RunStore` 既有锁边界保留。④ 门禁跑在 `fb82e73`；其后的 T04 文档提交/纯 `--no-ff` 合并不得夹带业务代码修改，最终 HEAD 仅在 merge 树相同且文档提交仅改文档后成立。
