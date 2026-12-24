@@ -3562,3 +3562,12 @@ BUILD_EXIT=0 UI_TEST_EXIT=0 DESKTOP_TEST_EXIT=0
 **保留的残余风险（实现与验收双方均认为非阻断，不要求本票额外承诺）。** ① PID 身份复核与 `suspend`/`kill` 非内核原子，存在校验后 PID 被 OS 立即复用的极小 TOCTOU 窗口，当前只尽量缩小。② 编排器崩溃后旧 Windows Job 句柄消失，对账只保证已持久化根 PID/create_time 与可见任务树；逃逸原 Job 或不可枚举的后代无无穷尽回收保证，`live_orphan_stop_unconfirmed` 保守收敛为失败并可能需人工清理。③ `RunStore` 的原子替换有写冲突退避重试，但不是跨进程锁/CAS，依赖单编排器串行 `run_once`，不承诺多进程并发写同一 run 的一致性。④ 旧 state 无 create_time 的存活进程不凭 PID 误杀，选择不自动回收并交人工处置。上述风险与“未由验收者重跑全量 pytest”的限制均留档，不改写为已消除。
 
 **最终状态。** 独立验收 `approved`、blocking 0，T03 状态 `DONE`；D-117 `accepted`；G-107 ~ G-111 已定。本地合入 `feat/chain-hardening` 由实现方随后执行（本段不写具体 merge SHA），未 push，无 PR/GitHub merge，后续仍需 T08→T09→T10。本轮只更新文档，不修改源码、测试、证据、状态机或配置文件，不提交。
+
+## T04 — 状态一致与依赖门禁（2026-12-24）
+
+- 分支 `feat/t04-state-dependency-gates`（worktree `.se/worktrees/t04`，起点 `9881bb1`）；原因：T03 把 sealed 当权威快照，但状态、验收结论与事件可能互相矛盾，导致恢复放行失败/未验证工作。
+- 实现（4 个源码文件）：`outcome.py` 统一 PASS/DONE、失败分类与“等待裁决”区分；`failure.py` 对合约失败与依赖失败按可裁决状态分类；`sealer.py` 对 completed/failed 做交叉不变量校验并拒绝 BEFORE_MUTATION 后的矛盾状态；`orchestrator.py` 在落盘前收敛未派发工作、真实记录重试/隔离/最终事件、seal 失败回滚 bytes 避免假 sealed。
+- 独立只读审查发现 4 blocking（failed guard 漏 READY/QUEUED、completed legacy 吞坏字段、最终 ticket/event 不一致、sealed 先落盘后 manifest 失败）并全部修复；细节见 `.se/ctx/chain-hardening/T04/review-findings.md`。
+- 测试（1 个测试文件扩展 + 2 个旧断言按新规范修正）：`tests/unit/test_state_consistency.py` 覆盖成功/失败/待裁决/诊断失败/损坏/非终止/排队依赖矩阵；`tests/unit/test_attempts.py` 覆盖耗尽后事件与最终状态一致；`test_fake_ticket.py`、`test_rework_events.py` 仅把旧的矛盾期望改为 T04 规范。
+- 证据（`.se/ctx/chain-hardening/T04/`）：`truth-table.md` 原始矩阵、`red.log` 红态、`review-findings.md` 审查记录、`green.log`、`full-gates.json`、`full-pytest.log`。最终命令：`ruff check .` → `All checks passed!`；`ruff format --check .` → `275 files already formatted`；`mypy src/se` → `Success: no issues found in 54 source files`；`npm --prefix src/ui run build` → 成功；`npm --prefix src/ui run test` → `423 passed`；`npm --prefix src/desktop run test` → `45 passed`；`uv run pytest -q` → `666 passed, 2 deselected in 468.90s (0:07:48)`。中途两轮真实红态（`6 failed, 660 passed`）及修复过程保留，未删断言规避失败。
+- 边界记录：仓库没有 `tools/verify/ticket_T04.py`；独立审查方为只读子代理，未执行 D-098 要求的外部实现方变异签核。本票声明为“实现与全量门禁通过”，不宣称已有外部验收脚本。未 push。

@@ -28,6 +28,7 @@ from .doc_contracts import coding_tasks_from_task_md, freeze_documents
 from .graph import GraphBuilder
 from .outcome import derive, finished_event
 from .run_store import RunStore
+from .sealer import seal_guard_error
 
 
 #: Task / node / ticket ids become one path component under
@@ -782,6 +783,10 @@ class Orchestrator:
             self._fail(run_dir, state, error, documents_approved=True)
             raise
         sealed_tasks = sealed["tasks"]
+        state_path = run_dir / "state.json"
+        events_path = run_dir / "events.jsonl"
+        state_before = state_path.read_bytes()
+        events_before = events_path.read_bytes() if events_path.exists() else None
         self._persist(
             run_dir,
             state,
@@ -829,6 +834,11 @@ class Orchestrator:
         previous = state["status"]
         state["status"], state["queue"] = "completed", []
         try:
+            # T04: process exit, gate verdict, task completion and seal are four
+            # distinct facts. Never enter the terminal/seal path with unfinished
+            # tasks, active work, or an unaccepted evaluation.
+            if guard := seal_guard_error(state):
+                raise ValueError(guard)
             # D-061 step ③: the run reached ``completed``; freezing is the seal action.
             _, frozen_events = freeze_documents(run_dir, "frozen")
         except Exception as error:
@@ -859,7 +869,19 @@ class Orchestrator:
                 },
             ],
         )
-        self._seal(run_dir, completed_at)
+        try:
+            self._seal(run_dir, completed_at)
+        except Exception:
+            # A failed manifest write must not leave completed/sealed=true in
+            # durable state or events. Roll back this terminal append so the
+            # outer failure path records one coherent failed, unsealed run.
+            state_path.write_bytes(state_before)
+            if events_before is None:
+                events_path.unlink(missing_ok=True)
+            else:
+                events_path.write_bytes(events_before)
+            state["seq"] = int(json.loads(state_before)["seq"])
+            raise
         return run_dir
 
     def _planning_probe(self) -> Callable[[Mapping[str, Any], Path], int] | None:
@@ -2410,6 +2432,9 @@ class Orchestrator:
 
     def _seal(self, run_dir: Path, sealed_at: str) -> None:
         """Write ``manifest.sealed_at`` last (spec-infra §1.4); then the run is read-only."""
+        state = self._read_state(run_dir)
+        if guard := seal_guard_error(state):
+            raise ValueError(guard)
         manifest_path = run_dir / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["sealed_at"] = sealed_at
@@ -2444,11 +2469,13 @@ class Orchestrator:
         # or will be reaped by the caller's error path.
         state["running"] = []
         for ticket in state["tickets"]:
-            if ticket.get("status") == "RUNNING":
+            if ticket.get("status") in {"RUNNING", "QUEUED"}:
                 ticket["status"] = "FAILED"
         for task in state["tasks"]:
             if task.get("status") == "RUNNING":
                 task["status"] = "FAILED"
+            elif task.get("status") in {"READY", "TODO"}:
+                task["status"] = "BLOCKED"
         failed_at = _now()
         reason = f"{type(error).__name__}: {error}"
         if isinstance(error, attempts.DispatchConfigError):
@@ -2922,7 +2949,7 @@ class Orchestrator:
         task.pop("human_accept", None)
         adjudicate.settle_tickets(state, task_id, "FAILED")
         for ticket in state.get("tickets", []):
-            if ticket.get("status") == "RUNNING":
+            if ticket.get("status") in {"RUNNING", "QUEUED"}:
                 worktree = ticket.get("worktree")
                 if isinstance(worktree, str) and worktree:
                     try:
@@ -2930,10 +2957,12 @@ class Orchestrator:
                     except Exception:
                         pass
                 ticket["status"] = "FAILED"
+        adjudicate.recompute_downstream(state)
         for item in state.get("tasks", []):
             if item.get("status") == "RUNNING":
                 item["status"] = "FAILED"
-        adjudicate.recompute_downstream(state)
+            elif item.get("status") in {"READY", "TODO"}:
+                item["status"] = "BLOCKED"
         previous = state["status"]
         state["status"], state["queue"], state["running"] = "failed", [], []
         failed_at = _now()
@@ -3961,12 +3990,17 @@ class Orchestrator:
         else:
             task["status"] = "NEEDS_HUMAN"
         if (
-            ticket.get("kind") in {"doc", "discussion"}
-            and ticket_status != "DONE"
+            ticket_status != "DONE"
             and task["status"] == "NEEDS_HUMAN"
+            and (ticket.get("kind") in {"doc", "discussion"} or ticket.get("worktree"))
         ):
-            # #35b: the exhausted document ticket awaits adjudication (D-056).
+            # #35b / D-056: the final ticket awaiting adjudication (document or
+            # preserved coding worktree) must be NEEDS_HUMAN in durable state
+            # BEFORE ticket_finished is written, so the event stream does not
+            # contradict state.tickets (T04). Earlier retryable failures remain
+            # FAILED; ticket_status still carries the executor/gate verdict.
             ticket["status"] = "NEEDS_HUMAN"
+        final_ticket_status = str(ticket["status"])
         state["running"] = []
         state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
         derived: dict[str, Any] = {
@@ -3979,7 +4013,7 @@ class Orchestrator:
         }
         if safe_error is not None:
             derived["reason"] = safe_error
-        finished = finished_event(ticket, ticket_status, outcome, safe_error)
+        finished = finished_event(ticket, final_ticket_status, outcome, safe_error)
         finished.update(failure_fields)
         events: list[dict[str, Any]] = [finished]
         if review_event is not None:
