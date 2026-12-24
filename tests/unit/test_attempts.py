@@ -287,6 +287,33 @@ def test_retry_limit_exhausts_after_three_clean_attempts(tmp_path: Path) -> None
     assert codes == [1, 1, 1], codes
 
 
+def test_exhausted_ticket_event_matches_final_ticket_status(tmp_path: Path) -> None:
+    """T04: the final attempt is awaiting adjudication in both state and events."""
+    orchestrator = _orchestrator(tmp_path, executor=_LeakExecutor(), git=_FakeGit())
+
+    run_dir = orchestrator.run_to_completion("rework")
+
+    state = _read_json(run_dir / "state.json")
+    tickets = [ticket for ticket in state["tickets"] if ticket["task_id"] == "T1.1"]
+    assert tickets[-1]["id"] == "T1.1-a3-N_fix"
+    assert tickets[-1]["status"] == "NEEDS_HUMAN"
+    assert [ticket["status"] for ticket in tickets[:-1]] == ["FAILED", "FAILED"]
+    finished = {
+        event["ticket"]: event for event in _events(run_dir) if event["event"] == "ticket_finished"
+    }
+    assert [finished[ticket["id"]]["status"] for ticket in tickets] == [
+        ticket["status"] for ticket in tickets
+    ]
+    derived = [
+        event
+        for event in _events(run_dir)
+        if event["event"] == "outcome_derived" and event["task_id"] == "T1.1"
+    ]
+    assert [event["outcome"] for event in derived] == ["FAIL_CONTRACT"] * 3
+    assert derived[-1]["ticket"] == tickets[-1]["id"]
+    assert derived[-1]["outcome"] != "PASS"
+
+
 def test_drift_outside_allowed_files_fails_every_attempt(tmp_path: Path) -> None:
     """B5 / D-017: real ``CliGit.diff_names`` drives FAIL_DRIFT on every attempt."""
     orchestrator = _orchestrator(tmp_path, executor=_DriftExecutor(), real_git=True)

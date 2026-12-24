@@ -113,7 +113,7 @@ def _write_gate_test_md(run_dir: Path, *, probe_cmd: str | None = None) -> None:
     ("probe_exit", "ticket_status", "run_status", "task_status", "outcome"),
     [
         (0, "DONE", "running", "DONE", "PASS"),
-        (1, "DONE", "needs_human", "NEEDS_HUMAN", "FAIL_GATE"),
+        (1, "FAILED", "needs_human", "NEEDS_HUMAN", "FAIL_GATE"),
     ],
 )
 def test_fake_ticket_runs_full_loop(
@@ -159,7 +159,7 @@ def test_fake_ticket_runs_full_loop(
     assert state["tasks"][0]["status"] == task_status
     assert state["tasks"][0]["attempts"][0]["outcome"] == outcome
     ticket = state["tickets"][0]
-    assert ticket["status"] == ticket_status
+    assert ticket["status"] == ("NEEDS_HUMAN" if probe_exit else ticket_status)
     events = _events(run_dir)
     assert [event["event"] for event in events][:6] == [
         "run_started",
@@ -192,12 +192,16 @@ def test_fake_ticket_runs_full_loop(
         assert child["pid"] == result["pid"] and child["envelope"] == ENVELOPE
         assert [event["seq"] for event in events] == [2, 2, 3, 3, 4, 4]
     else:
-        # §4.1: a probe failure is attempt-level FAIL_GATE; the ticket stays DONE.
+        # T04: a probe failure is an attempt-level FAIL_GATE, never ticket/task completion.
         assert result["error"] == "probe exit 1"
-        assert "error" not in ticket
+        assert ticket["error"] == "probe exit 1"
         assert ticket["evidence"][-1]["type"] == "probe"
         assert events[4]["event"] == "ticket_finished"
-        assert events[4]["status"] == "DONE"
+        # T04: the exhausted attempt is quarantined; its final ticket/event status
+        # awaits adjudication, while outcome_derived preserves FAIL_GATE.
+        assert events[4]["status"] == "NEEDS_HUMAN"
+        assert events[4]["error"] == "probe exit 1"
+        assert events[4]["exit_code"] == 0
         assert events[-1]["event"] == "run_status_changed"
         assert (events[-1]["from"], events[-1]["to"]) == ("running", "needs_human")
         assert events[-1]["needs_human_count"] == 1
@@ -217,7 +221,7 @@ def test_coding_ticket_without_worktree_fails_closed(tmp_path: Path) -> None:
     _write_gate_test_md(run_dir, probe_cmd=state_probe)
     result = orchestrator.run_once()
     assert result is not None
-    assert result["status"] == "DONE"
+    assert result["status"] == "FAILED"
     assert result["error"] == "probe exit 1"
     state = _read_json(run_dir / "state.json")
     assert state["tasks"][0]["attempts"][0]["outcome"] == "FAIL_GATE"

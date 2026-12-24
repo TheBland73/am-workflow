@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,70 @@ def _atomic_write(path: Path, text: str) -> None:
         except BaseException:
             Path(temp_name).unlink(missing_ok=True)
             raise
+
+
+def seal_guard_error(state: Mapping[str, Any]) -> str | None:
+    """Return why a terminal state is not safe to seal (T04).
+
+    Legacy fixtures may contain only ``status``; absent collections remain
+    compatible and read-only. Whenever task/ticket collections exist, a
+    ``completed`` run must have every task DONE with no queued/running work,
+    and an accepted evaluation. A ``failed`` run may retain failed/blocked
+    tasks, but never dangling RUNNING tasks, tickets, or process entries.
+    """
+    status = state.get("status")
+    raw_collections: dict[str, Any] = {}
+    for key in ("tasks", "tickets", "queue", "running"):
+        raw = state.get(key, [])
+        if not isinstance(raw, (list, tuple)):
+            return f"字段损坏，拒绝封存: {key} 不是列表"
+        raw_collections[key] = raw
+    tasks = raw_collections["tasks"]
+    tickets = raw_collections["tickets"]
+    if any(not isinstance(item, Mapping) for item in [*tasks, *tickets]):
+        return "字段损坏，拒绝封存: tasks/tickets 含非对象条目"
+    running = raw_collections["running"]
+    queue = raw_collections["queue"]
+    if status == "completed":
+        unfinished = [
+            f"{task.get('id')}={task.get('status')}"
+            for task in tasks
+            if task.get("status") != "DONE"
+        ]
+        if unfinished:
+            return "存在未完成任务，拒绝封存: " + ", ".join(unfinished)
+        active = [
+            f"{ticket.get('id')}={ticket.get('status')}"
+            for ticket in tickets
+            if ticket.get("status") in {"QUEUED", "RUNNING"}
+        ]
+        if active:
+            return "存在未结束 ticket，拒绝封存: " + ", ".join(active)
+        if running or queue:
+            return f"存在悬空 running/queue，拒绝封存: running={len(running)} queue={len(queue)}"
+        evaluation = state.get("evaluation")
+        if evaluation is not None and not isinstance(evaluation, Mapping):
+            return "字段损坏，拒绝封存: evaluation 不是对象"
+        if isinstance(evaluation, Mapping) and evaluation.get("status") != "accepted":
+            return f"验收尚未接受，拒绝封存: evaluation={evaluation.get('status')!r}"
+    elif status == "failed":
+        pending = [
+            f"{task.get('id')}={task.get('status')}"
+            for task in tasks
+            if task.get("status") in {"RUNNING", "READY", "TODO"}
+        ]
+        active = [
+            f"{ticket.get('id')}={ticket.get('status')}"
+            for ticket in tickets
+            if ticket.get("status") in {"RUNNING", "QUEUED"}
+        ]
+        if pending or active or running or queue:
+            details = ", ".join([*pending, *active]) or "-"
+            return (
+                "失败 run 仍含可调度/运行中工作，拒绝封存: "
+                f"{details}; running={len(running)} queue={len(queue)}"
+            )
+    return None
 
 
 def _status_of(lines: list[str]) -> str | None:
@@ -147,6 +212,8 @@ class Sealer:
         status = state.get("status")
         if not isinstance(status, str) or status not in {"completed", "failed"}:
             raise ValueError(f"run 非终态，拒绝封存：{status!r}")
+        if guard := seal_guard_error(state):
+            raise ValueError(guard)
         writes = _plan_freeze(run_dir)
         for path, text in writes:
             _atomic_write(path, text)
