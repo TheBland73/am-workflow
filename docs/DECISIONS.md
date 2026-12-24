@@ -1112,6 +1112,15 @@
 - 影响：`src/se/orchestrator/_internal/failure.py`（新增）、`outcome.py`、`attempts.py`、`orchestrator.py`、`src/se/config/__init__.py`；新增 `tests/unit/test_failure_policy.py` 及 `tests/unit/test_review_loop.py` 的事件字段回归；文档 glossary 与 DECISIONS。失败路径表、红绿日志、全量门禁与风险见 `.se/ctx/chain-hardening/T02/`；本记录仅表明实现方自测，独立验收前不得把工单标为 `DONE`。
 - 状态：proposed（实现方自测；待独立验收）
 
+## D-116 评审诊断按整头、键名规范化与全量转义脱敏，非法字符串 verdict 不回显
+- 日期：2026-12-24
+- 域：B / D 执行器与编排器（票 T02，第六轮整改）
+- 决策：`src/se/orchestrator/_internal/failure.py` 的 `redact` 在 600 字符截断前先规范化重复 Unicode 转义与逐字符反斜杠转义链，再用 `_AUTH_HEADER_RE` 将完整 `Authorization` / `Proxy-Authorization` 头值替换为 `[REDACTED]`，覆盖 RFC2617 Digest 多参数及未登记认证 scheme；保留既有 Bearer、查询参数、`sk-`、Cookie 头与结构化键值扫描。键值扫描按大小写、camelCase 与分隔符切词，敏感片段覆盖 token/secret/password/credential/cookie/authorization/signature/passphrase/passcode/apiKey/privateKey/accessKey/authKey/sessionId，敏感词覆盖 key/keys/pwd/auth/authentication/bearer/session/session(s)/sid/jwt/dsn 及以 `key` 结尾的别名；因此 `aws_secret_access_key`、`secretKey`、`accessToken`、`x-api-key`、`clientSecret` 等均作为整体键匹配。扫描到非敏感键时保留原始前缀并继续向后搜索，只有命中敏感键才替换其有界值；嵌套对象/数组、JSON/Python repr、转义引号、Unicode 键及逐字符转义键均解析为完整值，普通文本与 Windows 路径不被逐字符转义链规则改写。`src/se/orchestrator/_internal/orchestrator.py:2252-2259` 对非法字符串 verdict 不再使用 `!r` 回显原内容，固定写入 `reviewer verdict invalid: string '[REDACTED]'`；非字符串分支仍只写类型名 `non-string <type>`，两者都走 `contract/invalid_result` 的既有有界预算、零等待与耗尽语义。边界：这是针对已知敏感头、键名、查询参数和凭据模式的有界正则脱敏，不是任意秘密污点追踪；无敏感标签且不符合任何模式的无结构文本仍可能保留在诊断中，但非法 verdict 本身不再回显原文。
+- 背景：第五轮独立验收 R5-B1/R5-B2 证明旧正则的固定键名表漏掉 AWS/camelCase/未知 scheme，且 Digest 只替换首个 token；非法 verdict 经 `!r` 后对逐字符 `\uXXXX` 键产生 `\t\o\k\e\n` 形态，旧单层 Unicode 解码无法命中。评审路径的持久化 `error`、任务/票诊断与事件必须同源脱敏，不能因表示层绕过或选择性前缀丢失而泄漏或破坏诊断文本。
+- 放弃方案：① 只继续往固定键名正则里补几个别名 — 无法覆盖未知认证 scheme、camelCase 与多层转义；② 一律清空所有 reviewer 诊断 — 丢失非敏感错误原因且破坏既有契约错误文本；③ 对所有文本逐字符删除反斜杠 — 会把 Windows 路径改坏；改为只收敛连续至少两个单字符反斜杠转义链。④ 对非法字符串 verdict 继续 `!r` 后加脱敏 — 任何新编码仍可能绕过，改为封闭枚举外值固定占位、不回显原文。
+- 影响：`src/se/orchestrator/_internal/failure.py`、`orchestrator.py`、`tests/unit/test_review_loop.py`；文档 `docs/DECISIONS.md`、`docs/glossary.md` G-105、`.se/ctx/chain-hardening/T02/taxonomy.md`、`PROGRESS.md`、`DEVLOG.md` 与 `summary.json`。不新增公共 API、依赖或术语；`src/` 改动仍限任务书允许的 5 个 `.py` 文件。
+- 状态：proposed（实现方自测；待第六轮独立验收）
+
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
 
 | 编号 | 待定事项 | 域 | 阻塞谁 |
@@ -1194,3 +1203,4 @@
 | 2026-12-24 | 补记 D-113（调色板改为中性灰阶 + 石墨强调色，语义色保留去饱和，仅改 token 值与原生标题栏配色，不改名）；#108a 已独立验收 |
 | 2026-12-24 | 新增 D-114（CLI 模型统一来自 `[model].name`，Claude 显式映射表非空时强制解析路径须命中、缺失/非法抛 `ValueError`，显式非注册命令不强制；编排器改用自身冻结配置；角色删除 `model.cli`；操作员 `--model` 优先，六个路由环境变量仅在已注册 Claude 子进程清理并写入）；glossary 登记 G-104；T01 实现方自测及非实现方 t01-independent-verifier 独立验收 PASS/APPROVE（阻断项 0），已本地合入 feat/chain-hardening @ c06dc2d41f089046676228312eae300f886473cf、未推送，工单 DONE；账实更正：tests/unit/test_model_config_t01.py 已跟踪并含于 c862680，旧 red.log 6 failed/4 passed 为旧 10 用例产物，最终 11 用例独立基线红为 8 failed/3 passed，独立 pytest 483 passed, 2 deselected、UI 423、desktop 45 |
 | 2026-12-24 | 新增 D-115（失败先分类：配置不耗尝试，仅 transient 有界退避，provider contract/fatal 及旧契约/门禁保留既有任务级预算至耗尽并记录每次 verdict；有效结果保留脱敏诊断）；glossary 登记 G-105 / G-106；T02 实现方自测记录与证据，待独立验收 |
+| 2026-12-24 | 新增 D-116（r6：整 Authorization/Proxy-Authorization 头值、camelCase/分隔键名、Unicode 与逐字符转义链、结构化值整体脱敏；非敏感前缀保真；非法字符串 verdict 固定占位且不回显原内容）；同步 glossary G-105；T02 第六轮实现方自测，待独立验收 |
