@@ -66,11 +66,164 @@ def parse_blocks(text: str) -> dict[str, dict[str, str]]:
     return blocks
 
 
-def _strip_windows_quotes(token: str) -> str:
-    """Drop one matched pair of quotes that non-POSIX ``shlex`` keeps in the token."""
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
-        return token[1:-1]
-    return token
+_SHELL_OPERATORS = frozenset("|&;<>")
+
+
+def _split_windows(command: str) -> tuple[list[str] | None, str | None]:
+    """Tokenize the supported Windows argv subset without invoking a shell.
+
+    Backslash runs before ``"`` follow Windows argv rules (pairs collapse to
+    literal backslashes; an odd trailing backslash escapes the quote). Other
+    backslashes, including unquoted native paths, stay literal. Single quotes
+    group an argument for compatibility with existing ``python -c '...'``
+    fixtures when they wrap a whole argument (``-c 'pass'``); apostrophes in
+    the middle of an unquoted token (``O'Brien``, ``rock'n'roll``) are literal
+    characters. Operators outside quotes are rejected instead of becoming argv
+    items that a child could silently ignore.
+    """
+    tokens: list[str] = []
+    buf: list[str] = []
+    started = False
+    quote: str | None = None
+    i = 0
+    while i < len(command):
+        ch = command[i]
+        if quote is None:
+            if ch.isspace():
+                if started:
+                    tokens.append("".join(buf))
+                    buf = []
+                    started = False
+                i += 1
+                continue
+            if ch == '"':
+                quote = ch
+                started = True
+                i += 1
+                continue
+            if ch == "'":
+                if started:
+                    # A bare apostrophe is ordinary Windows argv data.  Only a
+                    # leading quote opts into the legacy whole-token wrapper;
+                    # otherwise ``O'Brien`` pairs with a later apostrophe and
+                    # swallows whitespace between native argv items.
+                    buf.append(ch)
+                else:
+                    quote = ch
+                    started = True
+                i += 1
+                continue
+            if ch in _SHELL_OPERATORS:
+                return None, (
+                    f"unsupported shell operator {ch!r} outside quotes; "
+                    "pass an explicit argv executable and arguments instead"
+                )
+            if ch == "\\":
+                j = i
+                while j < len(command) and command[j] == "\\":
+                    j += 1
+                count = j - i
+                if j < len(command) and command[j] == '"':
+                    started = True
+                    buf.append("\\" * (count // 2))
+                    if count % 2:
+                        buf.append('"')
+                        i = j + 1
+                    else:
+                        i = j
+                    continue
+                buf.append("\\" * count)
+                started = True
+                i = j
+                continue
+            buf.append(ch)
+            started = True
+            i += 1
+            continue
+        if quote == '"':
+            if ch == '"':
+                quote = None
+                i += 1
+                continue
+            if ch == "\\":
+                j = i
+                while j < len(command) and command[j] == "\\":
+                    j += 1
+                count = j - i
+                if j < len(command) and command[j] == '"':
+                    buf.append("\\" * (count // 2))
+                    if count % 2:
+                        buf.append('"')
+                    else:
+                        quote = None
+                    i = j + 1
+                    continue
+                buf.append("\\" * count)
+                i = j
+                continue
+            buf.append(ch)
+            i += 1
+            continue
+        # Single-quoted compatibility argument: each character stays literal
+        # until the matching single quote (Windows paths inside keep '\').
+        if ch == "'":
+            quote = None
+        else:
+            buf.append(ch)
+        i += 1
+    if quote is not None:
+        return None, f"command has an unclosed {quote} quote"
+    if started:
+        tokens.append("".join(buf))
+    if not tokens:
+        return None, "command is empty"
+    return tokens, None
+
+
+def _posix_command_error(command: str) -> str | None:
+    """Reject unquoted shell operators and report quote/tokenization errors."""
+    quote: str | None = None
+    escaped = False
+    for ch in command:
+        if escaped:
+            escaped = False
+            continue
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if quote == '"':
+            if ch == '"':
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+            continue
+        if ch in _SHELL_OPERATORS:
+            return (
+                f"unsupported shell operator {ch!r} outside quotes; "
+                "pass an explicit argv executable and arguments instead"
+            )
+    if quote is not None:
+        return f"command has an unclosed {quote} quote"
+    try:
+        argv = shlex.split(command, posix=True)
+    except ValueError:
+        return "command has unmatched quotes or a trailing escape"
+    return None if argv else "command is empty"
+
+
+def command_error(command: str) -> str | None:
+    """Return a safe, argument-free reason why *command* cannot be executed."""
+    if not command.strip():
+        return "command is empty"
+    if sys.platform == "win32":
+        _, error = _split_windows(command)
+        return error
+    return _posix_command_error(command)
 
 
 def split_command(command: str) -> list[str] | None:
@@ -81,13 +234,15 @@ def split_command(command: str) -> list[str] | None:
     On Windows split in non-POSIX mode so separators survive, then remove the
     surrounding quotes that mode leaves on quoted arguments.
     """
-    windows = sys.platform == "win32"
+    if command_error(command) is not None:
+        return None
+    if sys.platform == "win32":
+        argv, _ = _split_windows(command)
+        return argv
     try:
-        argv = shlex.split(command, posix=not windows)
+        argv = shlex.split(command, posix=True)
     except ValueError:
         return None
-    if windows:
-        argv = [_strip_windows_quotes(token) for token in argv]
     return argv or None
 
 

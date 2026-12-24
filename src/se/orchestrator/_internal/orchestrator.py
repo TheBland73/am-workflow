@@ -17,6 +17,7 @@ import psutil
 from ...changelog import ChangelogWriter
 from ...config import Config, load_config
 from ... import evaluation as _ev
+from ...acceptance import freeze_contract, run_acceptance
 from ...probe import ProbeRunner
 from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
@@ -783,6 +784,16 @@ class Orchestrator:
             self._fail(run_dir, state, error, documents_approved=True)
             raise
         sealed_tasks = sealed["tasks"]
+        acceptance_pointer: dict[str, Any] | None = None
+        try:
+            if self._probe is None:
+                _, acceptance_pointer = freeze_contract(
+                    run_dir, sealed_tasks, project_root=state.get("project_path")
+                )
+                state["acceptance"] = acceptance_pointer
+        except Exception as error:
+            self._fail(run_dir, state, error, documents_approved=True)
+            raise
         state_path = run_dir / "state.json"
         events_path = run_dir / "events.jsonl"
         state_before = state_path.read_bytes()
@@ -797,6 +808,18 @@ class Orchestrator:
                     "task_count": len(sealed_tasks),
                     "coding_task_count": sum(t.get("kind") == "coding" for t in sealed_tasks),
                     "test_code_task_count": sum(t.get("kind") == "test-code" for t in sealed_tasks),
+                },
+                {
+                    "event": "acceptance_frozen" if acceptance_pointer else "acceptance_skipped",
+                    "contract": acceptance_pointer["path"] if acceptance_pointer else None,
+                    "sha256": acceptance_pointer["sha256"] if acceptance_pointer else None,
+                    "item_count": len(
+                        json.loads(
+                            (run_dir / acceptance_pointer["path"]).read_text(encoding="utf-8")
+                        )["items"]
+                    )
+                    if acceptance_pointer
+                    else 0,
                 },
             ],
         )
@@ -3825,6 +3848,8 @@ class Orchestrator:
         review_status = ticket_status
         review_executor_error: str | None = None
         merge_events: list[dict[str, Any]] = []
+        acceptance_event: dict[str, Any] | None = None
+        acceptance_outcome: dict[str, Any] | None = None
         if review is not None and outcome_name == "PASS" and ticket_status == "DONE":
             workflow = review.get("workflow")
             repo = review.get("repo")
@@ -3842,6 +3867,48 @@ class Orchestrator:
                     reviewed_ticket = reviewed["ticket"]
                     review_status = str(reviewed["status"])
                     review_executor_error = reviewed.get("executor_error")
+            if (
+                outcome_name == "PASS"
+                and self._probe is None
+                and state.get("acceptance")
+                and ticket.get("kind") in {"coding", "test-code"}
+            ):
+                acceptance_outcome = run_acceptance(
+                    run_dir,
+                    state,
+                    task,
+                    ticket,
+                    timeout_s=float(self._config.timeouts.probe_s),
+                )
+                ticket["acceptance"] = {
+                    "passed": acceptance_outcome["passed"],
+                    "evidence": acceptance_outcome["evidence"],
+                    "items": acceptance_outcome["items"],
+                }
+                acceptance_event = {
+                    "event": "acceptance_verdict",
+                    "task_id": str(task["id"]),
+                    "ticket": str(ticket["id"]),
+                    "attempt": int(ticket["attempt_no"]),
+                    "passed": acceptance_outcome["passed"],
+                    "evidence": acceptance_outcome["evidence"],
+                    "items": acceptance_outcome["items"],
+                }
+                if not acceptance_outcome["passed"]:
+                    outcome_name = "FAIL_GATE"
+                    error = str(acceptance_outcome["reason"])
+                    ticket_status = "FAILED"
+                    evidence.append(
+                        {
+                            "type": "acceptance",
+                            "ref": str(
+                                acceptance_outcome["evidence"] or "acceptance/contract.json"
+                            ),
+                            "summary": error,
+                        }
+                    )
+                    if acceptance_event["evidence"] is None:
+                        acceptance_event["evidence"] = "acceptance/contract.json"
             if (
                 outcome_name == "PASS"
                 and ticket_status == "DONE"
@@ -3979,6 +4046,12 @@ class Orchestrator:
         }
         if ticket.get("prior_evidence"):
             attempt_record["prior_evidence"] = list(ticket["prior_evidence"])
+        if acceptance_outcome is not None:
+            attempt_record["acceptance"] = {
+                "passed": acceptance_outcome["passed"],
+                "evidence": acceptance_outcome["evidence"],
+                "items": acceptance_outcome["items"],
+            }
         if record_attempt:
             task["attempts"].append(attempt_record)
         if outcome_name == "PASS":
@@ -4022,6 +4095,10 @@ class Orchestrator:
                 review_event["error"] = failure.redact(review_event["error"])
             review_event.update(failure_fields)
             events.append(review_event)
+        if acceptance_event is not None:
+            acceptance_event = dict(acceptance_event)
+            acceptance_event.update(failure_fields)
+            events.append(acceptance_event)
         events.extend(merge_events)
         events.append(derived)
         if emit_run_status:
