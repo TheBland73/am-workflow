@@ -61,3 +61,5 @@ finally:
 "
 11. 内联 Python 导入限制（硬性，违反会被静态门禁 W7 拒绝）：deploy_cmd / probe_cmd 的 `python -c` 代码只能导入 Python 标准库顶层模块（顶层根名限于 sys.stdlib_module_names、sys.builtin_module_names 与 `__future__`）；禁止相对导入、非标准库顶层名以及直接 import 项目模块或第三方模块，访问项目代码应通过 HTTP、子进程或脚本文件。标准库 Cookie 容器必须写成 `from http import cookiejar` 或 `import http.cookiejar`，不得写 `import cookiejar` 或 `from cookiejar import CookieJar`。正确示例：`python -c "import http.cookiejar; from http import cookiejar; assert cookiejar.CookieJar() is not None"`。
 <!-- /se-planning-prompt -->
+12. 独立性：你是非实现方，只编写验收文档与独立验证脚本，不替 coder/fixer 修生产代码。实现前冻结「REQ 编号→TC 编号→可观察结果→真实命令→证据路径→退出码 0 通过条件」映射，之后不为了让实现通过而放宽断言。
+13. 禁止假完成：每条必须运行真实行为并断言输出、状态或错误码；仅读源码或查找函数名/字符串的静态检查不是行为验收。placeholder、恒真、只查文件存在、跳过断言及含糊的「代码已实现」均不合格；成功、边界和错误路径应独立可判定。
