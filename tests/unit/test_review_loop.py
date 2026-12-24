@@ -678,6 +678,25 @@ def test_reviewer_exception_is_executor_error_and_redacted(tmp_path: Path) -> No
     assert all(event["failure_code"] == "executor_error" for event in retries)
 
 
+def test_reviewer_exception_preserves_short_windows_paths(tmp_path: Path) -> None:
+    short_path = r"C:\a\b\c\file.toml"
+    ordinary_path = r"D:\Users\Alice\workspace\project.toml"
+    secret = "sk-review-windows-path-secret"
+    direct = _RaisingReviewPlanner(
+        RuntimeError(f"failed at {short_path} and {ordinary_path}: token={secret}")
+    )
+
+    run_dir = _orchestrator(tmp_path, direct).run_to_completion("review windows path redaction")
+
+    state = _read_json(run_dir / "state.json")
+    reviews = _reviewer_tickets(state)
+    assert len(reviews) == 3
+    assert all(short_path in ticket["error"] for ticket in reviews)
+    assert all(ordinary_path in ticket["error"] for ticket in reviews)
+    assert all("[REDACTED]" in ticket["error"] for ticket in reviews)
+    assert secret not in str(state)
+
+
 def _invalid_verdict_reply(verdict: Any) -> dict[str, Any]:
     reply: dict[str, Any] = json.loads(json.dumps(_review_reply("PASSED")))
     reply["result"]["payload"]["verdict"] = verdict
@@ -686,6 +705,10 @@ def _invalid_verdict_reply(verdict: Any) -> dict[str, Any]:
 
 def _all_unicode_escaped(text: str) -> str:
     return "".join(f"\\u{ord(character):04x}" for character in text)
+
+
+def _slash_chain_key(word: str, width: int) -> str:
+    return ("\\" * width).join(word)
 
 
 _BASE_STRUCTURED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
@@ -713,6 +736,91 @@ _HARDENED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
     (
         "all_unicode_key",
         lambda secret: f'invalid {{"{_all_unicode_escaped("token")}": "{secret}"}}',
+    ),
+    (
+        "pretty_json_scalar_newline",
+        lambda secret: f'invalid {{\n  "token":\n    "{secret}"\n}}',
+    ),
+    (
+        "pretty_json_nested_newline",
+        lambda secret: (
+            "invalid {\n"
+            '  "context": [\n'
+            "    {\n"
+            '      "accessToken":\n'
+            f'        "{secret}"\n'
+            "    }\n"
+            "  ]\n"
+            "}"
+        ),
+    ),
+    (
+        "yaml_literal_secret_block",
+        lambda secret: f"invalid config:\npassword: |\n  {secret}\nnext: ok",
+    ),
+    (
+        "yaml_plain_secret_block",
+        lambda secret: f"invalid config:\npassword:\n  {secret}\nnext: ok",
+    ),
+    (
+        "yaml_inline_secret_continuation",
+        lambda secret: f"invalid config:\npassword: first {secret}\n  second {secret}\nnext: ok",
+    ),
+    (
+        "yaml_quoted_key_inline_continuation",
+        lambda secret: f'invalid config:\n"password": first {secret}\n  second {secret}\nnext: ok',
+    ),
+    (
+        "yaml_nested_mapping_secret",
+        lambda secret: f"invalid config:\npassword:\n  value: {secret}\nnext: ok",
+    ),
+    (
+        "yaml_nested_sequence_secret",
+        lambda secret: f"invalid config:\ntoken:\n  - {secret}\n  - second\nnext: ok",
+    ),
+    (
+        "yaml_tagged_secret",
+        lambda secret: f"invalid config:\npassword: !!str {secret}\nnext: ok",
+    ),
+    (
+        "yaml_anchored_secret",
+        lambda secret: f"invalid config:\npassword: &anchor {secret}\nnext: ok",
+    ),
+    (
+        "yaml_tagged_multiline_quoted",
+        lambda secret: (
+            f'invalid config:\npassword: !!str "first {secret}\n  second {secret}"\nnext: ok'
+        ),
+    ),
+    (
+        "python_triple_quoted_secret",
+        lambda secret: f'invalid password = """{secret}\n  continued {secret}"""',
+    ),
+    (
+        "python_parenthesized_triple_secret",
+        lambda secret: f"invalid password = ('''{secret}\n  continued {secret}''')",
+    ),
+    (
+        "python_prefixed_string_secret",
+        lambda secret: f'invalid password = f"{secret} {secret}"',
+    ),
+    (
+        "container_triple_quoted_secret",
+        lambda secret: (
+            f'invalid {{"password": ("""first {secret}\n  second {secret}""")}}\nnext: ok'
+        ),
+    ),
+    (
+        "repr_pretty_json_secret",
+        lambda secret: repr(f'invalid {{\n  "token":\n    "{secret}"\n}}'),
+    ),
+    (
+        "escaped_double_slash_chain_key",
+        lambda secret: f'invalid {{"{_slash_chain_key("token", 2)}": "{secret}"}}',
+    ),
+    (
+        "escaped_triple_slash_chain_key",
+        lambda secret: f'invalid {{"{_slash_chain_key("token", 3)}": "{secret}"}}',
     ),
 )
 

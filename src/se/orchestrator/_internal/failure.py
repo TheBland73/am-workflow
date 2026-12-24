@@ -33,16 +33,21 @@ _AUTH_SCHEME_RE = re.compile(
     r"(?:basic|digest|negotiate|ntlm|hoba|oauth|aws4-hmac-sha256)\s+)"
     r"[^\s,;'\"\\]+"
 )
-_AUTH_HEADER_RE = re.compile(r"(?i)(\b(?:proxy-)?authorization\s*[:=]\s*)[^\r\n]+")
-_COOKIE_HEADER_RE = re.compile(r"(?i)(\bcookie\s*:\s*)[^\r\n]+")
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)(\b(?:proxy-)?authorization\s*[:=]\s*)[^\r\n]+(?:\n[ \t]+[^\r\n]+)*"
+)
+_COOKIE_HEADER_RE = re.compile(r"(?i)(\bcookie\s*:\s*)[^\r\n]+(?:\n[ \t]+[^\r\n]+)*")
 _QUERY_SECRET_RE = re.compile(
     r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|key|secret)=)[^&\s]+"
 )
 _SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
-_UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
-_ESCAPED_WORD_CHAIN_RE = re.compile(r"(?<!\\)(?:\\(?=[A-Za-z0-9_])[A-Za-z0-9_]){2,}")
+_UNICODE_ESCAPE_RE = re.compile(r"\\+u([0-9a-fA-F]{4})")
+_ESCAPED_KEY_ASSIGNMENT_RE = re.compile(
+    r"""(?P<prefix>\\*(?:["'`]\\*)?)(?P<key>(?=[A-Za-z0-9_./\\-]{0,255}\\)"""
+    r"""[A-Za-z_][A-Za-z0-9_./\\-]{0,255})(?P<suffix>\\*["'`]?)(?P<delimiter>\s*[:=])"""
+)
 _KEY_ASSIGNMENT_RE = re.compile(
-    r"""(?:\\*["']?)(?P<key>[A-Za-z_][A-Za-z0-9_./-]{0,95})\\*["']?\s*[:=]"""
+    r"""(?:\\*(?:["'`]\\*)?)(?P<key>[A-Za-z_][A-Za-z0-9_./-]{0,95})\\*["'`]?\s*[:=]"""
 )
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _KEY_WORD_SPLIT_RE = re.compile(r"[^A-Za-z0-9]+")
@@ -78,8 +83,9 @@ _SENSITIVE_KEY_WORDS = frozenset(
         "dsn",
     }
 )
-_CONTAINER_ENDS = {"{": "}", "[": "]"}
+_CONTAINER_ENDS = {"{": "}", "[": "]", "(": ")"}
 _BARE_VALUE_STOPS = frozenset(" \t\r\n,;}&|)]")
+_YAML_BLOCK_HEADER_RE = re.compile(r"[|>](?:[+-][1-9]?|[1-9][+-]?)?[ \t]*(?:#.*)?$")
 
 
 def _decode_unicode_escape(match: re.Match[str]) -> str:
@@ -91,13 +97,26 @@ def _decode_unicode_escape(match: re.Match[str]) -> str:
 
 
 def _normalize_escaped_text(text: str) -> str:
-    """Undo repeated unicode escapes and backslashes decorating key words."""
-    for _ in range(8):
+    """Undo repeated unicode escapes and inter-letter backslashes in sensitive keys."""
+    for _ in range(16):
         decoded = _UNICODE_ESCAPE_RE.sub(_decode_unicode_escape, text)
         if decoded == text:
             break
         text = decoded
-    return _ESCAPED_WORD_CHAIN_RE.sub(lambda match: match.group(0).replace("\\", ""), text)
+
+    def collapse(match: re.Match[str]) -> str:
+        key = match.group("key").replace("\\", "")
+        if not _is_sensitive_key(key):
+            return match.group(0)
+        prefix = match.group("prefix")
+        quote_at = next((i for i, char in enumerate(prefix) if char in "'\"`"), -1)
+        if quote_at >= 0:
+            prefix = prefix[: quote_at + 1] + prefix[quote_at + 1 :].replace("\\", "")
+        return prefix + key + match.group("suffix") + match.group("delimiter")
+
+    if "\\" not in text:
+        return text
+    return _ESCAPED_KEY_ASSIGNMENT_RE.sub(collapse, text)
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -148,6 +167,23 @@ def _escaped_quoted_end(text: str, start: int) -> int:
     return len(text)
 
 
+def _quoted_end(text: str, start: int) -> int:
+    """Return the end of a plain or Python-style triple-quoted string."""
+    quote = text[start]
+    marker = quote * 3
+    if not text.startswith(marker, start):
+        return _raw_quoted_end(text, start)
+    index = start + len(marker)
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text.startswith(marker, index):
+            return index + len(marker)
+        index += 1
+    return len(text)
+
+
 def _container_end(text: str, start: int) -> int:
     """Return the end of a balanced JSON-like object or array value."""
     stack = [_CONTAINER_ENDS[text[start]]]
@@ -155,7 +191,7 @@ def _container_end(text: str, start: int) -> int:
     while index < len(text):
         char = text[index]
         if char in {"'", '"'}:
-            index = _raw_quoted_end(text, index)
+            index = _quoted_end(text, index)
             continue
         if char == "\\":
             escaped = index
@@ -185,8 +221,13 @@ def _value_end(text: str, start: int) -> int:
     if start >= len(text):
         return start
     char = text[start]
+    prefixed = start
+    while prefixed < len(text) and prefixed - start < 2 and text[prefixed] in "rRbBuUfF":
+        prefixed += 1
+    if prefixed < len(text) and text[prefixed] in "'\"":
+        return _quoted_end(text, prefixed)
     if char in {"'", '"'}:
-        return _raw_quoted_end(text, start)
+        return _quoted_end(text, start)
     if char == "\\":
         escaped = start
         while escaped < len(text) and text[escaped] == "\\":
@@ -203,6 +244,121 @@ def _value_end(text: str, start: int) -> int:
     return index
 
 
+def _line_indent(text: str, position: int) -> int:
+    """Measure indentation of the line containing ``position``."""
+    start = text.rfind("\n", 0, position) + 1
+    index = start
+    while index < len(text) and text[index] in " \t":
+        index += 1
+    return index - start
+
+
+def _skip_value_space(text: str, start: int) -> int:
+    """Skip physical or escaped newline indentation before a sensitive value."""
+    index = start
+    while index < len(text):
+        char = text[index]
+        if char in " \t\r\n":
+            index += 1
+            continue
+        if char == "\\":
+            escaped = index
+            while escaped < len(text) and text[escaped] == "\\":
+                escaped += 1
+            if escaped < len(text) and text[escaped] in "nrt":
+                index = escaped + 1
+                continue
+        break
+    return index
+
+
+def _yaml_block_end(text: str, start: int, key_indent: int) -> int:
+    """Return the end of an indented YAML literal/folded block scalar."""
+    line_end = text.find("\n", start)
+    if line_end < 0:
+        return len(text)
+    end = line_end
+    cursor = line_end + 1
+    while cursor < len(text):
+        next_end = text.find("\n", cursor)
+        if next_end < 0:
+            next_end = len(text)
+        line = text[cursor:next_end]
+        if not line.strip():
+            cursor = next_end + 1
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        if indent <= key_indent:
+            break
+        end = next_end
+        cursor = next_end + 1
+    return end
+
+
+def _plain_block_end(text: str, value_end: int, key_indent: int) -> int:
+    """Extend a bare value through more-indented YAML continuation lines."""
+    line_end = text.find("\n", value_end)
+    if line_end < 0:
+        return value_end
+    end = value_end
+    continued = False
+    cursor = line_end + 1
+    while cursor < len(text):
+        next_end = text.find("\n", cursor)
+        if next_end < 0:
+            next_end = len(text)
+        line = text[cursor:next_end]
+        if not line.strip():
+            cursor = next_end + 1
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        if indent <= key_indent:
+            break
+        end = next_end
+        continued = True
+        cursor = next_end + 1
+    return end if continued else value_end
+
+
+def _indented_yaml_value(text: str, line_end: int, key_indent: int) -> tuple[int, int] | None:
+    """Return a more-indented YAML mapping, sequence, or scalar value."""
+    cursor = line_end + 1
+    while cursor < len(text):
+        next_end = text.find("\n", cursor)
+        if next_end < 0:
+            next_end = len(text)
+        line = text[cursor:next_end]
+        stripped = line.lstrip(" \t")
+        if stripped and not stripped.startswith("#"):
+            indent = len(line) - len(stripped)
+            if indent <= key_indent:
+                return None
+            start = cursor + indent
+            return start, _yaml_block_end(text, start, key_indent)
+        cursor = next_end + 1
+    return None
+
+
+def _yaml_tagged_value_end(text: str, start: int, line_end: int, key_indent: int) -> int:
+    """Return the end of a YAML value carrying a tag, anchor, or alias."""
+    if text[start] == "*":
+        return len(text) if line_end < 0 else line_end
+    probe = start
+    while probe < len(text) and text[probe] in "!&":
+        while probe < len(text) and text[probe] not in " \t\r\n":
+            probe += 1
+        while probe < len(text) and text[probe] in " \t":
+            probe += 1
+    if probe < len(text) and text[probe] in "'\"{[":
+        return _value_end(text, probe)
+    remainder_end = len(text) if line_end < 0 else line_end
+    if line_end < 0:
+        return len(text)
+    if _YAML_BLOCK_HEADER_RE.fullmatch(text[probe:remainder_end]):
+        return _yaml_block_end(text, probe, key_indent)
+    return _yaml_block_end(text, start, key_indent)
+
+
 def _redact_sensitive_values(text: str) -> str:
     """Redact plain, quoted, escaped, mapping-repr and nested structured values."""
     pieces: list[str] = []
@@ -212,10 +368,45 @@ def _redact_sensitive_values(text: str) -> str:
         if not _is_sensitive_key(match.group("key")):
             search_position = match.end()
             continue
-        value_start = match.end()
-        while value_start < len(text) and text[value_start] in " \t":
-            value_start += 1
-        value_end = _value_end(text, value_start)
+        delimiter = match.group(0)[-1]
+        key_indent = _line_indent(text, match.start())
+        line_end = text.find("\n", match.end())
+        inline_end = len(text) if line_end < 0 else line_end
+        inline = text[match.end() : inline_end].strip()
+        if delimiter == ":" and line_end >= 0 and (not inline or inline.startswith("#")):
+            indented = _indented_yaml_value(text, line_end, key_indent)
+            if indented is not None:
+                value_start, value_end = indented
+                if value_end <= value_start:
+                    search_position = match.end()
+                    continue
+                pieces.append(text[position:value_start])
+                pieces.append("[REDACTED]")
+                position = value_end
+                search_position = value_end
+                continue
+        value_start = _skip_value_space(text, match.end())
+        if value_start >= len(text):
+            search_position = match.end()
+            continue
+        line_end = text.find("\n", value_start)
+        header = text[value_start : len(text) if line_end < 0 else line_end]
+        if delimiter == ":" and header.lstrip().startswith(("!", "&", "*")):
+            value_end = _yaml_tagged_value_end(text, value_start, line_end, key_indent)
+        elif delimiter == ":" and _YAML_BLOCK_HEADER_RE.fullmatch(header):
+            value_end = _yaml_block_end(text, value_start, key_indent)
+        else:
+            value_end = _value_end(text, value_start)
+            char = text[value_start]
+            escaped_quote = False
+            if char == "\\":
+                escaped = value_start
+                while escaped < len(text) and text[escaped] == "\\":
+                    escaped += 1
+                escaped_quote = escaped < len(text) and text[escaped] in "'\""
+            explicit = char in "'\"" or char in _CONTAINER_ENDS or escaped_quote
+            if value_end > value_start and not explicit:
+                value_end = _plain_block_end(text, value_end, key_indent)
         if value_end <= value_start:
             search_position = match.end()
             continue
