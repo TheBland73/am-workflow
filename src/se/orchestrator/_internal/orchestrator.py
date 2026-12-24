@@ -2251,39 +2251,18 @@ class Orchestrator:
                         verdict = str(candidate["verdict"])
                         rubric = list(candidate["rubric"])
 
-        def review_event(
-            status: str, raw_outcome: Mapping[str, Any], error_text: str | None
-        ) -> dict[str, Any]:
-            event = finished_event(review_ticket, status, raw_outcome, error_text)
-            done = status == "DONE"
-            decision = failure.FailureDecision(
-                "normal" if done else "contract",
-                "complete_result" if done else "invalid_result",
-                "complete_result" if done else failure.redact(error_text) or "review failed",
-                not done,
-                True,
-            )
-            event.update(
-                failure.verdict_fields(
-                    decision,
-                    "PASS" if done else "FAIL_CONTRACT",
-                    True,
-                    attempt_no,
-                    self._clock,
-                    self._config.run,
-                )
-            )
-            return event
-
         if contract_error is not None:
             review_ticket["status"] = "FAILED"
             review_ticket["error"] = contract_error
             review_ticket["evidence"] = []
             return {
                 "ticket_id": review_id,
+                "ticket": review_ticket,
                 "outcome": "FAIL_CONTRACT",
                 "error": contract_error,
-                "finished": review_event("FAILED", raw, contract_error),
+                "status": "FAILED",
+                "result": raw,
+                "event": finished_event(review_ticket, "FAILED", raw, contract_error),
             }
         review_ticket["status"] = "DONE"
         assert verdict is not None
@@ -2306,22 +2285,28 @@ class Orchestrator:
                 for item in rubric
             ],
         ]
-        finished = review_event("DONE", raw, None)
+        event = finished_event(review_ticket, "DONE", raw, None)
         if verdict == "NOT_CONFIRMED":
             return {
                 "ticket_id": review_id,
+                "ticket": review_ticket,
                 "outcome": "FAIL_REVIEW",
                 "error": "reviewer verdict NOT_CONFIRMED",
-                "finished": finished,
+                "status": "DONE",
+                "result": raw,
+                "event": event,
             }
         review_path = run_dir / "artifacts" / "review" / f"{task_id}.md"
         review_path.parent.mkdir(parents=True, exist_ok=True)
         _write_artifact(review_path, _render_review_artifact(run_dir, task, attempt_no, payload))
         return {
             "ticket_id": review_id,
+            "ticket": review_ticket,
             "outcome": "PASS",
             "error": None,
-            "finished": finished,
+            "status": "DONE",
+            "result": raw,
+            "event": event,
         }
 
     @staticmethod
@@ -3477,7 +3462,11 @@ class Orchestrator:
             self._persist(run_dir, state, config_events)
             raise attempts.DispatchConfigError(message, recorded=True)
         ticket_ids = [ticket["id"]]
-        review_finished: dict[str, Any] | None = None
+        review_event: dict[str, Any] | None = None
+        review_outcome: Mapping[str, Any] | None = None
+        review_failed = False
+        reviewed_ticket: dict[str, Any] | None = None
+        review_status = ticket_status
         merge_events: list[dict[str, Any]] = []
         if review is not None and outcome_name == "PASS" and ticket_status == "DONE":
             workflow = review.get("workflow")
@@ -3490,7 +3479,11 @@ class Orchestrator:
                     ticket_ids.append(str(reviewed["ticket_id"]))
                     outcome_name = str(reviewed["outcome"])
                     error = reviewed["error"]
-                    review_finished = reviewed["finished"]
+                    review_event = reviewed["event"]
+                    review_outcome = reviewed["result"]
+                    review_failed = outcome_name != "PASS"
+                    reviewed_ticket = reviewed["ticket"]
+                    review_status = str(reviewed["status"])
             if (
                 outcome_name == "PASS"
                 and ticket_status == "DONE"
@@ -3503,16 +3496,29 @@ class Orchestrator:
                 merge_events = list(merged["events"])
         # Review/merge may turn a complete implementation into a gate failure
         # or merge conflict.  The final verdict is classified after those steps.
-        decision = failure.classify_dispatch(
-            outcome=outcome,
-            outcome_name=outcome_name,
-            ticket_status=ticket_status,
-            error=error,
-            contract_error=contract_error,
-            executor_error=executor_error,
-            drift_error=drift_error,
-            interrupted=interrupted,
-        )
+        if review_failed and review_outcome is not None:
+            # The reviewer is the final dispatched ticket of this round.  Judge
+            # the round from its structured outcome and let the outer retry
+            # decision below annotate both tickets with the same verdict.
+            # Diagnostics on reviewer stderr are not a task configuration
+            # signal; structured provider errors and timeouts still classify.
+            decision = failure.classify_dispatch(
+                outcome={key: value for key, value in review_outcome.items() if key != "stderr"},
+                outcome_name=outcome_name,
+                ticket_status=review_status,
+                error=error,
+            )
+        else:
+            decision = failure.classify_dispatch(
+                outcome=outcome,
+                outcome_name=outcome_name,
+                ticket_status=ticket_status,
+                error=error,
+                contract_error=contract_error,
+                executor_error=executor_error,
+                drift_error=drift_error,
+                interrupted=interrupted,
+            )
         safe_error = failure.redact(error)
         ticket["status"], ticket["evidence"] = ticket_status, evidence
         if safe_error is not None and ticket_status != "DONE":
@@ -3526,6 +3532,8 @@ class Orchestrator:
         will_retry = bool(failure_fields["will_retry"])
         ticket.pop("diagnostic", None)
         ticket.update(failure_fields)
+        if reviewed_ticket is not None:
+            reviewed_ticket.update(failure_fields)
         task.update(failure_fields)
         if decision.classification == "normal":
             state.pop("last_failure", None)
@@ -3582,11 +3590,12 @@ class Orchestrator:
         finished = finished_event(ticket, ticket_status, outcome, safe_error)
         finished.update(failure_fields)
         events: list[dict[str, Any]] = [finished]
-        if review_finished is not None:
-            review_finished = dict(review_finished)
-            if review_finished.get("error") is not None:
-                review_finished["error"] = failure.redact(review_finished["error"])
-            events.append(review_finished)
+        if review_event is not None:
+            review_event = dict(review_event)
+            if review_event.get("error") is not None:
+                review_event["error"] = failure.redact(review_event["error"])
+            review_event.update(failure_fields)
+            events.append(review_event)
         events.extend(merge_events)
         events.append(derived)
         if emit_run_status:

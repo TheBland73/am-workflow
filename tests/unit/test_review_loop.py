@@ -115,7 +115,13 @@ def _review_reply(verdict: str) -> Mapping[str, Any]:
     }
 
 
-def _orchestrator(tmp_path: Path, direct: PlanningExecutor) -> Orchestrator:
+def _orchestrator(
+    tmp_path: Path,
+    direct: PlanningExecutor,
+    *,
+    clock: Callable[[], float] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> Orchestrator:
     return Orchestrator(
         tmp_path / "runs",
         config=load_config(tmp_path / "missing.toml"),
@@ -123,6 +129,8 @@ def _orchestrator(tmp_path: Path, direct: PlanningExecutor) -> Orchestrator:
         direct_executor=direct,
         doc_verify=PlanningExecutor.verify,
         probe=lambda ticket, run_dir: 0,
+        clock=clock,
+        sleep=sleep,
     )
 
 
@@ -283,6 +291,69 @@ def test_contract_failure_retries_then_passes(tmp_path: Path, bad_reply: Mapping
     assert "## 结论\n\nPASSED\n" in artifact
 
 
+def test_reviewer_structured_timeout_is_transient_with_backoff(tmp_path: Path) -> None:
+    timeout_reply = {
+        "returncode": 0,
+        "pid": None,
+        "timed_out": True,
+        "timeout_s": 5.0,
+        "result": None,
+        "stderr": "warning: api_key=sk-reviewer-timeout-secret",
+    }
+    direct = _ReviewPlanner([timeout_reply, _review_reply("PASSED")])
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(
+        tmp_path, direct, clock=lambda: 1000.0, sleep=sleeps.append
+    ).run_to_completion("review timeout backoff")
+
+    state = _read_json(run_dir / "state.json")
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    assert task["status"] == "DONE"
+    assert task["attempt"] == 2
+    assert [attempt["outcome"] for attempt in task["attempts"]] == ["FAIL_CONTRACT", "PASS"]
+    assert sleeps == [0.5]
+    assert "sk-reviewer-timeout-secret" not in str(state)
+
+    events = _events(run_dir)
+    reviews = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and str(event.get("ticket", "")).endswith("N_review")
+    ]
+    assert len(reviews) == 2
+    failed, passed = reviews
+    assert failed["status"] == "FAILED"
+    assert failed["attempt"] == 1
+    assert failed["failure_class"] == "transient"
+    assert failed["failure_code"] == "timeout"
+    assert failed["failure_reason"] == "reviewer timeout after 5.0s"
+    assert failed["will_retry"] is True
+    assert failed["retry_delay_s"] == 0.5
+    assert failed["next_retry_at"] == "1970-01-01T00:16:40.500Z"
+    assert failed["final_attribution"] == "retry_scheduled"
+    assert passed["status"] == "DONE"
+    assert passed["failure_class"] == "normal"
+    assert passed["final_attribution"] == "success"
+    assert "sk-reviewer-timeout-secret" not in str(events)
+
+    retries = [event for event in events if event["event"] == "retry_scheduled"]
+    assert len(retries) == 1
+    retry = retries[0]
+    assert retry["attempt"] == 2
+    for key in (
+        "failure_class",
+        "failure_code",
+        "failure_reason",
+        "will_retry",
+        "retry_delay_s",
+        "next_retry_at",
+        "final_attribution",
+    ):
+        assert retry[key] == failed[key]
+    assert retry["reason"] == failed["failure_reason"]
+
+
 def _model_ticket(model: str | None) -> dict[str, Any]:
     ticket: dict[str, Any] = {
         "id": "T1.1-a1-N_review",
@@ -375,11 +446,32 @@ def test_reviewer_finished_events_include_taxonomy_fields(tmp_path: Path) -> Non
     assert [event["status"] for event in reviews] == ["DONE", "DONE"]
     assert all(required <= set(event) for event in reviews)
     assert [event["attempt"] for event in reviews] == [1, 2]
-    assert [event["failure_class"] for event in reviews] == ["normal", "normal"]
-    assert [event["failure_reason"] for event in reviews] == ["complete_result"] * 2
-    assert all(event["will_retry"] is False for event in reviews)
-    assert all(event["next_retry_at"] is None for event in reviews)
-    assert [event["final_attribution"] for event in reviews] == ["success", "success"]
+    assert [event["failure_class"] for event in reviews] == ["gate", "normal"]
+    assert [event["failure_code"] for event in reviews] == ["gate_failed", "complete_result"]
+    assert [event["failure_reason"] for event in reviews] == [
+        "reviewer verdict NOT_CONFIRMED",
+        "complete_result",
+    ]
+    assert [event["will_retry"] for event in reviews] == [True, False]
+    assert [event["retry_delay_s"] for event in reviews] == [0.0, None]
+    assert reviews[0]["next_retry_at"] is not None
+    assert reviews[1]["next_retry_at"] is None
+    assert [event["final_attribution"] for event in reviews] == ["retry_scheduled", "success"]
+
+    retries = [event for event in events if event["event"] == "retry_scheduled"]
+    assert len(retries) == 1
+    retry = retries[0]
+    assert retry["attempt"] == 2
+    for key in (
+        "failure_class",
+        "failure_code",
+        "failure_reason",
+        "will_retry",
+        "retry_delay_s",
+        "next_retry_at",
+        "final_attribution",
+    ):
+        assert retry[key] == reviews[0][key]
 
 
 def test_reviewer_contract_failure_finished_events_include_taxonomy_fields(tmp_path: Path) -> None:
@@ -403,8 +495,29 @@ def test_reviewer_contract_failure_finished_events_include_taxonomy_fields(tmp_p
     assert [event["status"] for event in reviews] == ["FAILED"] * 3
     assert [event["attempt"] for event in reviews] == [1, 2, 3]
     assert [event["failure_class"] for event in reviews] == ["contract"] * 3
-    assert [event["failure_code"] for event in reviews] == ["invalid_result"] * 3
+    assert [event["failure_code"] for event in reviews] == ["provider_fatal"] * 3
     assert all("reviewer executor exit 1" in event["failure_reason"] for event in reviews)
-    assert all(event["will_retry"] is False for event in reviews)
-    assert all(event["next_retry_at"] is None for event in reviews)
-    assert [event["final_attribution"] for event in reviews] == ["exhausted"] * 3
+    assert [event["will_retry"] for event in reviews] == [True, True, False]
+    assert [event["retry_delay_s"] for event in reviews] == [0.0, 0.0, None]
+    assert all(event["next_retry_at"] is not None for event in reviews[:2])
+    assert reviews[2]["next_retry_at"] is None
+    assert [event["final_attribution"] for event in reviews] == [
+        "retry_scheduled",
+        "retry_scheduled",
+        "exhausted",
+    ]
+
+    retries = [event for event in _events(run_dir) if event["event"] == "retry_scheduled"]
+    assert len(retries) == 2
+    for failed, retry in zip(reviews[:2], retries, strict=True):
+        assert retry["attempt"] == failed["attempt"] + 1
+        for key in (
+            "failure_class",
+            "failure_code",
+            "failure_reason",
+            "will_retry",
+            "retry_delay_s",
+            "next_retry_at",
+            "final_attribution",
+        ):
+            assert retry[key] == failed[key]
