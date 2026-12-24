@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from ...config import load_config
+from ...config import Config, _resolve_cli_model, load_config
 
 #: The eight role codes are fixed and lower-case (D-041 / D-105); sorted like the dirs.
 ROLE_CODES: tuple[str, ...] = (
@@ -86,8 +86,8 @@ _UNSET = object()
 _SOURCE_ROOT = Path(__file__).resolve().parents[4]
 
 
-def _default_roles_root() -> Path:
-    configured = Path(load_config().paths.roles_dir)
+def _default_roles_root(config: Config) -> Path:
+    configured = Path(config.paths.roles_dir)
     return configured if configured.is_absolute() else _SOURCE_ROOT / configured
 
 
@@ -134,13 +134,14 @@ def _require_list(role: str, label: str, value: Any) -> list[Any]:
 
 
 def _parse_model(role: str, executor: str, value: Any) -> str:
+    """Validate the direct executor's model; CLI roles use central config."""
     if not isinstance(value, Mapping):
         raise _fail(role, f"model 必须是映射，当前为 {value!r}")
     unknown = sorted(set(value) - {"direct", "cli"})
     if unknown:
         raise _fail(role, "model 含未知字段：" + "、".join(unknown))
     expected = _MODEL_BRANCH[executor]
-    other = "cli" if expected == "direct" else "direct"
+    other = "cli"
     if other in value:
         raise _fail(role, f"executor: {executor} 的角色不得声明 model.{other}")
     if expected not in value:
@@ -234,7 +235,13 @@ def _parse_skills(role: str, value: Any, root: Path) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
+def _parse_role(
+    code: str,
+    root: Path,
+    default_harness: Any,
+    config: Config,
+    require_cli_model: bool,
+) -> Role:
     directory = root / code
     for filename in _ROLE_FILES:
         if not (directory / filename).is_file():
@@ -251,8 +258,23 @@ def _parse_role(code: str, root: Path, default_harness: Any) -> Role:
         raise _fail(code, f"executor 必须是 cli 或 direct，当前为 {executor!r}")
     assert isinstance(executor, str)  # narrowed by _EXECUTORS membership
 
-    model = _parse_model(code, executor, data.get("model"))
     harness = _parse_harness(code, executor, data, default_harness)
+    if executor == "cli":
+        if "model" in data:
+            raise _fail(
+                code,
+                "cli 角色不得声明 model；模型只来自中心配置 [harness.claude_models] / [model].name",
+            )
+        if harness is None:
+            raise _fail(code, "cli 角色缺少 harness")
+        try:
+            model = _resolve_cli_model(config, harness)
+        except ValueError as exc:
+            if require_cli_model:
+                raise _fail(code, str(exc)) from exc
+            model = ""
+    else:
+        model = _parse_model(code, executor, data.get("model"))
     capabilities = _parse_capabilities(code, executor, data.get("capabilities", []))
     inputs = _parse_inputs(code, data.get("inputs"))
     outputs = _parse_outputs(code, data.get("outputs"))
@@ -284,6 +306,8 @@ def load_roles(
     *,
     root: str | Path | None = None,
     default_harness: Any = _UNSET,
+    config: Config | None = None,
+    _require_cli_model: bool = True,
 ) -> dict[str, Role]:
     """Scan ``roles/`` and return validated roles keyed by code.
 
@@ -292,8 +316,8 @@ def load_roles(
     ``default_harness=None`` explicitly disables the fallback, so a ``cli``
     role that omits ``harness`` is rejected.
     """
-    config = load_config()
-    root_path = Path(root) if root is not None else _default_roles_root()
+    config = config if config is not None else load_config()
+    root_path = Path(root) if root is not None else _default_roles_root(config)
     if default_harness is _UNSET:
         default_harness = config.harness.default
     if default_harness is not None and not isinstance(default_harness, str):
@@ -304,4 +328,7 @@ def load_roles(
     found = sorted(path.name for path in root_path.iterdir() if path.is_dir())
     if found != list(ROLE_CODES):
         raise ValueError(f"roles/ 必须恰好包含 {', '.join(ROLE_CODES)}；实际：{', '.join(found)}")
-    return {code: _parse_role(code, root_path, default_harness) for code in ROLE_CODES}
+    return {
+        code: _parse_role(code, root_path, default_harness, config, _require_cli_model)
+        for code in ROLE_CODES
+    }

@@ -127,6 +127,9 @@
 | G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
 | G-102 | 窗口控制浮层 | `titleBarOverlay` | 窗口隐藏系统标题栏后，由原生系统绘制在窗口右上角的「最小化 / 最大化 / 关闭」控制区；由 `BrowserWindow` 的 `titleBarOverlay` 配置底色 `color`、图标色 `symbolColor` 与高度 `height`，渲染层不接管按钮与窗口行为 | 自绘标题栏按钮、无边框（太泛）、`frame: false`（≠，D-111 放弃） | D-111、#107a | 已定 |
 | G-103 | 拖拽区 | drag region | 渲染层中声明 `-webkit-app-region: drag` 的区域，按住可拖动原生窗口；区域内的交互元素（`button` / `a` / `input` / `.se-shell__toolbar-slot`）必须声明 `no-drag` 以保留点击 | 自定义拖拽手柄、标题栏（≠，系统标题栏已隐藏） | D-111、#107a | 已定 |
+| G-104 | Claude 模型映射 | `harness.claude_models` | 中心配置 `[harness.claude_models]` 中以当前 `[model].name` 为键、Claude Code CLI 目标模型标识为值的显式映射；表缺失或全空且 `model.name` 已配置时同值回落 `model.name`；表非空时，在强制解析路径（`_require_cli_model=True`）下 harness=`claude` 的 CLI 角色须精确命中，缺少 `model.name` 或未命中由 `_resolve_cli_model` 抛 `ValueError`；显式非注册命令路径传 `_require_cli_model=False`，不消费 Claude 模型，解析失败时角色 `model` 回落为空字符串；不按名称猜测别名 | 模型别名猜测、角色内 `model.cli`（旧来源，≠）、显式非注册命令的模型路由（不消费） | D-114、T01 | 已定 |
+| G-105 | 失败分类 | `failure_class` / `FailureDecision` | 一次派单的可审计稳定归类；`failure_code` 必须给出原因，`retryable` 与 `consumes_attempt` 分别表示本次是否仍有资格按任务预算再次派发与本次是否消耗尝试；`failure_class` 是封闭集合 `normal`/`config`/`transient`/`contract`/`gate`/`merge_conflict`/`interrupted`。provider 适配器的 `contract`/`fatal` 在编排器归类为 `contract` 并保留既有任务级预算重试至耗尽（非 `transient` 无退避等待），明确配置错误不耗尝试/不重试，仅 `transient` 使用有界指数退避；reviewer 非字符串 verdict 仅记录类型名并归 `contract/invalid_result`，不序列化原值；reviewer 非法字符串 verdict 归 `contract/invalid_result` 且只写固定 `[REDACTED]` 占位、不回显原内容；诊断脱敏按完整 `Authorization`/`Proxy-Authorization` 头值、camelCase/分隔键名、Unicode 与逐字符转义规范化及结构化值扫描（含 Python 三引号/前缀字符串、圆括号容器、YAML 引号键续行、缩进映射/序列块、与键对齐的 YAML 缩进序列、标签/锚点值及敏感键值内（含嵌套映射/序列/flow 容器）别名引用的锚点定义），保留非敏感文本并截断至 600 字符 | 原始 stderr 子串、单一 `unrecognized_model` 字符串、HTTP 状态码本身、把未知异常混为一类、把所有 `contract` 类一律立即人工停、把正则脱敏当完整污点追踪 | D-115、D-116、T02、`src/se/orchestrator/_internal/failure.py` | 已定 |
+| G-106 | 有界重试退避 | `retry_backoff_s` / `retry_backoff_max_s` | `transient` 失败在 `attempt_limit` 内按 `min(retry_backoff_max_s, retry_backoff_s × 2^(round_no-1))` 计算的确定性等待；只重试新尝试，不重复已成功结果；单测注入时钟与休眠回调；配置值必须为非负有限数且上限不小于初值；默认初值 0.5 秒、上限 30 秒、尝试上限 3，配置 `0` 表示无等待 | 无限重试、未分类失败一律重试、用真实墙钟等待证明策略、把警告当失败、忽略预算直接失败 | D-115、T02、`src/se/config/__init__.py` | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 
@@ -165,3 +168,4 @@
 - **已定**：`artifacts/` 平铺九类 + `review/<task-id>.md`；`discussion.md` 是第 9 份契约（D-063、D-066）。
 - **已定**：`harness`（G-75）与缺省 harness（G-76）已登记；配置节名固定为 spec-infra §1.3 的 `harness.default`，`default_harness` 只作概念名，不另设配置节。
 - **已定**：changelog 双文件 `changelog.ndjson` + `CHANGELOG.md`（D-068）；文档版本 = 内容哈希前 8 位（D-069）。
+- **已定**：T02 的 `failure_class` 与退避配置使用 G-105 / G-106；完整失败路径表见 `.se/ctx/chain-hardening/T02/taxonomy.md`，入口为 `se.orchestrator` 的既有编排流程，不新增公共执行器入口。

@@ -66,15 +66,18 @@ _HARNESS_COMMANDS: dict[str, tuple[str, ...]] = {
 #: instead of reading an argv path and writing ``result.json`` themselves.
 _STDIN_HARNESSES = frozenset({"claude"})
 
-#: Host Claude Code exports these model overrides; inheriting them into a child
-#: ``claude`` made it reject the role's model as ``unrecognized_model`` (#27).
-#: Only these three are stripped: base URL, credentials and every other variable
-#: keep flowing so the child still reaches its configured endpoint.
+#: Host Claude Code model-routing variables. They are removed from the copied
+#: child environment (the parent is never mutated); a registered claude child is
+#: then routed explicitly to the selected model. Base URL and credentials are
+#: deliberately absent here and keep flowing so the child reaches its endpoint.
 _SCRUBBED_ENV = frozenset(
     {
+        "ANTHROPIC_MODEL",
         "ANTHROPIC_DEFAULT_HAIKU_MODEL",
         "ANTHROPIC_DEFAULT_OPUS_MODEL",
         "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
     }
 )
 
@@ -647,9 +650,10 @@ class CliAgentExecutor:
     ``capabilities`` is the neutral ``role.yaml`` vocabulary (D-025 / D-041). For
     the registered ``claude`` harness it is mapped to ``--allowedTools`` at
     construction, so an unknown or un-granted word fails before any child runs.
-    ``model`` is the coder role's ``model.cli`` (#27); a registered harness gets
-    ``--model <value>`` unless the operator already supplied one in
-    ``harness_args`` (an explicit argv never gets an injected model).
+    ``model`` is resolved from central configuration (T01); a registered harness
+    gets ``--model <value>`` unless the operator already supplied one in
+    ``harness_args`` (an explicit argv never gets an injected model). Its child
+    environment is routed to the same effective model.
     """
 
     def __init__(
@@ -671,15 +675,25 @@ class CliAgentExecutor:
                 raise ValueError(f"未注册 harness：{command!r}（已注册：{known}）")
             self._harness = harness
             model_args: tuple[str, ...] = ()
+            operator_model: str | None = None
+            operator_has_model = False
+            for index, token in enumerate(harness_args):
+                if token == "--model":
+                    operator_has_model = True
+                    if index + 1 < len(harness_args):
+                        operator_model = harness_args[index + 1]
+                elif token.startswith("--model="):
+                    operator_has_model = True
+                    operator_model = token.partition("=")[2]
             if model is not None:
                 if not isinstance(model, str) or not model.strip():
                     raise ValueError(f"model 必须是非空字符串，当前为 {model!r}")
                 # An operator-provided ``--model`` in ``harness_args`` wins over
                 # the role default; appending both would make claude see two
                 # conflicting model flags.
-                if not any(
+                if not operator_has_model and not any(
                     token == "--model" or token.startswith("--model=")
-                    for token in (*_HARNESS_COMMANDS[harness][1:], *harness_args)
+                    for token in _HARNESS_COMMANDS[harness][1:]
                 ):
                     model_args = ("--model", model)
             # ``harness_args`` extends the registered headless flags; it never
@@ -693,6 +707,7 @@ class CliAgentExecutor:
                 *model_args,
                 *mapped_args,
             )
+            self._model = operator_model if operator_has_model else model
         else:
             resolved = tuple(command)
             if not resolved:
@@ -704,6 +719,7 @@ class CliAgentExecutor:
             if model is not None:
                 raise ValueError("model 只能与已注册的 claude harness 一起使用")
             self._command = resolved
+            self._model = None
         if timeout_s <= 0:
             raise ValueError(f"timeout_s 必须为正数，当前为 {timeout_s!r}")
         self._timeout_s = timeout_s
@@ -717,6 +733,16 @@ class CliAgentExecutor:
     @property
     def timeout_s(self) -> float:
         return self._timeout_s
+
+    @property
+    def harness(self) -> str | None:
+        """Registered harness selected for this command, or ``None`` if explicit."""
+        return self._harness
+
+    @property
+    def model(self) -> str | None:
+        """Effective routed model for a registered harness (operator override wins)."""
+        return self._model
 
     def with_cwd(self, cwd: str | Path) -> CliAgentExecutor:
         """Return a clone bound to *cwd* (one ticket's isolated worktree).
@@ -783,6 +809,9 @@ class CliAgentExecutor:
         # the parent's ``os.environ`` is never mutated, and every other variable
         # (credentials, base URL, marker variables) keeps flowing to the child.
         child_env = {name: value for name, value in os.environ.items() if name not in _SCRUBBED_ENV}
+        if self._harness == "claude" and self._model is not None and self._model.strip():
+            for name in _SCRUBBED_ENV:
+                child_env[name] = self._model
         job = _windows_job() if sys.platform == "win32" else None
         process: subprocess.Popen[Any] | None = None
         identities: dict[int, float | None] = {}
