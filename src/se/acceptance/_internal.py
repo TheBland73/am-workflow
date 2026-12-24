@@ -20,13 +20,35 @@ _FIELDS = ("requirement", "preconditions", "input", "expected", "deploy_cmd", "p
 _PLACEHOLDERS = re.compile(r"<[^>\n]+>|\b(?:TODO|TBD|placeholder)\b|待补充|代码已实现|函数存在")
 _SINKS = frozenset(
     {
-        "run", "Popen", "call", "check_call", "check_output", "system", "popen",
-        "urlopen", "urlretrieve", "request", "HTTPConnection", "HTTPSConnection",
-        "create_connection", "connect", "sendall", "exec", "eval", "import_module",
-        "launch", "goto", "click", "send_keys", "press", "wait_for_selector",
+        "run",
+        "Popen",
+        "call",
+        "check_call",
+        "check_output",
+        "system",
+        "popen",
+        "urlopen",
+        "urlretrieve",
+        "request",
+        "HTTPConnection",
+        "HTTPSConnection",
+        "create_connection",
+        "connect",
+        "sendall",
+        "exec",
+        "eval",
+        "import_module",
+        "launch",
+        "goto",
+        "click",
+        "send_keys",
+        "press",
+        "wait_for_selector",
     }
 )
-_PROTECTED = re.compile(r"(^|/)(tests?|tools/verify)/|(^|/)(test_.*\.py|.*_test\.py|.*\.(test|spec)\.[jt]sx?)$")
+_PROTECTED = re.compile(
+    r"(^|/)(tests?|tools/verify)/|(^|/)(test_.*\.py|.*_test\.py|.*\.(test|spec)\.[jt]sx?)$"
+)
 _SELF_AUTHORS = frozenset({"coder", "fixer", "implementer"})
 
 
@@ -199,8 +221,11 @@ def _check_frozen(run_dir: Path, state: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def freeze_contract(
-    run_dir: str | Path, tasks: Sequence[Mapping[str, Any]], *,
-    author: str = "tester", project_root: str | Path | None = None,
+    run_dir: str | Path,
+    tasks: Sequence[Mapping[str, Any]],
+    *,
+    author: str = "tester",
+    project_root: str | Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate and freeze independent acceptance before any implementation runs.
 
@@ -220,23 +245,35 @@ def freeze_contract(
         existing, existing_digest = _read_contract(root)
         if existing == contract:
             return existing, {"path": CONTRACT_PATH, "sha256": existing_digest}
-        raise AcceptanceError("frozen acceptance contract already exists; use tester/arbiter revision")
+        raise AcceptanceError(
+            "frozen acceptance contract already exists; use tester/arbiter revision"
+        )
     _write(path, raw)
     pointer = {"path": CONTRACT_PATH, "sha256": _digest(raw)}
     _write(
         root / "acceptance" / "revisions.jsonl",
         json.dumps(
-            {"revision": 1, "author": author, "sha256": pointer["sha256"],
-             "reason": "initial independent acceptance freeze"},
+            {
+                "revision": 1,
+                "author": author,
+                "sha256": pointer["sha256"],
+                "reason": "initial independent acceptance freeze",
+            },
             ensure_ascii=False,
-        ) + "\n",
+        )
+        + "\n",
     )
     return contract, pointer
 
 
 def revise_contract(
-    run_dir: str | Path, state: Mapping[str, Any], revised_test_md: str, *,
-    revised_by: str, reason: str, tasks: Sequence[Mapping[str, Any]],
+    run_dir: str | Path,
+    state: Mapping[str, Any],
+    revised_test_md: str,
+    *,
+    revised_by: str,
+    reason: str,
+    tasks: Sequence[Mapping[str, Any]],
     project_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Explicit test-defect/requirement revision; product implementers have no lane here."""
@@ -252,10 +289,15 @@ def revise_contract(
     _write(root / CONTRACT_PATH, raw)
     pointer = {"path": CONTRACT_PATH, "sha256": _digest(raw)}
     revisions = root / "acceptance" / "revisions.jsonl"
-    prior = [json.loads(line) for line in revisions.read_text(encoding="utf-8").splitlines() if line]
+    prior = [
+        json.loads(line) for line in revisions.read_text(encoding="utf-8").splitlines() if line
+    ]
     record = {
-        "revision": len(prior) + 1, "author": revised_by, "reason": reason.strip(),
-        "previous_sha256": old_digest, "sha256": pointer["sha256"],
+        "revision": len(prior) + 1,
+        "author": revised_by,
+        "reason": reason.strip(),
+        "previous_sha256": old_digest,
+        "sha256": pointer["sha256"],
         "changed_items": [item["id"] for item in old["items"] if item not in contract["items"]],
     }
     with revisions.open("a", encoding="utf-8", newline="\n") as handle:
@@ -280,15 +322,23 @@ def verify_contract(
 
 
 def run_acceptance(
-    run_dir: str | Path, state: Mapping[str, Any], task: Mapping[str, Any],
-    ticket: Mapping[str, Any], *, timeout_s: float,
+    run_dir: str | Path,
+    state: Mapping[str, Any],
+    task: Mapping[str, Any],
+    ticket: Mapping[str, Any],
+    *,
+    timeout_s: float,
 ) -> dict[str, Any]:
     """Execute every mapped frozen item in the implementation worktree and persist raw evidence."""
     root = Path(run_dir)
     worktree = Path(str(ticket.get("worktree") or ""))
     if not str(worktree) or not worktree.is_dir():
-        return {"passed": False, "reason": "independent acceptance has no implementation worktree",
-                "items": [], "evidence": None}
+        return {
+            "passed": False,
+            "reason": "independent acceptance has no implementation worktree",
+            "items": [],
+            "evidence": None,
+        }
     try:
         contract = verify_contract(root, state, worktree=worktree)
     except AcceptanceError as exc:
@@ -298,8 +348,12 @@ def run_acceptance(
     evidence_dir = root / "acceptance" / "evidence" / safe_task / f"a{attempt}"
     items = [item for item in contract["items"] if str(task["id"]) in item["task_ids"]]
     if not items:
-        return {"passed": False, "reason": f"acceptance mapping missing for task {task['id']}",
-                "items": [], "evidence": None}
+        return {
+            "passed": False,
+            "reason": f"acceptance mapping missing for task {task['id']}",
+            "items": [],
+            "evidence": None,
+        }
     records: list[dict[str, Any]] = []
     failed: list[str] = []
     for item in items:
@@ -311,7 +365,12 @@ def run_acceptance(
         try:
             result = json.loads((log_dir / "probe-result.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            result = {"status": "evidence_error", "exit_code": rc, "error": str(exc), "commands": []}
+            result = {
+                "status": "evidence_error",
+                "exit_code": rc,
+                "error": str(exc),
+                "commands": [],
+            }
         record = {
             "version": 1,
             "kind": "independent_acceptance_evidence",
@@ -335,8 +394,13 @@ def run_acceptance(
         path = evidence_dir / f"{tc_id}.json"
         _write(path, json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
         records.append(
-            {"id": tc_id, "passed": record["passed"], "exit_code": rc,
-             "evidence": path.relative_to(root).as_posix(), "command_sha256": item["command_sha256"]}
+            {
+                "id": tc_id,
+                "passed": record["passed"],
+                "exit_code": rc,
+                "evidence": path.relative_to(root).as_posix(),
+                "command_sha256": item["command_sha256"],
+            }
         )
         if not record["passed"]:
             failed.append(f"{tc_id} (exit {rc}, evidence {path.relative_to(root).as_posix()})")

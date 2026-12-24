@@ -61,7 +61,9 @@ def test_only_tester_freezes_and_real_runtime_evidence_is_recorded(tmp_path: Pat
     verdict = run_acceptance(run_dir, {"acceptance": state}, task, ticket, timeout_s=20)
     assert contract["items"][0]["verification_mode"] == "runtime"
     assert verdict["passed"] is True
-    evidence = __import__("json").loads((run_dir / verdict["items"][0]["evidence"]).read_text("utf-8"))
+    evidence = __import__("json").loads(
+        (run_dir / verdict["items"][0]["evidence"]).read_text("utf-8")
+    )
     assert evidence["exit_code"] == 0 and evidence["probe_cmd"] == LIVE
     assert evidence["runner"]["status"] == "passed"
     assert evidence["runner"]["commands"][-1]["raw_exit_code"] == 0
@@ -89,11 +91,16 @@ def test_real_command_turns_red_when_behavior_is_wrong(tmp_path: Path) -> None:
         (_case(STATIC), "static-only"),
         (_case(expected="代码已实现"), "placeholder"),
         (
-            _case(extra="### TC-02\nrequirement: REQ-02\npreconditions: x\ninput: y\n"
-                         "expected: z\ndeploy_cmd: " + DEPLOY + "\nprobe_cmd: " + LIVE + "\n"),
+            _case(
+                extra="### TC-02\nrequirement: REQ-02\npreconditions: x\ninput: y\n"
+                "expected: z\ndeploy_cmd: " + DEPLOY + "\nprobe_cmd: " + LIVE + "\n"
+            ),
             "unmapped",
         ),
-        (_case(LIVE, expected="ok", extra="### TC-02\nrequirement: REQ-02\n"), "missing acceptance field"),
+        (
+            _case(LIVE, expected="ok", extra="### TC-02\nrequirement: REQ-02\n"),
+            "missing acceptance field",
+        ),
     ],
 )
 def test_static_placeholder_and_unmapped_checks_are_rejected(
@@ -113,24 +120,43 @@ def test_implementer_cannot_rewrite_frozen_test_and_tester_revision_is_audited(
     test_path = run_dir / "artifacts" / "test.md"
     test_path.write_text(_case(STATIC), encoding="utf-8")
     tampered = run_acceptance(
-        run_dir, {"acceptance": state}, {"id": "T1"},
-        {"id": "T1-a1-N_code", "attempt_no": 1, "worktree": str(worktree)}, timeout_s=20,
+        run_dir,
+        {"acceptance": state},
+        {"id": "T1"},
+        {"id": "T1-a1-N_code", "attempt_no": 1, "worktree": str(worktree)},
+        timeout_s=20,
     )
     assert tampered["passed"] is False and "sha256 mismatch" in tampered["reason"]
     assert not (run_dir / "acceptance" / "evidence").exists()
     revised = "# 需求澄清：允许返回 Ok\n" + _case()
     with pytest.raises(AcceptanceError, match="must not revise"):
-        revise_contract(run_dir, {"acceptance": state}, revised, revised_by="fixer",
-                        reason="尝试降低门槛", tasks=tasks)
-    pointer = revise_contract(run_dir, {"acceptance": state}, revised, revised_by="tester",
-                              reason="需求澄清 REQ-01", tasks=tasks)
+        revise_contract(
+            run_dir,
+            {"acceptance": state},
+            revised,
+            revised_by="fixer",
+            reason="尝试降低门槛",
+            tasks=tasks,
+        )
+    pointer = revise_contract(
+        run_dir,
+        {"acceptance": state},
+        revised,
+        revised_by="tester",
+        reason="需求澄清 REQ-01",
+        tasks=tasks,
+    )
     assert pointer["sha256"] != state["sha256"]
     verify_contract(run_dir, {"acceptance": pointer})
     revisions = (run_dir / "acceptance" / "revisions.jsonl").read_text("utf-8").splitlines()
     assert len(revisions) == 2 and "需求澄清 REQ-01" in revisions[-1]
-    frozen = run_acceptance(run_dir, {"acceptance": pointer}, {"id": "T1"},
-                            {"id": "T1-a2-N_fix", "attempt_no": 2, "worktree": str(worktree)},
-                            timeout_s=20)
+    frozen = run_acceptance(
+        run_dir,
+        {"acceptance": pointer},
+        {"id": "T1"},
+        {"id": "T1-a2-N_fix", "attempt_no": 2, "worktree": str(worktree)},
+        timeout_s=20,
+    )
     assert frozen["passed"] is True
 
 
@@ -145,8 +171,11 @@ def test_changed_frozen_script_is_detected_separately_from_test_md(tmp_path: Pat
     _, state = freeze_contract(run_dir, tasks, project_root=project)
     (worktree / "tests" / "verify_app.py").write_text("print('masked')\n", encoding="utf-8")
     verdict = run_acceptance(
-        run_dir, {"acceptance": state}, {"id": "T1"},
-        {"id": "T1-a1-N_code", "attempt_no": 1, "worktree": str(worktree)}, timeout_s=20,
+        run_dir,
+        {"acceptance": state},
+        {"id": "T1"},
+        {"id": "T1-a1-N_code", "attempt_no": 1, "worktree": str(worktree)},
+        timeout_s=20,
     )
     assert verdict["passed"] is False
     assert "frozen verification file changed" in verdict["reason"]
