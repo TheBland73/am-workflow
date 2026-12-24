@@ -5,6 +5,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from . import failure
+
 _KEYS = {"files_modified", "evidence", "payload", "self_report"}
 Probe = Callable[[Mapping[str, Any], Path], int]
 Derived = tuple[str, str, list[Mapping[str, Any]], str | None]
@@ -68,8 +70,12 @@ def finished_event(
         event["error"] = error
     raw_error = outcome.get("error")
     if isinstance(raw_error, Mapping):
-        event["provider_error"] = {
+        provider_error = {
             key: raw_error.get(key)
             for key in ("kind", "status_code", "message", "attempts", "finish_reason")
+        }
+        event["provider_error"] = {
+            key: failure.redact(value) if isinstance(value, str) else value
+            for key, value in provider_error.items()
         }
     return event
