@@ -25,6 +25,10 @@ _REWORK_NODE_SUFFIX = {"N_code": "N_fix", "N_code_test": "N_fix_test"}
 class DispatchConfigError(RuntimeError):
     """Dispatch-time configuration error (D-058): no attempt is consumed."""
 
+    def __init__(self, message: str = "", *, recorded: bool = False) -> None:
+        super().__init__(message)
+        self.recorded = recorded
+
 
 @dataclass(frozen=True)
 class AttemptOutcome:
@@ -124,7 +128,7 @@ def run_attempts(
             result = dispatch(attempt_no)
         except DispatchConfigError as error:
             task["status"] = "NEEDS_HUMAN"
-            if on_config_error is not None:
+            if on_config_error is not None and not getattr(error, "recorded", False):
                 on_config_error(error)
             return
         if result.outcome == "MERGE_CONFLICT":
@@ -139,6 +143,10 @@ def run_attempts(
             task["status"] = "NEEDS_HUMAN"
             if on_exhausted is not None:
                 on_exhausted(attempt_no, result)
+            return
+        if task.get("status") == "NEEDS_HUMAN":
+            # A non-retryable verdict (for example a permanent configuration or
+            # interruption stop) requires a human; do not turn it into a retry.
             return
         task["status"] = "READY"
         if on_retry is not None:

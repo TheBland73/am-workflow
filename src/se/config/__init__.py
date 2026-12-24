@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import ipaddress
+import math
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,6 +17,8 @@ class _RunConfig:
     attempt_limit: int = 3
     tick_interval_ms: int = 500
     shutdown_grace_s: int = 10
+    retry_backoff_s: float = 0.5
+    retry_backoff_max_s: float = 30.0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -174,6 +177,8 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         log=_LogConfig(**data["log"]),
     )
     _validate_values(config)
+    if config.run.retry_backoff_max_s < config.run.retry_backoff_s:
+        raise ValueError("配置项 run.retry_backoff_max_s 必须不小于 run.retry_backoff_s")
     if config.model.provider not in {"anthropic", "openai"}:
         raise ValueError(
             f"配置项 model.provider 必须是 anthropic 或 openai，当前为 {config.model.provider!r}"
@@ -223,6 +228,11 @@ def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
                 raise ValueError(f"配置项 {name} 必须是非负整数，当前为 {value!r}")
         elif value <= 0:
             raise ValueError(f"配置项 {name} 必须是正整数，当前为 {value!r}")
+    elif type(template) is float:
+        if type(value) not in (int, float) or not math.isfinite(float(value)):
+            raise TypeError(f"配置项 {name} 必须是有限数值，当前为 {value!r}")
+        if value < 0:
+            raise ValueError(f"配置项 {name} 必须是非负数值，当前为 {value!r}")
     elif type(template) is str:
         if type(value) is not str:
             raise TypeError(f"配置项 {name} 必须是字符串，当前为 {value!r}")
