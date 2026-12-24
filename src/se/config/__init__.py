@@ -78,6 +78,10 @@ class _HarnessConfig:
     default: str = "claude"
     claude_bin: str = "claude"
     pi_bin: str = "pi"
+    #: Explicit mapping from the central direct model name to the model id
+    #: passed to Claude Code. When the table is present every Claude role must
+    #: have an entry; an empty table falls back to ``model.name`` unchanged.
+    claude_models: Mapping[str, str] = dataclasses.field(default_factory=dict)
     #: Explicit argv appended to ``harness.claude_bin`` / ``harness.pi_bin``
     #: (TOML array). Empty keeps the harness' registered headless flags.
     claude_args: tuple[str, ...] = ()
@@ -174,6 +178,11 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
         raise ValueError(
             f"配置项 model.provider 必须是 anthropic 或 openai，当前为 {config.model.provider!r}"
         )
+    if config.model.name is not None:
+        _check_model_id("model.name", config.model.name)
+    for source, target in config.harness.claude_models.items():
+        _check_model_id("harness.claude_models 的键", source)
+        _check_model_id(f"harness.claude_models[{source!r}]", target)
     if config.ui.port > 65535:
         raise ValueError(f"配置项 ui.port 必须在 1..65535，当前为 {config.ui.port}")
     _check_loopback_host(config.ui.host)
@@ -190,7 +199,13 @@ def _validate_values(config: Config) -> None:
     for section, section_type in _SECTIONS.items():
         values = getattr(config, section)
         for field in dataclasses.fields(section_type):
-            _validate_value(section, field.name, getattr(values, field.name), field.default)
+            template = field.default
+            if template is dataclasses.MISSING:
+                factory = field.default_factory
+                if factory is dataclasses.MISSING:
+                    raise TypeError(f"配置项 {section}.{field.name} 缺少默认值")
+                template = factory()
+            _validate_value(section, field.name, getattr(values, field.name), template)
 
 
 #: Integer fields that allow zero (spec-evaluation §1.4/§4.4: 0 = single round).
@@ -219,6 +234,14 @@ def _validate_value(section: str, key: str, value: Any, template: Any) -> None:
         for item in value:
             if type(item) is not str or not item.strip():
                 raise ValueError(f"配置项 {name} 的数组元素必须是非空字符串，当前为 {item!r}")
+    elif isinstance(template, Mapping):
+        if not isinstance(value, Mapping):
+            raise TypeError(f"配置项 {name} 必须是字符串映射，当前为 {value!r}")
+        for map_key, map_value in value.items():
+            if type(map_key) is not str or not map_key.strip():
+                raise ValueError(f"配置项 {name} 的键必须是非空字符串，当前为 {map_key!r}")
+            if type(map_value) is not str or not map_value.strip():
+                raise ValueError(f"配置项 {name} 的值必须是非空字符串，当前为 {map_value!r}")
     elif template is None:
         # Optional string field: unset (None) or a non-empty string.
         if value is not None and type(value) is not str:
@@ -237,6 +260,38 @@ def _check_loopback_host(host: str) -> None:
         raise ValueError(f"配置项 ui.host 必须是 loopback 地址，当前为 {host!r}") from exc
     if not address.is_loopback:
         raise ValueError(f"配置项 ui.host 必须是 loopback 地址，当前为 {host!r}")
+
+
+def _check_model_id(name: str, value: str) -> None:
+    """Reject identifiers that could be mistaken for flags or split as argv."""
+    if (
+        len(value) > 256
+        or value.startswith("-")
+        or any(character.isspace() or ord(character) < 32 for character in value)
+    ):
+        raise ValueError(f"配置项 {name} 不是合法模型标识：{value!r}")
+
+
+def _resolve_cli_model(config: Config, harness: str) -> str:
+    """Resolve one CLI role model from the central config (T01).
+
+    Claude Code roles are keyed by ``[model].name`` in the explicit
+    ``[harness.claude_models]`` table whenever that table is configured. An
+    absent table keeps the same-id default. No built-in guessed model id is
+    substituted.
+    """
+    source = config.model.name
+    if source is None:
+        raise ValueError(f"配置错误：缺少 {harness!r} 的 CLI 模型来源；请先配置 [model].name")
+    if harness != "claude" or not config.harness.claude_models:
+        return source
+    target = config.harness.claude_models.get(source)
+    if target is None:
+        raise ValueError(
+            f"配置错误：model.name={source!r} 在 [harness.claude_models] 中缺少 "
+            "Claude Code 模型映射；拒绝猜测模型名"
+        )
+    return target
 
 
 def _default_config_path() -> Path:
