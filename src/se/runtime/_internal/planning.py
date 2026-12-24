@@ -51,7 +51,7 @@ _BODIES: dict[str, str] = {
         'deploy_cmd: python -c "import sys; sys.exit(0)"\n'
         'probe_cmd: python -c "import subprocess, sys; r = subprocess.run('
         "[sys.executable, 'src/app.py'], capture_output=True, text=True); "
-        'sys.exit(r.returncode)\"\n'
+        'sys.exit(r.returncode)"\n'
     ),
     "P-TASK": (
         "## Phase 1\n\n- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; "
