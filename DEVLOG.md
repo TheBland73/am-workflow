@@ -3610,3 +3610,78 @@ pytest 的 `2 deselected` 为默认配置真实输出，不表述为无跳过；
 **合并与最终状态。** 合并前核对 `.se/worktrees/chain`：branch `feat/chain-hardening`、干净、HEAD `9881bb1594610a90ef3e6b19dfb44ab6f7cac035`。本地执行 `git merge --no-ff feat/t04-state-dependency-gates`（exit 0，无冲突），生成 merge **`adde0d356883b299e1a11f415208292d82037ebc`**，父提交 `9881bb1…` 与 `fb82e73…`；`git merge-base --is-ancestor 6590488… HEAD` exit 0，merge tree 与候选 tree 均为 `efa66468bb706211a6c00bed6a8a1f21c6b2bf0b`，status 干净。随后仅追加 T04 所需文档（根任务书不在 chain 提交中，chain 仅 PROGRESS/DEVLOG）；该独立文档提交是 chain 最终 HEAD，精确 SHA 与最终干净状态记录在根 `T04/summary.json` 与最终回报。未 push、无远端操作，T05 原样。
 
 **残余风险。** ① 离线合成假执行器/确定性评审 fixture 不调用真实模型或外部网络；评审票在重试场景经公开 `PlanningExecutor` 返回固定结论，coding 尝试均为不同 PID 真实子进程；全量回归覆盖真实执行器/CLI 路径。② 旧 run 缺历史集合仍只读兼容，已封存历史文件不回溯改写；显式损坏字段拒绝。③ 单候选串行全量门禁，不新增多进程并发写同一 run 的安全承诺，`RunStore` 既有锁边界保留。④ 门禁跑在 `fb82e73`；其后的 T04 文档提交/纯 `--no-ff` 合并不得夹带业务代码修改，最终 HEAD 仅在 merge 树相同且文档提交仅改文档后成立。
+
+---
+
+## T05 — 探针执行可靠性与 Windows 兼容性（2026-12-24）
+
+**范围与根因。** 工作树 `D:\Project\SE\.se\worktrees\t05`，分支 `feat/t05-probe-reliability`，从 T04 合入后的链分支创建。起点基线由真实脚本 `.se/ctx/chain-hardening/T05/baseline_probe_matrix.py` 对 HEAD 运行，原始摘要 `baseline.log`：普通参数/多行可通过，但含 `\"` 的参数被旧 `shlex(posix=False)` 改坏；`|`、`>` 等未引用 shell 操作符被当字面量导致探针命令“看似成功而实际不是用户写的命令”；缺失可执行文件、缺 ticket/字段/用例只有散落 stderr，没有统一结果，且异常参数可能随错误回显到持久化诊断。ticket 的自然退出码 124 还可能与 runner 超时同码。
+
+**实现（生产范围：3 个 `src/se` Python 文件）。**
+
+- `src/se/probe/_internal.py:72-213`：`_split_windows(command) -> tuple[list[str] | None, str | None]` 按 Windows 命令行引号/反斜杠规则解析，保留引号数据、Unicode、空格、多行和来自 POSIX 字符串的兼容字面量；未引用的 `| & ; < >` 一律拒绝（`_SHELL_OPERATORS`）。`_posix_command_error(command)` 在 POSIX 路径扫描同一组未引用操作符后再 `shlex.split`；`command_error(command) -> str | None` 与 `split_command(command) -> list[str] | None` 共享规则，错误不再是未处理异常。这里的“不调用 shell”是直接 argv 启动，不做变量/通配符/命令替换。
+- `src/se/probe/__init__.py:535-855`：`_locate_executable` 解析实际可执行文件；`_write_diagnostic` 原子写脱敏诊断；`_preflight_failure` 对文档缺失/不可读、tickets 缺失或空、测试用例缺失、`probe_cmd` 缺失或无法解析等结构错误统一落日志/结果/可选条目。`_run_command` 直接 `Popen(argv, shell=False)`；边界明确记录 `start_error / timeout / nonzero / passed`、`raw_exit_code`、自然退出/超时标志、阶段与日志相对路径；runner 返回 `0 / 124 / 125 / 子进程原始非零码`；子进程自然退出 124 仍是 `nonzero`，不算超时。命令头只保留可执行文件定位，诊断不回显整条命令行中的参数与 secret 哨兵。`ProbeRunner.run` 统一处理探针、写入 `probe-result.json`、日志与 state 事件/任务结果，保持既有公开入口与 ticket 执行路径。
+- `src/se/contracts/_internal/schema.py:10-16,250`：schema 报错列表调用同一 `command_error`，新增 W2 finding（含未引用 `| & ; < >`），这样离线 contract 校验与真实 probe 启动前校验不会分叉。
+- 文档：`docs/glossary.md` 新增 G-112「探针结果」（已定）；`docs/DECISIONS.md` 新增 D-118（accepted，固定 v1 schema、直接 argv、引号规则、runner 码与结果状态分离）。
+
+**实现期测试与红绿证据。**
+
+- 新增 `tests/unit/test_probe_reliability_t05.py`（17 个收集用例）：Windows 引号/反斜杠/Unicode/空格/多行原样到达子进程；引号内 `| >` 是字面量；6 组未引用 shell 操作符启动前拒绝且无副作用；缺失可执行文件的结构化结果与不泄露参数；自然非零保留原始码/阶段/双日志；deploy 失败跳过 probe；超时保留部分输出；自然退出 124 不判 timeout；4 组结构预检都有 report 与 stderr 原因。`tests/unit/test_contracts_schema.py:323` 新增未引用操作符的 W2 参数化断言。
+- 红态不是手工断言：将 `git archive HEAD` 的旧源码解包到临时目录并复制本票新测试，经当前 `.venv` 的真实 Python 运行，`red.log` 原始末行 `17 failed in 4.42s`、`OLD_CODE_RED_EXIT=1`；临时目录随后删除。绿态 `green.log`（新增 + 既有 probe + schema）：`102 passed in 10.26s`、`GREEN_EXIT=0`。
+- 真实 Windows 探针矩阵（公开 `se.probe` 根入口、实际子进程）：`windows-real-probes.log` 的 11 例均符合表；01/02/03 正常参数 exit 0 且 `report=True`，04/05/06 未引用重定向/管道/`&&` exit 125 不启动，07/08/09 缺失可执行/字段/用例 exit 125，10 原始 nonzero exit 7，11 超时 exit 124，全部写出报告。改动前对照摘要 `baseline.log` 与 `baseline-runs/` 现场保留；矩阵 `.se/ctx/chain-hardening/T05/matrix.md`、最终机器结果 `windows-real-probes.json`（脚本每次写结果到同名 `baseline.json`，该名不是历史快照）。
+
+**七门禁（真实进程、全部 exit 0；索引 `.se/ctx/chain-hardening/T05/full-gates.json`）。**
+
+| 顺序 | 命令 | 原始关键输出 | 日志 |
+|---:|---|---|---|
+| 1 | `uv run --no-sync ruff check .` | `All checks passed!` | `ruff-check.log` |
+| 2 | `uv run --no-sync ruff format --check .` | `277 files already formatted` | `ruff-format.log` |
+| 3 | `uv run --no-sync mypy src/se` | `Success: no issues found in 54 source files` | `mypy.log` |
+| 4 | `npm --prefix src/ui run build` | `✓ built in 1.10s` | `ui-build.log` |
+| 5 | `uv run pytest -q` | `686 passed, 2 deselected in 480.01s (0:08:00)` | `full-pytest.log` |
+| 6 | `npm --prefix src/ui run test` | `Test Files 44 passed (44)` / `Tests 423 passed (423)` | `ui-test.log` |
+| 7 | `npm --prefix src/desktop run test` | `Test Files 8 passed (8)` / `Tests 45 passed (45)` | `desktop-test.log` |
+
+**工单约束与边界。** 生产改动统计 3 个 `src/se` Python 文件：`probe/_internal.py +150/-9`、`probe/__init__.py +192/-22`、`contracts/_internal/schema.py +10/-1`（净约 320 行，≤500、≤5 文件；测试与文档不计入生产票大小）。公开 API 仍只在包根 `__init__.py`；测试只走包根公开入口或真实 CLI/子进程。未改既有测试断言以规避失败，无 `# type: ignore`，不 commit/push/merge。残余边界：这是 Windows 风格与 POSIX 兼容解析器而非完整 shell；故意设计的 shell 管线/重定向应由 ticket 使用绝对可执行文件+参数数组或放在 `.py` 脚本中用 Python API，不承诺 shell 语义；诊断去参数回显但 stdout/stderr 仍由用户探针自身产生，应由用户探针避免输出秘密。实现方自测和七门禁不替代独立验收；独立 `t05-verifier` 的脚本、变异与结论在下方或根验收报告追加。
+
+## T05 最终验收与交付收尾（2026-12-24，实现方 lead）
+
+**范围与结果。** 实现提交 `ecec97917417851d6409d1e80db378654eb421f2`（分支 `feat/t05-probe-reliability`）。生产 diff 仅 3 个 `src/se` Python 文件：`src/se/probe/_internal.py`、`src/se/probe/__init__.py`、`src/se/contracts/_internal/schema.py`（3 文件 ≤5，生产改动约 340 行 ≤500）；测试与独立验收脚本另计。公开入口仍是包根 `se.probe.ProbeRunner` 与 `se.contracts.check_schema`，无新依赖、无新公共类、无 `# type: ignore`、未修改既有断言以绕过失败。
+
+**已有能力、新增缺口与修复（文件:行号）。**
+- 已有：`_internal.py` 的 `split_command` / `parse_blocks` / `inline_python_code` 与部分 Windows 回归、`ProbeRunner` 有界超时与进程树回收、旧 `test_probe.py` 覆盖多个兼容场景。先以 `baseline_probe_matrix.py` 跑真实子进程确认这些不是纸面能力（`baseline.log`）。
+- 新增缺口：旧 `shlex(posix=False)` 处理嵌入 `"` 时丢转义；未引用 `| & ; < >` 被当参数导致“看似执行”；启动前错误只有裸 `1` 与散落 stderr；失败诊断未统一落盘且可能回显参数；runner 超时 `124` 与业务子进程自然返回 `124` 混淆；未先完成全计划预检可能启动前面的命令后才报结构错误。
+- 修复：`src/se/probe/_internal.py:72-213` 按 Windows 引号/反斜杠规则还原 argv，引号内操作符是字面量，引号外五类操作符拒绝；`split_command` 与 `command_error` 共用同一规则；仅 token 起始 `'` 保留旧式整参包装，中段撇号如 `O'Brien`/`rock'n'roll` 原样保留。`src/se/probe/__init__.py:535-855` 提供可执行文件定位、预检、脱敏诊断、直接 `Popen(argv, shell=False)`、完整计划预检后执行、独立 deploy/probe、进程树回收；每次写 `probe-result.json`（v1）与 stdout/stderr 日志，区分 `passed` / `nonzero` / `timeout` / `start_error`，保留 `raw_exit_code` 与阶段。`src/se/contracts/_internal/schema.py:10-16,250` 将同一 `command_error` 接入静态 W2。术语 `docs/glossary.md:139` 的 G-112；决策 `docs/DECISIONS.md:1133-1141` 的 D-118。
+
+**支持/不支持语法表。**
+
+| 输入形状 | 行为 |
+|---|---|
+| 双引号/空格/反斜杠/Unicode/多行 `python -c`、转义 `\"` | 直接 argv 保真，不调用 shell |
+| 引号内 `\| & ; < >` 或 Windows 原生路径、中段撇号、整 token 单引号旧写法 | 普通参数或旧兼容；反斜杠不提前吞掉 |
+| 引号外未转义 `\| & ; < >`（含 `&&`、管道、重定向） | runner `125`，结构化 `start_error`，启动前拒绝、零副作用 |
+| 缺 ticket/字段、无可执行文件、不可读文档、未知用例、未闭合引号 | 预检 `125`，报告/日志/原因落盘，不回显秘密参数 |
+| 正常完成且全通过 | runner `0`，`passed` |
+| 子进程自然非零（含 124/125） | runner 原样返回非零码，`nonzero`、`raw_exit_code` 保真 |
+| runner 超时 | runner `124`、`timeout`、`timed_out=true`，回收整棵树（含 leader 已退出但孙进程存活） |
+| 变量/通配符/命令替换、复杂 shell 管线 | 不宣称支持；需要脚本或 Python API 直接 argv |
+
+**独立验收（非实现方 `t05-verifier`）。** 独立脚本 `tools/verify/ticket_T05.py`（977 行）由验收者编写并维护，实现方未改。两轮 BLOCKING 均已修复并复验：① `ProbeRunner.run` 先完整预检再启动，晚缺用例/字段/未闭合引号均零副作用、不泄露秘密；② 中段撇号原生 argv 保真，子进程真实收到含空格路径、`O'Brien`、`rock'n'roll`。最终命令与原始输出：`uv run ruff check tools/verify/ticket_T05.py` → `All checks passed!`；`uv run ruff format --check tools/verify/ticket_T05.py` → `1 file already formatted`；`.venv\Scripts\python.exe tools/verify/ticket_T05.py` → `T05_VERIFY_SUMMARY total=15 passed=15 failed=0`、`T05_INDEPENDENT_VERIFY_PASS`，exit 0（`verify/independent-pass.log`）。15 项覆盖 Windows/Unicode 参数保真、多行续行、撇号与旧单引号、报告/日志结构、自然非零 7/124/125、deploy 失败跳过、两类活进程树回收、10 个未引用操作符、后缺结构零副作用、缺失/不可执行启动错误、公开 `__call__`/`cwd`、静态 W2。
+
+**D-098 变异验证。** `t05-verifier` 在最终格式化版本临时删除 `_SHELL_OPERATORS = frozenset("|&;<>")` 中单个 `|` 字节，运行同脚本：`FAIL preflight.unquoted_operators`（`op-124-deploy: ... both deploy and probe passed`）、`FAIL schema.check_schema_static_w2`（`schema op '|'/deploy_cmd: findings=[]`）；`total=15 passed=13 failed=2`、`T05_INDEPENDENT_VERIFY_FAILED`、exit 1。逐字节恢复：before/after/backup SHA-256 均 `d9fcbcc906db9956e6377964d62c1bf690c66f91aff262bb0435a3af469dd9a1`，`byte_identical_restore=true`，恢复后 `15/15 passed, exit 0`。证据：`verify/mutation.diff`、`mutation-red.log`、`mutation-restored-green.log`、`mutation-evidence.json`、`internal.py.pre-mutation.bak`。
+
+**最终门禁（真子进程，最终候选源码 SHA 见 `full-gates.json`；全部 exit 0）。**
+
+| 命令 | 原始输出摘要 | 日志 |
+|---|---|---|
+| `uv run --no-sync ruff check .` | `All checks passed!` | `ruff-check.log` |
+| `uv run --no-sync ruff format --check .` | `277 files already formatted` | `ruff-format.log` |
+| `uv run --no-sync mypy src/se` | `Success: no issues found in 54 source files` | `mypy.log` |
+| `npm --prefix src/ui run build` | `✓ built in 855ms` | `ui-build.log` |
+| `uv run pytest -q`（在 UI build 后独占运行） | `690 passed, 2 deselected in 466.12s (0:07:46)` | `full-pytest.log` |
+| `npm --prefix src/ui run test` | `Test Files 44 passed (44)` / `Tests 423 passed (423)` | `ui-test.log` |
+| `npm --prefix src/desktop run test` | `Test Files 8 passed (8)` / `Tests 45 passed (45)` | `desktop-test.log` |
+
+**门禁透明性与环境注记。** UI 测试首次收尾重跑出现 1 条既有异步等待偶发失败：`ticket_50a.test.tsx > multi-in-edge geometry > renders self-loops separately outside folding and without ports`，`Unable to find an element by: [data-testid="/^graph-node-/"]`；原日志保留 `ui-test-first-attempt.log`。未改源码、UI 或断言，同一最终源码独占重跑 `44 files / 423 passed`、exit 0。首次全量 pytest 曾因 lead 并发启动 UI build 清空 `dist` 在同一瞬间产生 1 个 setup error（`missing src/ui/dist`），属调度竞态非产品失败；随后先完成构建、再独占重跑，`690 passed, 2 deselected`、exit 0。测试脚本自身错误仍由独立脚本如实判红，不被探针或验收器掩盖。
+
+**交付证据位置。** 所有路径相对证据根 `.se/ctx/chain-hardening/T05/`：`matrix.md`（已有能力/缺口/语法表/实测映射）、`red.log`（旧源码 17 failed）、`green.log`（最终定向 106 passed）、`windows-real-probes.log`/`.json`（真实 Windows 11 例）、`verify/independent-pass.log`、`full-gates.json`（最终七门禁、源码哈希与 UI 偶发记录）。已知边界：Windows 风格与 POSIX 兼容解析器不实现 shell 展开；用户探针自身输出到 stdout/stderr 的敏感内容仍由其负责；独立 verifier 未重复 8 分钟全量 pytest，但审阅了最终 lead 全量原始日志。工单已在独立 PASS 后按规则本地合入 `feat/chain-hardening`，未修改 main、未 push。

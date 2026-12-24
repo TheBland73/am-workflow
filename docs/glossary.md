@@ -136,6 +136,8 @@
 | G-110 | 执行期限 | execution deadline / `timeout_s` | `CliAgentExecutor` 在自身轮询中真实强制执行的绝对墙钟上限：到期回收任务树并返回 `timed_out=true`、`timeout_kind=execution`、`timeout_s`；与可选的无进展超时独立。合法自然结果在完成或 kill 边界落地时予以保留，仍由后续契约校验、探针与评审裁决是否通过。 | 心跳次数上限、仅在最后检查一次退出码、把超时结果直接当 PASS | D-117、T03、`src/se/runtime/_internal/cli_agent.py`、`src/se/orchestrator/_internal/orchestrator.py` | 已定 |
 | G-111 | 孤儿对账 | orphan reconciliation / `run_reconciled` | 再次进入 `run_once` 时在派发前对旧 `RUNNING` 与持久化 `(pid, pid_create_time)` 的核对：进程消失为 `process_missing`；身份不符为 `pid_reused` 且绝不杀；旧记录无可用身份且进程仍活为 `unverified_legacy_pid` 且绝不杀（进程已消失仍为 `process_missing`）；仅身份匹配的存活任务才回收经核实的任务树。随后票 `FAILED`、所属任务 `NEEDS_HUMAN`（`FAIL_INTERRUPTED`/`orphaned_running`，不耗尝试、不自动重试），清 `running`、重算 `queue`、删心跳并写含逐票 `reports`/`reason` 的 `run_reconciled`，重复进入无待处理项时零事件、零写盘。 | 凭裸 PID 杀进程、把旧 `RUNNING` 判成功、与 G-30 启动对账混为同一动作 | D-117、T03、`src/se/orchestrator/_internal/orchestrator.py`、`tests/unit/test_heartbeat_watchdog.py` | 已定 |
 
+| G-112 | 探针结果 | `probe-result.json` | `ProbeRunner` 写入 `logs/<ticket-id>/probe-result.json` 的本次执行诊断：顶层与每个命令项含状态（封闭四值 `passed` / `nonzero` / `timeout` / `start_error`；顶层取未通过项，全部通过为 `passed`）、`runner_code`、自然退出的 `raw_exit_code`（未自然退出为 null）、`timed_out`、`stage`（`deploy` / `probe`）、`field`、`test_case`、解析到的可执行文件绝对路径 `executable`、原样 stdout/stderr 日志绝对路径与启动前错误原因；不含命令参数或环境变量，非0与超时永不判通过。 | 门禁报告、退出码快照（不完整）、只写 stderr 的提示（无结构） | D-118、T05、`src/se/probe/__init__.py` | 已定 |
+
 ## 状态索引（全部封闭集合，不得互相借用）
 
 > 本表只做索引，枚举的权威定义见“权威定义”列；其余文档引用，不另立枚举。
