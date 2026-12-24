@@ -1,7 +1,6 @@
 """Independent, frozen acceptance checks for a coding run."""
 
 from ._internal import (
-    CONTRACT_PATH,
     AcceptanceError,
     freeze_contract,
     revise_contract,
@@ -10,7 +9,6 @@ from ._internal import (
 )
 
 __all__ = [
-    "CONTRACT_PATH",
     "AcceptanceError",
     "freeze_contract",
     "revise_contract",
