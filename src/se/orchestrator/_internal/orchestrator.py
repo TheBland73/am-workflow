@@ -2250,6 +2250,31 @@ class Orchestrator:
                         payload = candidate
                         verdict = str(candidate["verdict"])
                         rubric = list(candidate["rubric"])
+
+        def review_event(
+            status: str, raw_outcome: Mapping[str, Any], error_text: str | None
+        ) -> dict[str, Any]:
+            event = finished_event(review_ticket, status, raw_outcome, error_text)
+            done = status == "DONE"
+            decision = failure.FailureDecision(
+                "normal" if done else "contract",
+                "complete_result" if done else "invalid_result",
+                "complete_result" if done else failure.redact(error_text) or "review failed",
+                not done,
+                True,
+            )
+            event.update(
+                failure.verdict_fields(
+                    decision,
+                    "PASS" if done else "FAIL_CONTRACT",
+                    True,
+                    attempt_no,
+                    self._clock,
+                    self._config.run,
+                )
+            )
+            return event
+
         if contract_error is not None:
             review_ticket["status"] = "FAILED"
             review_ticket["error"] = contract_error
@@ -2258,7 +2283,7 @@ class Orchestrator:
                 "ticket_id": review_id,
                 "outcome": "FAIL_CONTRACT",
                 "error": contract_error,
-                "finished": finished_event(review_ticket, "FAILED", raw, contract_error),
+                "finished": review_event("FAILED", raw, contract_error),
             }
         review_ticket["status"] = "DONE"
         assert verdict is not None
@@ -2281,7 +2306,7 @@ class Orchestrator:
                 for item in rubric
             ],
         ]
-        finished = finished_event(review_ticket, "DONE", raw, None)
+        finished = review_event("DONE", raw, None)
         if verdict == "NOT_CONFIRMED":
             return {
                 "ticket_id": review_id,
@@ -3441,6 +3466,7 @@ class Orchestrator:
                 "message": message,
                 "task_id": ticket["task_id"],
                 "ticket": ticket["id"],
+                "attempt": ticket["attempt_no"],
                 **failure_fields,
             }
             config_events: list[dict[str, Any]] = [finished, config_event]

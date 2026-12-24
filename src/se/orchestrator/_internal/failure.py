@@ -148,7 +148,7 @@ def classify_dispatch(
     drift_error: str | None = None,
     interrupted: bool = False,
 ) -> FailureDecision:
-    """Classify one dispatch from validated outcome, never from stderr alone."""
+    """Classify from structured outcome fields; stderr is only an unreadable-envelope fallback."""
     diag = diagnostic_excerpt(outcome, error)
 
     def d(
@@ -176,29 +176,32 @@ def classify_dispatch(
         or str(outcome.get("failure_class") or "").lower() == "config"
         or str(outcome.get("error_kind") or "").lower() in _CONFIG_KINDS
     )
-    stderr_text = str(outcome.get("stderr") or "")
-    failed_envelope = executor_error is None and (
-        contract_error is not None
-        or not (outcome.get("returncode") == 0 and isinstance(outcome.get("result"), Mapping))
-    )
-    if not explicit and (provider_error or failed_envelope):
-        explicit = bool(_CONFIG_RE.search(message) or _CONFIG_RE.search(stderr_text))
     if explicit:
         return d("config", "model_config", detail or "model configuration error", False, False)
     if outcome_name == "MERGE_CONFLICT":
         return d("merge_conflict", "merge_conflict", redact(error) or "merge conflict", False)
     if executor_error is not None:
         return d("contract", "executor_error", redact(executor_error) or "executor raised")
-    if kind in _TRANSIENT_KINDS or str(outcome.get("failure_class") or "").lower() == "transient":
+    failure_class = str(outcome.get("failure_class") or "").lower()
+    if kind in _TRANSIENT_KINDS or code in _TRANSIENT_KINDS or failure_class == "transient":
         return d("transient", "provider_retryable", detail or "transient provider failure")
-    if provider_error:
-        failure_code = "provider_" + (kind or "error")
+    if provider_error and (kind or code):
+        failure_code = "provider_" + (kind or code)
         # Keep legacy task-level budget for provider contract/fatal; only
         # transient classes sleep, and only config stops before an attempt.
         return d("contract", failure_code, detail or failure_code)
+    stderr_text = str(outcome.get("stderr") or "")
+    unreadable = contract_error is not None or not isinstance(outcome.get("result"), Mapping)
+    if (provider_error and _CONFIG_RE.search(message)) or (
+        unreadable and _CONFIG_RE.search(stderr_text)
+    ):
+        return d("config", "model_config", detail or "model configuration error", False, False)
+    if provider_error:
+        failure_code = "provider_" + (kind or code or "error")
+        return d("contract", failure_code, detail or failure_code)
     if contract_error is not None:
         return d("contract", "contract_error", redact(contract_error) or "contract error")
-    if not provider_error and outcome_name == "FAIL_CONTRACT" and _TRANSIENT_RE.search(stderr_text):
+    if outcome_name == "FAIL_CONTRACT" and _TRANSIENT_RE.search(stderr_text):
         if outcome.get("returncode") not in (0, None) or error:
             err = redact(stderr_text)
             return d("transient", "transient_diagnostic", detail or err or "transient failure")

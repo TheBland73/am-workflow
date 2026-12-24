@@ -44,11 +44,10 @@ def _events(run_dir: Path) -> list[dict[str, Any]]:
 class _DependentPlanner(PlanningExecutor):
     """Two coding tasks: T2.1 depends on T1.1 and must not be dispatched."""
 
-    body = (
-        "## Phase 1\n\n"
-        + TASK_LINE.format(id="T2.1", deps="T1.1")
-        + TASK_LINE.format(id="T1.1", deps="-")
-    )
+    def __init__(self, retry_limit: int = 3) -> None:
+        self.body = "## Phase 1\n\n" + (
+            TASK_LINE.format(id="T2.1", deps="T1.1") + TASK_LINE.format(id="T1.1", deps="-")
+        ).replace("retry-limit: 3", f"retry-limit: {retry_limit}")
 
     def run(
         self,
@@ -86,6 +85,14 @@ class _ScriptedCoder:
         del run_dir, on_start
         self.calls.append(int(ticket["attempt_no"]))
         mode = self.script[min(len(self.calls) - 1, len(self.script) - 1)]
+        if mode == "rate_limit_with_config_warning":
+            return {
+                "returncode": 1,
+                "pid": None,
+                "result": None,
+                "error": {"kind": "rate_limit", "message": "429 too many requests"},
+                "stderr": (f"warning: unrecognized_model fallback; authorization Bearer {SECRET}"),
+            }
         if mode == "rate_limit":
             return {
                 "returncode": 1,
@@ -143,6 +150,9 @@ class _ScriptedCoder:
             outcome["stderr"] = (
                 f"warning: unrecognized_model diagnostic from fallback; token={SECRET}"
             )
+        if mode == "nonzero_complete_with_config_warning":
+            outcome["returncode"] = 2
+            outcome["stderr"] = "warning: unrecognized_model fallback; process failed afterwards"
         return outcome
 
 
@@ -320,6 +330,52 @@ def test_transient_failures_retry_with_bounded_exponential_delays_then_succeed(
     assert SECRET not in str(events)
 
 
+def test_structured_transient_error_wins_over_nonfatal_config_warning(tmp_path: Path) -> None:
+    coder = _ScriptedCoder(["rate_limit_with_config_warning", "success"])
+
+    run_dir = _orchestrator(tmp_path, coder).run_to_completion("temporary rate limit with warning")
+
+    state = _read_json(run_dir / "state.json")
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    events = _events(run_dir)
+    assert coder.calls == [1, 2]
+    assert SLEEPS == [0.5]
+    assert state["status"] == "completed"
+    assert task["status"] == "DONE"
+    first, second = task["attempts"]
+    assert first["failure_class"] == "transient"
+    assert first["failure_code"] == "provider_retryable"
+    assert first["will_retry"] is True
+    assert first["retry_delay_s"] == 0.5
+    assert second["failure_class"] == "normal"
+    assert second["final_attribution"] == "success"
+    assert not [event for event in events if event["event"] == "config_error"]
+    assert len([event for event in events if event["event"] == "retry_scheduled"]) == 1
+    assert SECRET not in str(state)
+    assert SECRET not in str(events)
+
+
+def test_nonzero_complete_envelope_with_config_warning_is_contract_not_config(
+    tmp_path: Path,
+) -> None:
+    coder = _ScriptedCoder(["nonzero_complete_with_config_warning"])
+    orchestrator = _orchestrator(tmp_path, coder, planner=_DependentPlanner(retry_limit=2))
+
+    run_dir = orchestrator.run_to_completion("nonzero process with complete envelope")
+
+    state = _read_json(run_dir / "state.json")
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    events = _events(run_dir)
+    assert coder.calls == [1, 2]
+    assert SLEEPS == []
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 2
+    assert task["failure_class"] == "contract"
+    assert task["failure_code"] == "invalid_result"
+    assert task["final_attribution"] == "exhausted"
+    assert not [event for event in events if event["event"] == "config_error"]
+
+
 def test_direct_planning_config_error_does_not_retry_or_spawn_dependents(tmp_path: Path) -> None:
     planner = _ConfigPlanner()
     orchestrator = Orchestrator(
@@ -437,3 +493,91 @@ def test_repeated_transient_failure_exhausts_budget_and_blocks_downstream(tmp_pa
     assert state["running"] == []
     assert SECRET not in str(state)
     assert SECRET not in str(events)
+
+
+def test_transient_backoff_reaches_configured_cap_before_exhausting_budget(tmp_path: Path) -> None:
+    coder = _ScriptedCoder(["rate_limit"])
+    orchestrator = _orchestrator(
+        tmp_path,
+        coder,
+        planner=_DependentPlanner(retry_limit=6),
+        retry_backoff_s=0.5,
+        retry_backoff_max_s=1.5,
+        attempt_limit=6,
+    )
+
+    run_dir = orchestrator.run_to_completion("capped backoff")
+
+    state = _read_json(run_dir / "state.json")
+    tasks = {item["id"]: item for item in state["tasks"]}
+    task = tasks["T1.1"]
+    events = _events(run_dir)
+    assert coder.calls == [1, 2, 3, 4, 5, 6]
+    assert SLEEPS == [0.5, 1.0, 1.5, 1.5, 1.5]
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 6
+    assert task["failure_class"] == "transient"
+    assert task["final_attribution"] == "exhausted"
+    assert [attempt["retry_delay_s"] for attempt in task["attempts"]] == [
+        0.5,
+        1.0,
+        1.5,
+        1.5,
+        1.5,
+        None,
+    ]
+    retries = [event for event in events if event["event"] == "retry_scheduled"]
+    assert [event["attempt"] for event in retries] == [2, 3, 4, 5, 6]
+    assert [event["retry_delay_s"] for event in retries] == [0.5, 1.0, 1.5, 1.5, 1.5]
+    assert tasks["T2.1"]["status"] == "BLOCKED"
+    assert tasks["T2.1"]["attempt"] == 0
+    assert state["status"] == "needs_human"
+
+
+def test_retry_run_config_defaults_and_toml_override(tmp_path: Path) -> None:
+    defaults = load_config(tmp_path / "missing.toml").run
+    assert (
+        defaults.attempt_limit,
+        defaults.retry_backoff_s,
+        defaults.retry_backoff_max_s,
+    ) == (3, 0.5, 30.0)
+
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        "[run]\nattempt_limit = 4\nretry_backoff_s = 0.25\nretry_backoff_max_s = 2.0\n",
+        encoding="utf-8",
+    )
+    configured = load_config(config_path).run
+    assert (
+        configured.attempt_limit,
+        configured.retry_backoff_s,
+        configured.retry_backoff_max_s,
+    ) == (4, 0.25, 2.0)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_error", "field"),
+    [
+        ("retry_backoff_s = -0.1\n", ValueError, "run.retry_backoff_s"),
+        ("retry_backoff_max_s = -1.0\n", ValueError, "run.retry_backoff_max_s"),
+        (
+            "retry_backoff_s = 2.0\nretry_backoff_max_s = 1.0\n",
+            ValueError,
+            "run.retry_backoff_max_s",
+        ),
+        ("retry_backoff_s = nan\n", TypeError, "run.retry_backoff_s"),
+        ("retry_backoff_max_s = inf\n", TypeError, "run.retry_backoff_max_s"),
+        ("retry_backoff_s = true\n", TypeError, "run.retry_backoff_s"),
+        ('retry_backoff_s = "0.5"\n', TypeError, "run.retry_backoff_s"),
+        ("attempt_limit = 0\n", ValueError, "run.attempt_limit"),
+        ("attempt_limit = true\n", TypeError, "run.attempt_limit"),
+    ],
+)
+def test_retry_run_config_rejects_invalid_values(
+    tmp_path: Path, text: str, expected_error: type[Exception], field: str
+) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text("[run]\n" + text, encoding="utf-8")
+
+    with pytest.raises(expected_error, match=field):
+        load_config(config_path)

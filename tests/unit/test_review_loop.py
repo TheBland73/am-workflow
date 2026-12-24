@@ -350,3 +350,61 @@ def test_openai_model_run_uses_ticket_model_override(tmp_path: Path) -> None:
 
     provider.run(_model_ticket(None), tmp_path)
     assert completions.calls[1]["model"] == "default-model"
+
+
+def test_reviewer_finished_events_include_taxonomy_fields(tmp_path: Path) -> None:
+    direct = _ReviewPlanner([_review_reply("NOT_CONFIRMED"), _review_reply("PASSED")])
+
+    run_dir = _orchestrator(tmp_path, direct).run_to_completion("review events")
+
+    events = _events(run_dir)
+    reviews = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and str(event.get("ticket", "")).endswith("N_review")
+    ]
+    required = {
+        "failure_class",
+        "failure_reason",
+        "attempt",
+        "will_retry",
+        "next_retry_at",
+        "final_attribution",
+    }
+    assert len(reviews) == 2
+    assert [event["status"] for event in reviews] == ["DONE", "DONE"]
+    assert all(required <= set(event) for event in reviews)
+    assert [event["attempt"] for event in reviews] == [1, 2]
+    assert [event["failure_class"] for event in reviews] == ["normal", "normal"]
+    assert [event["failure_reason"] for event in reviews] == ["complete_result"] * 2
+    assert all(event["will_retry"] is False for event in reviews)
+    assert all(event["next_retry_at"] is None for event in reviews)
+    assert [event["final_attribution"] for event in reviews] == ["success", "success"]
+
+
+def test_reviewer_contract_failure_finished_events_include_taxonomy_fields(tmp_path: Path) -> None:
+    failed_review = {
+        "returncode": 1,
+        "pid": None,
+        "result": None,
+        "error": {"kind": "fatal", "message": "review unavailable"},
+    }
+    direct = _ReviewPlanner([failed_review, failed_review, failed_review])
+
+    run_dir = _orchestrator(tmp_path, direct).run_to_completion("review contract failure")
+
+    events = _events(run_dir)
+    reviews = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and str(event.get("ticket", "")).endswith("N_review")
+    ]
+    assert len(reviews) == 3
+    assert [event["status"] for event in reviews] == ["FAILED"] * 3
+    assert [event["attempt"] for event in reviews] == [1, 2, 3]
+    assert [event["failure_class"] for event in reviews] == ["contract"] * 3
+    assert [event["failure_code"] for event in reviews] == ["invalid_result"] * 3
+    assert all("reviewer executor exit 1" in event["failure_reason"] for event in reviews)
+    assert all(event["will_retry"] is False for event in reviews)
+    assert all(event["next_retry_at"] is None for event in reviews)
+    assert [event["final_attribution"] for event in reviews] == ["exhausted"] * 3
