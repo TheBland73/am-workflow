@@ -401,15 +401,25 @@ def _yaml_tagged_value_end(text: str, start: int, line_end: int, key_indent: int
 
 
 def _sensitive_yaml_alias_names(text: str) -> set[str]:
-    """Find YAML aliases used directly as values of sensitive keys."""
+    """Find YAML aliases anywhere inside a sensitive key's value."""
     names: set[str] = set()
     for match in _KEY_ASSIGNMENT_RE.finditer(text):
         if match.group(0)[-1] != ":" or not _is_sensitive_key(match.group("key")):
             continue
-        probe = _skip_value_space(text, match.end())
-        alias = _YAML_ALIAS_RE.match(text, probe)
-        if alias:
-            names.add(alias.group(1))
+        key_indent = _line_indent(text, match.start())
+        line_end = text.find("\n", match.end())
+        inline_end = len(text) if line_end < 0 else line_end
+        inline = text[match.end() : inline_end].strip()
+        span: tuple[int, int] | None = None
+        if line_end >= 0 and (not inline or inline.startswith("#")):
+            span = _indented_yaml_value(text, line_end, key_indent)
+        else:
+            probe = _skip_value_space(text, match.end())
+            value_end = _value_end(text, probe)
+            span = (probe, max(value_end, inline_end))
+        if span is not None:
+            for alias in _YAML_ALIAS_RE.finditer(text[span[0] : span[1]]):
+                names.add(alias.group(1))
     return names
 
 

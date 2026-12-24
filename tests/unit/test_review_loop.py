@@ -842,6 +842,30 @@ _HARDENED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
         "yaml_anchor_flow_elsewhere",
         lambda secret: f"invalid config:\nbase: &pw {{value: {secret}}}\npassword: *pw\nnext: ok",
     ),
+    (
+        "yaml_anchor_nested_mapping",
+        lambda secret: (
+            f"invalid config:\nbase: &pw {{value: {secret}}}\npassword:\n  value: *pw\nnext: ok"
+        ),
+    ),
+    (
+        "yaml_anchor_nested_sequence",
+        lambda secret: f"invalid config:\nbase: &pw [{secret}]\npassword:\n  - *pw\nnext: ok",
+    ),
+    (
+        "yaml_anchor_inline_mapping",
+        lambda secret: f"invalid config:\nbase: &pw {secret}\npassword: {{value: *pw}}\nnext: ok",
+    ),
+    (
+        "yaml_anchor_inline_sequence",
+        lambda secret: f"invalid config:\nbase: &pw {secret}\npassword: [*pw]\nnext: ok",
+    ),
+    (
+        "yaml_anchor_nested_opaque",
+        lambda secret: (
+            f"invalid config:\nbase: &pw {{opaque: {secret}}}\npassword:\n  item: *pw\nnext: ok"
+        ),
+    ),
 )
 
 _STRUCTURED_SECRET_SHAPES = (*_BASE_STRUCTURED_SECRET_SHAPES, *_HARDENED_SECRET_SHAPES)
