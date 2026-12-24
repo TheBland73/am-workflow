@@ -684,7 +684,11 @@ def _invalid_verdict_reply(verdict: Any) -> dict[str, Any]:
     return reply
 
 
-_STRUCTURED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
+def _all_unicode_escaped(text: str) -> str:
+    return "".join(f"\\u{ord(character):04x}" for character in text)
+
+
+_BASE_STRUCTURED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
     ("json", lambda secret: f'invalid {{"token": "{secret}"}}'),
     ("repr", lambda secret: f"invalid {{'token': '{secret}'}}"),
     ("escaped", lambda secret: f'invalid {{\\"token\\": \\"{secret}\\"}}'),
@@ -692,6 +696,27 @@ _STRUCTURED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
     ("unicode", lambda secret: f'invalid {{"\\u0074oken": "{secret}"}}'),
     ("basic_auth", lambda secret: f"invalid Authorization: Basic {secret}"),
 )
+
+_HARDENED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
+    (
+        "digest_header",
+        lambda secret: (
+            'invalid Authorization: Digest username="Mufasa", realm="test", '
+            f'nonce="n", uri="/dir", response="{secret}"'
+        ),
+    ),
+    ("unknown_auth_scheme", lambda secret: f"invalid Authorization: ApiKey {secret}"),
+    ("aws_secret_access_key", lambda secret: f'invalid {{"aws_secret_access_key": "{secret}"}}'),
+    ("camel_secret_key", lambda secret: f'invalid {{"secretKey": "{secret}"}}'),
+    ("camel_access_token", lambda secret: f'invalid {{"accessToken": "{secret}"}}'),
+    ("x_api_key_header", lambda secret: f"invalid x-api-key: {secret}"),
+    (
+        "all_unicode_key",
+        lambda secret: f'invalid {{"{_all_unicode_escaped("token")}": "{secret}"}}',
+    ),
+)
+
+_STRUCTURED_SECRET_SHAPES = (*_BASE_STRUCTURED_SECRET_SHAPES, *_HARDENED_SECRET_SHAPES)
 
 
 @pytest.mark.parametrize(
@@ -823,6 +848,62 @@ def test_reviewer_config_structured_diagnostics_are_redacted(tmp_path: Path) -> 
     assert stderr_secret not in str(state)
     assert message_secret not in str(events)
     assert stderr_secret not in str(events)
+    assert not [event for event in events if event["event"] == "retry_scheduled"]
+
+
+@pytest.mark.parametrize(
+    ("shape", "render"),
+    _HARDENED_SECRET_SHAPES,
+    ids=[shape for shape, _ in _HARDENED_SECRET_SHAPES],
+)
+def test_reviewer_config_hardened_diagnostics_are_redacted(
+    tmp_path: Path, shape: str, render: Callable[[str], str]
+) -> None:
+    secret = f"r6config{shape}secret1234567890"
+    message = render(secret)
+    failed_review = {
+        "returncode": 1,
+        "pid": None,
+        "result": None,
+        "error": {"kind": "unrecognized_model", "message": f"provider rejected {message}"},
+        "stderr": f"provider warning {message}",
+    }
+    direct = _ReviewPlanner([failed_review, failed_review, failed_review])
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(tmp_path, direct, sleep=sleeps.append).run_to_completion(
+        f"review config hardened diagnostics {shape}"
+    )
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert len(direct.review_tickets) == 1
+    assert len(reviews) == 1
+    assert sleeps == []
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 0
+    assert task["attempts"] == []
+    assert task["failure_class"] == "config"
+    assert task["failure_code"] == "model_config"
+    assert task["consumes_attempt"] is False
+    assert task["final_attribution"] == "needs_human:config"
+    assert reviews[0]["status"] == "NEEDS_HUMAN"
+    assert "[REDACTED]" in task["diagnostic"]
+    assert "[REDACTED]" in reviews[0]["diagnostic"]
+    config_events = [event for event in events if event["event"] == "config_error"]
+    assert len(config_events) == 1
+    assert "[REDACTED]" in config_events[0]["diagnostic"]
+    review_finished = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and event["ticket"] == reviews[0]["id"]
+    ]
+    assert len(review_finished) == 1
+    assert "[REDACTED]" in review_finished[0]["provider_error"]["message"]
+    assert secret not in str(state)
+    assert secret not in str(events)
     assert not [event for event in events if event["event"] == "retry_scheduled"]
 
 

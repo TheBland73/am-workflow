@@ -33,19 +33,50 @@ _AUTH_SCHEME_RE = re.compile(
     r"(?:basic|digest|negotiate|ntlm|hoba|oauth|aws4-hmac-sha256)\s+)"
     r"[^\s,;'\"\\]+"
 )
+_AUTH_HEADER_RE = re.compile(r"(?i)(\b(?:proxy-)?authorization\s*[:=]\s*)[^\r\n]+")
 _COOKIE_HEADER_RE = re.compile(r"(?i)(\bcookie\s*:\s*)[^\r\n]+")
 _QUERY_SECRET_RE = re.compile(
     r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|key|secret)=)[^&\s]+"
 )
 _SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
 _UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
-_SENSITIVE_KEY_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_])"
-    r"(?:\\*[\"']?)?"
-    r"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|"
-    r"auth[_-]?token|client[_-]?secret|private[_-]?key|"
-    r"token|secret|password|passwd|pwd|authorization|credential|cookie)"
-    r"(?:\\*[\"']?)?\s*[:=]\s*"
+_ESCAPED_WORD_CHAIN_RE = re.compile(r"(?<!\\)(?:\\(?=[A-Za-z0-9_])[A-Za-z0-9_]){2,}")
+_KEY_ASSIGNMENT_RE = re.compile(
+    r"""(?:\\*["']?)(?P<key>[A-Za-z_][A-Za-z0-9_./-]{0,95})\\*["']?\s*[:=]"""
+)
+_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_KEY_WORD_SPLIT_RE = re.compile(r"[^A-Za-z0-9]+")
+_SENSITIVE_KEY_FRAGMENTS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "credential",
+    "cookie",
+    "authorization",
+    "signature",
+    "passphrase",
+    "passcode",
+    "apikey",
+    "privatekey",
+    "accesskey",
+    "authkey",
+    "sessionid",
+)
+_SENSITIVE_KEY_WORDS = frozenset(
+    {
+        "key",
+        "keys",
+        "pwd",
+        "auth",
+        "authentication",
+        "bearer",
+        "session",
+        "sessions",
+        "sid",
+        "jwt",
+        "dsn",
+    }
 )
 _CONTAINER_ENDS = {"{": "}", "[": "]"}
 _BARE_VALUE_STOPS = frozenset(" \t\r\n,;}&|)]")
@@ -57,6 +88,31 @@ def _decode_unicode_escape(match: re.Match[str]) -> str:
     if 0xD800 <= codepoint <= 0xDFFF:
         return match.group(0)
     return chr(codepoint)
+
+
+def _normalize_escaped_text(text: str) -> str:
+    """Undo repeated unicode escapes and backslashes decorating key words."""
+    for _ in range(8):
+        decoded = _UNICODE_ESCAPE_RE.sub(_decode_unicode_escape, text)
+        if decoded == text:
+            break
+        text = decoded
+    return _ESCAPED_WORD_CHAIN_RE.sub(lambda match: match.group(0).replace("\\", ""), text)
+
+
+def _is_sensitive_key(key: str) -> bool:
+    """Match provider key aliases, including separators and camelCase."""
+    words = _KEY_WORD_SPLIT_RE.split(_CAMEL_BOUNDARY_RE.sub("_", key))
+    for raw_word in words:
+        word = raw_word.lower()
+        if not word:
+            continue
+        base = word.rstrip("0123456789")
+        if base in _SENSITIVE_KEY_WORDS or base.endswith("key"):
+            return True
+        if any(fragment in word for fragment in _SENSITIVE_KEY_FRAGMENTS):
+            return True
+    return False
 
 
 def _raw_quoted_end(text: str, start: int) -> int:
@@ -151,16 +207,22 @@ def _redact_sensitive_values(text: str) -> str:
     """Redact plain, quoted, escaped, mapping-repr and nested structured values."""
     pieces: list[str] = []
     position = 0
-    while match := _SENSITIVE_KEY_RE.search(text, position):
+    search_position = 0
+    while match := _KEY_ASSIGNMENT_RE.search(text, search_position):
+        if not _is_sensitive_key(match.group("key")):
+            search_position = match.end()
+            continue
         value_start = match.end()
+        while value_start < len(text) and text[value_start] in " \t":
+            value_start += 1
         value_end = _value_end(text, value_start)
         if value_end <= value_start:
-            pieces.append(text[position:value_start])
-            position = value_start
+            search_position = match.end()
             continue
         pieces.append(text[position:value_start])
         pieces.append("[REDACTED]")
         position = value_end
+        search_position = value_end
     pieces.append(text[position:])
     return "".join(pieces)
 
@@ -191,10 +253,11 @@ def redact(value: Any, limit: int = 600) -> str | None:
     """Return a bounded, secret-redacted diagnostic suitable for logs."""
     if value is None:
         return None
-    text = _UNICODE_ESCAPE_RE.sub(_decode_unicode_escape, str(value))
+    text = _normalize_escaped_text(str(value))
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:
         return None
+    text = _AUTH_HEADER_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
     text = _BEARER_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
     text = _AUTH_SCHEME_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
     text = _COOKIE_HEADER_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)

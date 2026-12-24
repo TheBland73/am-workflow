@@ -2251,7 +2251,7 @@ class Orchestrator:
                     ):
                         candidate_verdict = candidate.get("verdict")
                         if isinstance(candidate_verdict, str):
-                            contract_error = f"reviewer verdict invalid: {candidate_verdict!r}"
+                            contract_error = "reviewer verdict invalid: string '[REDACTED]'"
                         else:
                             contract_error = (
                                 f"reviewer verdict invalid: non-string "
