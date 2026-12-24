@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -165,7 +166,12 @@ def test_se_run_only_passes_wait_for_control_when_requested(
             return Path("captured-run")
 
     monkeypatch.setattr(se, "Orchestrator", _Capture)
-    config = load_config(tmp_path / "missing.toml")
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        f'[harness]\nclaude_bin = {json.dumps(sys.executable)}\nclaude_args = ["-c", "pass"]\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
 
     assert se.run("default", config=config, runs_dir=tmp_path / "runs") == Path("captured-run")
     assert captured[-1] == {}

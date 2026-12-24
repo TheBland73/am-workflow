@@ -5,6 +5,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from . import failure
+
 _KEYS = {"files_modified", "evidence", "payload", "self_report"}
 Probe = Callable[[Mapping[str, Any], Path], int]
 Derived = tuple[str, str, list[Mapping[str, Any]], str | None]
@@ -38,11 +40,12 @@ def derive(
     except Exception as exc:
         detail = f"{type(exc).__name__}: {exc}"
         evidence.append({"type": "probe", "ref": ticket["id"], "summary": detail})
-        # A probe error is a gate failure, not a ticket contract failure.
-        return "DONE", "FAIL_GATE", evidence, f"probe error: {detail}"
+        # T04: a non-PASS gate is not task completion. Keep the process exit
+        # code in the evidence, but never label the ticket DONE.
+        return "FAILED", "FAIL_GATE", evidence, f"probe error: {detail}"
     evidence.append({"type": "probe", "ref": ticket["id"], "summary": f"exit {probe_exit}"})
     if probe_exit != 0:
-        return "DONE", "FAIL_GATE", evidence, f"probe exit {probe_exit}"
+        return "FAILED", "FAIL_GATE", evidence, f"probe exit {probe_exit}"
     return "DONE", "PASS", evidence, None
 
 
@@ -63,13 +66,19 @@ def finished_event(
     returncode = outcome.get("returncode")
     if returncode is not None:
         event["exit_code"] = returncode
-    # Probe failures are attempt-level (FAIL_GATE); the ticket itself stays DONE.
+    # T04: exit_code / probe exit / task status are separate facts. A FAILED
+    # gate keeps exit_code == 0 while the error and status make the failure
+    # visible to the timeline and report renderers.
     if error is not None and status != "DONE":
         event["error"] = error
     raw_error = outcome.get("error")
     if isinstance(raw_error, Mapping):
-        event["provider_error"] = {
+        provider_error = {
             key: raw_error.get(key)
             for key in ("kind", "status_code", "message", "attempts", "finish_reason")
+        }
+        event["provider_error"] = {
+            key: failure.redact(value) if isinstance(value, str) else value
+            for key, value in provider_error.items()
         }
     return event

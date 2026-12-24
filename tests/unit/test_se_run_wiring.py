@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 import se
-from se.config import Config, load_config
+from se.config import load_config
 from se.probe import ProbeRunner
 from se.roles import load_roles
 from se.runtime import CliAgentExecutor, DirectModelExecutor, PlanningExecutor
@@ -123,6 +123,7 @@ def test_se_run_maps_harness_config_to_carrier(
 
 
 def test_se_run_uses_the_real_provider_when_env_is_set(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("SE_PROVIDER", "1")
@@ -140,7 +141,13 @@ def test_se_run_uses_the_real_provider_when_env_is_set(
             return Path("captured-run")
 
     monkeypatch.setattr(se, "Orchestrator", _Capture)
-    config = Config()
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        '[model]\nname = "direct-model"\n'
+        '[harness.claude_models]\n"direct-model" = "claude-haiku-5-5"\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
 
     assert se.run("provider", config=config) == Path("captured-run")
 
@@ -159,10 +166,14 @@ def test_registered_harness_keeps_registry_flags(
     config_path.write_text(
         "\n".join(
             [
+                "[model]",
+                'name = "direct-model"',
                 "[harness]",
                 'default = "claude"',
                 'claude_bin = "claude"',
                 'claude_args = ["--verbose"]',
+                "[harness.claude_models]",
+                '"direct-model" = "claude-haiku-5-5"',
                 "",
             ]
         ),
@@ -205,7 +216,13 @@ def test_stock_harness_injects_the_cli_carrier_without_explicit_args(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """15c: an empty ``claude_args`` must still inject the CLI carrier."""
-    config = load_config(tmp_path / "missing.toml")
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(
+        '[model]\nname = "direct-model"\n'
+        '[harness.claude_models]\n"direct-model" = "claude-haiku-5-5"\n',
+        encoding="utf-8",
+    )
+    config = load_config(config_path)
     captured: dict[str, Any] = {}
 
     class _Capture:
