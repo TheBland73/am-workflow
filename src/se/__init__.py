@@ -63,17 +63,25 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
     if binary is None or args is None:
         raise ValueError(f"未注册 harness：{harness.default!r}")
     timeout_s = float(config.timeouts.coding_s)
-    coder = load_roles()["coder"]
-    capabilities = coder.capabilities
-    # Validate the role vocabulary before classifying the harness error: an
-    # invalid coder capability must raise here instead of being mistaken for the
-    # explicit-argv branch below.
-    capabilities_to_claude_args(capabilities)
+    registered = False
     try:
-        # A registered harness (``claude``) must keep its registry flags and the
-        # stdin prompt; ``_args`` only extends the argv. The coder role's
-        # capabilities map to ``--allowedTools`` (#26 / D-025) and its
-        # ``model.cli`` becomes ``--model`` (#27).
+        probe = CliAgentExecutor(binary, harness_args=args, timeout_s=timeout_s)
+    except ValueError:
+        pass
+    else:
+        registered = probe.harness is not None
+
+    # Validate role capabilities even for the explicit-argv branch. A registered
+    # harness must also resolve a real central CLI model before the orchestrator
+    # or any run directory is created; an explicit non-Claude command does not
+    # consume either capability or model flags.
+    coder = load_roles(config=config, _require_cli_model=registered)["coder"]
+    capabilities = coder.capabilities
+    capabilities_to_claude_args(capabilities)
+    if registered:
+        # A registered harness (``claude``) keeps its registry flags and stdin
+        # prompt; capabilities map to ``--allowedTools`` and the central model
+        # becomes the single ``--model`` unless the operator supplied one.
         return CliAgentExecutor(
             binary,
             harness_args=args,
@@ -81,7 +89,7 @@ def _harness_executor(config: Config) -> CliAgentExecutor:
             capabilities=capabilities,
             model=coder.model,
         )
-    except ValueError:
+    else:
         # ``harness.claude_bin = <python>`` style fake harness: explicit argv.
         # Capabilities and model are claude-native flags, so this branch keeps
         # the plain operator argv unchanged.

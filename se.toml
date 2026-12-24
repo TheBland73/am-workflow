@@ -24,6 +24,12 @@ api_key_env = "DEEPSEEK_API_KEY"
 # ~10.5k completion tokens；配置上限 16384（默认 8192 会截断 JSON）。
 max_tokens = 16384
 
+[harness]
+# Claude Code 使用与直调接口不同的模型标识：以 [model].name 为键显式映射，
+# coder/fixer 共用此结果（一处修改，两者同步）。目标值经真实探活验证。
+[harness.claude_models]
+"deepseek-chat" = "claude-haiku-5-5"
+
 [evaluation]
 # 长方案作者修订的分段字符预算。默认 8000；提高到 10000，给模型输出留出余量。
 # model.max_tokens = 16384 已为片段文本和 JSON 包装预留空间。

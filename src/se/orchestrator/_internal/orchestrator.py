@@ -1948,9 +1948,19 @@ class Orchestrator:
         return executor
 
     def _roles(self) -> Mapping[str, Any]:
-        """Load and cache role definitions once per orchestrator."""
+        """Load and cache role definitions once per orchestrator.
+
+        Resolve roles from this orchestrator's frozen ``Config`` rather than
+        re-reading ``se.toml`` from the process cwd, so dispatch and the CLI
+        preflight observe the same central model mapping (T01). An explicit
+        non-registered command does not consume a Claude model and keeps its
+        legacy model-less role configs.
+        """
         if self._role_cache is None:
-            self._role_cache = dict(load_roles())
+            requires_cli_model = getattr(self._executor, "harness", None) is not None
+            self._role_cache = dict(
+                load_roles(config=self._config, _require_cli_model=requires_cli_model)
+            )
         return self._role_cache
 
     @staticmethod

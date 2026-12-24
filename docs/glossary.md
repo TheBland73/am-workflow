@@ -127,6 +127,7 @@
 | G-101 | 作者分段草稿 | `AuthorRevisionDraft` | 长方案作者修订的临时断点 `evaluations/<eval-id>/author-draft.json`（`schema_version = se.evaluation.author-draft.v1`）：绑定轮次与父修订、原方案哈希、片段字符预算及各段标题/哈希/正文；由运行器校验恢复，正式回应与快照确认后删除；不是正式记录 | 作者回应（≠，G-93）、方案快照（≠，G-86） | D-110、spec-evaluation §10.3 | 已定 |
 | G-102 | 窗口控制浮层 | `titleBarOverlay` | 窗口隐藏系统标题栏后，由原生系统绘制在窗口右上角的「最小化 / 最大化 / 关闭」控制区；由 `BrowserWindow` 的 `titleBarOverlay` 配置底色 `color`、图标色 `symbolColor` 与高度 `height`，渲染层不接管按钮与窗口行为 | 自绘标题栏按钮、无边框（太泛）、`frame: false`（≠，D-111 放弃） | D-111、#107a | 已定 |
 | G-103 | 拖拽区 | drag region | 渲染层中声明 `-webkit-app-region: drag` 的区域，按住可拖动原生窗口；区域内的交互元素（`button` / `a` / `input` / `.se-shell__toolbar-slot`）必须声明 `no-drag` 以保留点击 | 自定义拖拽手柄、标题栏（≠，系统标题栏已隐藏） | D-111、#107a | 已定 |
+| G-104 | Claude 模型映射 | `harness.claude_models` | 中心配置 `[harness.claude_models]` 中以当前 `[model].name` 为键、Claude Code CLI 目标模型标识为值的显式映射；表缺失或全空且 `model.name` 已配置时同值回落 `model.name`；表非空时，在强制解析路径（`_require_cli_model=True`）下 harness=`claude` 的 CLI 角色须精确命中，缺少 `model.name` 或未命中由 `_resolve_cli_model` 抛 `ValueError`；显式非注册命令路径传 `_require_cli_model=False`，不消费 Claude 模型，解析失败时角色 `model` 回落为空字符串；不按名称猜测别名 | 模型别名猜测、角色内 `model.cli`（旧来源，≠）、显式非注册命令的模型路由（不消费） | D-114、T01 | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 
