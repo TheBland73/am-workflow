@@ -822,6 +822,26 @@ _HARDENED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
         "escaped_triple_slash_chain_key",
         lambda secret: f'invalid {{"{_slash_chain_key("token", 3)}": "{secret}"}}',
     ),
+    (
+        "yaml_indentless_sequence_plain",
+        lambda secret: f"invalid config:\npassword:\n- {secret}\n- other\nnext: ok",
+    ),
+    (
+        "yaml_indentless_sequence_quoted",
+        lambda secret: f"invalid config:\npassword:\n- '{secret}'\n- other\nnext: ok",
+    ),
+    (
+        "yaml_indentless_sequence_nested",
+        lambda secret: f"invalid config:\nitems:\n  password:\n  - {secret}\n  - other\nnext: ok",
+    ),
+    (
+        "yaml_anchor_defined_elsewhere",
+        lambda secret: f"invalid config:\nbase: &pw {secret}\npassword: *pw\nnext: ok",
+    ),
+    (
+        "yaml_anchor_flow_elsewhere",
+        lambda secret: f"invalid config:\nbase: &pw {{value: {secret}}}\npassword: *pw\nnext: ok",
+    ),
 )
 
 _STRUCTURED_SECRET_SHAPES = (*_BASE_STRUCTURED_SECRET_SHAPES, *_HARDENED_SECRET_SHAPES)

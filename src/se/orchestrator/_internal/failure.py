@@ -86,6 +86,8 @@ _SENSITIVE_KEY_WORDS = frozenset(
 _CONTAINER_ENDS = {"{": "}", "[": "]", "(": ")"}
 _BARE_VALUE_STOPS = frozenset(" \t\r\n,;}&|)]")
 _YAML_BLOCK_HEADER_RE = re.compile(r"[|>](?:[+-][1-9]?|[1-9][+-]?)?[ \t]*(?:#.*)?$")
+_YAML_ANCHOR_RE = re.compile(r"&([A-Za-z_][A-Za-z0-9_.-]*)")
+_YAML_ALIAS_RE = re.compile(r"\*([A-Za-z_][A-Za-z0-9_.-]*)")
 
 
 def _decode_unicode_escape(match: re.Match[str]) -> str:
@@ -295,6 +297,40 @@ def _yaml_block_end(text: str, start: int, key_indent: int) -> int:
     return end
 
 
+def _yaml_indentless_sequence_end(text: str, start: int, key_indent: int) -> int:
+    """Return the end of a YAML sequence aligned with its parent mapping key."""
+    line_end = text.find("\n", start)
+    if line_end < 0:
+        return len(text)
+    end = line_end
+    cursor = line_end + 1
+    while cursor < len(text):
+        next_end = text.find("\n", cursor)
+        if next_end < 0:
+            next_end = len(text)
+        line = text[cursor:next_end]
+        stripped = line.lstrip(" \t")
+        if not stripped:
+            cursor = next_end + 1
+            continue
+        indent = len(line) - len(stripped)
+        if indent > key_indent or (
+            indent == key_indent
+            and (
+                stripped == "-"
+                or stripped.startswith("- ")
+                or stripped.startswith("-\t")
+                or stripped.startswith("#")
+            )
+        ):
+            if not stripped.startswith("#"):
+                end = next_end
+            cursor = next_end + 1
+            continue
+        break
+    return end
+
+
 def _plain_block_end(text: str, value_end: int, key_indent: int) -> int:
     """Extend a bare value through more-indented YAML continuation lines."""
     line_end = text.find("\n", value_end)
@@ -332,6 +368,11 @@ def _indented_yaml_value(text: str, line_end: int, key_indent: int) -> tuple[int
         if stripped and not stripped.startswith("#"):
             indent = len(line) - len(stripped)
             if indent <= key_indent:
+                if indent == key_indent and (
+                    stripped == "-" or stripped.startswith("- ") or stripped.startswith("-\t")
+                ):
+                    start = cursor + indent
+                    return start, _yaml_indentless_sequence_end(text, start, key_indent)
                 return None
             start = cursor + indent
             return start, _yaml_block_end(text, start, key_indent)
@@ -359,8 +400,57 @@ def _yaml_tagged_value_end(text: str, start: int, line_end: int, key_indent: int
     return _yaml_block_end(text, start, key_indent)
 
 
+def _sensitive_yaml_alias_names(text: str) -> set[str]:
+    """Find YAML aliases used directly as values of sensitive keys."""
+    names: set[str] = set()
+    for match in _KEY_ASSIGNMENT_RE.finditer(text):
+        if match.group(0)[-1] != ":" or not _is_sensitive_key(match.group("key")):
+            continue
+        probe = _skip_value_space(text, match.end())
+        alias = _YAML_ALIAS_RE.match(text, probe)
+        if alias:
+            names.add(alias.group(1))
+    return names
+
+
+def _redact_yaml_anchor_definitions(text: str) -> str:
+    """Redact YAML anchor values referenced by sensitive-key aliases."""
+    names = _sensitive_yaml_alias_names(text)
+    if not names:
+        return text
+    pieces: list[str] = []
+    position = 0
+    for match in _YAML_ANCHOR_RE.finditer(text):
+        if match.group(1) not in names or match.start() < position:
+            continue
+        key_indent = _line_indent(text, match.start())
+        value_start = _skip_value_space(text, match.end())
+        if value_start >= len(text):
+            continue
+        line_end = text.find("\n", value_start)
+        header = text[value_start : len(text) if line_end < 0 else line_end]
+        if header.lstrip().startswith(("'", '"', "{", "[", "(")):
+            value_end = _value_end(text, value_start)
+        elif line_end >= 0 and _YAML_BLOCK_HEADER_RE.fullmatch(header):
+            value_end = _yaml_block_end(text, value_start, key_indent)
+        else:
+            value_end = _value_end(text, value_start)
+            if value_end > value_start:
+                value_end = _plain_block_end(text, value_end, key_indent)
+        if value_end <= value_start:
+            continue
+        pieces.append(text[position:value_start])
+        pieces.append("[REDACTED]")
+        position = value_end
+    if not pieces:
+        return text
+    pieces.append(text[position:])
+    return "".join(pieces)
+
+
 def _redact_sensitive_values(text: str) -> str:
     """Redact plain, quoted, escaped, mapping-repr and nested structured values."""
+    text = _redact_yaml_anchor_definitions(text)
     pieces: list[str] = []
     position = 0
     search_position = 0
