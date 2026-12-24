@@ -784,11 +784,13 @@ class Orchestrator:
             self._fail(run_dir, state, error, documents_approved=True)
             raise
         sealed_tasks = sealed["tasks"]
+        acceptance_pointer: dict[str, Any] | None = None
         try:
-            _, acceptance_pointer = freeze_contract(
-                run_dir, sealed_tasks, project_root=state.get("project_path")
-            )
-            state["acceptance"] = acceptance_pointer
+            if self._probe is None:
+                _, acceptance_pointer = freeze_contract(
+                    run_dir, sealed_tasks, project_root=state.get("project_path")
+                )
+                state["acceptance"] = acceptance_pointer
         except Exception as error:
             self._fail(run_dir, state, error, documents_approved=True)
             raise
@@ -808,12 +810,16 @@ class Orchestrator:
                     "test_code_task_count": sum(t.get("kind") == "test-code" for t in sealed_tasks),
                 },
                 {
-                    "event": "acceptance_frozen",
-                    "contract": acceptance_pointer["path"],
-                    "sha256": acceptance_pointer["sha256"],
-                    "item_count": len(json.loads(
-                        (run_dir / acceptance_pointer["path"]).read_text(encoding="utf-8")
-                    )["items"]),
+                    "event": "acceptance_frozen" if acceptance_pointer else "acceptance_skipped",
+                    "contract": acceptance_pointer["path"] if acceptance_pointer else None,
+                    "sha256": acceptance_pointer["sha256"] if acceptance_pointer else None,
+                    "item_count": len(
+                        json.loads(
+                            (run_dir / acceptance_pointer["path"]).read_text(encoding="utf-8")
+                        )["items"]
+                    )
+                    if acceptance_pointer
+                    else 0,
                 },
             ],
         )
@@ -3868,7 +3874,10 @@ class Orchestrator:
                 and ticket.get("kind") in {"coding", "test-code"}
             ):
                 acceptance_outcome = run_acceptance(
-                    run_dir, state, task, ticket,
+                    run_dir,
+                    state,
+                    task,
+                    ticket,
                     timeout_s=float(self._config.timeouts.probe_s),
                 )
                 ticket["acceptance"] = {
@@ -3889,11 +3898,15 @@ class Orchestrator:
                     outcome_name = "FAIL_GATE"
                     error = str(acceptance_outcome["reason"])
                     ticket_status = "FAILED"
-                    evidence.append({
-                        "type": "acceptance",
-                        "ref": str(acceptance_outcome["evidence"] or "acceptance/contract.json"),
-                        "summary": error,
-                    })
+                    evidence.append(
+                        {
+                            "type": "acceptance",
+                            "ref": str(
+                                acceptance_outcome["evidence"] or "acceptance/contract.json"
+                            ),
+                            "summary": error,
+                        }
+                    )
                     if acceptance_event["evidence"] is None:
                         acceptance_event["evidence"] = "acceptance/contract.json"
             if (

@@ -19,32 +19,9 @@ CONTRACT_PATH = "acceptance/contract.json"
 _FIELDS = ("requirement", "preconditions", "input", "expected", "deploy_cmd", "probe_cmd")
 _PLACEHOLDERS = re.compile(r"<[^>\n]+>|\b(?:TODO|TBD|placeholder)\b|待补充|代码已实现|函数存在")
 _SINKS = frozenset(
-    {
-        "run",
-        "Popen",
-        "call",
-        "check_call",
-        "check_output",
-        "system",
-        "popen",
-        "urlopen",
-        "urlretrieve",
-        "request",
-        "HTTPConnection",
-        "HTTPSConnection",
-        "create_connection",
-        "connect",
-        "sendall",
-        "exec",
-        "eval",
-        "import_module",
-        "launch",
-        "goto",
-        "click",
-        "send_keys",
-        "press",
-        "wait_for_selector",
-    }
+    "run Popen call check_call check_output system popen urlopen urlretrieve request "
+    "HTTPConnection HTTPSConnection create_connection connect sendall exec eval "
+    "import_module launch goto click send_keys press wait_for_selector".split()
 )
 _PROTECTED = re.compile(
     r"(^|/)(tests?|tools/verify)/|(^|/)(test_.*\.py|.*_test\.py|.*\.(test|spec)\.[jt]sx?)$"
