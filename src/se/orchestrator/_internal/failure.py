@@ -27,12 +27,142 @@ _TRANSIENT_RE = re.compile(
     r"bad gateway|gateway timeout|econnreset|econnrefused|enotfound|eai_again|"
     r"http (?:429|502|503|504))\b"
 )
-_SECRET_PATTERNS = (
-    re.compile(r"(?i)(bearer\s+)[^\s,;]+"),
-    re.compile(r"(?i)((?:api[_-]?key|access[_-]?token|token|secret|password)\s*[=:]\s*)[^\s,;&]+"),
-    re.compile(r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|key|secret)=)[^&\s]+"),
-    re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"),
+_BEARER_RE = re.compile(r"(?i)(\bbearer\s+)[^\s,;'\"\\]+")
+_AUTH_SCHEME_RE = re.compile(
+    r"(?i)(\bauthorization\s*[:=]\s*"
+    r"(?:basic|digest|negotiate|ntlm|hoba|oauth|aws4-hmac-sha256)\s+)"
+    r"[^\s,;'\"\\]+"
 )
+_COOKIE_HEADER_RE = re.compile(r"(?i)(\bcookie\s*:\s*)[^\r\n]+")
+_QUERY_SECRET_RE = re.compile(
+    r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|key|secret)=)[^&\s]+"
+)
+_SK_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
+_UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
+_SENSITIVE_KEY_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])"
+    r"(?:\\*[\"']?)?"
+    r"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|"
+    r"auth[_-]?token|client[_-]?secret|private[_-]?key|"
+    r"token|secret|password|passwd|pwd|authorization|credential|cookie)"
+    r"(?:\\*[\"']?)?\s*[:=]\s*"
+)
+_CONTAINER_ENDS = {"{": "}", "[": "]"}
+_BARE_VALUE_STOPS = frozenset(" \t\r\n,;}&|)]")
+
+
+def _decode_unicode_escape(match: re.Match[str]) -> str:
+    """Decode JSON/Python unicode-escaped keys before pattern matching."""
+    codepoint = int(match.group(1), 16)
+    if 0xD800 <= codepoint <= 0xDFFF:
+        return match.group(0)
+    return chr(codepoint)
+
+
+def _raw_quoted_end(text: str, start: int) -> int:
+    """Return the end of a plain quoted value, honoring backslash escapes."""
+    quote = text[start]
+    index = start + 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == quote:
+            return index + 1
+        index += 1
+    return len(text)
+
+
+def _escaped_quoted_end(text: str, start: int) -> int:
+    """Return the end of a quote whose delimiter is backslash-escaped."""
+    index = start
+    while index < len(text) and text[index] == "\\":
+        index += 1
+    backslashes = index - start
+    quote = text[index]
+    index += 1
+    while index < len(text):
+        if text[index] == quote:
+            prior = index - 1
+            while prior >= start and text[prior] == "\\":
+                prior -= 1
+            if index - 1 - prior == backslashes:
+                return index + 1
+        index += 1
+    return len(text)
+
+
+def _container_end(text: str, start: int) -> int:
+    """Return the end of a balanced JSON-like object or array value."""
+    stack = [_CONTAINER_ENDS[text[start]]]
+    index = start + 1
+    while index < len(text):
+        char = text[index]
+        if char in {"'", '"'}:
+            index = _raw_quoted_end(text, index)
+            continue
+        if char == "\\":
+            escaped = index
+            while escaped < len(text) and text[escaped] == "\\":
+                escaped += 1
+            if escaped < len(text) and text[escaped] in {"'", '"'}:
+                index = _escaped_quoted_end(text, index)
+                continue
+            index += 1
+            continue
+        if char in _CONTAINER_ENDS:
+            stack.append(_CONTAINER_ENDS[char])
+            index += 1
+            continue
+        if char == stack[-1]:
+            stack.pop()
+            index += 1
+            if not stack:
+                return index
+            continue
+        index += 1
+    return len(text)
+
+
+def _value_end(text: str, start: int) -> int:
+    """Return the end of the sensitive value beginning at ``start``."""
+    if start >= len(text):
+        return start
+    char = text[start]
+    if char in {"'", '"'}:
+        return _raw_quoted_end(text, start)
+    if char == "\\":
+        escaped = start
+        while escaped < len(text) and text[escaped] == "\\":
+            escaped += 1
+        if escaped < len(text) and text[escaped] in {"'", '"'}:
+            return _escaped_quoted_end(text, start)
+    if char in _CONTAINER_ENDS:
+        return _container_end(text, start)
+    if char in _BARE_VALUE_STOPS:
+        return start
+    index = start
+    while index < len(text) and text[index] not in _BARE_VALUE_STOPS:
+        index += 1
+    return index
+
+
+def _redact_sensitive_values(text: str) -> str:
+    """Redact plain, quoted, escaped, mapping-repr and nested structured values."""
+    pieces: list[str] = []
+    position = 0
+    while match := _SENSITIVE_KEY_RE.search(text, position):
+        value_start = match.end()
+        value_end = _value_end(text, value_start)
+        if value_end <= value_start:
+            pieces.append(text[position:value_start])
+            position = value_start
+            continue
+        pieces.append(text[position:value_start])
+        pieces.append("[REDACTED]")
+        position = value_end
+    pieces.append(text[position:])
+    return "".join(pieces)
 
 
 @dataclass(frozen=True)
@@ -61,12 +191,16 @@ def redact(value: Any, limit: int = 600) -> str | None:
     """Return a bounded, secret-redacted diagnostic suitable for logs."""
     if value is None:
         return None
-    text = str(value).replace("\r\n", "\n").replace("\r", "\n").strip()
+    text = _UNICODE_ESCAPE_RE.sub(_decode_unicode_escape, str(value))
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:
         return None
-    for pattern in _SECRET_PATTERNS:
-        replacement = (lambda m: m.group(1) + "[REDACTED]") if pattern.groups else "[REDACTED]"
-        text = pattern.sub(replacement, text)
+    text = _BEARER_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
+    text = _AUTH_SCHEME_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
+    text = _COOKIE_HEADER_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
+    text = _QUERY_SECRET_RE.sub(lambda match: match.group(1) + "[REDACTED]", text)
+    text = _SK_RE.sub("[REDACTED]", text)
+    text = _redact_sensitive_values(text)
     return text[: limit - 1].rstrip() + "…" if len(text) > limit else text
 
 

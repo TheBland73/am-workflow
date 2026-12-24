@@ -2245,8 +2245,18 @@ class Orchestrator:
                     candidate = envelope.get("payload")
                     if not isinstance(candidate, Mapping):
                         contract_error = "reviewer payload is not an object"
-                    elif candidate.get("verdict") not in _REVIEW_VERDICTS:
-                        contract_error = f"reviewer verdict invalid: {candidate.get('verdict')!r}"
+                    elif (
+                        not isinstance(candidate.get("verdict"), str)
+                        or candidate.get("verdict") not in _REVIEW_VERDICTS
+                    ):
+                        candidate_verdict = candidate.get("verdict")
+                        if isinstance(candidate_verdict, str):
+                            contract_error = f"reviewer verdict invalid: {candidate_verdict!r}"
+                        else:
+                            contract_error = (
+                                f"reviewer verdict invalid: non-string "
+                                f"{type(candidate_verdict).__name__}"
+                            )
                     elif not isinstance(candidate.get("rubric"), list):
                         contract_error = "reviewer rubric must be a list"
                     else:

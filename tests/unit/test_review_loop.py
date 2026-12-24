@@ -676,3 +676,204 @@ def test_reviewer_exception_is_executor_error_and_redacted(tmp_path: Path) -> No
     retries = [event for event in events if event["event"] == "retry_scheduled"]
     assert len(retries) == 2
     assert all(event["failure_code"] == "executor_error" for event in retries)
+
+
+def _invalid_verdict_reply(verdict: Any) -> dict[str, Any]:
+    reply: dict[str, Any] = json.loads(json.dumps(_review_reply("PASSED")))
+    reply["result"]["payload"]["verdict"] = verdict
+    return reply
+
+
+_STRUCTURED_SECRET_SHAPES: tuple[tuple[str, Callable[[str], str]], ...] = (
+    ("json", lambda secret: f'invalid {{"token": "{secret}"}}'),
+    ("repr", lambda secret: f"invalid {{'token': '{secret}'}}"),
+    ("escaped", lambda secret: f'invalid {{\\"token\\": \\"{secret}\\"}}'),
+    ("nested", lambda secret: f'invalid {{"token": {{"nested": ["{secret}"]}}}}'),
+    ("unicode", lambda secret: f'invalid {{"\\u0074oken": "{secret}"}}'),
+    ("basic_auth", lambda secret: f"invalid Authorization: Basic {secret}"),
+)
+
+
+@pytest.mark.parametrize(
+    ("shape", "render"),
+    _STRUCTURED_SECRET_SHAPES,
+    ids=[shape for shape, _ in _STRUCTURED_SECRET_SHAPES],
+)
+def test_reviewer_structured_verdict_secrets_are_redacted_everywhere(
+    tmp_path: Path, shape: str, render: Callable[[str], str]
+) -> None:
+    secret = f"r5verdict{shape}secret1234567890"
+    replies = [_invalid_verdict_reply(render(secret)) for _ in range(3)]
+    direct = _ReviewPlanner(replies)
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(tmp_path, direct, sleep=sleeps.append).run_to_completion(
+        f"review structured verdict {shape}"
+    )
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert len(direct.review_tickets) == 3
+    assert len(reviews) == 3
+    assert sleeps == []
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 3
+    assert task["failure_class"] == "contract"
+    assert task["failure_code"] == "invalid_result"
+    assert task["final_attribution"] == "exhausted"
+    assert state["last_failure"]["failure_code"] == "invalid_result"
+    assert [ticket["status"] for ticket in reviews] == ["FAILED"] * 3
+    assert all("[REDACTED]" in ticket["error"] for ticket in reviews)
+    assert all(secret not in ticket["prompt"] for ticket in reviews)
+    assert secret not in str(state)
+    assert secret not in str(events)
+    assert len([event for event in events if event["event"] == "retry_scheduled"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("shape", "render"),
+    _STRUCTURED_SECRET_SHAPES,
+    ids=[shape for shape, _ in _STRUCTURED_SECRET_SHAPES],
+)
+def test_reviewer_structured_exception_secrets_are_redacted_everywhere(
+    tmp_path: Path, shape: str, render: Callable[[str], str]
+) -> None:
+    secret = f"r5exception{shape}secret1234567890"
+    direct = _RaisingReviewPlanner(RuntimeError(f"upstream rejected {render(secret)}"))
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(tmp_path, direct, sleep=sleeps.append).run_to_completion(
+        f"review structured exception {shape}"
+    )
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert direct.calls == 3
+    assert len(reviews) == 3
+    assert sleeps == []
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 3
+    assert task["failure_class"] == "contract"
+    assert task["failure_code"] == "executor_error"
+    assert task["final_attribution"] == "exhausted"
+    assert state["last_failure"]["failure_code"] == "executor_error"
+    assert [ticket["status"] for ticket in reviews] == ["FAILED"] * 3
+    assert all("[REDACTED]" in ticket["error"] for ticket in reviews)
+    assert all(secret not in ticket["prompt"] for ticket in reviews)
+    assert secret not in str(state)
+    assert secret not in str(events)
+    retries = [event for event in events if event["event"] == "retry_scheduled"]
+    assert len(retries) == 2
+    assert all(event["failure_code"] == "executor_error" for event in retries)
+
+
+def test_reviewer_config_structured_diagnostics_are_redacted(tmp_path: Path) -> None:
+    message_secret = "r5configjsonsecret1234567890"
+    stderr_secret = "r5configreprsecret1234567890"
+    failed_review = {
+        "returncode": 1,
+        "pid": None,
+        "result": None,
+        "error": {
+            "kind": "unrecognized_model",
+            "message": f'provider rejected {{"token": "{message_secret}"}}',
+        },
+        "stderr": f"provider warning {{'secret': '{stderr_secret}'}}",
+    }
+    direct = _ReviewPlanner([failed_review, failed_review, failed_review])
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(tmp_path, direct, sleep=sleeps.append).run_to_completion(
+        "review config structured diagnostics"
+    )
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert len(direct.review_tickets) == 1
+    assert len(reviews) == 1
+    assert sleeps == []
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 0
+    assert task["attempts"] == []
+    assert task["failure_class"] == "config"
+    assert task["failure_code"] == "model_config"
+    assert task["consumes_attempt"] is False
+    assert task["final_attribution"] == "needs_human:config"
+    assert reviews[0]["status"] == "NEEDS_HUMAN"
+    assert reviews[0]["failure_code"] == "model_config"
+    assert "[REDACTED]" in task["diagnostic"]
+    assert "[REDACTED]" in reviews[0]["diagnostic"]
+    config_events = [event for event in events if event["event"] == "config_error"]
+    assert len(config_events) == 1
+    assert "[REDACTED]" in config_events[0]["diagnostic"]
+    review_finished = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and event["ticket"] == reviews[0]["id"]
+    ]
+    assert len(review_finished) == 1
+    assert "[REDACTED]" in review_finished[0]["provider_error"]["message"]
+    assert message_secret not in str(state)
+    assert stderr_secret not in str(state)
+    assert message_secret not in str(events)
+    assert stderr_secret not in str(events)
+    assert not [event for event in events if event["event"] == "retry_scheduled"]
+
+
+@pytest.mark.parametrize(
+    ("verdict_factory", "expected_type"),
+    [
+        (lambda secret: {"token": secret}, "dict"),
+        (lambda secret: ["token", secret], "list"),
+        (lambda secret: None, "NoneType"),
+        (lambda secret: 7, "int"),
+        (lambda secret: True, "bool"),
+    ],
+    ids=["dict", "list", "none", "int", "bool"],
+)
+def test_reviewer_non_string_verdict_uses_bounded_invalid_result(
+    tmp_path: Path, verdict_factory: Callable[[str], Any], expected_type: str
+) -> None:
+    secret = f"r5nonstring{expected_type.lower()}secret1234567890"
+    verdict = verdict_factory(secret)
+    replies = [_invalid_verdict_reply(verdict) for _ in range(3)]
+    direct = _ReviewPlanner(replies)
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(tmp_path, direct, sleep=sleeps.append).run_to_completion(
+        f"review non-string verdict {expected_type}"
+    )
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert len(direct.review_tickets) == 3
+    assert len(reviews) == 3
+    assert sleeps == []
+    assert state["status"] == "needs_human"
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 3
+    assert task["failure_class"] == "contract"
+    assert task["failure_code"] == "invalid_result"
+    assert task["final_attribution"] == "exhausted"
+    assert state["last_failure"]["failure_code"] == "invalid_result"
+    assert state["last_failure"]["failure_class"] == "contract"
+    assert [ticket["status"] for ticket in reviews] == ["FAILED"] * 3
+    assert all(
+        ticket["error"] == f"reviewer verdict invalid: non-string {expected_type}"
+        for ticket in reviews
+    )
+    assert all(ticket["failure_code"] == "invalid_result" for ticket in reviews)
+    retries = [event for event in events if event["event"] == "retry_scheduled"]
+    assert len(retries) == 2
+    assert all(event["failure_code"] == "invalid_result" for event in retries)
+    assert not [event for event in events if event["event"] == "config_error"]
+    assert secret not in str(state)
+    assert secret not in str(events)
