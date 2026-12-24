@@ -521,3 +521,158 @@ def test_reviewer_contract_failure_finished_events_include_taxonomy_fields(tmp_p
             "final_attribution",
         ):
             assert retry[key] == failed[key]
+
+
+class _RaisingReviewPlanner(PlanningExecutor):
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+        self.calls = 0
+
+    def run(
+        self,
+        ticket: Mapping[str, Any],
+        run_dir: Path,
+        *,
+        on_start: Callable[[int], None] | None = None,
+    ) -> Mapping[str, Any]:
+        if ticket.get("role") != "reviewer":
+            return super().run(ticket, run_dir, on_start=on_start)
+        self.calls += 1
+        raise self.error
+
+
+def test_reviewer_explicit_config_stops_once_without_consuming_attempt(tmp_path: Path) -> None:
+    secret = "sk-review-config-evidence-secret"
+    failed_review = {
+        "returncode": 1,
+        "pid": None,
+        "result": None,
+        "error": {"kind": "unrecognized_model", "message": f"unrecognized_model token={secret}"},
+        "stderr": f"warning token={secret}",
+    }
+    direct = _ReviewPlanner([failed_review, failed_review, failed_review])
+    sleeps: list[float] = []
+
+    run_dir = _orchestrator(
+        tmp_path, direct, clock=lambda: 1000.0, sleep=sleeps.append
+    ).run_to_completion("review config stop")
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    tickets = [item for item in state["tickets"] if item["task_id"] == "T1.1"]
+    coder = next(item for item in reversed(tickets) if item.get("role") != "reviewer")
+    reviews = _reviewer_tickets(state)
+    assert len(direct.review_tickets) == 1
+    assert len(reviews) == 1
+    assert sleeps == []
+    assert state["status"] == "needs_human"
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 0
+    assert task["attempts"] == []
+    assert task["failure_class"] == "config"
+    assert task["failure_code"] == "model_config"
+    assert task["retryable"] is False
+    assert task["consumes_attempt"] is False
+    assert task["will_retry"] is False
+    assert task["final_attribution"] == "needs_human:config"
+    assert coder["status"] == "DONE"
+    assert coder["failure_class"] == "config"
+    assert coder["final_attribution"] == "needs_human:config"
+    assert reviews[0]["status"] == "NEEDS_HUMAN"
+    assert reviews[0]["failure_class"] == "config"
+    assert reviews[0]["final_attribution"] == "needs_human:config"
+    assert reviews[0]["error"]
+    assert state["last_failure"]["ticket"] == reviews[0]["id"]
+    assert [item["id"] for item in state["tasks"] if item["status"] == "NEEDS_HUMAN"] == ["T1.1"]
+    assert all(
+        ticket["task_id"] == "T1.1"
+        for ticket in state["tickets"]
+        if ticket.get("role") in {"coder", "reviewer"}
+    )
+    assert len(tickets) == 2
+    config_events = [event for event in events if event["event"] == "config_error"]
+    assert len(config_events) == 1
+    config_event = config_events[0]
+    assert config_event["ticket"] == reviews[0]["id"]
+    assert config_event["failure_class"] == "config"
+    assert config_event["failure_code"] == "model_config"
+    assert config_event["consumes_attempt"] is False
+    assert config_event["will_retry"] is False
+    assert config_event["final_attribution"] == "needs_human:config"
+    finished = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and event["task_id"] == "T1.1"
+    ]
+    assert [event["status"] for event in finished] == ["DONE", "NEEDS_HUMAN"]
+    assert all(event["final_attribution"] == "needs_human:config" for event in finished)
+    assert not [event for event in events if event["event"] == "retry_scheduled"]
+    assert secret not in str(state)
+    assert secret not in str(events)
+    assert "[REDACTED]" in str(finished[1])
+
+
+def test_reviewer_invalid_verdict_error_is_redacted_and_bounded(tmp_path: Path) -> None:
+    secret = "sk-review-invalid-verdict-secret"
+    bad_review = {
+        "returncode": 0,
+        "pid": None,
+        "result": {
+            "files_modified": [],
+            "evidence": [{"type": "log", "ref": "src/app.py", "summary": "invalid verdict"}],
+            "payload": {"verdict": f"MAYBE {secret} {'x' * 2000}", "rubric": []},
+            "self_report": "invalid verdict redaction test",
+        },
+    }
+    direct = _ReviewPlanner([bad_review, bad_review, bad_review])
+
+    run_dir = _orchestrator(tmp_path, direct).run_to_completion("review invalid verdict redaction")
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 3
+    assert task["failure_class"] == "contract"
+    assert task["failure_code"] == "invalid_result"
+    assert [ticket["status"] for ticket in reviews] == ["FAILED"] * 3
+    assert all(ticket["error"] and len(ticket["error"]) <= 600 for ticket in reviews)
+    assert all("[REDACTED]" in ticket["error"] for ticket in reviews)
+    assert secret not in str(state)
+    assert secret not in str(events)
+    finished = [
+        event
+        for event in events
+        if event["event"] == "ticket_finished" and event["task_id"] == "T1.1"
+    ]
+    assert all(event.get("error") is None or len(event["error"]) <= 600 for event in finished)
+
+
+def test_reviewer_exception_is_executor_error_and_redacted(tmp_path: Path) -> None:
+    secret = "sk-review-exception-evidence-secret"
+    direct = _RaisingReviewPlanner(
+        RuntimeError(f"reviewer transport crashed token={secret} {'y' * 2000}")
+    )
+
+    run_dir = _orchestrator(tmp_path, direct).run_to_completion("review exception redaction")
+
+    state = _read_json(run_dir / "state.json")
+    events = _events(run_dir)
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    reviews = _reviewer_tickets(state)
+    assert direct.calls == 3
+    assert task["status"] == "NEEDS_HUMAN"
+    assert task["attempt"] == 3
+    assert task["failure_class"] == "contract"
+    assert task["failure_code"] == "executor_error"
+    assert task["final_attribution"] == "exhausted"
+    assert [ticket["status"] for ticket in reviews] == ["FAILED"] * 3
+    assert all(ticket["error"] and len(ticket["error"]) <= 600 for ticket in reviews)
+    assert all("[REDACTED]" in ticket["error"] for ticket in reviews)
+    assert secret not in str(state)
+    assert secret not in str(events)
+    retries = [event for event in events if event["event"] == "retry_scheduled"]
+    assert len(retries) == 2
+    assert all(event["failure_code"] == "executor_error" for event in retries)

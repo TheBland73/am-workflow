@@ -2169,6 +2169,7 @@ class Orchestrator:
             "worktree": worktree,
         }
         contract_error: str | None = None
+        executor_error: str | None = None
         if role is None:
             contract_error = "roles/reviewer is not configured"
             review_ticket.update(model="", system="", prompt="", schema={})
@@ -2216,7 +2217,9 @@ class Orchestrator:
             try:
                 result = self._direct_executor.run(review_ticket, run_dir)
             except Exception as exc:
-                contract_error = f"{type(exc).__name__}: {exc}"
+                detail = failure.redact(f"{type(exc).__name__}: {exc}") or type(exc).__name__
+                contract_error = detail
+                executor_error = detail
             else:
                 if isinstance(result, Mapping):
                     raw = result
@@ -2252,17 +2255,19 @@ class Orchestrator:
                         rubric = list(candidate["rubric"])
 
         if contract_error is not None:
+            safe_contract_error = failure.redact(contract_error) or "reviewer contract error"
             review_ticket["status"] = "FAILED"
-            review_ticket["error"] = contract_error
+            review_ticket["error"] = safe_contract_error
             review_ticket["evidence"] = []
             return {
                 "ticket_id": review_id,
                 "ticket": review_ticket,
                 "outcome": "FAIL_CONTRACT",
-                "error": contract_error,
+                "error": safe_contract_error,
                 "status": "FAILED",
                 "result": raw,
-                "event": finished_event(review_ticket, "FAILED", raw, contract_error),
+                "executor_error": executor_error,
+                "event": finished_event(review_ticket, "FAILED", raw, safe_contract_error),
             }
         review_ticket["status"] = "DONE"
         assert verdict is not None
@@ -2294,6 +2299,7 @@ class Orchestrator:
                 "error": "reviewer verdict NOT_CONFIRMED",
                 "status": "DONE",
                 "result": raw,
+                "executor_error": None,
                 "event": event,
             }
         review_path = run_dir / "artifacts" / "review" / f"{task_id}.md"
@@ -2306,6 +2312,7 @@ class Orchestrator:
             "error": None,
             "status": "DONE",
             "result": raw,
+            "executor_error": None,
             "event": event,
         }
 
@@ -3467,6 +3474,7 @@ class Orchestrator:
         review_failed = False
         reviewed_ticket: dict[str, Any] | None = None
         review_status = ticket_status
+        review_executor_error: str | None = None
         merge_events: list[dict[str, Any]] = []
         if review is not None and outcome_name == "PASS" and ticket_status == "DONE":
             workflow = review.get("workflow")
@@ -3484,6 +3492,7 @@ class Orchestrator:
                     review_failed = outcome_name != "PASS"
                     reviewed_ticket = reviewed["ticket"]
                     review_status = str(reviewed["status"])
+                    review_executor_error = reviewed.get("executor_error")
             if (
                 outcome_name == "PASS"
                 and ticket_status == "DONE"
@@ -3507,6 +3516,7 @@ class Orchestrator:
                 outcome_name=outcome_name,
                 ticket_status=review_status,
                 error=error,
+                executor_error=review_executor_error,
             )
         else:
             decision = failure.classify_dispatch(
@@ -3519,6 +3529,62 @@ class Orchestrator:
                 drift_error=drift_error,
                 interrupted=interrupted,
             )
+        if decision.classification == "config":
+            # A reviewer configuration error is a human stop: the implementation
+            # already passed, the reviewer consumed no attempt, and both tickets
+            # share the round's configuration attribution.
+            assert reviewed_ticket is not None
+            message = decision.reason
+            failure_fields = failure.verdict_fields(
+                decision, outcome_name, True, ticket["attempt_no"], self._clock, self._config.run
+            )
+            ticket["status"], ticket["evidence"] = "DONE", evidence
+            ticket.pop("error", None)
+            ticket.pop("diagnostic", None)
+            ticket.update(failure_fields)
+            reviewed_ticket["status"] = "NEEDS_HUMAN"
+            reviewed_ticket["evidence"] = []
+            reviewed_ticket["error"] = message
+            reviewed_ticket.pop("diagnostic", None)
+            reviewed_ticket.update(failure_fields)
+            task.update(failure_fields)
+            task["status"], task["attempt"] = "NEEDS_HUMAN", previous_attempt
+            state["running"] = []
+            state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+            state["last_failure"] = {
+                "task_id": ticket["task_id"],
+                "ticket": reviewed_ticket["id"],
+                "attempt": reviewed_ticket["attempt_no"],
+                "outcome": outcome_name,
+                **failure_fields,
+            }
+            finished = finished_event(ticket, "DONE", outcome, None)
+            finished.update(failure_fields)
+            review_config_finished = finished_event(
+                reviewed_ticket, "NEEDS_HUMAN", review_outcome or {}, message
+            )
+            review_config_finished.update(failure_fields)
+            review_config_event: dict[str, Any] = {
+                "event": "config_error",
+                "phase": "review",
+                "code": "model_config",
+                "message": message,
+                "task_id": ticket["task_id"],
+                "ticket": reviewed_ticket["id"],
+                "attempt": reviewed_ticket["attempt_no"],
+                **failure_fields,
+            }
+            review_config_events: list[dict[str, Any]] = [
+                finished,
+                review_config_finished,
+                review_config_event,
+            ]
+            if emit_run_status:
+                run_event = self._run_status_event(state)
+                if run_event is not None:
+                    review_config_events.append(run_event)
+            self._persist(run_dir, state, review_config_events)
+            raise attempts.DispatchConfigError(message, recorded=True)
         safe_error = failure.redact(error)
         ticket["status"], ticket["evidence"] = ticket_status, evidence
         if safe_error is not None and ticket_status != "DONE":
