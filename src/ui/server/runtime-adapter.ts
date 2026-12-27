@@ -2,7 +2,7 @@
 import { spawn, execFile } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { constants, existsSync, readFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type {
@@ -289,11 +289,13 @@ export class NodeSeRuntimeAdapter implements RuntimeAdapter {
   private readonly python: string;
   private readonly env: NodeJS.ProcessEnv;
   private readonly platform: NodeJS.Platform;
+  private readonly templateRoot: string;
   private readonly live = new Map<number, NodeSeProcessHandle>();
 
   constructor(options: NodeSeRuntimeAdapterOptions, probe: { ok: boolean; rootHelp: string; runHelp: string; detail: string }) {
     this.platform = options.platform ?? process.platform;
     this.env = { ...process.env, ...options.env };
+    this.templateRoot = resolve(options.cwd ?? process.cwd());
     const configuredPython = options.pythonExecutable ?? resolvePython(options.cwd ?? process.cwd(), options.env ?? process.env);
     const direct = directPythonExecutable(configuredPython, this.platform);
     this.python = direct.executable;
@@ -317,8 +319,10 @@ export class NodeSeRuntimeAdapter implements RuntimeAdapter {
     if (!this.capabilities.startNewRun) throw new Error('当前运行适配器未探测到 se run --idea');
     const project = await fsp.realpath(request.projectPath);
     if (!(await fsp.stat(project)).isDirectory()) throw new Error('项目目录无效');
+    await prepareProjectFiles(project, this.templateRoot);
+    const launchEnv = await liveRunEnvironment(this.env, project, this.platform);
     const handle = await spawnTreeProcess(this.python, ['-X', 'utf8', '-m', 'se', 'run', '--idea', request.idea], {
-      cwd: project, env: this.env, platform: this.platform,
+      cwd: project, env: launchEnv, platform: this.platform,
       commandLineHint: `${this.python} -X utf8 -m se run --idea ${request.idea}`,
     });
     this.live.set(handle.pid, handle);
@@ -360,6 +364,94 @@ export class NodeSeRuntimeAdapter implements RuntimeAdapter {
     for (const handle of this.live.values()) handle.close();
     this.live.clear();
   }
+}
+
+const DEFAULT_SE_CONFIG = `[model]
+provider = "openai"
+base_url = "https://api.deepseek.com/v1"
+name = "deepseek-chat"
+api_key_env = "DEEPSEEK_API_KEY"
+max_tokens = 16384
+
+[harness.claude_models]
+"deepseek-chat" = "deepseek-v4.1-flash"
+
+[evaluation]
+author_revision_chunk_chars = 10000
+`;
+
+/**
+ * A project picker may point at a brand-new empty folder.  Seed only the
+ * missing SE defaults there; user-authored files are never overwritten.
+ */
+export async function prepareProjectFiles(project: string, templateRoot: string): Promise<void> {
+  if (resolve(project).toLowerCase() === resolve(templateRoot).toLowerCase()) return;
+  const config = join(project, 'se.toml');
+  if (!existsSync(config)) {
+    const template = join(templateRoot, 'se.toml');
+    const body = existsSync(template) ? await fsp.readFile(template) : Buffer.from(DEFAULT_SE_CONFIG, 'utf8');
+    try {
+      await fsp.writeFile(config, body, { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  const sourceRoles = join(templateRoot, 'roles');
+  if (!existsSync(sourceRoles)) return;
+  const copyMissing = async (source: string, destination: string): Promise<void> => {
+    await fsp.mkdir(destination, { recursive: true });
+    for (const entry of await fsp.readdir(source, { withFileTypes: true })) {
+      const from = join(source, entry.name);
+      const to = join(destination, entry.name);
+      if (entry.isDirectory()) {
+        await copyMissing(from, to);
+      } else if (entry.isFile()) {
+        try {
+          await fsp.copyFile(from, to, constants.COPYFILE_EXCL);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+      }
+    }
+  };
+  await copyMissing(sourceRoles, join(project, 'roles'));
+}
+
+/**
+ * A desktop launch is a real run, never the offline planning stand-in.  The
+ * browser process may not inherit credentials configured in the Windows user
+ * environment, so carry over the configured API-key variable on demand.  The
+ * secret is passed only in the child environment and never logged.
+ */
+export async function liveRunEnvironment(
+  base: NodeJS.ProcessEnv,
+  project: string,
+  platform: NodeJS.Platform,
+): Promise<NodeJS.ProcessEnv> {
+  const env: NodeJS.ProcessEnv = { ...base };
+  if (env.SE_PROVIDER === undefined || env.SE_PROVIDER.trim() === '') env.SE_PROVIDER = '1';
+  // Desktop runs have no human adjudication controls; the operator delegates
+  // plan-default choices to the run so an owner-decision note cannot strand
+  // the process.  Every waiver remains visible in the formal report.
+  if (env.SE_AUTOPILOT === undefined || env.SE_AUTOPILOT.trim() === '') env.SE_AUTOPILOT = '1';
+  const names = new Set<string>(['DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']);
+  try {
+    const toml = readFileSync(join(project, 'se.toml'), 'utf8');
+    const configured = /^\s*api_key_env\s*=\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/m.exec(toml)?.[1];
+    if (configured !== undefined) names.add(configured);
+  } catch { /* preflight reports a missing or unreadable project config */ }
+  if (platform !== 'win32') return env;
+  for (const name of names) {
+    if (typeof env[name] === 'string' && env[name]?.trim() !== '') continue;
+    const script = `[Environment]::GetEnvironmentVariable('${name}','User'); [Environment]::GetEnvironmentVariable('${name}','Machine')`;
+    const result = await runFile('powershell.exe', [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script,
+    ], { cwd: project, env: base, timeout: 8000 });
+    if (result.code !== 0) continue;
+    const value = result.stdout.replace(/\r/g, '').split('\n').map((line) => line.trim()).find((line) => line !== '');
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
 }
 
 /**
