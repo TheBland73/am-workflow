@@ -249,7 +249,8 @@ runs/<run-id>/artifacts/
 ### 3.10 `CHANGELOG.md`
 
 - 派生物，run 封存时由代码从 `changelog.ndjson` 汇总生成，只读，禁止手写（D-068）。
-- 结构固定：`## [<run-id>]` + `### Added` / `### Changed` / `### Fixed` / `### Removed`；每条带 `task_id` 与 commit。
+- 结构固定：`## [<run-id>]` + `### Added` / `### Changed` / `### Fixed` / `### Removed`。每条变更只占一行：`- <任务标题>（<task_id> · <commit 前 8 位>）`；空栏写 `- （无）`。主文档不罗列文件路径，任务标题与同一任务的多文件变更不再拆成多条（D-119）。
+- `changelog.ndjson` 的 `title` / `change_type` 是可选可读元数据；显式 `change_type` 按 `feature→Added`、`improvement→Changed`、`fix→Fixed`、`removal→Removed` 归类。旧记录无显式类型时，`FIXED→Fixed`；否则含创建文件归 Added、非空且全为删除归 Removed、其余归 Changed。标题优先取同条记录；旧记录没有 `title` 时只读同 run 已封存的 `task.md` 补齐匹配 `task_id` 的标题，再缺失时才降级为任务 ID 或首个变更路径。
 - 生成后与 run 目录一起封存；不接受后续修改。
 
 ## 4. 状态机（文档三态）
