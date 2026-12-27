@@ -1708,6 +1708,9 @@ class Orchestrator:
                 "attempts": [],
                 "status": "READY" if all(dep in done for dep in raw.get("deps", [])) else "TODO",
             }
+            for field in ("title", "change_type"):
+                if raw.get(field) is not None:
+                    task[field] = raw[field]
             state["tasks"].append(task)
             known.add(task["id"])
             events.append(

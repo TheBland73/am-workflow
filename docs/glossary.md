@@ -137,6 +137,7 @@
 | G-111 | 孤儿对账 | orphan reconciliation / `run_reconciled` | 再次进入 `run_once` 时在派发前对旧 `RUNNING` 与持久化 `(pid, pid_create_time)` 的核对：进程消失为 `process_missing`；身份不符为 `pid_reused` 且绝不杀；旧记录无可用身份且进程仍活为 `unverified_legacy_pid` 且绝不杀（进程已消失仍为 `process_missing`）；仅身份匹配的存活任务才回收经核实的任务树。随后票 `FAILED`、所属任务 `NEEDS_HUMAN`（`FAIL_INTERRUPTED`/`orphaned_running`，不耗尝试、不自动重试），清 `running`、重算 `queue`、删心跳并写含逐票 `reports`/`reason` 的 `run_reconciled`，重复进入无待处理项时零事件、零写盘。 | 凭裸 PID 杀进程、把旧 `RUNNING` 判成功、与 G-30 启动对账混为同一动作 | D-117、T03、`src/se/orchestrator/_internal/orchestrator.py`、`tests/unit/test_heartbeat_watchdog.py` | 已定 |
 
 | G-112 | 探针结果 | `probe-result.json` | `ProbeRunner` 写入 `logs/<ticket-id>/probe-result.json` 的本次执行诊断：顶层与每个命令项含状态（封闭四值 `passed` / `nonzero` / `timeout` / `start_error`；顶层取未通过项，全部通过为 `passed`）、`runner_code`、自然退出的 `raw_exit_code`（未自然退出为 null）、`timed_out`、`stage`（`deploy` / `probe`）、`field`、`test_case`、解析到的可执行文件绝对路径 `executable`、原样 stdout/stderr 日志绝对路径与启动前错误原因；不含命令参数或环境变量，非0与超时永不判通过。 | 门禁报告、退出码快照（不完整）、只写 stderr 的提示（无结构） | D-118、T05、`src/se/probe/__init__.py` | 已定 |
+| G-113 | 变更类型 | `change-type` / `change_type` | 可选的人读变更分类：`task.md` 元数据写作 `change-type`，运行状态与 `changelog.ndjson` 写作 `change_type`；封闭四值 `feature` / `improvement` / `fix` / `removal`，分别对应 Added / Changed / Fixed / Removed；缺省不猜测，旧记录由展示层按兼容规则归类 | 文件级 change（`created` / `modified` / `deleted`）、票状态、重试次数（均不等于变更类型） | D-119、#273 | 待确认 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

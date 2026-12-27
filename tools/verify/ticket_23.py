@@ -63,9 +63,11 @@ BASELINE_SHA256 = {
     # deliberate prompt-contract change (the two untouched prompts still match
     # the pre-migration baseline).
     "P-SPEC": "d64eeec65b7f9997b71086c04ee3a05e1b6c8db4504c0192a5723e66d3fbd2b2",
-    "P-DESIGN": "8c16ea082e30660c499a9e0aa7ecd13c2b831b7574f404296a6367afe2950dbe",
+    # #32e6c51 expanded the design prompt after #79; the baseline had drifted.
+    "P-DESIGN": "e789c1a3193b7cb2d9ca11d2ff3ea1ef3489e38827c12d40e2831f9f3a80d68b",
     "P-TEST": "c433fbd9fa31f66a500926243e8b0683b7160f712d6f38e281418b1d3165b26d",
-    "P-TASK": "c36aec86f4b884fc989fa90dd3f8d9247d3bf514c95a7aff30d5be3e0f9d4fb8",
+    # #273 added the optional change-type to the task.md contract.
+    "P-TASK": "8bbcafdd0baa169fa22ce38819c48ae0f5fb2f3d76840a6119585557517cc225",
 }
 
 
