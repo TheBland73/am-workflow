@@ -1,6 +1,7 @@
 import { AppearancePanel } from "./AppearancePanel";
 import { EnvironmentPanel } from "./EnvironmentPanel";
 import { AboutPanel } from "./AboutPanel";
+import { BrandMark } from "../../shell/BrandMark.tsx";
 import "./settings.css";
 
 const SECTIONS: readonly { id: string; index: string; label: string }[] = [
@@ -34,7 +35,7 @@ export default function SettingsView() {
       <AboutPanel />
 
       <footer className="se-settings__footer">
-        <span className="se-settings__footer-mark" aria-hidden="true">SE</span>
+        <BrandMark className="se-settings__footer-mark" />
         <p>偏好保存在本机应用数据目录；环境检查只读；诊断包只在本机导出。这些操作都不会修改项目文件或上传数据。</p>
       </footer>
     </div>

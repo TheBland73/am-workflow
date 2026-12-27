@@ -13,6 +13,7 @@ import {
   Section,
 } from "./shared/ui";
 import type { BadgeTone, ThemePreference } from "./shared/ui";
+import { BrandMark } from "./shell/BrandMark";
 import "./preview.css";
 
 const ICONS = {
@@ -174,7 +175,7 @@ function FoundationPreview() {
       <div className="pv__frame">
         <header className="pv-top">
           <a className="pv-brand" href="#top" aria-label="SE Interface System，回到顶部">
-            <span className="pv-brand__mark" aria-hidden="true">SE</span>
+            <BrandMark className="pv-brand__mark" />
             <span>
               <span className="pv-brand__name">Software Engine <i>/</i> Interface System</span>
               <span className="pv-brand__sub">DESIGN FOUNDATION · VOL. 01</span>

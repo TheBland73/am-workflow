@@ -16,6 +16,7 @@ import type {
   ShellNotification,
 } from "../core/registry";
 import { Badge, Button, EmptyState } from "../shared/ui";
+import { BrandMark } from "./BrandMark";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { HarnessRail } from "./HarnessRail";
@@ -169,7 +170,7 @@ export function AppShell({
     <div className="se-shell" data-testid="app" data-sidebar-open={sidebarOpen} data-inspector-open={inspectorOpen}>
       <aside id="se-shell-sidebar" className="se-shell__sidebar" aria-label="侧栏">
         <div className="se-shell__brand">
-          <span className="se-shell__brand-mark" aria-hidden="true"><span>SE</span></span>
+          <BrandMark className="se-shell__brand-mark" />
           <span className="se-shell__brand-text">
             <strong>{appName}</strong>
             <small>{subtitle}</small>

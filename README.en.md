@@ -1,11 +1,10 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/se-workflow-logo-dark.svg">
-    <img src="docs/assets/se-workflow-logo-light.svg" width="460" alt="SE Workflow: an oblique S-shaped river mark on an electric-blue rounded tile, with a white main current and a sky-blue companion widening toward the near edge">
-  </picture>
+  <img src="docs/assets/se-workflow-mark.svg" width="120" height="120" alt="SE Workflow brand mark: an oblique S-shaped river on an electric-blue rounded tile, with a white main current and a sky-blue companion widening toward the near edge">
 </p>
 
-**Multi-agent orchestration × visual workflows for external coding harnesses**
+<h1 align="center">SE Workflow</h1>
+
+<p align="center"><strong>Multi-agent orchestration × visual workflows for external coding harnesses</strong></p>
 
 Turn an idea into a working software project through structured multi-agent discussion, independent proposal evaluation, and evidence behind every quality decision.
 
@@ -41,7 +40,7 @@ Automated tests and offline E2E cover these mechanisms. [`tools/verify/`](tools/
 
 ## Interface preview
 
-The screenshots below show current workbench views: Home comes from an Electron E2E fixture, while Run overview and the Evaluation dossier read local run records.
+The screenshots below show current workbench views: Home comes from the Electron desktop app reading local run records, while Run overview and the Evaluation dossier use the read-only pages for that same real run.
 
 | Home and run source | Run overview |
 | --- | --- |

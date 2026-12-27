@@ -343,7 +343,7 @@
 
 /* ——— Footer ——— */
 .se-settings__footer { display: flex; align-items: flex-start; gap: var(--se-space-4); margin-top: var(--se-space-8); padding-top: var(--se-space-5); border-top: var(--se-border-width) solid var(--se-color-border-subtle); }
-.se-settings__footer-mark { display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: var(--se-radius-sm); background: var(--se-color-text); color: var(--se-color-surface); font-family: var(--se-font-mono); font-size: var(--se-text-xs); font-weight: var(--se-weight-bold); letter-spacing: 0.04em; }
+.se-settings__footer-mark { flex: none; width: 2.25rem; height: 2.25rem; box-shadow: var(--se-shadow-xs); }
 .se-settings__footer p { margin: 0; max-width: 46rem; color: var(--se-color-text-tertiary); font-size: var(--se-text-xs); line-height: var(--se-leading-relaxed); }
 
 @media (max-width: 760px) {
