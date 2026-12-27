@@ -14,6 +14,7 @@ export interface FlowWorkspaceProps {
   readonly positions: Readonly<Record<string, GraphNodePoint>>;
   readonly initialViewport: GraphViewport | null;
   readonly revealTick?: number;
+  readonly presentationKey?: string;
   readonly inspectorRef?: RefObject<HTMLElement>;
   readonly readOnly: boolean;
   readonly jumpMessage: string | null;
@@ -30,7 +31,7 @@ function countsLine(model: FlowModel): string {
 }
 
 export function FlowWorkspace({
-  model, view, selectedRequested, selectedCanonical, inspector, positions, initialViewport, revealTick = 0, inspectorRef,
+  model, view, selectedRequested, selectedCanonical, inspector, positions, initialViewport, revealTick = 0, presentationKey, inspectorRef,
   readOnly, jumpMessage, loading = false, sliceMessage = null, onSelect, onMoveNode, onViewportChange, onJumpEvidence,
 }: FlowWorkspaceProps) {
   const selectTreeItem = (item: FlowTreeItem): void => {
@@ -55,13 +56,14 @@ export function FlowWorkspace({
         ) : view === "graph" ? (
           model.nodes.length > 0 ? (
             <GraphCanvas
-              key={model.source}
+              key={`${model.source}:${presentationKey ?? ""}`}
               model={model}
               positions={positions}
               selectedId={selectedCanonical}
               initialViewport={initialViewport}
               revealTick={revealTick}
               readOnly={readOnly}
+              presentationKey={presentationKey}
               onSelect={onSelect}
               onMoveNode={onMoveNode}
               onViewportChange={onViewportChange}
