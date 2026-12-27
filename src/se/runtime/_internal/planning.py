@@ -49,8 +49,9 @@ _BODIES: dict[str, str] = {
     "P-TEST": (
         "### TC-01\n\nrequirement: REQ-01\npreconditions: 临时目录\ninput: se run\nexpected: completed\n"
         'deploy_cmd: python -c "import sys; sys.exit(0)"\n'
-        'probe_cmd: python -c "import pathlib, sys; '
-        "sys.exit(0 if pathlib.Path('src/app.py').is_file() else 1)\"\n"
+        'probe_cmd: python -c "import subprocess, sys; r = subprocess.run('
+        "[sys.executable, 'src/app.py'], capture_output=True, text=True); "
+        'sys.exit(r.returncode)"\n'
     ),
     "P-TASK": (
         "## Phase 1\n\n- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; "

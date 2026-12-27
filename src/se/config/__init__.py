@@ -19,6 +19,8 @@ class _RunConfig:
     shutdown_grace_s: int = 10
     retry_backoff_s: float = 0.5
     retry_backoff_max_s: float = 30.0
+    heartbeat_interval_s: float = 1.0
+    stall_timeout_s: float = 0.0
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -179,6 +181,8 @@ def _build(data: Mapping[str, dict[str, Any]]) -> Config:
     _validate_values(config)
     if config.run.retry_backoff_max_s < config.run.retry_backoff_s:
         raise ValueError("配置项 run.retry_backoff_max_s 必须不小于 run.retry_backoff_s")
+    if config.run.heartbeat_interval_s <= 0:
+        raise ValueError("配置项 run.heartbeat_interval_s 必须大于 0")
     if config.model.provider not in {"anthropic", "openai"}:
         raise ValueError(
             f"配置项 model.provider 必须是 anthropic 或 openai，当前为 {config.model.provider!r}"

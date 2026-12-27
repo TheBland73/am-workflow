@@ -3475,3 +3475,227 @@ npm --prefix src/desktop run test         exit 0  6.541s    Test Files 8 passed 
 **第八轮修复（代码/测试提交 `102709c9210c263bf537ba62c28ea9c977784e31`）。** `failure.py:403-424` 将 `_sensitive_yaml_alias_names` 改为解析每个敏感 key 的完整值 span（缩进块走 `_indented_yaml_value`，同行值取 `_value_end` 与行尾较大者），在 span 内收集全部 `_YAML_ALIAS_RE`，不再局限于直接别名；`:426-448` 的定义脱敏逻辑随之清除间接引用的 `&anchor` 明文。`tests/unit/test_review_loop.py:845-864` 追加 5 个嵌套/间接别名形状，共 6 基础 + 35 加固 = 41 种结构化形状。只替换敏感值、保留非敏感文本；未改公共 API/依赖/术语，`src/` 仅 `failure.py`。
 **原始验证。** 复制独立 r8 探针到 `r8-fix-probes/`（原件未改）：`r8_anchor_indirect_probe.py` → direct total 5, leaks 0；`reviewer_r8_indirect_probe.py` → e2e total 10, leaking 0，异常 3 calls/attempt 3/executor_error/零 sleep、显式配置 1 call/attempt 0/config_error_count 1/零 sleep/retry 0，全部语义断言通过。`ruff check` `All checks passed!`；`ruff format` 后 `15 passed, 123 deselected in 32.95s`（`r8-fix-probes/raw/targeted.log`）。文档同步 D-116/G-105/DECISIONS 变更记录。
 **最终全量七门禁（`102709c`）。** 后台真实命令 `run_full_gates.py` exit 0，`D:\Project\SE\.se\ctx\chain-hardening\T02\full-gates.json` 记录七项全部 `exit_code=0`、`timed_out=false`，运行日志尾部 `FAILED_GATES=none`（`r8-full-gates-run.log`）。原始输出：ruff `All checks passed!`；format `273 files already formatted`；mypy `Success: no issues found in 54 source files`；UI build exit 0；pytest `635 passed, 2 deselected in 441.58s (0:07:21)`；UI `Test Files 44 passed (44)` / `Tests 423 passed (423)`；desktop `Test Files 8 passed (8)` / `Tests 45 passed (45)`。七项耗时依次为 0.088 / 0.092 / 2.237 / 1.495 / 442.573 / 18.108 / 6.628 秒。该结果只证明实现方门禁通过；独立 r9 批准依据另列，不冒充独立全量结果。文档证据随后提交并本地合并。
+
+---
+
+# T03 心跳与看门狗（DONE：独立验收 approved ffe55ff；本地合入 feat/chain-hardening 由实现方随后执行；未 push）
+
+**因果单元与生产预算（2026-12-24 19:51 Asia/Shanghai 开始）。** 分支 `feat/t03-heartbeat-watchdog`，基线 `af4ecb4`，当前候选提交为本地 amend 的 `ffe55ff8dafe02d8a41673039c534c82703fbd43`（`ffe55ff feat(t03): add bounded heartbeat and execution watchdog`，新增时序竞争回归与实现同候选；此前 `983fa65` 为同一候选前一本地修订，未推送）。单一因果单元是把“仍在健康工作、已经超期、崩溃遗留的假 RUNNING”分开：执行器按真实活动与期限监督，编排器只收活动证据与裁决超时，重入时按进程身份收敛旧 RUNNING。`git diff --numstat af4ecb4..ffe55ff -- src/se/orchestrator/_internal/orchestrator.py src/se/runtime/_internal/cli_agent.py src/se/config/__init__.py` 原始输出为 `4 0 src/se/config/__init__.py`、`371 27 src/se/orchestrator/_internal/orchestrator.py`、`95 3 src/se/runtime/_internal/cli_agent.py`：生产仅 3 个 `src/se` Python 文件（≤5），+470/−30＝500 个变更行（≤500）；新增 `tests/unit/test_heartbeat_watchdog.py`（当前候选提交内 510 行、10 条；新增时序竞争回归与实现同候选）不计生产预算。未改公共包根入口、依赖或其他生产文件。
+
+**配置、证据与权威。** `src/se/config/__init__.py:22-23,184-185,201-239`：`Config.run` 的 `heartbeat_interval_s` 默认 `1.0`，通用有限数值/非负校验之外再强制 `>0`；`stall_timeout_s` 默认 `0.0`，通用校验拒绝负数和非有限值，`0` 关闭，执行器仅在 `>0` 时启用（`cli_agent.py:742-748,984-991`）。`CliAgentExecutor.run` 在既有轮询中观测 stdout/stderr 文件字节数与任务树 CPU 时间增长，按心跳间隔限流发送带 PID、阶段、`observed_at`、`progress`、`elapsed_s`、`remaining_s`、`timeout_s`、`stall_timeout_s` 的载荷；适配探测 `orchestrator.py:4054-4059` 让无 `on_heartbeat` 的旧直接/假执行器保持原调用路径，不伪造主机 PID。编排器在 `on_start` 确认子 PID 后写 `state.running` 的 `ticket_id`/`task_id`/`pid`/`pid_create_time`/`started_at`/`last_activity_at`/`deadline_at`/`timeout_s`/`phase`；之后 `orchestrator.py:3549-3589` 限流更新内存记录与期限，并用 `RunStore` 原子替换单票 `logs/<ticket>/heartbeat.json`。`heartbeat.json` 只含 `version`、票/任务标识、`pid`、`pid_create_time`、`phase`、`observed_at`、`last_activity_at`、`deadline_at`、`progress`、`elapsed_s`、`remaining_s`、`timeout_s`、`stall_timeout_s`，不含环境变量、凭据或其他子进程秘密；每次心跳不重写 `state.json`、不追加 `events.jsonl`。`state.json`、合法 `result.json`、探针与评审仍是权威；`progress=true` 或心跳存在永不生成 PASS，正常 PASS/失败、超时、恢复及 finally 路径清理心跳（`orchestrator.py:3644-3649` 等）。心跳文件、观察回调或启动落盘异常被计为非致命观测失败，不杀健康子进程；终态经 `RunStore` 原子写与写冲突退避重试收敛，不把一次写失败误判为任务失败。
+
+**执行期限、回收与结果竞争。** `cli_agent.py:895-999` 在每次真实轮询中检查绝对截止时刻，到期由 `_kill_tree_and_wait` 回收已跟踪/所属任务树与 leader，`finally` 的 Job/树排空（`:1000-1012`）等待并清理仍存活的后代；返回 `timed_out=true`、`timeout_kind=execution`、`timeout_s` 与实际执行耗时。可选无进展期限只有连续 `stall_timeout_s` 内 stdout/stderr 字节数与整棵树 CPU 均无增长才触发 `timeout_kind=stall`、`timeout_s=<配置值>`；短暂 stdout 静默但 CPU 仍增长会续期，默认关闭时不因静默中断慢模型。`on_poll` 消费取消/暂停控制；竞争自然退出时先复查 poll 并给 `_CANCEL_EXIT_GRACE_S=0.5s` 宽限，子进程已正常退出就不标中断（`:947-962`）。timeout kill 边界若 leader 已 `returncode=0` 且有结构化结果，清除误置 `timed_out` 并保留自然结果（`:1044-1053`），仍由后续契约、漂移、探针、评审裁决，不直接写成 PASS。编排器 `orchestrator.py:3699-3716` 将执行器超时落为 `ticket_status=FAILED`、`outcome=FAIL_TIMEOUT`、空 evidence，并持久化 `timeout_kind`/`timeout_s`/`execution_timeout_s`/`timeout_deadline_at`/`elapsed_s`，随后在 `:3914-3924` 经 T02 `failure.verdict_fields`/`classify_dispatch` 归为 `transient/timeout`，按既有尝试预算决定重试等待或耗尽人工处置，未造第二套分类器。
+
+**孤儿对账与旧状态兼容。** `run_once`（`orchestrator.py:3297-3314`）在读 state 后、派发前调用 `_reconcile_orphans`（`:3316-3453`）。持久化 `(pid, pid_create_time)` 的实测 create_time 相差 `>=0.001s` 即 `pid_reused`；进程不存在为 `process_missing`；旧记录无有效数值 create_time 而进程仍活为 `unverified_legacy_pid`（若进程也不存在仍为 `process_missing`）；无效 PID 记 `invalid_pid`，只有 RUNNING 票而无 running 记录记 `running_without_pid_record`。`_terminate_verified_tree`（`:70-129`）只对 create_time 匹配者操作，先暂停根并两轮发现/暂停后代，再按各自身份逐项 kill、回收 leader 并等待后代；`pid_reused`、`unverified_legacy_pid` 及身份缺失场景不发信号。每个丢失/不可核实/已回收记录的票置 `FAILED`，所属任务置 `NEEDS_HUMAN`（`FAIL_INTERRUPTED`/`orphaned_running`、`retryable=false`、`consumes_attempt=false`），清 `state.running`、重算 `queue`，删除所触及票的心跳并写 `run_reconciled`（逐票 `reports`/`reason`、`tickets_marked_failed`、前后 run 状态）及必要 `run_status_changed`，run 由 T02/既有派生规则收敛为 `needs_human`。没有旧 `running` 或缺 PID 的残留 RUNNING 被收敛后，下一次进入直接返回，不追加事件、不改写 state（幂等）。
+
+**红绿、真实期限与重启证据（实现方自测，位于 `D:\Project\SE\.se\ctx\chain-hardening\T03\`）。**
+- `red.log`：基线 `af4ecb4` 上旧 state 的 RUNNING 探测投影为 `run_once:null`、`run_status:"running"`、票/任务 `RUNNING`、`running:[{"ticket_id":"T1-a1-N_code","pid":31932,...}]`、`queue:[]`、`EXIT_CODE=0`：证明旧代码不收敛，探针本身正常退出，不是以非零退出码冒充红。
+- `green.log`：对实现后目录运行 `green_probe.py`，`EXIT_CODE=0`、`ELAPSED_S=2.393`；投影 `run_status:"needs_human"`、票 `FAILED`、`failure_code:"orphaned_running"`、`retryable:false`、任务 `NEEDS_HUMAN`、`running:[]`、`queue:[]`。
+- `timeout-integration.log`：真实公开 `CliAgentExecutor` 以 `timeout_s=2.0` 启动会派生孙进程的合成子进程；外层 `EXIT_CODE=0`、`ELAPSED_S=4.283`（含进程启动与回收）；结果 `timed_out:true`、`timeout_kind:"execution"`、`timeout_s:2.0`、`elapsed_s:2.016`、`returncode:1`、`heartbeat_exists:false`、`alive:{"grandchild":false,"root":false}`（root 28008、grandchild 35356 均已死）。`residuals-after-integration.log` 再核对 `known_pids` root/grandchild/孤儿探针 PID 等，`live_known:[]`、`live_markers:[]`，无该集成测试留下的已知活进程。
+- `residuals-final.log`：最终门禁与修复重跑结束后再次核对，原始输出为 `{"known_pids": [28008, 35356, 33448], "live_known": [], "live_markers": []}`；已知 PID 中无存活进程、无残留标记。
+- `restart-reconcile.log`：对旧目录重入 `green_probe.py`，`EXIT_CODE=0`、`ELAPSED_S=2.279`；状态投影 `needs_human`/票 `FAILED`/`orphaned_running`/`retryable:false`/任务 `NEEDS_HUMAN`/`running:[]`/`queue:[]`。原始 `events.jsonl` 含 `run_started`、`task_created`、`run_status_changed`（running→needs_human）与唯一 `run_reconciled`：`reason:"process_missing"`，逐票报告 `alive:false`、`stopped:false`、`failure_class:"interrupted"`、`failure_code:"orphaned_running"`、`retryable:false`、`consumes_attempt:false`、`will_retry:false`、`outcome:"FAIL_INTERRUPTED"`、`final_attribution:"interrupted"`，`tickets_marked_failed:["T1-a1-N_code"]`。
+- `state-machine.md`：记录 QUEUED/RUNNING→正常 PASS、取消、超时、写失败、崩溃与重复对账的生命周期表。该证据为实现前草案，`:19` 的不安全身份原因写作 `unverified_identity`；落地源码 `orchestrator.py:3343-3346` 与测试断言的实际 reason 是 `unverified_legacy_pid`，本段、D-117 与 G-111 以运行源码为准，原证据未改。
+
+**新增回归与提交前检查（实现方记录）。** `tests/unit/test_heartbeat_watchdog.py:77-510` 共 10 条，经公开 `se.CliAgentExecutor`/`Orchestrator`/`load_config`：配置默认值与 `heartbeat_interval_s=0`/`stall_timeout_s=-1` 拒绝；真实短心跳限流、载荷关键字段与抛异常 sink 不影响成功；绝对执行期限、可选 stall、关闭 stall 的慢成功及持续输出增长不误杀；kill 边界自然结果保留；顽固子/孙进程均被回收；编排器真实多心跳 `observed_at` 前进而 `state.json` 字节不变、正常 PASS 清理心跳；真实超时落 `FAIL_TIMEOUT`/transient timeout，模拟首次终态写失败后重试、探针不运行、仅一次 dispatch/finished/run_status_changed；对账回收核实存活孤儿一次并清心跳、重复进入 state 字节不变、复用/旧无身份 PID 保活、已死与无 running 记录的 RUNNING 也收敛。新增 `test_pause_kill_running_races_timeout_to_one_authoritative_result`（`:447-504`）提供明确时序竞争：先等 `heartbeat.json` 出现，sleep `0.29s`，再以临时文件加 `os.replace` 原子写 `control/race-pause.json` 的 `pause`/`kill_running:true`，执行器 `timeout_s=0.32s`；经真实竞争及随后 drain 迟到 pause，读取 `task.attempts[0].outcome` 对单一权威结果断言：`FAIL_TIMEOUT` 时票与任务均 `FAILED`、可重试且 `transient/timeout`，`FAIL_INTERRUPTED` 时均 `NEEDS_HUMAN`、`interrupted` 且不可重试；两种分支均只派发/结束一次、仅一份 attempt、`running=[]`/`queue=[]`、无残留心跳或暂停控制文件。首版测试把 pause 结果的 `ticket` 字段误当有用的 `outcome`，修复只更正断言为读取 task attempt 的 `outcome`，未改生产逻辑。定向记录为新增 10 条通过：`D:\Project\SE\.se\ctx\chain-hardening\T03\targeted-after-race-coverage.log` 原始输出尾部 `.......... [100%]` / `10 passed in 7.04s`；连同受本票影响保留的既有进程树/pause/kill 定向回归通过。提交前 `ruff format --check`、`ruff check`、`mypy src/se` 通过。最终七门禁在候选 `ffe55ff` 上全部通过，原始输出与环境修复历史见下段；旧 T02 证据保持原样。
+
+**最终七门禁与环境修复历史（候选 `ffe55ff`）。** `full-gates.json` 七条最终记录均 `exit_code=0`、`timed_out=false`：ruff check 0.098s（`All checks passed!`）、ruff format --check 0.087s（`274 files already formatted`）、mypy 1.395s（`Success: no issues found in 54 source files`）、UI build 1.515s、全量 pytest 门禁 elapsed 463.356s、UI test 21.135s、desktop test 7.721s。全量 pytest 原始输出为 `645 passed, 2 deselected in 462.34s (0:07:42)`：这是仓库默认配置的原始收集结果，未额外以 marker 排除，仍保留 2 deselected；不表述为 645 条全测且无 deselected。UI test 为 44 files / 423 passed，desktop test 为 8 files / 45 passed。最终轮首跑失败与环境修复历史：此前误用 plain `uv run` 在 worktree 生成了残缺 `.venv`（`python.exe` 为 0 字节），导致 UI test 1/423 失败（`ticket_102_preflight_start.test.ts` 的 preflight `ready` 实际为 false）与 desktop test 1/45 失败（`run-supervisor.integration.test.ts`、`Error: spawn EFTYPE`）；该次结果归档为 `full-gates-attempt3-partial-venv.json` 与 `full-gates-attempt3-partial-venv-raw/`。lead 删除自己生成的残缺目录，并把 ignored worktree `.venv` junction 到根目录完整 `.venv`；未改源码、配置或测试断言。随后 `rerun_ui_desktop_gates.py` 读取该归档结果，保留前五项（含原始 pytest 全绿记录），仅在同一候选重跑 UI test/desktop test 并将两条成功记录写回 `full-gates.json`，最终七条 `exit_code=0`。最终 `residuals-final.log` 原始输出为 `{"known_pids": [28008, 35356, 33448], "live_known": [], "live_markers": []}`。本句为当时门禁收尾记录；其后独立验收结论与最终状态见文末“T03 独立验收与交付收尾”。
+
+**真实边界与残余风险。** ① `orchestrator.py:84-95,111-119` 对根/后代的 create_time 核对与 `suspend`/`kill` 不是内核原子操作，原始进程若恰在校验后、发信号前退出且 OS 立刻复用同 PID，仍存在极小的 TOCTOU 窗口；本票只尽量缩小并采用内核可得的进程启动时间，不承诺消除 OS 调度竞态。② 正常执行器的 Job/跟踪树与有界排空有真实回收证据；编排器崩溃后旧 Windows Job 句柄随其进程消失且不可取回，对账只有 root PID/create_time 与 `psutil` 当前后代，已脱离根树、逃出原 Job 或未被枚举的后代没有穷尽保证；若身份匹配却停止未确认，记录 `live_orphan_stop_unconfirmed` 仍按孤儿失败收敛，可能需要人工清理仍活进程。③ `RunStore` 的 `_write` 是同目录临时文件+fsync+原子替换并对 Windows `PermissionError` 有界退避，不是 run 目录互斥锁/CAS；本实现与测试假设单个编排器串行进入同一 run 目录，多个 `run_once` 进程并发读改写同一 state 不由对账保证。④ 仅收口已核实任务树，不扫描或杀其他进程；旧 state 可读、旧执行器可运行，但旧孤儿无法核实身份时选择不杀并人工处置，是明确的兼容性政策取舍。
+
+**决策、术语与状态。** `docs/DECISIONS.md` 新增 D-117（最终状态 accepted/已采纳，见下段），`docs/glossary.md` 登记 G-107 心跳、G-108 看门狗、G-109 无进展超时、G-110 执行期限、G-111 孤儿对账（区分既有 G-30 启动对账；五条状态均为已定），`PROGRESS.md` 的 T03 行更新为 `DONE（独立验收 approved ffe55ff；blocking=[]；本地合入 feat/chain-hardening 由实现方随后执行；未 push）`。最终七门禁结果已回传并通过；独立验收结论与交付收尾见下段。
+
+---
+
+# T03 独立验收与交付收尾（DONE，approved）
+
+**独立性、被验收对象与结论。** 非实现方 `t03-verifier` 于 2026-12-24 20:33–20:38 Asia/Shanghai 独立验收本地候选 `ffe55ff8dafe02d8a41673039c534c82703fbd43`（分支 `feat/t03-heartbeat-watchdog`，父 `af4ecb4`，工作树 `D:\Project\SE\.se\worktrees\t03`）。报告已落盘 `D:\Project\SE\.se\ctx\chain-hardening\T03\independent-acceptance.md`（103 行）及同名 `.json`（295 行）：`verdict:"approved"`、`blocking_findings:[]`、`scope.modified_implementation_test_evidence_docs_by_verifier:false`。验收者仅新增两份报告，未改实现、测试、既有证据或文档，未 commit/merge/push。其独立阅读生产调用链、T02 分类器、10 条新增测试与归档证据后，未发现真实验收缺陷；生产范围仍为 3 个 `src/se` Python 文件、+470/−30＝500 变更行，测试 510 行 10 条，未改公共 API。上方实现方自测与门禁记录保留为历史，不替代独立验收。
+
+**独立执行命令与原始关键输出（均为 exit 0）。** 工作目录为 `D:\Project\SE\.se\worktrees\t03`；报告 `:41-86`：
+
+```text
+> uv run --no-sync pytest -q tests/unit/test_heartbeat_watchdog.py
+..........                                                               [100%]
+10 passed in 7.09s                                                # exit 0
+
+> uv run --no-sync pytest -q tests/unit/test_cli_agent.py tests/unit/test_control_pause_resume.py tests/unit/test_kill_running.py tests/unit/test_probe.py tests/unit/test_quarantine.py tests/unit/test_rerun_ticket.py tests/unit/test_run_store_reliability.py
+......................................................................   [100%]
+70 passed in 18.98s                                               # exit 0
+
+> 独立脚本：在临时目录通过公开 se.CliAgentExecutor/Orchestrator/load_config 执行，env 设置 SE_T03_SECRET / ANTHROPIC_API_KEY
+{"direct_beats": 5, "direct_keys": ["elapsed_s", "observed_at", "phase", "pid", "progress", "remaining_s", "stall_timeout_s", "timeout_s"], "orchestrator_done": true, "secret_occurrences": 0}
+PROBE_EXIT=0
+
+> 独立重复 pause/timeout 竞争测试 5 次（每次新进程）
+RUN_1_EXIT=0 TAIL=. [100%] | 1 passed in 8.05s
+RUN_2_EXIT=0 TAIL=. [100%] | 1 passed in 2.82s
+RUN_3_EXIT=0 TAIL=. [100%] | 1 passed in 2.96s
+RUN_4_EXIT=0 TAIL=. [100%] | 1 passed in 2.72s
+RUN_5_EXIT=0 TAIL=. [100%] | 1 passed in 2.73s
+
+> uv run --no-sync ruff check .
+All checks passed!
+RUFF_EXIT=0
+> uv run --no-sync ruff format --check .
+274 files already formatted
+FORMAT_EXIT=0
+> uv run --no-sync mypy src/se
+Success: no issues found in 54 source files
+MYPY_EXIT=0
+
+> npm --prefix src/ui run build ; npm --prefix src/ui run test ; npm --prefix src/desktop run test
+✓ built in 933ms
+Test Files  44 passed (44)
+     Tests  423 passed (423)
+  Duration  19.95s (transform 5.43s, setup 11.59s, collect 14.83s, tests 79.24s, environment 25.74s, prepare 4.95s)
+Test Files  8 passed (8)
+     Tests  45 passed (45)
+  Duration  7.64s (tests 97%, import 2%, transform 1%)
+BUILD_EXIT=0 UI_TEST_EXIT=0 DESKTOP_TEST_EXIT=0
+```
+
+独立 env 密钥探针注入合成哨兵，验证 5 次直接心跳均仅含预期键且无秘密、编排器任务正常 `DONE`、`state.json` 与 `events.jsonl` 中 `secret_occurrences=0`；临时脚本运行后移除。pause/timeout 节点 `tests/unit/test_heartbeat_watchdog.py::test_pause_kill_running_races_timeout_to_one_authoritative_result` 的 5 次新进程执行均 `1 passed`、exit 0。独立 UI/desktop 复跑在修复后的当前 worktree 均为 exit 0，验证生产代码、断言与环境修复无隐藏红项。
+
+**全量 pytest 的验收限制与环境修复判断。** 独立验收方未重跑归档的约 463 秒全量 pytest（`independent_verification.full_pytest_repeated_by_verifier=false`，报告 `:39,86`，JSON `verification_limitations`）；其审阅归档原始日志与 `full-gates.json`：`exit_code=0`、`timed_out=false`、`645 passed, 2 deselected in 462.34s (0:07:42)`，门禁 elapsed 463.356s。独立验收不是一次新的全量 pytest 执行，本段不把它写成独立全量重跑。报告 `:15-22` 确认此前 UI `ticket_102_preflight_start.test.ts:97` 的 `ready=false` 与 desktop `run-supervisor.integration.test.ts:62` / `runtime-adapter.ts:230` 的 `spawn EFTYPE` 均源于工作树自建残缺 `.venv`（0 字节 `python.exe`）；实现方删除残缺目录并 junction 根完整 `.venv` 后同候选补跑成功，验收者独立复跑 UI build、UI、desktop 均绿，故环境修复不影响验收、不列为阻断项，也不掩盖生产红。
+
+**非阻断 hygiene 的处置与保留项。** AC-T03-N1（文档此前未提交且状态落后）文档侧已处理：`PROGRESS.md` 与 DEVLOG 标题/交接段改为 DONE，`docs/DECISIONS.md` D-117 与 changelog 改为 accepted 并记录独立证据；`docs/glossary.md` G-107 ~ G-111 维持已定、定义未改。四份文档当前仍未提交，由实现方随后随交付提交并本地合入 `feat/chain-hardening`，不冒称已提交或已合入；这不是生产行为缺陷。AC-T03-N2：历史草案 `state-machine.md:19` 的 `unverified_identity` 与实际运行/测试的 `unverified_legacy_pid` 名称偏差保留原证据不改，最终文档与术语以运行时语义为准。AC-T03-N3：`tests/unit/test_heartbeat_watchdog.py:490` 的连接条件可读性冗余不改，随后 `:491` 及 `:498-504` 仍严格断言单次一致状态/分类，不削弱判别力。
+
+**保留的残余风险（实现与验收双方均认为非阻断，不要求本票额外承诺）。** ① PID 身份复核与 `suspend`/`kill` 非内核原子，存在校验后 PID 被 OS 立即复用的极小 TOCTOU 窗口，当前只尽量缩小。② 编排器崩溃后旧 Windows Job 句柄消失，对账只保证已持久化根 PID/create_time 与可见任务树；逃逸原 Job 或不可枚举的后代无无穷尽回收保证，`live_orphan_stop_unconfirmed` 保守收敛为失败并可能需人工清理。③ `RunStore` 的原子替换有写冲突退避重试，但不是跨进程锁/CAS，依赖单编排器串行 `run_once`，不承诺多进程并发写同一 run 的一致性。④ 旧 state 无 create_time 的存活进程不凭 PID 误杀，选择不自动回收并交人工处置。上述风险与“未由验收者重跑全量 pytest”的限制均留档，不改写为已消除。
+
+**最终状态。** 独立验收 `approved`、blocking 0，T03 状态 `DONE`；D-117 `accepted`；G-107 ~ G-111 已定。本地合入 `feat/chain-hardening` 由实现方随后执行（本段不写具体 merge SHA），未 push，无 PR/GitHub merge，后续仍需 T08→T09→T10。本轮只更新文档，不修改源码、测试、证据、状态机或配置文件，不提交。
+
+## T04 — 状态一致与依赖门禁（2026-12-24）
+
+- 分支 `feat/t04-state-dependency-gates`（worktree `.se/worktrees/t04`，起点 `9881bb1`）；原因：T03 把 sealed 当权威快照，但状态、验收结论与事件可能互相矛盾，导致恢复放行失败/未验证工作。
+- 实现（4 个源码文件）：`outcome.py` 统一 PASS/DONE、失败分类与“等待裁决”区分；`failure.py` 对合约失败与依赖失败按可裁决状态分类；`sealer.py` 对 completed/failed 做交叉不变量校验并拒绝 BEFORE_MUTATION 后的矛盾状态；`orchestrator.py` 在落盘前收敛未派发工作、真实记录重试/隔离/最终事件、seal 失败回滚 bytes 避免假 sealed。
+- 独立只读审查发现 4 blocking（failed guard 漏 READY/QUEUED、completed legacy 吞坏字段、最终 ticket/event 不一致、sealed 先落盘后 manifest 失败）并全部修复；细节见 `.se/ctx/chain-hardening/T04/review-findings.md`。
+- 测试（1 个测试文件扩展 + 2 个旧断言按新规范修正）：`tests/unit/test_state_consistency.py` 覆盖成功/失败/待裁决/诊断失败/损坏/非终止/排队依赖矩阵；`tests/unit/test_attempts.py` 覆盖耗尽后事件与最终状态一致；`test_fake_ticket.py`、`test_rework_events.py` 仅把旧的矛盾期望改为 T04 规范。
+- 证据（`.se/ctx/chain-hardening/T04/`）：`truth-table.md` 原始矩阵、`red.log` 红态、`review-findings.md` 审查记录、`green.log`、`full-gates.json`、`full-pytest.log`。最终命令：`ruff check .` → `All checks passed!`；`ruff format --check .` → `275 files already formatted`；`mypy src/se` → `Success: no issues found in 54 source files`；`npm --prefix src/ui run build` → 成功；`npm --prefix src/ui run test` → `423 passed`；`npm --prefix src/desktop run test` → `45 passed`；`uv run pytest -q` → `666 passed, 2 deselected in 468.90s (0:07:48)`。中途两轮真实红态（`6 failed, 660 passed`）及修复过程保留，未删断言规避失败。
+- 边界记录：仓库没有 `tools/verify/ticket_T04.py`；独立审查方为只读子代理，未执行 D-098 要求的外部实现方变异签核。本票声明为“实现与全量门禁通过”，不宣称已有外部验收脚本。未 push。
+
+---
+
+## T04 独立验收与交付收尾（2026-12-24，t04-acceptor）
+
+**身份、范围与结论。** 上方为实现期记录，保留不改；其中“没有独立脚本/尚未 D-098 签核”是当时边界，不替代本次结论。`t04-acceptor` 在未参与 T04 实现的新上下文独立验收：**PASS / APPROVE，ok=true，blocking_issues=[]**。被验收实现 `6590488b34ff9451fe5b23cd016a594c9be8cfca`（父 `9881bb1594610a90ef3e6b19dfb44ab6f7cac035`，生产改动仅 `orchestrator.py +42/-8`、`_internal/outcome.py +7/-4`、`_internal/sealer.py +67` 三个文件）；验收者仅在 `feat/t04-state-dependency-gates` 提交自己的 `tools/verify/ticket_T04.py`（`fb82e73dd042b09f8167a3043379bb5ab1ac5311`，697 行，SHA-256 `25ece45d74c31fb84722c1659a251c93c59460718ad268ccc0fd74f42404215d`），最终候选为该提交。未改任何实现、实现方测试、旧证据或 main/T05。
+
+**独立脚本覆盖与原始关键输出。** 脚本从真实 `python -m se run`、公开 `se.run`/`Orchestrator`/`Sealer`、真实独立假执行器子进程、真实 probe 与持久化 `state.json`/`events.jsonl`/`manifest.json`/子进程日志验收；未直调内部私有函数。`T04/mutation/mutation-green.log:1-6` 原始输出：
+
+```text
+OK scenario_cli_success (4.07s): run=20261224T140426496189Z-8d0193fa tasks=DONE evaluation=accepted sealed=True child_pid=30636
+OK scenario_gate_failure_exit0 (2.45s): exit_code=[0,0,0] outcome=[FAIL_GATE,FAIL_GATE,FAIL_GATE] ticket=[FAILED,FAILED,NEEDS_HUMAN] error='probe exit 1' sealed=None
+OK scenario_dependency_block_and_recovery (6.30s): blocked_phase: T1.1=NEEDS_HUMAN T2.1=BLOCKED attempts=0 T3.1=DONE sealed=None; recovered: T1.1 outcomes=['FAIL_GATE', 'FAIL_GATE', 'FAIL_GATE', 'PASS'] T2.1 attempts=1 outcome=PASS sealed=True pass_seq=51 dispatch_seq=52
+OK scenario_retry_does_not_inherit_old_pass (2.48s): a1 gate PASS then review NOT_CONFIRMED => FAIL_REVIEW; a2/a3 child exit0 without artifact => FAIL_GATE; outcomes=['FAIL_REVIEW', 'FAIL_GATE', 'FAIL_GATE'] attempts=[1,2,3] child_pids=[32904, 23016, 38524] sealed=None
+OK scenario_sealer_guard (0.06s): ValueError='存在悬空 running/queue，拒绝封存: running=1 queue=0' sealed_at=None
+T04_INDEPENDENT_VERIFY_PASS
+```
+
+后者证明：三次 executor exit 0 但 `probe exit 1` 时所有 attempt 为 `FAIL_GATE`、票面 `[FAILED,FAILED,NEEDS_HUMAN]`、任务 `NEEDS_HUMAN`，保留原始退出码/错误且未封存；依赖 T2.1 阻塞期间 `attempt=0`、无票无派发，独立分支 T3.1 继续，修复上游后第 4 次 attempt 才 PASS，验证通过事件 `seq=51` 先于 T2.1 派发 `seq=52`；新 attempt 各有新 PID，第一轮 gate PASS 后被评审拒绝，后两轮未继承旧 PASS；篡改 completed 状态留下 running 时 `Sealer.seal` 抛可读 `ValueError` 且不改 `sealed_at`。逐条任务书 §7 映射与风险见 `.se/ctx/chain-hardening/T04/independent-acceptance.md`、`independent-acceptance.json`。
+
+**D-098 变异红/恢复/绿。** 验收者临时把 `_internal/outcome.py:48` 的 probe 非 0 票面状态 `FAILED` 改为 `DONE`（保留 `FAIL_GATE`），归档 `.se/ctx/chain-hardening/T04/mutation/gate-invariant.diff:5-11`。同脚本实跑红 **exit 1 / 9.088s**：`mutation/mutation-red.log:1-14` 先成功场景通过，随后 `ticket_T04.py:263` 断言实际 coder/fixer tickets 被错误写为 `DONE` 而打红；`red-result.json:4-9` 记录脚本 SHA 未变与变异前后源 SHA。逐字节恢复后源 SHA-256 回到 `3ed989b5d144a02cbadec3aa7c65f176975c67514b9991464330700cea5a119c`、`git diff --exit-code=0`、status 空（`green-result.json:6-18`），随后**同脚本 exit 0 / 18.161s**，原始输出见上段（`mutation/green-result.json:4-23`）。首次采集因 PowerShell stderr 提前中断的旧输出另留 `mutation/red-attempt1.stdout-only.log`，旧 `red.log`/`green.log` 未改；完整红绿均重新真实进程采集，无拼接。
+
+**最终候选七门禁（全部 exit 0）。** 干净 `fb82e73` 上按序独立真实进程，cwd `.se/worktrees/t04`，`UV_CACHE_DIR=D:\Project\SE\.se\uv-cache`、`UV_OFFLINE=1`；完整命令/时间/原始日志索引 `T04/full-gates.json:1-264`，旧记录另存 `full-gates.before-independent-acceptance.json`：
+
+| 顺序 | 实际命令 | 退出 | 耗时(s) | 原始关键输出 |
+|---:|---|---:|---:|---|
+| 1 | `uv run ruff check .` | 0 | 1.073 | `All checks passed!` |
+| 2 | `uv run ruff format --check .` | 0 | 1.064 | `276 files already formatted` |
+| 3 | `uv run mypy src/se` | 0 | 2.069 | `Success: no issues found in 54 source files` |
+| 4 | `npm --prefix src/ui run build` | 0 | 2.069 | `✓ built in 904ms` |
+| 5 | `uv run pytest -q` | 0 | 467.112 | `666 passed, 2 deselected in 465.20s (0:07:45)` |
+| 6 | `npm --prefix src/ui run test` | 0 | 19.203 | `Test Files 44 passed (44)`；`Tests 423 passed (423)` |
+| 7 | `npm --prefix src/desktop run test` | 0 | 7.115 | `Test Files 8 passed (8)`；`Tests 45 passed (45)` |
+
+pytest 的 `2 deselected` 为默认配置真实输出，不表述为无跳过；UI stderr 的既有 `act`/page-server 警告下仍 exit 0 且全测通过。审阅测试 diff 未见删测试、弱化断言或新增 `type: ignore`；既有恢复/隔离/合并/评估回归在全量 pytest 中通过。
+
+**合并与最终状态。** 合并前核对 `.se/worktrees/chain`：branch `feat/chain-hardening`、干净、HEAD `9881bb1594610a90ef3e6b19dfb44ab6f7cac035`。本地执行 `git merge --no-ff feat/t04-state-dependency-gates`（exit 0，无冲突），生成 merge **`adde0d356883b299e1a11f415208292d82037ebc`**，父提交 `9881bb1…` 与 `fb82e73…`；`git merge-base --is-ancestor 6590488… HEAD` exit 0，merge tree 与候选 tree 均为 `efa66468bb706211a6c00bed6a8a1f21c6b2bf0b`，status 干净。随后仅追加 T04 所需文档（根任务书不在 chain 提交中，chain 仅 PROGRESS/DEVLOG）；该独立文档提交是 chain 最终 HEAD，精确 SHA 与最终干净状态记录在根 `T04/summary.json` 与最终回报。未 push、无远端操作，T05 原样。
+
+**残余风险。** ① 离线合成假执行器/确定性评审 fixture 不调用真实模型或外部网络；评审票在重试场景经公开 `PlanningExecutor` 返回固定结论，coding 尝试均为不同 PID 真实子进程；全量回归覆盖真实执行器/CLI 路径。② 旧 run 缺历史集合仍只读兼容，已封存历史文件不回溯改写；显式损坏字段拒绝。③ 单候选串行全量门禁，不新增多进程并发写同一 run 的安全承诺，`RunStore` 既有锁边界保留。④ 门禁跑在 `fb82e73`；其后的 T04 文档提交/纯 `--no-ff` 合并不得夹带业务代码修改，最终 HEAD 仅在 merge 树相同且文档提交仅改文档后成立。
+
+---
+
+## T05 — 探针执行可靠性与 Windows 兼容性（2026-12-24）
+
+**范围与根因。** 工作树 `D:\Project\SE\.se\worktrees\t05`，分支 `feat/t05-probe-reliability`，从 T04 合入后的链分支创建。起点基线由真实脚本 `.se/ctx/chain-hardening/T05/baseline_probe_matrix.py` 对 HEAD 运行，原始摘要 `baseline.log`：普通参数/多行可通过，但含 `\"` 的参数被旧 `shlex(posix=False)` 改坏；`|`、`>` 等未引用 shell 操作符被当字面量导致探针命令“看似成功而实际不是用户写的命令”；缺失可执行文件、缺 ticket/字段/用例只有散落 stderr，没有统一结果，且异常参数可能随错误回显到持久化诊断。ticket 的自然退出码 124 还可能与 runner 超时同码。
+
+**实现（生产范围：3 个 `src/se` Python 文件）。**
+
+- `src/se/probe/_internal.py:72-213`：`_split_windows(command) -> tuple[list[str] | None, str | None]` 按 Windows 命令行引号/反斜杠规则解析，保留引号数据、Unicode、空格、多行和来自 POSIX 字符串的兼容字面量；未引用的 `| & ; < >` 一律拒绝（`_SHELL_OPERATORS`）。`_posix_command_error(command)` 在 POSIX 路径扫描同一组未引用操作符后再 `shlex.split`；`command_error(command) -> str | None` 与 `split_command(command) -> list[str] | None` 共享规则，错误不再是未处理异常。这里的“不调用 shell”是直接 argv 启动，不做变量/通配符/命令替换。
+- `src/se/probe/__init__.py:535-855`：`_locate_executable` 解析实际可执行文件；`_write_diagnostic` 原子写脱敏诊断；`_preflight_failure` 对文档缺失/不可读、tickets 缺失或空、测试用例缺失、`probe_cmd` 缺失或无法解析等结构错误统一落日志/结果/可选条目。`_run_command` 直接 `Popen(argv, shell=False)`；边界明确记录 `start_error / timeout / nonzero / passed`、`raw_exit_code`、自然退出/超时标志、阶段与日志相对路径；runner 返回 `0 / 124 / 125 / 子进程原始非零码`；子进程自然退出 124 仍是 `nonzero`，不算超时。命令头只保留可执行文件定位，诊断不回显整条命令行中的参数与 secret 哨兵。`ProbeRunner.run` 统一处理探针、写入 `probe-result.json`、日志与 state 事件/任务结果，保持既有公开入口与 ticket 执行路径。
+- `src/se/contracts/_internal/schema.py:10-16,250`：schema 报错列表调用同一 `command_error`，新增 W2 finding（含未引用 `| & ; < >`），这样离线 contract 校验与真实 probe 启动前校验不会分叉。
+- 文档：`docs/glossary.md` 新增 G-112「探针结果」（已定）；`docs/DECISIONS.md` 新增 D-118（accepted，固定 v1 schema、直接 argv、引号规则、runner 码与结果状态分离）。
+
+**实现期测试与红绿证据。**
+
+- 新增 `tests/unit/test_probe_reliability_t05.py`（17 个收集用例）：Windows 引号/反斜杠/Unicode/空格/多行原样到达子进程；引号内 `| >` 是字面量；6 组未引用 shell 操作符启动前拒绝且无副作用；缺失可执行文件的结构化结果与不泄露参数；自然非零保留原始码/阶段/双日志；deploy 失败跳过 probe；超时保留部分输出；自然退出 124 不判 timeout；4 组结构预检都有 report 与 stderr 原因。`tests/unit/test_contracts_schema.py:323` 新增未引用操作符的 W2 参数化断言。
+- 红态不是手工断言：将 `git archive HEAD` 的旧源码解包到临时目录并复制本票新测试，经当前 `.venv` 的真实 Python 运行，`red.log` 原始末行 `17 failed in 4.42s`、`OLD_CODE_RED_EXIT=1`；临时目录随后删除。绿态 `green.log`（新增 + 既有 probe + schema）：`102 passed in 10.26s`、`GREEN_EXIT=0`。
+- 真实 Windows 探针矩阵（公开 `se.probe` 根入口、实际子进程）：`windows-real-probes.log` 的 11 例均符合表；01/02/03 正常参数 exit 0 且 `report=True`，04/05/06 未引用重定向/管道/`&&` exit 125 不启动，07/08/09 缺失可执行/字段/用例 exit 125，10 原始 nonzero exit 7，11 超时 exit 124，全部写出报告。改动前对照摘要 `baseline.log` 与 `baseline-runs/` 现场保留；矩阵 `.se/ctx/chain-hardening/T05/matrix.md`、最终机器结果 `windows-real-probes.json`（脚本每次写结果到同名 `baseline.json`，该名不是历史快照）。
+
+**七门禁（真实进程、全部 exit 0；索引 `.se/ctx/chain-hardening/T05/full-gates.json`）。**
+
+| 顺序 | 命令 | 原始关键输出 | 日志 |
+|---:|---|---|---|
+| 1 | `uv run --no-sync ruff check .` | `All checks passed!` | `ruff-check.log` |
+| 2 | `uv run --no-sync ruff format --check .` | `277 files already formatted` | `ruff-format.log` |
+| 3 | `uv run --no-sync mypy src/se` | `Success: no issues found in 54 source files` | `mypy.log` |
+| 4 | `npm --prefix src/ui run build` | `✓ built in 1.10s` | `ui-build.log` |
+| 5 | `uv run pytest -q` | `686 passed, 2 deselected in 480.01s (0:08:00)` | `full-pytest.log` |
+| 6 | `npm --prefix src/ui run test` | `Test Files 44 passed (44)` / `Tests 423 passed (423)` | `ui-test.log` |
+| 7 | `npm --prefix src/desktop run test` | `Test Files 8 passed (8)` / `Tests 45 passed (45)` | `desktop-test.log` |
+
+**工单约束与边界。** 生产改动统计 3 个 `src/se` Python 文件：`probe/_internal.py +150/-9`、`probe/__init__.py +192/-22`、`contracts/_internal/schema.py +10/-1`（净约 320 行，≤500、≤5 文件；测试与文档不计入生产票大小）。公开 API 仍只在包根 `__init__.py`；测试只走包根公开入口或真实 CLI/子进程。未改既有测试断言以规避失败，无 `# type: ignore`，不 commit/push/merge。残余边界：这是 Windows 风格与 POSIX 兼容解析器而非完整 shell；故意设计的 shell 管线/重定向应由 ticket 使用绝对可执行文件+参数数组或放在 `.py` 脚本中用 Python API，不承诺 shell 语义；诊断去参数回显但 stdout/stderr 仍由用户探针自身产生，应由用户探针避免输出秘密。实现方自测和七门禁不替代独立验收；独立 `t05-verifier` 的脚本、变异与结论在下方或根验收报告追加。
+
+## T05 最终验收与交付收尾（2026-12-24，实现方 lead）
+
+**范围与结果。** 实现提交 `ecec97917417851d6409d1e80db378654eb421f2`（分支 `feat/t05-probe-reliability`）。生产 diff 仅 3 个 `src/se` Python 文件：`src/se/probe/_internal.py`、`src/se/probe/__init__.py`、`src/se/contracts/_internal/schema.py`（3 文件 ≤5，生产改动约 340 行 ≤500）；测试与独立验收脚本另计。公开入口仍是包根 `se.probe.ProbeRunner` 与 `se.contracts.check_schema`，无新依赖、无新公共类、无 `# type: ignore`、未修改既有断言以绕过失败。
+
+**已有能力、新增缺口与修复（文件:行号）。**
+- 已有：`_internal.py` 的 `split_command` / `parse_blocks` / `inline_python_code` 与部分 Windows 回归、`ProbeRunner` 有界超时与进程树回收、旧 `test_probe.py` 覆盖多个兼容场景。先以 `baseline_probe_matrix.py` 跑真实子进程确认这些不是纸面能力（`baseline.log`）。
+- 新增缺口：旧 `shlex(posix=False)` 处理嵌入 `"` 时丢转义；未引用 `| & ; < >` 被当参数导致“看似执行”；启动前错误只有裸 `1` 与散落 stderr；失败诊断未统一落盘且可能回显参数；runner 超时 `124` 与业务子进程自然返回 `124` 混淆；未先完成全计划预检可能启动前面的命令后才报结构错误。
+- 修复：`src/se/probe/_internal.py:72-213` 按 Windows 引号/反斜杠规则还原 argv，引号内操作符是字面量，引号外五类操作符拒绝；`split_command` 与 `command_error` 共用同一规则；仅 token 起始 `'` 保留旧式整参包装，中段撇号如 `O'Brien`/`rock'n'roll` 原样保留。`src/se/probe/__init__.py:535-855` 提供可执行文件定位、预检、脱敏诊断、直接 `Popen(argv, shell=False)`、完整计划预检后执行、独立 deploy/probe、进程树回收；每次写 `probe-result.json`（v1）与 stdout/stderr 日志，区分 `passed` / `nonzero` / `timeout` / `start_error`，保留 `raw_exit_code` 与阶段。`src/se/contracts/_internal/schema.py:10-16,250` 将同一 `command_error` 接入静态 W2。术语 `docs/glossary.md:139` 的 G-112；决策 `docs/DECISIONS.md:1133-1141` 的 D-118。
+
+**支持/不支持语法表。**
+
+| 输入形状 | 行为 |
+|---|---|
+| 双引号/空格/反斜杠/Unicode/多行 `python -c`、转义 `\"` | 直接 argv 保真，不调用 shell |
+| 引号内 `\| & ; < >` 或 Windows 原生路径、中段撇号、整 token 单引号旧写法 | 普通参数或旧兼容；反斜杠不提前吞掉 |
+| 引号外未转义 `\| & ; < >`（含 `&&`、管道、重定向） | runner `125`，结构化 `start_error`，启动前拒绝、零副作用 |
+| 缺 ticket/字段、无可执行文件、不可读文档、未知用例、未闭合引号 | 预检 `125`，报告/日志/原因落盘，不回显秘密参数 |
+| 正常完成且全通过 | runner `0`，`passed` |
+| 子进程自然非零（含 124/125） | runner 原样返回非零码，`nonzero`、`raw_exit_code` 保真 |
+| runner 超时 | runner `124`、`timeout`、`timed_out=true`，回收整棵树（含 leader 已退出但孙进程存活） |
+| 变量/通配符/命令替换、复杂 shell 管线 | 不宣称支持；需要脚本或 Python API 直接 argv |
+
+**独立验收（非实现方 `t05-verifier`）。** 独立脚本 `tools/verify/ticket_T05.py`（977 行）由验收者编写并维护，实现方未改。两轮 BLOCKING 均已修复并复验：① `ProbeRunner.run` 先完整预检再启动，晚缺用例/字段/未闭合引号均零副作用、不泄露秘密；② 中段撇号原生 argv 保真，子进程真实收到含空格路径、`O'Brien`、`rock'n'roll`。最终命令与原始输出：`uv run ruff check tools/verify/ticket_T05.py` → `All checks passed!`；`uv run ruff format --check tools/verify/ticket_T05.py` → `1 file already formatted`；`.venv\Scripts\python.exe tools/verify/ticket_T05.py` → `T05_VERIFY_SUMMARY total=15 passed=15 failed=0`、`T05_INDEPENDENT_VERIFY_PASS`，exit 0（`verify/independent-pass.log`）。15 项覆盖 Windows/Unicode 参数保真、多行续行、撇号与旧单引号、报告/日志结构、自然非零 7/124/125、deploy 失败跳过、两类活进程树回收、10 个未引用操作符、后缺结构零副作用、缺失/不可执行启动错误、公开 `__call__`/`cwd`、静态 W2。
+
+**D-098 变异验证。** `t05-verifier` 在最终格式化版本临时删除 `_SHELL_OPERATORS = frozenset("|&;<>")` 中单个 `|` 字节，运行同脚本：`FAIL preflight.unquoted_operators`（`op-124-deploy: ... both deploy and probe passed`）、`FAIL schema.check_schema_static_w2`（`schema op '|'/deploy_cmd: findings=[]`）；`total=15 passed=13 failed=2`、`T05_INDEPENDENT_VERIFY_FAILED`、exit 1。逐字节恢复：before/after/backup SHA-256 均 `d9fcbcc906db9956e6377964d62c1bf690c66f91aff262bb0435a3af469dd9a1`，`byte_identical_restore=true`，恢复后 `15/15 passed, exit 0`。证据：`verify/mutation.diff`、`mutation-red.log`、`mutation-restored-green.log`、`mutation-evidence.json`、`internal.py.pre-mutation.bak`。
+
+**最终门禁（真子进程，最终候选源码 SHA 见 `full-gates.json`；全部 exit 0）。**
+
+| 命令 | 原始输出摘要 | 日志 |
+|---|---|---|
+| `uv run --no-sync ruff check .` | `All checks passed!` | `ruff-check.log` |
+| `uv run --no-sync ruff format --check .` | `277 files already formatted` | `ruff-format.log` |
+| `uv run --no-sync mypy src/se` | `Success: no issues found in 54 source files` | `mypy.log` |
+| `npm --prefix src/ui run build` | `✓ built in 855ms` | `ui-build.log` |
+| `uv run pytest -q`（在 UI build 后独占运行） | `690 passed, 2 deselected in 466.12s (0:07:46)` | `full-pytest.log` |
+| `npm --prefix src/ui run test` | `Test Files 44 passed (44)` / `Tests 423 passed (423)` | `ui-test.log` |
+| `npm --prefix src/desktop run test` | `Test Files 8 passed (8)` / `Tests 45 passed (45)` | `desktop-test.log` |
+
+**门禁透明性与环境注记。** UI 测试首次收尾重跑出现 1 条既有异步等待偶发失败：`ticket_50a.test.tsx > multi-in-edge geometry > renders self-loops separately outside folding and without ports`，`Unable to find an element by: [data-testid="/^graph-node-/"]`；原日志保留 `ui-test-first-attempt.log`。未改源码、UI 或断言，同一最终源码独占重跑 `44 files / 423 passed`、exit 0。首次全量 pytest 曾因 lead 并发启动 UI build 清空 `dist` 在同一瞬间产生 1 个 setup error（`missing src/ui/dist`），属调度竞态非产品失败；随后先完成构建、再独占重跑，`690 passed, 2 deselected`、exit 0。测试脚本自身错误仍由独立脚本如实判红，不被探针或验收器掩盖。
+
+**交付证据位置。** 所有路径相对证据根 `.se/ctx/chain-hardening/T05/`：`matrix.md`（已有能力/缺口/语法表/实测映射）、`red.log`（旧源码 17 failed）、`green.log`（最终定向 106 passed）、`windows-real-probes.log`/`.json`（真实 Windows 11 例）、`verify/independent-pass.log`、`full-gates.json`（最终七门禁、源码哈希与 UI 偶发记录）。已知边界：Windows 风格与 POSIX 兼容解析器不实现 shell 展开；用户探针自身输出到 stdout/stderr 的敏感内容仍由其负责；独立 verifier 未重复 8 分钟全量 pytest，但审阅了最终 lead 全量原始日志。工单已在独立 PASS 后按规则本地合入 `feat/chain-hardening`，未修改 main、未 push。
+
+**T05 本地合入结果（2026-12-24 23:26:31 +08:00）。** `feat/chain-hardening` 在 `c4d614d` 之上以 `--no-ff` 合入 `feat/t05-reliable-probe`（实现 `ecec979`、收尾文档 `af8dfba`），merge commit `25ccde51619838f6bbf4b5d53d605730b417cb57`。合并后 tree `a8506baf874c489e88da90c953b779bc0cee68fe` 与 `af8dfba^{tree}` 完全一致；`git diff --exit-code af8dfba HEAD` 退出 0。证据摘要在 `.se/ctx/chain-hardening/T05/summary.json`，含 DONE、分支/提交、改动清单、已有能力/缺口、语法表、红绿、Windows 11 例、独立验收 15/15、变异哈希、七门禁、逐条验收映射与残留风险。未 push、未改 main；下一张 T06 独立验收与防假完成。
+
+## T06 — 独立验收、验收映射与防假完成（2026-12-25）
+
+**结果与边界。** 独立验收者 `t06-verifier` 从零编写并运行 `tools/verify/ticket_t06.py`，实现方只读；最终提交 `b5030fb` 上原始摘要 `RESULT: PASS (57 checks)`、`VERIFIER_EXIT_CODE=0`，日志 `.se/ctx/chain-hardening/T06/final-independent-verifier.log`（SHA-256 `9CB56C78331992E340262396870EB184B5176DE959A6F8B2992DBB846F52D051`）。实现提交链 `d507a23`、`e4fd3f3`、`8db5a87`、`6d0fe4b`、`e60ade8`、`b5030fb`，未 push。
+
+**机制。** `src/se/acceptance/_internal.py:200` `freeze_contract` 仅 tester 可调用，要求有编号 TC 块、全部验收字段、真实可运行 deploy/probe argv、非 placeholder/自我报告，并核对 coding/test-code 票的 TC 映射完整；`:246` `revise_contract` 仅 tester/acceptance-arbiter 可修订，校验非空原因并写 `acceptance/revisions.jsonl` 的前后哈希、作者、原因及变更项；`:285` `verify_contract` 校验 frozen 状态、合同 state pointer 摘要、test.md 原始字节摘要、冻结命令摘要及受保护脚本。`:301` `run_acceptance` 真实执行并在双退出 0 后写证据，记录命令、退出码、实际 stdout/stderr 与 verify contract 来源；产品红不写通过。`src/se/orchestrator/_internal/orchestrator.py:787` 编码前冻结，`:3876` reviewer 通过后运行验收，失败/缺失证据不进入 DONE/merge；显式注入探针的既有夹具不冒充生产验收。roles/tester、coder、fixer、reviewer prompt 与真实门禁配套。
+
+**D-096/D-102 与测试。** 相对 `feat/chain-hardening`，src 仅 4 个 Python 文件：`src/se/acceptance/__init__.py +17`、`src/se/acceptance/_internal.py +391`、`src/se/orchestrator/_internal/orchestrator.py +77`、`src/se/runtime/_internal/planning.py +3/-2`，共 490 变更行，≤5 文件/≤500 行。`tests/unit/test_acceptance_t06.py` 8 用例通过；旧故障注入回归 `test_paused_kill_exhaustion_persists_downstream_blocked`、最小流程 `test_run_completes_the_minimal_flow` 与 T06 定向合计 `10 passed in 8.04s`。D-098：独立 verifier 覆盖两份假项目：真实 deploy/probe、绿→红→绿、证据 expected/actual 更新；静态/placeholder/未映射/缺字段拒绝；实现者冻结及改写被拒、tester 修订审计；test.md 与受保护脚本分别篡改检测还原；最终 57/57。
+
+**门禁原始结果（2026-12-25，`.se/ctx/chain-hardening/T06/`）。** ruff check `All checks passed!`；ruff format `282 files already formatted`；`uv run mypy src` `Success: no issues found in 56 source files`；UI build `✓ built in 1.32s`；全量 `uv run pytest -q` `698 passed, 2 deselected in 657.43s (0:10:57)` / `PYTEST_EXIT_CODE=0`，含 e2e、未额外 marker 过滤；UI test 首轮 `final-ui-test.log` 2 failed/421 passed（ticket_49 `banner-error`、ticket_50b `viewport` 既有异步等待超时，未改代码或断言），独占重试 `final-ui-test-retry.log` `Test Files 44 passed (44)` / `Tests 423 passed (423)`、exit0；desktop test `8 passed (8)` / `45 passed (45)`、exit0；desktop typecheck exit0。透明注记：全量 pytest 在 `6d0fe4b` 上独占启动，期间唯一到达最终树的源码变更是 `e60ade8` 对 `planning.py:54` 单引号字符串中冗余转义的反斜杠规范化（字面值不变），最终 `b5030fb` 树复跑独立 verifier 仍 57/57。未做真实模型调用或远端推送。历史首轮 `full-pytest.log` 暴露注入探针误冻结及 extra state key，已由 `6d0fe4b` 修复并以最终全量日志为准。
+
+**证据索引。** `.se/ctx/chain-hardening/T06/T06-prompt.md`（团队模板任务提示词）、`role-matrix.md`、`red.log`、`green.log`、`negative-fixtures/`（两份独立假项目与 runner）、`mutation.log`、`final-gates.json`、`final-independent-verifier.log`、`final-full-pytest.log`、`final-ui-build.log`、`final-ui-test.log`、`final-ui-test-retry.log`、`final-desktop-test.log`、`final-desktop-typecheck.log`。独立 `tools/verify/ticket_t06.py` 已提交，实现方未编辑其断言。仅有 UI 首轮异步 flake 已原实留档并独占重试全绿，无产品失败遗留。

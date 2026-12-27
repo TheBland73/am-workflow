@@ -313,6 +313,28 @@ def test_inline_python_syntax_check_is_static_only(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "command",
+    (
+        "python -c 'pass' | findstr x",
+        "python -c 'pass' > ignored.txt",
+        "python -c 'pass' && python -c 'pass'",
+    ),
+)
+def test_w2_unquoted_shell_operator_is_a_command_error(tmp_path: Path, command: str) -> None:
+    root = _write_run(tmp_path / "run")
+    _set_test_commands(root, _VALID_EMPTY, command)
+
+    findings = check_schema(root)
+
+    assert len(findings) == 1
+    issue = findings[0]
+    assert issue["file"] == "artifacts/test.md"
+    assert issue["rule"] == "W2"
+    assert issue["path"] == "tc.TC-01.probe_cmd"
+    assert "unsupported shell operator" in issue["message"]
+
+
+@pytest.mark.parametrize(
     "deploy",
     (
         "python -c \"import subprocess,sys; subprocess.Popen([sys.executable,'app.py'])\"",
