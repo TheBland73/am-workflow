@@ -190,11 +190,12 @@ def test_registered_harness_keeps_registry_flags(
 
     monkeypatch.setattr(se, "Orchestrator", _Capture)
 
-    se.run("registered", config=load_config(config_path), runs_dir=tmp_path / "runs")
+    config = load_config(config_path)
+    se.run("registered", config=config, runs_dir=tmp_path / "runs")
 
     executor = captured["executor"]
     assert isinstance(executor, CliAgentExecutor)
-    coder_model = load_roles()["coder"].model
+    coder_model = load_roles(config=config)["coder"].model
     # The registry flags come first; the operator's ``_args`` extend them, then
     # the coder role model (#27) and capabilities (#26) are appended.
     assert executor.command == (
@@ -238,7 +239,7 @@ def test_stock_harness_injects_the_cli_carrier_without_explicit_args(
 
     executor = captured["executor"]
     assert isinstance(executor, CliAgentExecutor)
-    coder_model = load_roles()["coder"].model
+    coder_model = load_roles(config=config)["coder"].model
     assert executor.command == (
         "claude",
         "-p",
