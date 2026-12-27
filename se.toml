@@ -26,9 +26,10 @@ max_tokens = 16384
 
 [harness]
 # Claude Code 使用与直调接口不同的模型标识：以 [model].name 为键显式映射，
-# coder/fixer 共用此结果（一处修改，两者同步）。目标值经真实探活验证。
+# coder/fixer 共用此结果（一处修改，两者同步）。本项目只允许 DeepSeek V4.1
+# Flash 1214，CLI 侧模型标识为 deepseek-v4.1-flash，禁止再指向 Haiku。
 [harness.claude_models]
-"deepseek-chat" = "claude-haiku-5-5"
+"deepseek-chat" = "deepseek-v4.1-flash"
 
 [evaluation]
 # 长方案作者修订的分段字符预算。默认 8000；提高到 10000，给模型输出留出余量。
