@@ -75,6 +75,9 @@ import { LayoutWriteError, writeRunLayout } from './layout-store.ts';
 import { submitControl } from './control-store.ts';
 import { isLocalReceiptClear, isLocalReceiptLedger } from '../../shared/local-receipts.ts';
 import { createLocalReceiptsStore, LocalReceiptInputError } from './local-receipts.ts';
+import { isRunsSourceSnapshot, parseRunsSourceChange } from '../../shared/runs-source-contract.ts';
+import { createRunsSourceStore, RunsSourceInputError } from './runs-source-store.ts';
+import { readRunStateSummary } from './run-state-summary.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -294,7 +297,12 @@ async function readFormalJson(runDir: string, name: 'manifest.json' | 'state.jso
   const path = join(runDir, name);
   try {
     const stat = await fsp.lstat(path);
-    if (!stat.isFile() || stat.size > MAX_SUMMARY_BYTES) return null;
+    if (!stat.isFile()) return null;
+    if (stat.size > MAX_SUMMARY_BYTES) {
+      // Large snapshots are common after many review rounds. Project only the
+      // summary fields from state instead of loading all embedded evidence.
+      return name === 'state.json' ? await readRunStateSummary(path) : null;
+    }
     const parsed: unknown = JSON.parse(stripBom(await fsp.readFile(path, 'utf8')));
     return isPlainObject(parsed) ? parsed : null;
   } catch {
@@ -665,7 +673,7 @@ function readBounded(req: IncomingMessage, limit: number): Promise<{ ok: true; b
 /** V2-05 controlled local application service (tests use an ephemeral port 0). */
 export function createAppService(options: AppServiceOptions): AppServiceInstance {
   const appInfo: AppInfo = Object.freeze({ ...options.appInfo, platform: toPlatform(options.appInfo.platform), apiVersion: APP_API_VERSION });
-  const runsDir = resolve(options.runsDir);
+  let runsDir = resolve(options.runsDir);
   const assetsDir = resolve(options.assetsDir);
   const ticketTtlMs = options.ticketTtlMs ?? APP_BOOTSTRAP_TICKET_TTL_MS;
   const sessionTtlMs = options.sessionTtlMs ?? APP_SESSION_TTL_MS;
@@ -689,6 +697,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   let closed = false;
   const userDataDir = options.userDataDir === undefined ? null : resolve(options.userDataDir);
   const settingsStore = createSettingsStore(userDataDir === null ? null : settingsFilePath(userDataDir));
+  const runsSourceStore = createRunsSourceStore(runsDir, userDataDir);
   const localReceipts = createLocalReceiptsStore(userDataDir === null ? null : join(userDataDir, 'local-receipts'), now);
   const RECEIPTS_PATH = /^\/api\/runs\/([^/]+)\/receipts$/;
   const errorLog = options.errorLog ?? createErrorLog({ now });
@@ -967,6 +976,25 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
         sendJson(res, 202, makeApiSuccess(environment.startCheck()));
         return;
       }
+      if (rawParts.length === 1 && rawParts[0] === 'runs-source') {
+        if (method !== 'POST') { sendError(res, 'BAD_REQUEST', 'runs source changes require POST'); return; }
+        const change = parseRunsSourceChange(parsedBody);
+        if (change === null) { sendError(res, 'BAD_REQUEST', '请选择目录，或恢复默认运行目录。'); return; }
+        try {
+          const snapshot = "reset" in change
+            ? await runsSourceStore.reset()
+            : await runsSourceStore.select(change.path);
+          runsDir = resolve(snapshot.currentPath);
+          sendJson(res, 200, makeApiSuccess(assertContract(snapshot, isRunsSourceSnapshot, 'runs source')));
+        } catch (error) {
+          if (error instanceof RunsSourceInputError) {
+            sendError(res, 'BAD_REQUEST', error.message);
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
       if (rawParts.length === 1 && rawParts[0] === 'settings') {
         try {
           sendJson(res, 200, makeApiSuccess(await settingsStore.save(parsedBody)));
@@ -1081,6 +1109,10 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
     }
     if (segments.length === 1 && segments[0] === 'settings') {
       sendJson(res, 200, makeApiSuccess(await settingsStore.load()));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'runs-source') {
+      sendJson(res, 200, makeApiSuccess(assertContract(runsSourceStore.snapshot(), isRunsSourceSnapshot, 'runs source')));
       return;
     }
     if (segments.length === 1 && segments[0] === 'environment') {
@@ -1286,10 +1318,12 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
 
   return {
     appInfo,
-    start(): Promise<AppServiceAddress> {
+    async start(): Promise<AppServiceAddress> {
       if (started) return Promise.reject(new Error('App service can only be started once.'));
       if (closed) return Promise.reject(new Error('App service is already closed.'));
       started = true;
+      await runsSourceStore.load();
+      runsDir = resolve(runsSourceStore.snapshot().currentPath);
       return new Promise<AppServiceAddress>((done, reject) => {
         let attempts = 0;
         const onError = (error: Error): void => {

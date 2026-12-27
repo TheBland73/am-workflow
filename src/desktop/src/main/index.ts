@@ -95,7 +95,7 @@ function registerAppInfoHandler(): void {
     }
     // The renderer supplies no arguments; only the native dialog chooses paths.
     const result = await dialog.showOpenDialog(window, {
-      title: '选择项目文件夹',
+      title: '选择项目目录或运行记录目录',
       properties: ['openDirectory'],
     });
     const picked = result.canceled ? undefined : result.filePaths[0];

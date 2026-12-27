@@ -38,12 +38,23 @@ function goalText(rawManifest: unknown, evaluationGoal: unknown): string | null 
   return pick(rawManifest) ?? pick(evaluationGoal);
 }
 
+function isProjectNameDuplicate(projectName: string, title: string): boolean {
+  const normalize = (value: string) => value.replace(/\s+/g, " ").replace(/(?:…|\.{3})$/, "").trim().toLocaleLowerCase();
+  const name = normalize(projectName);
+  const goal = normalize(title);
+  return name.length > 0 && (goal === name || goal.startsWith(name));
+}
+
 function Hero({ header, attention, goal }: { header: OverviewHeader; attention: RunOverview["attention"]; goal: string | null }) {
   const title = header.title || "尚未提供运行目标";
+  const showProjectName = !isProjectNameDuplicate(header.projectName, title);
   return (
     <header className="ov-hero" data-attention={attention}>
       <div className="ov-hero__copy">
-        <div className="ov-hero__eyebrow"><span>RUN OVERVIEW</span><i aria-hidden="true" /><span>{header.projectName}</span></div>
+        <div className="ov-hero__eyebrow">
+          <span>RUN OVERVIEW</span>
+          {showProjectName ? <><i aria-hidden="true" /><span>{header.projectName}</span></> : null}
+        </div>
         <h1 id="ov-run-title" title={header.title || undefined}>{title}</h1>
         {goal !== null && goal !== header.title ? (
           <div className="ov-hero__goal"><span>原始目标</span><p>{goal}</p></div>

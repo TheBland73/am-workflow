@@ -26,10 +26,10 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: clamp(1rem, 2.5vw, 2rem);
+  gap: clamp(0.8rem, 1.8vw, 1.25rem);
   align-items: center;
   overflow: hidden;
-  padding: clamp(1.15rem, 2vw, 1.65rem);
+  padding: clamp(0.95rem, 1.6vw, 1.25rem);
   border: var(--se-border-width) solid var(--se-color-accent-border);
   border-radius: var(--se-radius-xl);
   background:
@@ -40,14 +40,14 @@
 .ov-hero::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--se-color-accent); }
 .ov-hero::after { content: ""; position: absolute; right: -3rem; bottom: -4rem; width: 12rem; height: 12rem; border: 1px solid color-mix(in srgb, var(--se-color-accent) 12%, transparent); border-radius: 50%; box-shadow: 0 0 0 1.4rem color-mix(in srgb, var(--se-color-accent) 3%, transparent), 0 0 0 3rem color-mix(in srgb, var(--se-color-accent) 3%, transparent); pointer-events: none; }
 .ov-hero__copy { position: relative; z-index: 1; min-width: 0; }
-.ov-hero__eyebrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem; color: var(--se-color-accent); font-family: var(--se-font-mono); font-size: 0.65rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; }
+.ov-hero__eyebrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.45rem; color: var(--se-color-accent); font-family: var(--se-font-mono); font-size: 0.65rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; }
 .ov-hero__eyebrow i { width: 1.1rem; height: 1px; background: currentColor; opacity: 0.55; }
-.ov-hero h1 { max-width: 48em; margin: 0; color: var(--se-color-text); font-family: var(--se-font-display); font-size: clamp(1.3rem, 1.6vw, 1.5rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ov-hero__goal { margin-top: 0.65rem; padding: 0.55rem 0.8rem; border-left: 2px solid var(--se-color-accent-border); background: color-mix(in srgb, var(--se-color-surface-raised) 58%, transparent); border-radius: 0 0.45rem 0.45rem 0; }
+.ov-hero h1 { max-width: 48em; margin: 0; color: var(--se-color-text); font: inherit; font-weight: var(--se-weight-medium); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-hero__goal { margin-top: 0.5rem; padding: 0.45rem 0.7rem; border-left: 2px solid var(--se-color-accent-border); background: color-mix(in srgb, var(--se-color-surface-raised) 58%, transparent); border-radius: 0 0.45rem 0.45rem 0; }
 .ov-hero__goal span { display: block; margin-bottom: 0.12rem; color: var(--se-color-text-tertiary); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.07em; }
 .ov-hero__goal p { margin: 0; font-size: 0.8rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ov-hero__missing { margin: 0.65rem 0 0; color: var(--se-color-text-secondary); font-size: 0.8rem; }
-.ov-meta { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.75rem 0 0; }
+.ov-meta { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.6rem 0 0; }
 .ov-meta div { min-width: 0; }
 .ov-meta dt { margin-bottom: 0.08rem; color: var(--se-color-text-tertiary); font-size: 0.63rem; font-weight: 600; letter-spacing: 0.06em; }
 .ov-meta dd { margin: 0; color: var(--se-color-text-secondary); font-size: 0.72rem; overflow-wrap: anywhere; }
@@ -185,7 +185,7 @@
   .ov-grid--ops { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
-  .ov-hero { gap: 1.2rem; }
+  .ov-hero { gap: 0.9rem; }
   .ov-section__head { display: block; }
   .ov-section__head > p { margin-top: 0.35rem; text-align: left; }
   .ov-tally__list { grid-template-columns: 1fr; }
@@ -200,7 +200,7 @@
   .ov-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-stage { min-height: 12.4rem; }
   .ov-card { padding: 0.9rem; }
-  .ov-hero { padding: 1.15rem; border-radius: var(--se-radius-lg); }
+  .ov-hero { padding: 0.95rem; border-radius: var(--se-radius-lg); }
   .ov-evidence { padding: 0.85rem; }
   .ov-evidence__head { align-items: flex-start; flex-direction: column; gap: 0.4rem; }
   .ov-table { font-size: 0.69rem; }

@@ -21,12 +21,12 @@ const richState = {
 };
 const ready = (value: Record<string, unknown> = {}) => ({ status: "ready", data: null, raw: null, source: null, error: null, ...value });
 
-function projected(mode: "rich" | "degraded" = "rich") {
+function projected(mode: "rich" | "degraded" = "rich", projectName = "Atlas / 交付工作台") {
   const rawState = mode === "rich" ? richState : { run_id: RUN };
   const state = projectState(rawState);
   const snapshot = {
     runId: RUN, generation: 1, visible: true, phase: mode === "rich" ? "ready" : "partial",
-    summary: ready({ data: { runId: RUN, projectName: "Atlas / 交付工作台", createdAt: "2026-12-22T08:00:00Z", updatedAt: "2026-12-22T10:20:00Z", sealed: false } }),
+    summary: ready({ data: { runId: RUN, projectName, createdAt: "2026-12-22T08:00:00Z", updatedAt: "2026-12-22T10:20:00Z", sealed: false } }),
     state: ready({ data: state, raw: rawState }),
     graph: ready({ status: mode === "rich" ? "ready" : "missing" }),
     layout: ready(), acceptance: ready({ acceptanceId: null, record: null, warnings: [] }),
@@ -70,6 +70,14 @@ describe("#98 evidence-first run overview", () => {
     expect(evidence).toHaveTextContent("当前轮次 2");
     fireEvent.click(stages[1]!);
     expect(screen.getByRole("region", { name: "任务规划依据" })).toHaveTextContent("匹配任务：无");
+  });
+
+  it("does not repeat a goal-derived project label above the full goal", () => {
+    render(<RunOverviewScreen overview={projected("rich", GOAL.slice(0, 24))} goal={GOAL} />);
+    const eyebrow = screen.getByText("RUN OVERVIEW").closest(".ov-hero__eyebrow")!;
+    expect(eyebrow).not.toHaveTextContent(GOAL.slice(0, 24));
+    expect(screen.getByRole("heading", { level: 1, name: GOAL })).toBeInTheDocument();
+    expect(screen.getAllByText(GOAL)).toHaveLength(1);
   });
 
   it("keeps unknown tally labels raw and distinguishes durable counts from cumulative ticket attempts", () => {
