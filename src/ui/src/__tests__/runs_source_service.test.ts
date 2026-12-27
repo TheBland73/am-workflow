@@ -198,4 +198,58 @@ describe("home run source over the real app service", () => {
     expect(await runIds()).toEqual(["default-only"]);
   });
 
+  it("reads the status of a valid completed state larger than the small-file JSON limit", async () => {
+    const runId = "large-completed";
+    const directory = join(directRuns, runId);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "manifest.json"), JSON.stringify({
+      run_id: runId,
+      idea: "大型审查记录",
+      created_at: "2026-12-27T02:00:00.000Z",
+      sealed_at: "2026-12-27T04:30:00.000Z",
+    }), "utf8");
+    // Real states grow past 2 MiB with embedded review evidence. The status
+    // and task/ticket counts must survive without changing the stored state.
+    const largeState = JSON.stringify({
+      run_id: runId,
+      seq: 96,
+      status: "completed",
+      created_at: "2026-12-27T02:00:00.000Z",
+      updated_at: "2026-12-27T04:20:00.000Z",
+      tasks: [{ status: "DONE", output: "ok" }, { status: "DONE", output: "ok" }],
+      tickets: [{ status: "DONE", review: "证据".repeat(700_000) }],
+      evaluation: { status: "accepted", waiting_human: false },
+    }, null, 2);
+    expect(Buffer.byteLength(largeState, "utf8")).toBeGreaterThan(2 * 1024 * 1024);
+    await writeFile(join(directory, "state.json"), largeState, "utf8");
+    expect((await selectSource(directRuns)).currentPath).toBe(resolve(directRuns));
+
+    const listResponse = await fetch(`${origin}/api/runs`, { headers: { Cookie: cookie } });
+    expect(listResponse.status).toBe(200);
+    const listed = (await listResponse.json()).data as RunsList;
+    expect(listed.runs).toContainEqual({
+      runId,
+      projectName: "大型审查记录",
+      status: "completed",
+      createdAt: "2026-12-27T02:00:00.000Z",
+      updatedAt: "2026-12-27T04:20:00.000Z",
+      pending: false,
+    });
+
+    const detailResponse = await fetch(`${origin}/api/runs/${runId}`, { headers: { Cookie: cookie } });
+    expect(detailResponse.status).toBe(200);
+    const detail = (await detailResponse.json()).data as RunDetail;
+    expect(detail).toMatchObject({
+      runId,
+      status: "completed",
+      state: { seq: 96, status: "completed", taskCount: 2, ticketCount: 1, pendingCount: 0 },
+    });
+
+    // A damaged large snapshot is still identified as a run, but its status
+    // is not guessed from a valid-looking prefix.
+    await writeFile(join(directory, "state.json"), largeState.slice(0, -2), "utf8");
+    const damagedResponse = await fetch(`${origin}/api/runs`, { headers: { Cookie: cookie } });
+    const damaged = (await damagedResponse.json()).data as RunsList;
+    expect(damaged.runs.find((run) => run.runId === runId)).toMatchObject({ status: "unknown", pending: false });
+  });
 });

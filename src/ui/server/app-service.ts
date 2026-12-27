@@ -77,6 +77,7 @@ import { isLocalReceiptClear, isLocalReceiptLedger } from '../../shared/local-re
 import { createLocalReceiptsStore, LocalReceiptInputError } from './local-receipts.ts';
 import { isRunsSourceSnapshot, parseRunsSourceChange } from '../../shared/runs-source-contract.ts';
 import { createRunsSourceStore, RunsSourceInputError } from './runs-source-store.ts';
+import { readRunStateSummary } from './run-state-summary.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -296,7 +297,12 @@ async function readFormalJson(runDir: string, name: 'manifest.json' | 'state.jso
   const path = join(runDir, name);
   try {
     const stat = await fsp.lstat(path);
-    if (!stat.isFile() || stat.size > MAX_SUMMARY_BYTES) return null;
+    if (!stat.isFile()) return null;
+    if (stat.size > MAX_SUMMARY_BYTES) {
+      // Large snapshots are common after many review rounds. Project only the
+      // summary fields from state instead of loading all embedded evidence.
+      return name === 'state.json' ? await readRunStateSummary(path) : null;
+    }
     const parsed: unknown = JSON.parse(stripBom(await fsp.readFile(path, 'utf8')));
     return isPlainObject(parsed) ? parsed : null;
   } catch {
