@@ -1,3 +1,11 @@
 /** Public entry for the application shell. Business modules are supplied by the host. */
 export { AppShell } from "./AppShell";
-export type { AppShellProps, NavigationContext, ShellToolbarSlots } from "./types";
+export { CURRENT_HARNESSES } from "./harness-integrations";
+export type {
+  AppShellProps,
+  ConnectedHarness,
+  HarnessBrand,
+  NavigationContext,
+  ShellSidebarAction,
+  ShellToolbarSlots,
+} from "./types";

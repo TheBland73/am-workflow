@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createCapabilityContext, validateRegistry } from "./core/registry";
 import type { CapabilityId, ModuleRegistry, NavigationLocation } from "./core/registry";
-import { AppShell } from "./shell";
+import { AppShell, CURRENT_HARNESSES } from "./shell";
 import type { NavigationContext } from "./shell";
 import { applyTheme } from "./shared/ui";
 import type { ThemePreference } from "./shared/ui";
@@ -89,6 +89,7 @@ function ShellPreview() {
       registry={PREVIEW.registry}
       navigation={navigation}
       capabilities={capabilities}
+      harnesses={CURRENT_HARNESSES}
       appName="Software Engine"
       subtitle="WORKBENCH · UI SHELL"
       toolbar={{

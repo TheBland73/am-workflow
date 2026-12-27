@@ -18,9 +18,10 @@ import type {
 import { Badge, Button, EmptyState } from "../shared/ui";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { HarnessRail } from "./HarnessRail";
 import { Glyph } from "./icons";
 import type { GlyphName } from "./icons";
-import type { AppShellProps } from "./types";
+import type { AppShellProps, ConnectedHarness } from "./types";
 import { safeErrorText } from "../app/ErrorBoundary";
 import "../styles/tokens.css";
 import "./shell.css";
@@ -38,6 +39,8 @@ const TONE_MARK: Record<ShellNotification["tone"], string> = {
   error: "×",
 };
 
+const NO_HARNESSES: readonly ConnectedHarness[] = [];
+
 function describeError(error: Error): string {
   return safeErrorText(error);
 }
@@ -49,6 +52,8 @@ export function AppShell({
   capabilities,
   toolbar,
   subnav,
+  sidebarAction,
+  harnesses = NO_HARNESSES,
   appName = "Software Engine",
   subtitle = "模块工作台",
   defaultInspectorOpen = true,
@@ -170,6 +175,21 @@ export function AppShell({
             <small>{subtitle}</small>
           </span>
         </div>
+        {sidebarAction ? (
+          <button
+            type="button"
+            className="se-shell__sidebar-action"
+            aria-label={sidebarAction.label}
+            title={sidebarAction.title ?? (sidebarAction.detail ? `${sidebarAction.label}，${sidebarAction.detail}` : sidebarAction.label)}
+            onClick={sidebarAction.onClick}
+          >
+            <span className="se-shell__sidebar-action-icon" aria-hidden="true"><Glyph name="chevronLeft" size={17} /></span>
+            <span className="se-shell__sidebar-action-copy">
+              <strong>{sidebarAction.label}</strong>
+              {sidebarAction.detail ? <small>{sidebarAction.detail}</small> : null}
+            </span>
+          </button>
+        ) : null}
         <div className="se-shell__rule" aria-hidden="true" />
         <nav className="se-shell__navigation" aria-label="主导航">
           {GROUPS.map((group) => {
@@ -226,6 +246,7 @@ export function AppShell({
             </section>
           ) : null}
         </nav>
+        <HarnessRail harnesses={harnesses} />
         <div className="se-shell__sidebar-foot">
           <div className="se-shell__readiness" title={`${registry.modules.length} 个已注册模块`}>
             <span className="se-shell__pulse" aria-hidden="true" />
