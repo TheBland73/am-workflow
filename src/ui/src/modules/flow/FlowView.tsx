@@ -12,6 +12,7 @@ import {
 import { runIdFromPath } from "../../workbench/run-route";
 import { FlowHeader, FlowWorkspace } from "./FlowWorkspace.tsx";
 import type { GraphNodePoint, GraphViewport } from "./GraphCanvas.tsx";
+import { layoutGraph } from "./layout.ts";
 import {
   autoLayoutNodes,
   buildFlowModel,
@@ -53,13 +54,8 @@ function saveStatusText(state: SaveState): string {
     case "saving": return "布局：正在保存…";
     case "saved": return "布局：已保存";
     case "error": return `布局未保存：${state.message}`;
-    default: return "布局：默认位置（尚未修改）";
+    default: return "布局：默认位置（运行布局未修改）";
   }
-}
-
-function fallbackPoint(model: ReturnType<typeof buildFlowModel>, id: string): GraphNodePoint {
-  const index = Math.max(0, model.nodes.findIndex((node) => node.id === id));
-  return { x: 48 + (index % 4) * 212, y: 42 + Math.floor(index / 4) * 112 };
 }
 
 function layoutDocumentFor(
@@ -68,9 +64,11 @@ function layoutDocumentFor(
   viewport: GraphViewport,
 ): RunLayoutDocument {
   const nodes: Record<string, GraphNodePoint> = {};
+  const defaults = layoutGraph(model).nodes;
   for (const node of model.nodes) {
     const saved = positions[node.id];
-    nodes[node.id] = saved !== undefined ? { x: saved.x, y: saved.y } : fallbackPoint(model, node.id);
+    const fallback = defaults[node.id] ?? { x: 0, y: 0 };
+    nodes[node.id] = saved !== undefined ? { x: saved.x, y: saved.y } : fallback;
   }
   return { viewport: { ...viewport }, nodes };
 }
@@ -114,8 +112,8 @@ export default function FlowView({ context }: { context: ModuleContext }) {
     typeof context?.capabilities?.has === "function" ? context.capabilities : null;
   const layoutAllowed = layoutCapabilities?.has("run:layout:write") === true;
   const layoutDeniedReason = layoutAllowed ? null : layoutCapabilities === null
-    ? "宿主没有提供能力上下文，布局写入能力未知；节点拖动与布局保存已停用。"
-    : `布局写入未开启（${capabilityReason(layoutCapabilities, "run:layout:write")}）；节点拖动与布局保存已停用。`;
+    ? "宿主能力上下文未知；运行布局保存停用，可在图中选择「调整排版」仅调整本机显示。"
+    : `布局写入未开启（${capabilityReason(layoutCapabilities, "run:layout:write")}）；运行布局保存停用，可在图中选择「调整排版」仅调整本机显示。`;
   const sealedReadOnly = snapshot.summary.data?.sealed === true || saveState.kind === "sealed";
   const storeRunMatches = snapshot.runId === runId;
   const graphBusy = !storeRunMatches || ((snapshot.graph.status === "idle" || snapshot.graph.status === "loading") && snapshot.graph.data === null);
@@ -319,7 +317,7 @@ export default function FlowView({ context }: { context: ModuleContext }) {
           <span className="flow-save-status" data-save-status={saveState.status} data-read-only={readOnly} role="status">
             <i aria-hidden="true" />{saveStatusText(saveState)}
           </span>
-          {sealedReadOnly ? <span className="flow-readonly-note">封存只读：节点拖动与布局保存已停用。</span> : null}
+          {sealedReadOnly ? <span className="flow-readonly-note">封存只读：节点拖动与布局保存已停用（仅运行布局）；本机排版请用图中「调整排版」。</span> : null}
           {layoutDeniedReason !== null ? <span className="flow-readonly-note" data-layout-denied="true">{layoutDeniedReason}</span> : null}
           {snapshot.layout.status === "parse-error" || snapshot.layout.status === "request-error" || snapshot.layout.status === "forbidden" ? (
             <span className="flow-readonly-note">布局切片未采用（{snapshot.layout.status}），已使用默认位置。</span>
@@ -340,6 +338,7 @@ export default function FlowView({ context }: { context: ModuleContext }) {
           positions={positions}
           initialViewport={hasViewport ? viewport : null}
           revealTick={revealTick}
+          presentationKey={runId}
           inspectorRef={inspectorRef}
           readOnly={readOnly}
           jumpMessage={jumpMessage}
