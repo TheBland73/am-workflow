@@ -3831,3 +3831,17 @@ pytest 的 `2 deselected` 为默认配置真实输出，不表述为无跳过；
 - **回归**：`src/ui/src/__tests__/ticket_98_overview_screen.test.tsx:24,75-81` 让夹具可传入 projectName，并新增“goal-derived project label 不重复显示、完整目标仍只有一份”用例。定向 `npm --prefix src/ui test -- src/__tests__/ticket_98_overview_screen.test.tsx` → `Tests 5 passed (5)`。`npm --prefix src/ui run build` → 151 modules、`✓ built in 956ms`。随后全量 `npm --prefix src/ui test` → `Test Files 50 passed (50)`、`Tests 443 passed (443)`（21.08s，保留既有 `act(...)` 警告但无失败）；`.\.venv\Scripts\python.exe -m pytest -q` → `722 passed, 2 deselected in 540.61s`。直接 `node src/ui/node_modules/typescript/bin/tsc -p src/ui/tsconfig.json --noEmit` 仍只报既有 `src/ui/server/runtime-adapter.ts:410` 的 `copyFile/COPYFILE_EXCL` 两处类型错，本次修改文件无类型报错；`git diff --check` 退出 0。
 - **真实页面验收**：只读预览改为真实运行 `run/beibei-words/runs/20261226T165823037608Z-32bef160`（读取其 manifest/state 并保留原截断规则），浏览器加载新构建产物。`.se/ctx/font-normalization/metrics.json` 显示 1600×1100、1024×900、390×844 三档 `.ov-hero h1` 均 `fontPx=14`、`lineHeight=21.7px`、`fontWeight=500`；`.ov-hero__eyebrow` 均只剩 `RUN OVERVIEW`，`eyebrowProjectLabels=[]`，`goalCopiesInHero=1`；hero 内无 `.ov-hero__goal` 重复块，两页 `overflowX=0`、`pageErrors=[]`。评价页保持 `.ev-hero h1` 18px / 600、导语 14px、状态与章节标题 16px、可见文字 >18px 计数 0。最新桌面与窄屏截图为 `.se/ctx/font-normalization/overview-1600.png`、`overview-390.png`。控制台 404 仅来自该真实运行未提供的可选文件（layout、部分人工决定/修订请求等），由页面缺口提示处理，未伪造数据。
 - **边界**：本轮仅改运行概览视图、其样式与定向测试；未改数据契约或其他并行工作区改动，未 commit/push。已更新 `PROGRESS.md` 与 DEVLOG 本段。
+
+## 2026-12-27 · README 同步当前工作台更新（docs/readme-sync-20261227）
+
+- **范围与原因**：同步 `README.md` 与 `README.en.md` 到当前工作台实际行为，只改文档、截图资产和本地台账，未改源码/测试，随 docs/readme-sync-20261227 提交。旧 README 仍使用带超大标题、紫色强调的旧版评价页截图，且缺少当天的桌面阅读来源、大状态摘要与阅读密度说明，因此直接按当前源码、页面与真实截图更新。
+- **内容**：核心机制与桌面用法加入首页选择项目/`runs/` 记录来源（均无 `runs/` → 提示缺失）、`userData/runs-source.json` 持久化、恢复默认与最近目录、失败回退且只改变阅读来源、不移动/改写运行产物；独立 Web 服务仍由 `--run` 指定单一运行。新增“运行状态摘要与阅读密度 / Run-state summaries and reading density”：超过 2 MiB 的 `state.json` 流式提取状态/计数/评价摘要，仍校验完整 JSON；概览不重复展示由目标截出的项目名，目标用正文级字号，评价档案以 18px 主标题、16px 状态/章节标题和 14px 正文形成清晰层级。已知边界同步注明来源切换仅桌面。
+- **图片**：`README.md:14` / `README.en.md:14` 的首图改为当前评价档案 `docs/assets/evaluation-dossier.png`；界面预览改为桌面首页来源选择 `docs/assets/home-runs-source.png` 与运行概览 `docs/assets/run-overview.png`。三图分别来自真实 Electron E2E 输出 `src/desktop/artifacts/e2e/runs-source-check-20261227045307-11488/02-selected-source.png` 和真实运行只读页面的 `.se/ctx/font-normalization/evaluation-1600.png`、`overview-1600.png`，与源文件 SHA-256 一致。
+- **验收证据**：用 `.venv` Python 标准库执行临时校验脚本（读取中英 README，检查 Markdown 本地链接、三张 PNG 签名/尺寸/字节数与 SHA-256），随后执行 `git diff --check -- README.md README.en.md`；原始输出：
+  `PNG_OK docs/assets/evaluation-dossier.png 1600x1100 bytes=206043 sha256=b3dd1b5abced633ee2fcb79c141089e1f54882f800d7b52a9346b03bca6931c7`
+  `PNG_OK docs/assets/home-runs-source.png 2098x1402 bytes=295892 sha256=32ea624d381c8aa47d8f33ab20bd8072d1858828ac28e0b01f84643b6a66dde3`
+  `PNG_OK docs/assets/run-overview.png 1600x1100 bytes=367983 sha256=11f9d1277f91b1c78bd3bb70e63bb9154d266483169f71a2b032426fc573c3e2`
+  `README_OK README.md links=46 local_links=30 missing=0 new_assets=3`
+  `README_OK README.en.md links=47 local_links=30 missing=0 new_assets=3`
+  `GIT_DIFF_CHECK_OK`（退出码 0，无空白错误）。
+- **测试边界**：本次仅文档与图片变更，没有改 `.py`/UI 代码与测试断言，因此不重跑全量构建或测试；以链接完整性、图片真实性/尺寸/哈希、diff 空白检查和最终改动范围作为验收。已更新 `PROGRESS.md` 与 DEVLOG 本段。
