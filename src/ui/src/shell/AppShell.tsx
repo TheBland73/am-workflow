@@ -52,6 +52,7 @@ export function AppShell({
   capabilities,
   toolbar,
   subnav,
+  sidebarAction,
   harnesses = NO_HARNESSES,
   appName = "Software Engine",
   subtitle = "模块工作台",
@@ -174,6 +175,21 @@ export function AppShell({
             <small>{subtitle}</small>
           </span>
         </div>
+        {sidebarAction ? (
+          <button
+            type="button"
+            className="se-shell__sidebar-action"
+            aria-label={sidebarAction.label}
+            title={sidebarAction.title ?? (sidebarAction.detail ? `${sidebarAction.label}，${sidebarAction.detail}` : sidebarAction.label)}
+            onClick={sidebarAction.onClick}
+          >
+            <span className="se-shell__sidebar-action-icon" aria-hidden="true"><Glyph name="chevronLeft" size={17} /></span>
+            <span className="se-shell__sidebar-action-copy">
+              <strong>{sidebarAction.label}</strong>
+              {sidebarAction.detail ? <small>{sidebarAction.detail}</small> : null}
+            </span>
+          </button>
+        ) : null}
         <div className="se-shell__rule" aria-hidden="true" />
         <nav className="se-shell__navigation" aria-label="主导航">
           {GROUPS.map((group) => {

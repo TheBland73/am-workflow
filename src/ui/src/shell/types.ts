@@ -24,6 +24,14 @@ export interface ConnectedHarness {
   readonly brand: HarnessBrand;
 }
 
+/** Optional host-owned escape action shown directly below the shell brand. */
+export interface ShellSidebarAction {
+  readonly label: string;
+  readonly detail?: string;
+  readonly title?: string;
+  readonly onClick: () => void;
+}
+
 export interface AppShellProps {
   readonly registry: ModuleRegistry;
   readonly navigation: NavigationContext;
@@ -31,6 +39,8 @@ export interface AppShellProps {
   readonly toolbar?: ShellToolbarSlots;
   /** Optional host-owned strip between the top bar and the active view. */
   readonly subnav?: ReactNode;
+  /** Optional host-owned exit/back action; stays visible when the sidebar collapses. */
+  readonly sidebarAction?: ShellSidebarAction;
   /** External harnesses connected by the host; rendered with their official brand marks. */
   readonly harnesses?: readonly ConnectedHarness[];
   readonly appName?: string;

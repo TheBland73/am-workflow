@@ -6,5 +6,6 @@ export type {
   ConnectedHarness,
   HarnessBrand,
   NavigationContext,
+  ShellSidebarAction,
   ShellToolbarSlots,
 } from "./types";

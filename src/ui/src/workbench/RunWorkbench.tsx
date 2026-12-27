@@ -175,6 +175,11 @@ export function RunWorkbench({
     else window.location.assign(path);
   };
 
+  const exitRun = (): void => {
+    if (navigateTo) navigateTo("/");
+    else window.location.assign("/");
+  };
+
   return (
     <AppShell
       registry={registry}
@@ -182,6 +187,7 @@ export function RunWorkbench({
       capabilities={capabilities}
       harnesses={harnesses}
       subnav={subnav}
+      sidebarAction={{ label: "返回工作台", detail: "不影响正在运行的任务", onClick: exitRun }}
       defaultInspectorOpen={false}
       subtitle={`RUN · ${runId}`}
       toolbar={{
