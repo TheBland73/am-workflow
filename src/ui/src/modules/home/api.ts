@@ -1,6 +1,8 @@
 import type { RunDetail, RunStatus, RunSummary, RunsList } from "../../../../shared/app-contract";
 import type { EnvironmentSnapshot } from "../../../../shared/environment-contract";
 import { isEnvironmentSnapshot, UNCHECKED_ENVIRONMENT } from "../../../../shared/environment-contract";
+import type { RunsSourceSnapshot } from "../../../../shared/runs-source-contract";
+import { isRunsSourceSnapshot } from "../../../../shared/runs-source-contract";
 import type {
   ResumeExistingResult,
   SupervisorNotice,
@@ -102,9 +104,17 @@ export function parseSupervisorOperationResult(value: unknown): SupervisorOperat
   return { supervision: value.supervision, confirmed: value.confirmed };
 }
 
+export function parseRunsSource(value: unknown): RunsSourceSnapshot {
+  if (!isRunsSourceSnapshot(value)) badPayload("运行记录来源");
+  return value;
+}
+
 /** Client for the home view. Every call goes through the host HTTP API; nothing is inferred locally. */
 export interface HomeApi {
   runs(): Promise<RunsList>;
+  runsSource(): Promise<RunsSourceSnapshot>;
+  selectRunsSource(path: string): Promise<RunsSourceSnapshot>;
+  resetRunsSource(): Promise<RunsSourceSnapshot>;
   runDetail(runId: string): Promise<RunDetail>;
   environment(): Promise<EnvironmentSnapshot>;
   /** Ask the host to run a fresh check; returns the current snapshot (possibly still checking). */
@@ -119,6 +129,23 @@ export function createHomeApi(): HomeApi {
   return {
     async runs() {
       return parseRunsList(await apiRequest<unknown>("/api/runs"));
+    },
+    async runsSource() {
+      return parseRunsSource(await apiRequest<unknown>("/api/runs-source"));
+    },
+    async selectRunsSource(path) {
+      return parseRunsSource(await apiRequest<unknown>("/api/runs-source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path }),
+      }));
+    },
+    async resetRunsSource() {
+      return parseRunsSource(await apiRequest<unknown>("/api/runs-source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reset: true }),
+      }));
     },
     async runDetail(runId) {
       return parseRunDetail(await apiRequest<unknown>(`/api/runs/${encodeURIComponent(runId)}`));

@@ -88,6 +88,9 @@ function supervisor(extra: Partial<SupervisorSnapshot> = {}): SupervisorSnapshot
 
 interface FakeApi extends HomeApi {
   runs: ReturnType<typeof vi.fn<HomeApi["runs"]>>;
+  runsSource: ReturnType<typeof vi.fn<HomeApi["runsSource"]>>;
+  selectRunsSource: ReturnType<typeof vi.fn<HomeApi["selectRunsSource"]>>;
+  resetRunsSource: ReturnType<typeof vi.fn<HomeApi["resetRunsSource"]>>;
   environment: ReturnType<typeof vi.fn<HomeApi["environment"]>>;
   checkEnvironment: ReturnType<typeof vi.fn<HomeApi["checkEnvironment"]>>;
   supervisor: ReturnType<typeof vi.fn<HomeApi["supervisor"]>>;
@@ -98,6 +101,27 @@ interface FakeApi extends HomeApi {
 function fakeApi(overrides: Partial<HomeApi> = {}): FakeApi {
   return {
     runs: vi.fn(async () => ({ runs: [run("run-1", "2026-12-23T03:30:00.000Z")] })),
+    runsSource: vi.fn(async () => ({
+      currentPath: "D:\\Project\\SE\\runs",
+      defaultPath: "D:\\Project\\SE\\runs",
+      isDefault: true,
+      recentPaths: [],
+      notice: null,
+    })),
+    selectRunsSource: vi.fn(async () => ({
+      currentPath: "D:\\Project\\SE\\runs",
+      defaultPath: "D:\\Project\\SE\\runs",
+      isDefault: true,
+      recentPaths: [],
+      notice: null,
+    })),
+    resetRunsSource: vi.fn(async () => ({
+      currentPath: "D:\\Project\\SE\\runs",
+      defaultPath: "D:\\Project\\SE\\runs",
+      isDefault: true,
+      recentPaths: [],
+      notice: null,
+    })),
     runDetail: vi.fn(async () => { throw new Error("unused"); }),
     environment: vi.fn(async () => environment({ checkedAt: new Date().toISOString() })),
     checkEnvironment: vi.fn(async () => environment()),

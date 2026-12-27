@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ModuleSurfaceProps } from "../../core/registry";
 import type { RunsList } from "../../../../shared/app-contract";
 import type { EnvironmentSnapshot } from "../../../../shared/environment-contract";
+import type { RunsSourceSnapshot } from "../../../../shared/runs-source-contract";
 import type { SupervisorNotice, SupervisorSnapshot } from "../../../../shared/supervisor-contract";
 import { Badge, Button, Callout, EmptyState, Section } from "../../shared/ui";
 import type { BadgeTone } from "../../shared/ui";
@@ -88,6 +89,11 @@ export default function HomeView({ context, api }: HomeViewProps) {
   const [runsLoading, setRunsLoading] = useState(true);
   const [runsError, setRunsError] = useState<string | null>(null);
   const runsRequest = useRef(0);
+  const [runsSource, setRunsSource] = useState<RunsSourceSnapshot | null>(null);
+  const [runsSourceLoading, setRunsSourceLoading] = useState(true);
+  const [runsSourceError, setRunsSourceError] = useState<string | null>(null);
+  const [runsSourceBusy, setRunsSourceBusy] = useState<string | null>(null);
+  const runsSourceRequest = useRef(0);
 
   /* ------------------------------ Environment ------------------------------ */
   const [env, setEnv] = useState<EnvironmentSnapshot | null>(null);
@@ -128,6 +134,78 @@ export default function HomeView({ context, api }: HomeViewProps) {
       if (token === runsRequest.current) setRunsLoading(false);
     }
   }, [client]);
+
+  const loadRunsSource = useCallback(async () => {
+    const token = ++runsSourceRequest.current;
+    setRunsSourceLoading(true);
+    setRunsSourceError(null);
+    try {
+      const data = await client.runsSource();
+      if (token !== runsSourceRequest.current) return;
+      setRunsSource(data);
+    } catch (error) {
+      if (token !== runsSourceRequest.current) return;
+      setRunsSourceError(describeFailure(error, "运行记录来源没有取回，请稍后重试。"));
+    } finally {
+      if (token === runsSourceRequest.current) setRunsSourceLoading(false);
+    }
+  }, [client]);
+
+  const commitRunsSource = useCallback(async (
+    key: string,
+    operation: () => Promise<RunsSourceSnapshot>,
+  ) => {
+    ++runsSourceRequest.current;
+    setRunsSourceBusy(key);
+    setRunsSourceError(null);
+    try {
+      const snapshot = await operation();
+      if (!mountedRef.current) return;
+      setRunsSource(snapshot);
+      setRuns(null);
+      setRunsError(null);
+      await loadRuns();
+    } catch (error) {
+      if (mountedRef.current) {
+        setRunsSourceError(describeFailure(error, "运行记录来源没有切换，请稍后重试。"));
+      }
+    } finally {
+      if (mountedRef.current) setRunsSourceBusy(null);
+    }
+  }, [loadRuns]);
+
+  const chooseRunsSource = useCallback(async () => {
+    const pickFolder = (window as unknown as {
+      readonly seDesktop?: { readonly pickFolder?: () => Promise<unknown> };
+    }).seDesktop?.pickFolder;
+    if (typeof pickFolder !== "function") {
+      setRunsSourceError("当前页面没有接入桌面目录选择器，请在 SE 桌面应用中选择目录。");
+      return;
+    }
+    let picked: unknown;
+    try {
+      picked = await pickFolder();
+    } catch (error) {
+      if (mountedRef.current) {
+        setRunsSourceError(describeFailure(error, "目录选择器没有打开，请稍后重试。"));
+      }
+      return;
+    }
+    if (picked === null || picked === undefined) return;
+    if (typeof picked !== "string" || picked.trim() === "") {
+      setRunsSourceError("目录选择器没有返回有效的目录，请重新选择。");
+      return;
+    }
+    await commitRunsSource("choose", () => client.selectRunsSource(picked));
+  }, [client, commitRunsSource]);
+
+  const restoreDefaultSource = useCallback(() => {
+    void commitRunsSource("reset", () => client.resetRunsSource());
+  }, [client, commitRunsSource]);
+
+  const chooseRecentSource = useCallback((path: string, index: number) => {
+    void commitRunsSource(`recent:${index}`, () => client.selectRunsSource(path));
+  }, [client, commitRunsSource]);
 
   const loadEnvironment = useCallback(async () => {
     const token = ++envRequest.current;
@@ -208,15 +286,17 @@ export default function HomeView({ context, api }: HomeViewProps) {
   useEffect(() => {
     mountedRef.current = true;
     void loadRuns();
+    void loadRunsSource();
     void loadEnvironment();
     void loadSupervisor();
     return () => {
       mountedRef.current = false;
       runsRequest.current += 1;
+      runsSourceRequest.current += 1;
       envRequest.current += 1;
       supervisorRequest.current += 1;
     };
-  }, [loadRuns, loadEnvironment, loadSupervisor]);
+  }, [loadRuns, loadRunsSource, loadEnvironment, loadSupervisor]);
 
   const handleCheck = useCallback(async () => {
     const token = ++envRequest.current;
@@ -281,8 +361,8 @@ export default function HomeView({ context, api }: HomeViewProps) {
 
   const refreshAll = useCallback(() => {
     setNowMs(Date.now());
-    void Promise.allSettled([loadRuns(), loadEnvironment(), loadSupervisor()]);
-  }, [loadRuns, loadEnvironment, loadSupervisor]);
+    void Promise.allSettled([loadRuns(), loadRunsSource(), loadEnvironment(), loadSupervisor()]);
+  }, [loadRuns, loadRunsSource, loadEnvironment, loadSupervisor]);
 
   const sortedRuns = useMemo(() => (runs === null ? [] : sortRuns(runs.runs)), [runs]);
   const attention = useMemo(() => summarizeAttention(runs?.runs ?? []), [runs]);
@@ -292,7 +372,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
     [supervisor, dismissedNotices],
   );
 
-  const refreshing = runsLoading || envLoading || supervisorLoading;
+  const refreshing = runsLoading || runsSourceLoading || envLoading || supervisorLoading;
   const envChecking = envBusy || env?.state === "checking";
   const envButtonLabel = "检查环境";
   const dismissNotice = useCallback((key: string) => {
@@ -328,7 +408,14 @@ export default function HomeView({ context, api }: HomeViewProps) {
             ) : null}
           </div>
           <span className="se-home__refreshed" data-testid="home-last-refreshed">最近刷新：{formatClock(lastRefreshedAt)}</span>
-          <Button variant="secondary" iconBefore="↻" loading={refreshing} loadingText="刷新中…" onClick={refreshAll}>
+          <Button
+            variant="secondary"
+            iconBefore="↻"
+            loading={refreshing || runsSourceBusy !== null}
+            loadingText={runsSourceBusy !== null ? "切换中…" : "刷新中…"}
+            disabled={runsSourceBusy !== null}
+            onClick={refreshAll}
+          >
             刷新
           </Button>
         </div>
@@ -343,6 +430,82 @@ export default function HomeView({ context, api }: HomeViewProps) {
           actions={runs !== null ? <Badge tone="neutral">{sortedRuns.length} 条记录</Badge> : undefined}
           data-testid="home-runs"
         >
+          <div className="se-home__source" data-testid="home-runs-source">
+            <div className="se-home__source-info">
+              <div className="se-home__source-heading">
+                <span className="se-home__source-label">当前记录目录</span>
+                {runsSource !== null ? (
+                  <Badge tone={runsSource.isDefault ? "neutral" : "accent"} data-testid="home-runs-source-kind">
+                    {runsSource.isDefault ? "默认运行目录" : "已选目录"}
+                  </Badge>
+                ) : null}
+              </div>
+              {runsSource !== null ? (
+                <code className="se-home__source-path" title={runsSource.currentPath} data-testid="home-runs-source-path">
+                  {runsSource.currentPath}
+                </code>
+              ) : runsSourceLoading ? (
+                <p className="se-home__source-hint" role="status">正在读取记录目录…</p>
+              ) : (
+                <p className="se-home__source-hint">记录目录信息尚未读取。</p>
+              )}
+              <p className="se-home__source-hint">可以选择项目目录（自动读取其中的 runs），也可以直接选择运行记录目录。</p>
+            </div>
+            <div className="se-home__source-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={runsSourceBusy === "choose"}
+                loadingText="正在读取…"
+                disabled={runsSourceBusy !== null}
+                onClick={() => void chooseRunsSource()}
+                data-testid="home-runs-source-choose"
+              >
+                选择目录…
+              </Button>
+              {runsSource !== null && !runsSource.isDefault ? (
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  loading={runsSourceBusy === "reset"}
+                  loadingText="正在恢复…"
+                  disabled={runsSourceBusy !== null}
+                  onClick={restoreDefaultSource}
+                  data-testid="home-runs-source-reset"
+                >
+                  恢复默认
+                </Button>
+              ) : null}
+            </div>
+            {runsSourceError !== null ? (
+              <p className="se-home__source-error" role="alert" data-testid="home-runs-source-error">{runsSourceError}</p>
+            ) : null}
+            {runsSource !== null && runsSource.notice !== null ? (
+              <p className="se-home__source-notice" role="status" data-testid="home-runs-source-notice">{runsSource.notice}</p>
+            ) : null}
+            {runsSource !== null && runsSource.recentPaths.length > 0 ? (
+              <div className="se-home__source-recent">
+                <span className="se-home__source-recent-label">最近目录</span>
+                <div className="se-home__source-recent-list">
+                  {runsSource.recentPaths.map((path, index) => (
+                    <button
+                      key={path}
+                      type="button"
+                      className="se-home__source-chip"
+                      title={path}
+                      disabled={runsSourceBusy !== null}
+                      aria-busy={runsSourceBusy === `recent:${index}` || undefined}
+                      onClick={() => chooseRecentSource(path, index)}
+                      data-testid="home-runs-source-recent"
+                    >
+                      {path}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           {runsError !== null ? (
             <Callout
               tone="error"
@@ -361,9 +524,13 @@ export default function HomeView({ context, api }: HomeViewProps) {
           {runs !== null && sortedRuns.length === 0 ? (
             <EmptyState
               compact
-              title="还没有运行记录"
-              description="开始一次新的运行后，它的状态和入口会出现在这里。"
-              action={<Button onClick={() => context.navigate(START_LOCATION)}>前往新建运行</Button>}
+              title={runsSource !== null && !runsSource.isDefault ? "这个目录里还没有运行记录" : "还没有运行记录"}
+              description={runsSource !== null && !runsSource.isDefault
+                ? "当前目录没有可显示的运行记录。请选择包含记录的项目或 runs 目录，也可以恢复默认目录。"
+                : "开始一次新的运行后，它的状态和入口会出现在这里。"}
+              action={runsSource !== null && !runsSource.isDefault
+                ? <Button disabled={runsSourceBusy !== null} onClick={restoreDefaultSource}>恢复默认目录</Button>
+                : <Button onClick={() => context.navigate(START_LOCATION)}>前往新建运行</Button>}
               data-testid="home-runs-empty"
             />
           ) : null}
