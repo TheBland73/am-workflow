@@ -145,6 +145,18 @@ def test_not_confirmed_retries_then_passed_writes_review_artifact(tmp_path: Path
     assert task["attempt"] == 2
     assert [attempt["outcome"] for attempt in task["attempts"]] == ["FAIL_REVIEW", "PASS"]
     assert task["attempts"][1].get("prior_evidence")
+    assert task["attempts"][0]["review"]["verdict"] == "NOT_CONFIRMED"
+    assert task["attempts"][0]["review"]["rubric"][0]["item"] == "实现符合 design_section 与 allowed_files"
+    assert "review-diff-marker" in task["last_coding_diff"]
+    coding_tickets = [
+        ticket for ticket in state["tickets"] if ticket.get("role") in {"coder", "fixer"}
+    ]
+    assert len(coding_tickets) == 2
+    fixer = coding_tickets[1]
+    assert "review-diff-marker" in fixer["prior_diff"]
+    assert "上一轮独立评审（必须逐项处理）" in fixer["prompt"]
+    assert "src/app.py:1" in fixer["prompt"]
+    assert "上一轮实现补丁（在此行为基础上修复）" in fixer["prompt"]
 
     tickets = _reviewer_tickets(state)
     assert len(tickets) == 2
@@ -1110,3 +1122,92 @@ def test_reviewer_non_string_verdict_uses_bounded_invalid_result(
     assert not [event for event in events if event["event"] == "config_error"]
     assert secret not in str(state)
     assert secret not in str(events)
+
+
+def test_reviewer_receives_implementation_evidence_and_normalizes_detail(
+    tmp_path: Path,
+) -> None:
+    reply = _review_reply("PASSED")
+    payload = dict(reply["result"]["payload"])
+    payload["rubric"] = [{"item": "执行证据可核对", "result": "PASS", "detail": "原始命令退出码 0"}]
+    reply = {**reply, "result": {**reply["result"], "payload": payload}}
+    direct = _ReviewPlanner([reply])
+
+    run_dir = _orchestrator(tmp_path, direct).run_to_completion("review evidence")
+
+    state = _read_json(run_dir / "state.json")
+    reviewer = _reviewer_tickets(state)[0]
+    assert "实施证据（供核对原始命令、退出码与产物）" in reviewer["prompt"]
+    assert '"summary": "created"' in reviewer["prompt"]
+    rubric = next(item for item in reviewer["evidence"] if item["type"] == "rubric")
+    assert rubric["summary"] == "PASS: 原始命令退出码 0"
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected_ref", "expected_summary", "expected_line"),
+    [
+        (
+            {
+                "id": "scope",
+                "title": "改动范围符合 allowed_files",
+                "pass": True,
+                "note": "仅修改允许的文件",
+            },
+            "改动范围符合 allowed_files",
+            "PASS: 仅修改允许的文件",
+            "- 改动范围符合 allowed_files: PASS — 仅修改允许的文件",
+        ),
+        (
+            {
+                "id": "assets",
+                "title": "词书声明完整",
+                "pass": False,
+                "note": "缺少 cet6.json",
+            },
+            "词书声明完整",
+            "FAIL: 缺少 cet6.json",
+            "- 词书声明完整: FAIL — 缺少 cet6.json",
+        ),
+        (
+            {
+                "id": "android_scaffold",
+                "status": "pass",
+                "detail": "Gradle 与 MainActivity 可构建",
+            },
+            "android_scaffold",
+            "pass: Gradle 与 MainActivity 可构建",
+            "- android_scaffold: pass — Gradle 与 MainActivity 可构建",
+        ),
+        (
+            {
+                "id": "tc01_acceptance_mapping",
+                "result": "PARTIAL",
+                "note": "缺少原始退出码证据",
+            },
+            "tc01_acceptance_mapping",
+            "PARTIAL: 缺少原始退出码证据",
+            "- tc01_acceptance_mapping: PARTIAL — 缺少原始退出码证据",
+        ),
+    ],
+)
+def test_reviewer_evidence_and_artifact_support_real_rubric_shapes(
+    tmp_path: Path,
+    entry: dict[str, Any],
+    expected_ref: str,
+    expected_summary: str,
+    expected_line: str,
+) -> None:
+    reply = _review_reply("PASSED")
+    payload = dict(reply["result"]["payload"])
+    payload["rubric"] = [entry]
+    reply = {**reply, "result": {**reply["result"], "payload": payload}}
+
+    run_dir = _orchestrator(tmp_path, _ReviewPlanner([reply])).run_to_completion("rubric shapes")
+
+    state = _read_json(run_dir / "state.json")
+    reviewer = _reviewer_tickets(state)[0]
+    rubric = next(item for item in reviewer["evidence"] if item["type"] == "rubric")
+    assert rubric["ref"] == expected_ref
+    assert rubric["summary"] == expected_summary
+    artifact = (run_dir / "artifacts" / "review" / "T1.1.md").read_text(encoding="utf-8")
+    assert expected_line in artifact
