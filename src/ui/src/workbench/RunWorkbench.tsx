@@ -9,6 +9,8 @@ import {
 import type { CapabilityFact, CapabilityId, ModuleManifest, ModuleRegistry, NavigationLocation } from "../core/registry";
 import { isRunId } from "../../../shared/app-contract.ts";
 import { AppShell } from "../shell/AppShell";
+import { CURRENT_HARNESSES } from "../shell/harness-integrations";
+import type { ConnectedHarness } from "../shell/types";
 import { applyTheme } from "../shared/ui";
 import type { ThemePreference } from "../shared/ui";
 import { runPath } from "./run-route";
@@ -24,6 +26,8 @@ export interface RunWorkbenchProps {
   readonly capabilityFacts?: readonly CapabilityFact[];
   /** Optional navigation adapter; production defaults to a full-page same-origin navigation. */
   readonly navigateTo?: (path: string) => void;
+  /** External harnesses connected by the host. */
+  readonly harnesses?: readonly ConnectedHarness[];
 }
 
 function createRegistry(modules: readonly ModuleManifest[]): ModuleRegistry {
@@ -58,6 +62,7 @@ export function RunWorkbench({
   activeCapabilities,
   capabilityFacts,
   navigateTo,
+  harnesses = CURRENT_HARNESSES,
 }: RunWorkbenchProps) {
   const registry = useMemo(() => createRegistry(modules), [modules]);
   const capabilities = useMemo(
@@ -175,6 +180,7 @@ export function RunWorkbench({
       registry={registry}
       navigation={navigation}
       capabilities={capabilities}
+      harnesses={harnesses}
       subnav={subnav}
       defaultInspectorOpen={false}
       subtitle={`RUN · ${runId}`}

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createCapabilityContext, validateRegistry } from "./core/registry";
 import type { CapabilityId, ModuleRegistry, NavigationLocation } from "./core/registry";
 import { workbenchModules } from "./modules";
-import { AppShell } from "./shell";
+import { AppShell, CURRENT_HARNESSES } from "./shell";
 import type { NavigationContext } from "./shell";
 import { useHostCapabilities } from "./shell/use-host-capabilities";
 import { createHttpPreferencesClient, PreferencesProvider } from "./shell/preferences";
@@ -80,6 +80,7 @@ function ShellRoot() {
         registry={registry}
         navigation={navigation}
         capabilities={capabilityContext}
+        harnesses={CURRENT_HARNESSES}
         appName="Software Engine"
         subtitle="WORKBENCH · 本机"
         defaultInspectorOpen={false}

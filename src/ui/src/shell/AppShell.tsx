@@ -18,9 +18,10 @@ import type {
 import { Badge, Button, EmptyState } from "../shared/ui";
 import { CommandPalette } from "./CommandPalette";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { HarnessRail } from "./HarnessRail";
 import { Glyph } from "./icons";
 import type { GlyphName } from "./icons";
-import type { AppShellProps } from "./types";
+import type { AppShellProps, ConnectedHarness } from "./types";
 import { safeErrorText } from "../app/ErrorBoundary";
 import "../styles/tokens.css";
 import "./shell.css";
@@ -38,6 +39,8 @@ const TONE_MARK: Record<ShellNotification["tone"], string> = {
   error: "×",
 };
 
+const NO_HARNESSES: readonly ConnectedHarness[] = [];
+
 function describeError(error: Error): string {
   return safeErrorText(error);
 }
@@ -49,6 +52,7 @@ export function AppShell({
   capabilities,
   toolbar,
   subnav,
+  harnesses = NO_HARNESSES,
   appName = "Software Engine",
   subtitle = "模块工作台",
   defaultInspectorOpen = true,
@@ -226,6 +230,7 @@ export function AppShell({
             </section>
           ) : null}
         </nav>
+        <HarnessRail harnesses={harnesses} />
         <div className="se-shell__sidebar-foot">
           <div className="se-shell__readiness" title={`${registry.modules.length} 个已注册模块`}>
             <span className="se-shell__pulse" aria-hidden="true" />
