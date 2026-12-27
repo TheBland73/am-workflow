@@ -443,9 +443,7 @@ def test_probe_python_command_does_not_leave_bytecode_in_worktree(tmp_path: Path
     worktree.mkdir()
     (worktree / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
     probe = f'"{sys.executable}" -c "import sample; assert sample.VALUE == 1"'
-    (run_dir / "artifacts" / "test.md").write_text(
-        _block("TC-01", probe), encoding="utf-8"
-    )
+    (run_dir / "artifacts" / "test.md").write_text(_block("TC-01", probe), encoding="utf-8")
     ticket = {"id": "T1.1-a1-N_code", "anchors": {"test_cases": ["TC-01"]}}
 
     assert ProbeRunner(timeout_s=30.0, cwd=worktree).run(ticket, run_dir) == 0
@@ -474,9 +472,7 @@ def test_probe_python_commands_are_pinned_to_utf8(
         encoding="utf-8",
     )
     probe = f'"{sys.executable}" write_probe.py'
-    (run_dir / "artifacts" / "test.md").write_text(
-        _block("TC-01", probe), encoding="utf-8"
-    )
+    (run_dir / "artifacts" / "test.md").write_text(_block("TC-01", probe), encoding="utf-8")
     ticket = {"id": "T1.3-a1-N_code", "anchors": {"test_cases": ["TC-01"]}}
 
     assert ProbeRunner(timeout_s=30.0, cwd=worktree).run(ticket, run_dir) == 0
