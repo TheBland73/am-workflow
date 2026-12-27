@@ -11,9 +11,9 @@ Turn an idea into a working software project through structured multi-agent disc
 
 [Key design choices](#key-design-choices) · [Interface preview](#interface-preview) · [Quick start](#quick-start) · [Architecture and layout](#architecture-and-layout) · [Planning and evaluation](#multi-agent-planning-and-evaluation) · [Run modes and configuration](#run-modes-and-configuration) · [Contributing](#contributing) · [中文](README.md)
 
-![SE Workflow evaluation dossier](docs/evidence/ticket-18/screenshots/packaged/06-packaged-evaluation.png)
+![SE Workflow evaluation dossier](docs/assets/evaluation-dossier.png)
 
-*Evaluation dossier: the rationale behind every decision stays in the workbench. Screenshot from packaged E2E test data.*
+*Evaluation dossier: the rationale behind every round stays in the workbench. Body, status, and section text use a restrained type scale; screenshot from a real local run in the current workbench.*
 
 ## Overview
 
@@ -30,18 +30,25 @@ These design choices run through multi-agent discussion, proposal evaluation, de
 | Evaluate the proposal before entering implementation | Quality checks run after code is complete | Goal and proposal are frozen as immutable snapshots. Only a valid `AcceptanceRecord` bound to the matching version and hash unlocks requirements and downstream planning; stale acceptance records are rejected. |
 | A traceable evidence chain | Only a chat transcript or the latest files are kept | Goal, proposal revisions, three-seat reviews, automatic decisions, author responses, human decisions, and acceptance records are retained and hash-linked. Formal records use atomic writes and never overwrite earlier rounds. |
 | Planning models decoupled from the coding harness | Locked to one model or one agent runtime | Planning, review, and evaluation support Anthropic and OpenAI-compatible protocols, while coding tickets go to the external `[harness]`. Default offline planning plus a fake harness replays the full E2E path deterministically; real models are explicit opt-in. |
-| A visible process with controlled human intervention | Only terminal logs and final outputs are observed | The local Web/Electron workbench presents run overview, flow diagram and tree, node inspector, timeline, evaluation dossier, evidence files, and pending interventions. Consequential actions require confirmation; sealed runs become read-only. |
+| A visible process with controlled human intervention | Only terminal logs and final outputs are observed | The local Web/Electron workbench presents run overview, flow diagram and tree, node inspector, timeline, evaluation dossier, evidence files, and pending interventions. In the desktop app, Home can also switch the run viewing source, restore the default, and reopen recent directories. Consequential actions require confirmation; sealed runs become read-only. |
 
 Automated tests and offline E2E cover these mechanisms. [`tools/verify/`](tools/verify/) holds independent verification scripts written outside the implementation, and key fixes have "break it and red, restore it and green" mutation evidence. [`docs/evidence/`](docs/evidence/) archives real Chromium/CDP runs and packaged Windows desktop runs. See [Interface preview](#interface-preview), [Multi-agent planning and evaluation](#multi-agent-planning-and-evaluation), and [Desktop E2E and packaging](docs/step18-e2e-package.md).
 
 ## Interface preview
 
-All screenshots below come from the real workbench or packaged E2E scenarios and use test data.
+The screenshots below show current workbench views: Home comes from an Electron E2E fixture, while Run overview and the Evaluation dossier read local run records.
 
-| Flow and inspector | Evidence files | Human confirmation |
-| --- | --- | --- |
-| ![Flow diagram and node inspector](docs/assets/flow-workbench-tree.png) | ![Evidence file preview](docs/evidence/ticket-18/screenshots/packaged/07-packaged-evidence-preview.png) | ![Confirmation for a human action](docs/evidence/ticket-18/screenshots/packaged/04-packaged-confirm.png) |
-| Switch between the flow diagram and tree, locate a node, and inspect its check results. | Inspect stage artifacts and evidence files for the current run. | Confirm consequential operations and see the target, consequences, and reason. |
+| Home and run source | Run overview |
+| --- | --- |
+| ![Home run-record source selection](docs/assets/home-runs-source.png) | ![Run overview and health track](docs/assets/run-overview.png) |
+| Choosing a project directory reads its `runs/` folder automatically; a run-record directory can also be chosen directly. | The goal uses body text size, and a project-name summary that duplicates the goal is hidden. |
+
+### Run-state summaries and reading density
+
+The workbench reads formal artifacts from the selected run directory and keeps large runs readable:
+
+- A `state.json` larger than 2 MiB is read through a streaming summary that retains only the fields needed for status and counts; embedded ticket evidence is never loaded wholesale into the page. A truncated or unparseable file still shows an unknown status, and the workbench never guesses from a valid prefix.
+- Run overview renders the goal at body size and hides a project-name summary that duplicates it, while keeping independent short project names. The evaluation dossier preserves its full wording and line breaks, with its title and key figures capped at 18px, primary body copy at 14px, and status and section headings at 16px.
 
 ## Architecture and layout
 
@@ -114,6 +121,8 @@ npm --prefix src/ui run serve -- --run "$RUN_ID" --port 4173
 
 When you see `page server listening on http://127.0.0.1:4173`, open that address in a browser and press `Ctrl+C` to stop. If the port is in use, try `--port 4174`, or use `--port 0` and open the address printed in the terminal.
 
+This page server still serves one explicit `--run` and has no desktop source picker or recent-directory history; those belong to the Electron desktop app and do not change the Web launch above.
+
 ### Electron desktop app
 
 Development mode rebuilds the UI and then opens the desktop window:
@@ -123,6 +132,8 @@ npm --prefix src/desktop run dev
 ```
 
 The Electron window connects to a backend started inside the app, so no separate page server is needed.
+
+On Home, the run-records card provides a folder picker for switching sources. Selecting a project directory automatically recognizes its `runs/` folder; you can also choose a run-records directory directly. The choice is stored in Electron's local `userData/runs-source.json` and survives restarts. Home can restore the default and offer up to six recent directories (excluding the default and current source) for quick reselection. A missing saved directory or unreadable preference falls back to the default with a notice. Switching changes only where the workbench reads: it does not modify project files or redirect where newly started or already running jobs write.
 
 Production build and launch:
 
@@ -269,6 +280,7 @@ The page server binds only to `127.0.0.1`. Unsealed runs accept human interventi
 - **Real models are opt-in**: neither the default configuration nor CI calls real models. Real calls need `SE_PROVIDER`, an available model endpoint, and a key, and are subject to network and quota limits.
 - **Offline verification is not model-quality evaluation**: the deterministic E2E suite uses a fake harness and offline planning to verify flow, contracts, and the interface. It does not measure the quality of real model output.
 - **Desktop delivery scope**: Electron build, installer, and portable package are verified on Windows x64. Code signing and automatic updates are not configured, and installers are not distributed through Git.
+- **Run-source switching is desktop-only**: choosing a run-record source on Home, persisting it, and listing recent directories rely on the Electron native folder picker and local `userData`. The standalone Web page server still reads one run specified by `--run`. Switching affects only what the workbench reads; it does not move or rewrite run artifacts.
 - **Local-first**: the page server binds only to loopback and run data stays in local directories. This is not a hosted, multi-user collaboration service.
 
 | Roadmap area | Current state and next step |
