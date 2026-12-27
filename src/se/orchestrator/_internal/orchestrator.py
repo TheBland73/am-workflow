@@ -23,9 +23,9 @@ from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
-from . import adjudicate, attempts, control, evaluation_decisions, failure
+from . import adjudicate, attempts, control, delivery, evaluation_decisions, failure
 from .discussion import DiscussionRunner
-from .doc_contracts import coding_tasks_from_task_md, freeze_documents
+from .doc_contracts import coding_tasks_from_task_md, freeze_documents, parse_task_items
 from .graph import GraphBuilder
 from .outcome import derive, finished_event
 from .run_store import RunStore
@@ -330,6 +330,37 @@ def _design_section_text(run_dir: Path, anchors: Mapping[str, Any]) -> str:
     return "\n".join(lines[start:end]).strip()
 
 
+def _review_rubric_parts(entry: Any) -> tuple[str, str, str]:
+    """Normalize the rubric spellings used by real reviewer providers.
+
+    The canonical shape is ``item/status/evidence``; some providers return
+    ``title/pass/note`` (with a boolean result) or ``id/result/detail``.
+    Keep the raw payload untouched, but expose a readable name, state and
+    explanation to evidence views, retry context and the review artifact.
+    """
+    if not isinstance(entry, Mapping):
+        return "rubric", "", str(entry)
+
+    def first(*keys: str, default: str = "") -> str:
+        for key in keys:
+            value = entry.get(key)
+            if value is not None and str(value).strip():
+                return str(value)
+        return default
+
+    name = first("item", "title", "id", default="rubric")
+    if entry.get("status") is not None and str(entry.get("status")).strip():
+        state = str(entry.get("status"))
+    elif entry.get("result") is not None and str(entry.get("result")).strip():
+        state = str(entry.get("result"))
+    elif isinstance(entry.get("pass"), bool):
+        state = "PASS" if entry["pass"] else "FAIL"
+    else:
+        state = first("pass")
+    detail = first("evidence", "detail", "note")
+    return name, state, detail
+
+
 def _render_review_artifact(
     run_dir: Path, task: Mapping[str, Any], attempt_no: int, payload: Mapping[str, Any]
 ) -> str:
@@ -345,10 +376,8 @@ def _render_review_artifact(
     rubric_lines: list[str] = []
     for entry in rubric:
         if isinstance(entry, Mapping):
-            item = entry.get("item", "rubric")
-            status = entry.get("status", "PASSED")
-            evidence = entry.get("evidence", "")
-            rubric_lines.append(f"- {item}: {status} — {evidence}")
+            item, status, evidence = _review_rubric_parts(entry)
+            rubric_lines.append(f"- {item}: {status or 'PASSED'} — {evidence}")
         else:
             rubric_lines.append(f"- {entry}")
     suggestions = payload.get("suggestions")
@@ -823,6 +852,7 @@ class Orchestrator:
                 },
             ],
         )
+        stopped = False
         if self._direct_executor is not None and self._executor is not None:
             adopted = False
             while True:
@@ -848,6 +878,32 @@ class Orchestrator:
                     return run_dir
                 if not self._wait_resident(run_dir, state):
                     return run_dir
+        if not stopped:
+            # Ticket completion is evidence about tickets, not about the product
+            # requested by the operator. For an Android release, seal only after
+            # the canonical main tree contains the wired app and a real APK.
+            snapshot = delivery.delivery_snapshot(
+                Path(str(state.get("project_path") or (run_dir / "project"))), idea
+            )
+            if snapshot["required"]:
+                state["delivery"] = snapshot
+                if not snapshot["passed"]:
+                    reason = "delivery gate failed: " + "; ".join(snapshot["gaps"])
+                    self._fail(run_dir, state, ValueError(reason), documents_approved=True)
+                    raise ValueError(reason)
+                self._persist(
+                    run_dir,
+                    state,
+                    [
+                        {
+                            "event": "delivery_gate_passed",
+                            "kind": snapshot["kind"],
+                            "artifact": snapshot["artifact"],
+                            "size": snapshot["size"],
+                            "sha256": snapshot["sha256"],
+                        }
+                    ],
+                )
         try:
             changelog_path = ChangelogWriter(run_dir).write(state["run_id"]).relative_to(run_dir)
         except Exception as error:
@@ -1290,6 +1346,29 @@ class Orchestrator:
             ).hexdigest()
             state["tickets"].append(ticket)
             state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+            opts: dict[str, Any] = {
+                "terminal": round_no >= limit,
+                "emit_run_status": False,
+                "round_no": round_no,
+            }
+            if task["id"] == "P-TASK" and delivery.requests_android_release(idea):
+                # Check the plan's terminal integration task before its payload
+                # becomes the frozen task graph. A contract failure is retried
+                # with the concrete gap, rather than discovered after all work.
+                def validate_delivery_plan(outcome: Mapping[str, Any]) -> str | None:
+                    result = outcome.get("result")
+                    payload = result.get("payload") if isinstance(result, Mapping) else None
+                    if not isinstance(payload, Mapping):
+                        return "task.md planning result has no payload"
+                    # Model-backed planning returns ``content``; the bundled
+                    # deterministic PlanningExecutor returns ``document``.
+                    content = payload.get("content") or payload.get("document")
+                    if not isinstance(content, str):
+                        return "task.md planning result has neither content nor document"
+                    gaps = delivery.plan_delivery_gaps(parse_task_items(content), idea)
+                    return "; ".join(gaps) if gaps else None
+
+                opts["result_validator"] = validate_delivery_plan
             result = self._dispatch(
                 run_dir,
                 state,
@@ -1297,9 +1376,7 @@ class Orchestrator:
                 task,
                 executor,
                 probe,
-                terminal=round_no >= limit,
-                emit_run_status=False,
-                round_no=round_no,
+                **opts,
             )
             return attempts.AttemptOutcome(
                 outcome=str(result["outcome"]),
@@ -1529,10 +1606,60 @@ class Orchestrator:
                         break
             if not failed or exhausted:
                 self._persist(run_dir, state, events)
+                if outcome == "NEEDS_HUMAN":
+                    self._maybe_enqueue_autopilot_decision(run_dir, state)
                 return True
             event = self._retry_event(task_id, attempt_no, limit, fields, "FAIL_CONTRACT")
             self._persist(run_dir, state, [*events, event])
             self._wait_retry(fields)
+
+    @staticmethod
+    def _maybe_enqueue_autopilot_decision(run_dir: Path, state: Mapping[str, Any]) -> None:
+        """Let an explicitly delegated desktop run accept the plan owner's defaults.
+
+        The evaluation report is preserved verbatim: open blocking findings are
+        recorded as accepted risks/conditions instead of being reported as
+        resolved.  Manual CLI runs keep the human adjudication gate because the
+        environment switch is set only by the desktop launch environment (or by
+        an operator explicitly opting in).
+        """
+        if os.environ.get("SE_AUTOPILOT", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            return
+        ev = state.get("evaluation")
+        if not isinstance(ev, Mapping):
+            return
+        waiting = ev.get("waiting_human")
+        if not isinstance(waiting, Mapping) or waiting.get("reason") != "needs_human":
+            return
+        evaluation_id = ev.get("current_evaluation_id")
+        if not isinstance(evaluation_id, str) or not evaluation_id:
+            return
+        control_dir = run_dir / "control"
+        control_dir.mkdir(parents=True, exist_ok=True)
+        name = f"autopilot-{evaluation_id}.json"
+        if (control_dir / name).exists() or (control_dir / "done" / name).exists():
+            return
+        payload = {
+            "type": "evaluation-decision",
+            "evaluation_id": evaluation_id,
+            "decision": "accept",
+            "reason": "自动继续：采用方案中的默认选择；未解决的必须修改项原样保留并作为后续实施约束。",
+            "required_changes": [
+                "将评价报告中的默认选择、未解决必须修改项和整改建议带入需求、规格及实现计划，逐条落实并在交付证据中说明。",
+                "保持评价报告原文和风险记录可追溯，不把已接受的风险标记为已修复。",
+            ],
+        }
+        fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=control_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                json.dump(payload, handle, ensure_ascii=False)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, control_dir / name)
+        except BaseException:
+            Path(temp_name).unlink(missing_ok=True)
+            raise
 
     @staticmethod
     def _adopt_planning_tasks(state: dict[str, Any], graph: Mapping[str, Any]) -> None:
@@ -1903,7 +2030,7 @@ class Orchestrator:
                 "events": [],
             }
         try:
-            repo.commit_all(worktree, message)
+            self._commit_ticket_delta(repo, worktree, message, task)
             if repo.base_commit(worktree) != repo.main_head():
                 try:
                     repo.rebase_onto_main(worktree)
@@ -1958,6 +2085,42 @@ class Orchestrator:
         except Exception:
             pass
         return {"outcome": "PASS", "error": None, "events": events}
+
+    @staticmethod
+    def _commit_ticket_delta(
+        repo: GitAdapter,
+        worktree: str | Path,
+        message: str,
+        task: Mapping[str, Any],
+    ) -> str:
+        """Commit only the ticket's reviewable delta in *worktree*.
+
+        Coding agents legitimately run Flutter, Gradle and native compilers in
+        their worktree.  Those tools leave large machine-specific trees under
+        ``build``, ``.dart_tool`` and Android intermediates.  ``git add -A``
+        committed those artifacts on every merge; apart from leaking local
+        paths and binaries into history, Windows rejects paths beyond MAX_PATH
+        with "Filename too long" before the real ticket can be merged.
+
+        Scope comes from the frozen ticket allow-list, not from the agent's
+        claims.  Build caches are always excluded, and caches already tracked
+        by an older SE version are removed from the index in the same scoped
+        commit (the working copies remain available to local tooling).
+        """
+        allowed = [str(path) for path in task.get("allowed_files", [])]
+        changed = repo.changed_paths(worktree)
+        include = [
+            path
+            for path in changed
+            if not attempts.is_ephemeral_build_artifact(path)
+            and attempts.is_allowed_path(path, allowed)
+        ]
+        untrack = [
+            path
+            for path in repo.tracked_paths(worktree)
+            if attempts.is_ephemeral_build_artifact(path)
+        ]
+        return repo.commit_scoped(worktree, message, include=include, untrack=untrack)
 
     def _quarantine_exhausted(
         self,
@@ -2101,13 +2264,14 @@ class Orchestrator:
                 pass
             raise
         entry_node = nodes.get(node_id, code_node)
+        role_code = str(entry_node.get("role", "coder" if attempt_no == 1 else "fixer"))
         ticket: dict[str, Any] = {
             "id": ticket_id,
             "task_id": task_id,
             "attempt_no": attempt_no,
             "node_id": node_id,
             "kind": kind,
-            "role": str(entry_node.get("role", "coder" if attempt_no == 1 else "fixer")),
+            "role": role_code,
             "executor": "cli",
             "status": "QUEUED",
             "input_hash": "",
@@ -2118,6 +2282,23 @@ class Orchestrator:
         }
         if attempt_no > 1 or task.get("retry_reasons"):
             ticket["prior_evidence"] = adjudicate.retry_prior_evidence(task)
+            prior_diff = task.get("last_coding_diff")
+            if isinstance(prior_diff, str) and prior_diff.strip():
+                # A retry gets a *fresh* worktree cut from main.  Without the
+                # previous patch a fixer starts from the repository skeleton
+                # again, so review feedback cannot be applied incrementally.
+                ticket["prior_diff"] = prior_diff
+        # CLI carriers receive only the ticket JSON.  Attach the same role
+        # contract the direct executor already consumes, plus the frozen
+        # artifacts, so the worker knows what to build and how to report it.
+        # Previously the stdin prompt only named result.json; a real Claude
+        # worker had no implementation/schema instructions and produced an
+        # empty report, exhausting every attempt.
+        role_config = self._roles().get(role_code)
+        if role_config is not None:
+            ticket["system"] = role_config.prompt
+            ticket["schema"] = dict(role_config.output_schema)
+            ticket["prompt"] = self._coding_prompt(run_dir, task, role_code)
         ticket["input_hash"] = hashlib.sha256(
             json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
         ).hexdigest()
@@ -2146,6 +2327,29 @@ class Orchestrator:
                 review={"workflow": workflow, "repo": repo},
                 round_no=round_no,
             )
+            # Keep the previous attempt's patch before the retry scheduler
+            # removes its worktree.  The next fresh worktree has no access to
+            # that tree, so the fixer needs this snapshot in its brief.
+            attempt_records = task.get("attempts")
+            if (
+                isinstance(attempt_records, list)
+                and attempt_records
+                and attempt_records[-1].get("attempt_no") == attempt_no
+                and worktree.is_dir()
+            ):
+                diff_fn = getattr(repo, "diff_text", None)
+                if callable(diff_fn):
+                    diff = attempts.strip_ephemeral_diff(str(diff_fn(worktree)))
+                    if diff.strip():
+                        max_chars = 50000
+                        task["last_coding_diff"] = (
+                            diff
+                            if len(diff) <= max_chars
+                            else diff[:max_chars]
+                            + "\n[prior_diff truncated: original length "
+                            + str(len(diff))
+                            + " chars]"
+                        )
         except _RunTerminated:
             raise
         except Exception:
@@ -2160,6 +2364,50 @@ class Orchestrator:
             worktree=worktree,
             error=result.get("error"),
         )
+
+    @staticmethod
+    def _coding_prompt(run_dir: Path, task: Mapping[str, Any], role_code: str) -> str:
+        """Build the CLI worker brief from the frozen run artifacts."""
+        lines = [
+            f"你正在执行 SE 的 {role_code} 票据。只在当前 worktree 的 allowed_files 内实现，",
+            "不要伪造结果；必须实际修改文件并运行可用的验证命令。",
+            f"任务：{task.get('id')}；允许修改：{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
+            f"锚点：{json.dumps(dict(task.get('anchors', {})), ensure_ascii=False, sort_keys=True)}",
+        ]
+        manifest_path = run_dir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                idea = manifest.get("idea") if isinstance(manifest, Mapping) else None
+                if isinstance(idea, str) and idea.strip():
+                    lines.extend(["", "原始需求：", idea])
+            except (OSError, ValueError):
+                pass
+        for name in ("spec.md", "design.md", "task.md", "test.md"):
+            artifact = run_dir / "artifacts" / name
+            if artifact.is_file():
+                try:
+                    text = artifact.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                lines.extend(["", f"## 冻结文档 {name}", text])
+        if role_code == "fixer":
+            attempts = task.get("attempts")
+            previous = attempts[-1] if isinstance(attempts, list) and attempts else None
+            if isinstance(previous, Mapping):
+                review = previous.get("review")
+                if isinstance(review, Mapping):
+                    lines.extend(
+                        [
+                            "",
+                            "## 上一轮独立评审（必须逐项处理）",
+                            json.dumps(review, ensure_ascii=False, sort_keys=True, default=str),
+                        ]
+                    )
+                prior_diff = task.get("last_coding_diff")
+                if isinstance(prior_diff, str) and prior_diff.strip():
+                    lines.extend(["", "## 上一轮实现补丁（在此行为基础上修复）", prior_diff])
+        return "\n".join(lines)
 
     @staticmethod
     def _bind_worktree(executor: ExecutorAdapter, worktree: Path) -> ExecutorAdapter:
@@ -2217,30 +2465,58 @@ class Orchestrator:
         ticket: Mapping[str, Any],
         review_ticket_id: str,
         diff: str,
+        implementation_evidence: Sequence[Mapping[str, Any]] = (),
+        is_terminal_delivery: bool = True,
     ) -> str:
         """Assemble the reviewer user prompt: context, design section and diff."""
         anchors = task.get("anchors")
         anchor_map = anchors if isinstance(anchors, Mapping) else {}
         prior = task.get("attempts") or []
-        return "\n".join(
-            [
-                f"任务：{task['id']}",
-                f"票：{ticket['id']}",
-                f"reviewer 票：{review_ticket_id}",
-                f"尝试：{ticket.get('attempt_no')}",
-                "allowed_files："
-                f"{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
-                f"anchors：{json.dumps(dict(anchor_map), ensure_ascii=False, sort_keys=True)}",
-                "prior_evidence："
-                f"{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
-                "",
-                "design_section：",
-                _design_section_text(run_dir, anchor_map) or "（无）",
-                "",
-                "完整 diff：",
-                diff or "（无改动）",
-            ]
-        )
+        lines = [
+            f"任务：{task['id']}",
+            f"票：{ticket['id']}",
+            f"reviewer 票：{review_ticket_id}",
+            f"尝试：{ticket.get('attempt_no')}",
+            f"allowed_files：{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
+            f"anchors：{json.dumps(dict(anchor_map), ensure_ascii=False, sort_keys=True)}",
+            f"prior_evidence：{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
+            "实施证据（供核对原始命令、退出码与产物）："
+            f"{json.dumps(list(implementation_evidence), ensure_ascii=False, sort_keys=True, default=str)}",
+            "",
+            "design_section：",
+            _design_section_text(run_dir, anchor_map) or "（无）",
+            "",
+            "完整 diff：",
+            diff or "（无改动）",
+        ]
+        manifest_path = run_dir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                idea = manifest.get("idea") if isinstance(manifest, Mapping) else None
+                if isinstance(idea, str) and idea.strip():
+                    if is_terminal_delivery:
+                        lines.extend(
+                            [
+                                "",
+                                "原始需求（本票是最终集成交付任务，必须核对真实交付物）：",
+                                idea.strip(),
+                            ]
+                        )
+                    else:
+                        lines.extend(
+                            [
+                                "",
+                                "原始需求（仅作背景；本票是阶段子任务，不得要求它完成整机交付）：",
+                                idea.strip(),
+                                "评审范围：只核对本票 allowed_files、anchors/依赖合同、所属 TC 与实施证据。"
+                                "其他阶段、最终 APK、CI 或 GitHub PR 尚未实现属于计划内拆分，"
+                                "不得据此给 NOT_CONFIRMED。",
+                            ]
+                        )
+            except (OSError, ValueError):
+                pass
+        return "\n".join(lines)
 
     def _run_review(
         self,
@@ -2251,6 +2527,7 @@ class Orchestrator:
         workflow: Mapping[str, Any],
         repo: GitAdapter,
         attempt_no: int,
+        implementation_evidence: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any] | None:
         """Dispatch the reviewer ticket and derive the review outcome.
 
@@ -2269,7 +2546,7 @@ class Orchestrator:
         if worktree:
             diff_fn = getattr(repo, "diff_text", None)
             if callable(diff_fn):
-                diff = str(diff_fn(worktree))
+                diff = attempts.strip_ephemeral_diff(str(diff_fn(worktree)))
         review_ticket: dict[str, Any] = {
             "id": review_id,
             "task_id": task_id,
@@ -2289,10 +2566,27 @@ class Orchestrator:
             contract_error = "roles/reviewer is not configured"
             review_ticket.update(model="", system="", prompt="", schema={})
         else:
+            coding_tasks = [
+                item
+                for item in state.get("tasks", [])
+                if isinstance(item, Mapping) and item.get("id")
+            ]
+            dependent_ids = {
+                str(dep) for other in coding_tasks for dep in (other.get("deps") or [])
+            }
+            is_terminal_delivery = task_id not in dependent_ids
             review_ticket.update(
                 model=role.model,
                 system=role.prompt,
-                prompt=self._review_prompt(run_dir, task, coder_ticket, review_id, diff),
+                prompt=self._review_prompt(
+                    run_dir,
+                    task,
+                    coder_ticket,
+                    review_id,
+                    diff,
+                    implementation_evidence,
+                    is_terminal_delivery=is_terminal_delivery,
+                ),
                 schema=dict(role.output_schema),
             )
             if role.executor != "direct":
@@ -2398,21 +2692,16 @@ class Orchestrator:
         assert verdict is not None
         review_ticket["verdict"] = verdict
         review_ticket["rubric"] = rubric
+
         review_ticket["evidence"] = [
             {"type": "review", "ref": review_id, "summary": f"verdict={verdict}"},
             *[
                 {
                     "type": "rubric",
-                    "ref": (
-                        str(item.get("item", "rubric")) if isinstance(item, Mapping) else "rubric"
-                    ),
-                    "summary": (
-                        f"{item.get('status', '')}: {item.get('evidence', '')}"
-                        if isinstance(item, Mapping)
-                        else str(item)
-                    ),
+                    "ref": name,
+                    "summary": f"{state}: {detail}",
                 }
-                for item in rubric
+                for name, state, detail in map(_review_rubric_parts, rubric)
             ],
         ]
         event = finished_event(review_ticket, "DONE", raw, None)
@@ -2779,12 +3068,11 @@ class Orchestrator:
         message = f"feat({task_id}): human accept attempt {attempt_no}"
         try:
             base = repo.base_commit(quarantine)
-            # The quarantine may already hold the commit left by an earlier
-            # accept whose merge failed; only stage when changes are pending.
-            if repo.has_pending_changes(quarantine):
-                head = repo.commit_all(quarantine, message)
-            else:
-                head = repo.head_commit(quarantine)
+            # Generated leftovers may keep the worktree "dirty" after an
+            # earlier scoped accept commit.  The idempotent scoped commit
+            # returns the existing HEAD in that case instead of committing
+            # caches or failing on an empty commit.
+            head = self._commit_ticket_delta(repo, quarantine, message, task)
             if head == base:
                 return ("MERGE_FAILED", f"{task_id} quarantine has no changes to accept")
             merge_sha = repo.merge_no_ff(head, message)
@@ -3855,7 +4143,14 @@ class Orchestrator:
             repo = review.get("repo")
             if isinstance(workflow, Mapping) and repo is not None:
                 reviewed = self._run_review(
-                    run_dir, state, task, ticket, workflow, repo, ticket["attempt_no"]
+                    run_dir,
+                    state,
+                    task,
+                    ticket,
+                    workflow,
+                    repo,
+                    ticket["attempt_no"],
+                    evidence,
                 )
                 if reviewed is not None:
                     ticket_ids.append(str(reviewed["ticket_id"]))
@@ -4046,6 +4341,18 @@ class Orchestrator:
         }
         if ticket.get("prior_evidence"):
             attempt_record["prior_evidence"] = list(ticket["prior_evidence"])
+        if reviewed_ticket is not None:
+            review_record: dict[str, Any] = {
+                "ticket_id": reviewed_ticket.get("id"),
+                "status": reviewed_ticket.get("status"),
+            }
+            for key in ("verdict", "rubric", "error"):
+                if key in reviewed_ticket:
+                    review_record[key] = reviewed_ticket[key]
+            # The next attempt receives prior_evidence.  Preserve the actual
+            # rubric (not just "NOT_CONFIRMED") so the fixer can act on every
+            # finding instead of resubmitting the same implementation.
+            attempt_record["review"] = review_record
         if acceptance_outcome is not None:
             attempt_record["acceptance"] = {
                 "passed": acceptance_outcome["passed"],

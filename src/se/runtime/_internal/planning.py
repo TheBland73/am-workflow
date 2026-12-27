@@ -294,6 +294,11 @@ class PlanningExecutor:
         if task_id == "P-TEST" and check_test_document(text):
             return 1
         if task_id == "P-TASK":
+            phase_lines = [line for line in text.splitlines() if re.match(r"^## Phase\b", line)]
+            if not phase_lines or any(
+                re.fullmatch(r"## Phase \S+\s*", line) is None for line in phase_lines
+            ):
+                return 1
             sections = re.findall(r"design-section:\s*([^;\s]+)", text)
             design = run_dir / "artifacts" / "design.md"
             if not sections or not design.is_file():

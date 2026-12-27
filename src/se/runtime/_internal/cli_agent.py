@@ -786,9 +786,17 @@ class CliAgentExecutor:
         argv = [_resolve_executable(self._command[0]), *self._command[1:]]
         if self._harness in _STDIN_HARNESSES:
             prompt = (
-                "Execute the ticket described by the following input package. "
-                "Write the output envelope JSON object to "
-                f"{result_path}.\n\n{input_text}"
+                "You are the worker for the ticket in the following input package. "
+                "Read ticket_data.system, ticket_data.prompt and ticket_data.schema first, "
+                "then perform the real implementation in the current working directory.\n"
+                "Write ONE bare JSON object (no markdown fences) to the absolute result_path "
+                f"{result_path} with top-level keys: files_modified (string[] of worktree-relative "
+                "paths actually changed), evidence (non-empty array of {type, ref, summary}), "
+                "payload (object conforming to ticket_data.schema), and self_report (string). "
+                "For coding/fixer tickets, payload MUST include files_modified and summary. "
+                "Do not claim success before the implementation exists and the relevant checks ran. "
+                "The harness exits after you write result.json, so finish the work first.\n\n"
+                f"{input_text}"
             )
             return argv, prompt
         return [*argv, str(input_path)], None

@@ -88,6 +88,8 @@ def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
     assert "test-cases:" in system
     assert "allowed-files:" in system
     assert "allowed-files 必须非空" in system
+    assert "Godot 工程的 `project.godot`" in system
+    assert "最早需要它的任务" in system
     assert "不得保留 <...> 占位符" in system
     assert "coding.v1" in system and "test-code.v1" in system
     assert "src/app.py" not in system
@@ -101,6 +103,30 @@ def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
     assert "`### ` 子节标题不是合法 design-section 锚点" in system
     assert "即使其中有 `### 3.1` 子节也不得写 `3.1`" in system
     assert "恰好匹配一个 `## ` 标题" in system
+    assert "`## Phase <名称>` 形状" in system
+    assert "`## Phase 1 说明`" in system
+
+
+def test_p_task_verify_rejects_malformed_phase_heading(tmp_path: Path) -> None:
+    """Task planning must reject headings the execution parser will later reject."""
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "design.md").write_text("## 1. 架构总览\n", encoding="utf-8")
+    task = (
+        "---\ndoc_id: task\ntype: task\ndoc_status: draft\nversion: 00000000\n"
+        "depends_on: [design@00000000, test@00000000]\nauthor_role: planner\n"
+        "created_at: 2026-12-26T00:00:00Z\n---\n\n"
+        "## Phase 1 说明\n\n"
+        "- [ ] T1.1 实现入口 <!-- id: T1.1; kind: coding; deps: -; "
+        "design-section: 1; test-cases: TC-01; allowed-files: project.godot; "
+        "retry-limit: 3; scope: bootstrap -->\n"
+    )
+    (artifacts / "task.md").write_text(task, encoding="utf-8")
+    assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 1
+    (artifacts / "task.md").write_text(
+        task.replace("## Phase 1 说明", "## Phase 1"), encoding="utf-8"
+    )
+    assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 0
 
 
 def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> None:
@@ -155,6 +181,8 @@ def test_spec_and_design_prompts_require_runnable_interface(tmp_path: Path) -> N
     assert "标注其对应的 REQ 编号" in spec
     assert "spec.md" in design and "allowed-files" in design
     assert "src/app.py" not in design
+    assert "`project.godot`" in design
+    assert "漏掉运行入口" in design
 
 
 def test_dependent_ticket_receives_upstream_context(tmp_path: Path) -> None:
