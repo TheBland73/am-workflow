@@ -153,6 +153,7 @@ runs/<run-id>/artifacts/
 | `retry-limit` | integer | 否 | `1..10`；缺省用全局配置 | 只对 `coding` / `test-code` 有意义 |
 | `scope` | string | 否 | 自由文本 | 只做人读标签，不参与白名单 / 调度（D-045） |
 | `playbook` | string | 否 | `coding.v1` / `test-code.v1` | 缺省按 `kind` 取默认（D-044） |
+| `change-type` | string | 否 | `feature` / `improvement` / `fix` / `removal` | 可选展示分类；仅任务明确属于该类型时声明，不根据角色或重试猜测（D-119） |
 
 - `phase` 从 `## Phase <phase>` 标题派生，**不重复写进行内元数据**（P2）。
 - `test-cases` 在 `task.md` 中必填，供门节点解析探针；普通 `coding` 票**不把** `test_cases` 切片注入 Coder（D-038）。
@@ -240,6 +241,8 @@ runs/<run-id>/artifacts/
 | `commit` | string | 是 | git commit hash | 合并提交或隔离区提交 |
 | `review_evidence` | string | 否 | 引用 review 文件的证据定位 | 无审查时缺省 |
 | `source` | string | 是 | 固定 `code` | 防止模型伪造 |
+| `title` | string | 否 | `task.md` 中的非空任务标题 | 供派生 Markdown 展示；旧记录缺省（D-119） |
+| `change_type` | string | 否 | `feature` / `improvement` / `fix` / `removal` | 显式展示分类，与 `task.md` 的 `change-type` 同步；缺省不写入（D-119） |
 
 - 只有已合并的编码票、编码票 `human_accept` 与 `ROLLBACK` 才进入；未合并的失败尝试与文档票 `accept` 不写 changelog（D-052、D-056、#35b）。
 

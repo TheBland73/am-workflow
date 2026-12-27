@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ...contracts._internal import common as c
 from .run_store import _write_json
 
 _TASK_KINDS = frozenset({"coding", "test-code"})
@@ -198,6 +199,16 @@ class GraphBuilder:
             raise ValueError(f"not a coding / test-code task: {raw.get('kind')!r}")
         task = {field: copy.deepcopy(raw[field]) for field in _TASK_FIELDS}
         task["retry_limit"] = int(raw.get("retry_limit", 3))
+        if raw.get("title") is not None:
+            title = raw["title"]
+            if not isinstance(title, str) or not title.strip():
+                raise ValueError("task title must be non-empty text")
+            task["title"] = title.strip()
+        if raw.get("change_type") is not None:
+            change_type = raw["change_type"]
+            if not isinstance(change_type, str) or change_type not in c.CHANGE_TYPES:
+                raise ValueError(f"unknown change_type: {change_type!r}")
+            task["change_type"] = change_type
         return task
 
     def _timestamp(self) -> str:
