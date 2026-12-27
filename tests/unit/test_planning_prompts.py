@@ -123,7 +123,9 @@ def test_p_task_verify_rejects_malformed_phase_heading(tmp_path: Path) -> None:
     )
     (artifacts / "task.md").write_text(task, encoding="utf-8")
     assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 1
-    (artifacts / "task.md").write_text(task.replace("## Phase 1 说明", "## Phase 1"), encoding="utf-8")
+    (artifacts / "task.md").write_text(
+        task.replace("## Phase 1 说明", "## Phase 1"), encoding="utf-8"
+    )
     assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 0
 
 

@@ -2028,7 +2028,7 @@ class Orchestrator:
                 "outcome": "MERGE_CONFLICT",
                 "error": "merge back failed: ticket has no worktree",
                 "events": [],
-        }
+            }
         try:
             self._commit_ticket_delta(repo, worktree, message, task)
             if repo.base_commit(worktree) != repo.main_head():
@@ -2120,9 +2120,7 @@ class Orchestrator:
             for path in repo.tracked_paths(worktree)
             if attempts.is_ephemeral_build_artifact(path)
         ]
-        return repo.commit_scoped(
-            worktree, message, include=include, untrack=untrack
-        )
+        return repo.commit_scoped(worktree, message, include=include, untrack=untrack)
 
     def _quarantine_exhausted(
         self,
@@ -2479,11 +2477,9 @@ class Orchestrator:
             f"票：{ticket['id']}",
             f"reviewer 票：{review_ticket_id}",
             f"尝试：{ticket.get('attempt_no')}",
-            "allowed_files："
-            f"{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
+            f"allowed_files：{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
             f"anchors：{json.dumps(dict(anchor_map), ensure_ascii=False, sort_keys=True)}",
-            "prior_evidence："
-            f"{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
+            f"prior_evidence：{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
             "实施证据（供核对原始命令、退出码与产物）："
             f"{json.dumps(list(implementation_evidence), ensure_ascii=False, sort_keys=True, default=str)}",
             "",
@@ -2576,9 +2572,7 @@ class Orchestrator:
                 if isinstance(item, Mapping) and item.get("id")
             ]
             dependent_ids = {
-                str(dep)
-                for other in coding_tasks
-                for dep in (other.get("deps") or [])
+                str(dep) for other in coding_tasks for dep in (other.get("deps") or [])
             }
             is_terminal_delivery = task_id not in dependent_ids
             review_ticket.update(

@@ -622,10 +622,7 @@ class CliGit:
                 raw = path.read_bytes()
             except OSError:
                 continue
-            if (
-                len(raw) > _MAX_UNTRACKED_TEXT_BYTES
-                or b"\x00" in raw[:_BINARY_PROBE_BYTES]
-            ):
+            if len(raw) > _MAX_UNTRACKED_TEXT_BYTES or b"\x00" in raw[:_BINARY_PROBE_BYTES]:
                 parts.append(
                     f"diff --git a/{name} b/{name}\n"
                     f"Binary or oversized untracked file omitted ({len(raw)} bytes).\n"
@@ -714,9 +711,7 @@ class CliGit:
     def tracked_paths(self, worktree: str | Path) -> list[str]:
         """Return index paths from every tracked tree in *worktree*."""
         target = _absolute_path(worktree, what="worktree path")
-        proc = self._run(
-            "-c", "core.quotepath=false", "ls-files", "-z", "--cached", cwd=target
-        )
+        proc = self._run("-c", "core.quotepath=false", "ls-files", "-z", "--cached", cwd=target)
         return [path for path in proc.stdout.split("\0") if path]
 
     def commit_scoped(
@@ -745,15 +740,11 @@ class CliGit:
         disposable = list(dict.fromkeys(path for path in untrack if path))
         batch_size = 80
         for offset in range(0, len(selected), batch_size):
-            pathspecs = [
-                f":(top,literal){path}"
-                for path in selected[offset : offset + batch_size]
-            ]
+            pathspecs = [f":(top,literal){path}" for path in selected[offset : offset + batch_size]]
             self._run("add", "-A", "--", *pathspecs, cwd=target)
         for offset in range(0, len(disposable), batch_size):
             pathspecs = [
-                f":(top,literal){path}"
-                for path in disposable[offset : offset + batch_size]
+                f":(top,literal){path}" for path in disposable[offset : offset + batch_size]
             ]
             self._run(
                 "rm",

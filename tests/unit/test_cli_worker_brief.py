@@ -39,9 +39,7 @@ def test_coding_brief_carries_frozen_spec_design_tests_and_task(
         "test.md": "TEST-BODY-42",
     }.items():
         (artifacts / name).write_text(text, encoding="utf-8")
-    (tmp_path / "manifest.json").write_text(
-        json.dumps({"idea": "IDEA-BODY-42"}), encoding="utf-8"
-    )
+    (tmp_path / "manifest.json").write_text(json.dumps({"idea": "IDEA-BODY-42"}), encoding="utf-8")
     prompt = getattr(Orchestrator, "_coding_prompt")(
         tmp_path,
         {"id": "T1.1", "allowed_files": ["src/app.py"], "anchors": {"test_cases": ["TC-01"]}},

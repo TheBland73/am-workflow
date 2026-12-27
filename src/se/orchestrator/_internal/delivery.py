@@ -16,7 +16,9 @@ from typing import Any
 
 from .attempts import is_allowed_path
 
-_ANDROID_RELEASE = re.compile(r"(?i)(?:\bapk\b|安装包|安卓.{0,16}(?:发布|交付|产出)|android.{0,24}release)")
+_ANDROID_RELEASE = re.compile(
+    r"(?i)(?:\bapk\b|安装包|安卓.{0,16}(?:发布|交付|产出)|android.{0,24}release)"
+)
 _FINAL_APK = "release/beibei-word-release.apk"
 _REQUIRED_PLAN_FILES = (
     "lib/main.dart",
@@ -51,7 +53,9 @@ def plan_delivery_gaps(items: Sequence[Mapping[str, Any]], idea: str) -> list[st
     referenced = {str(dep) for item in items for dep in item.get("deps", [])}
     terminals = [item for item in items if str(item.get("id")) not in referenced]
     if len(terminals) != 1:
-        return [f"最终集成交付任务必须唯一，当前终端任务为 {[item.get('id') for item in terminals]}"]
+        return [
+            f"最终集成交付任务必须唯一，当前终端任务为 {[item.get('id') for item in terminals]}"
+        ]
     final = terminals[0]
     allowed = [str(pattern) for pattern in final.get("allowed_files", [])]
     gaps = [
@@ -134,16 +138,22 @@ def delivery_snapshot(project_root: Path, idea: str) -> dict[str, Any]:
                     names = archive.namelist()
                     needed = {
                         "AndroidManifest.xml": "AndroidManifest.xml" in names,
-                        "DEX": any(name.startswith("classes") and name.endswith(".dex") for name in names),
+                        "DEX": any(
+                            name.startswith("classes") and name.endswith(".dex") for name in names
+                        ),
                         "Flutter AOT": any(name.endswith("/libapp.so") for name in names),
-                        "Flutter assets": any(name.startswith("assets/flutter_assets/") for name in names),
+                        "Flutter assets": any(
+                            name.startswith("assets/flutter_assets/") for name in names
+                        ),
                         "ZIP integrity": archive.testzip() is None,
                     }
             except (OSError, zipfile.BadZipFile) as error:
                 gaps.append(f"release APK 不是有效 ZIP/APK：{type(error).__name__}: {error}")
             else:
                 snapshot["apk_entries"] = needed
-                gaps.extend(f"release APK 缺少有效内容：{label}" for label, ok in needed.items() if not ok)
+                gaps.extend(
+                    f"release APK 缺少有效内容：{label}" for label, ok in needed.items() if not ok
+                )
     snapshot["artifact"] = _FINAL_APK if apk.is_file() else None
     snapshot["gaps"] = gaps
     snapshot["passed"] = not gaps

@@ -57,10 +57,28 @@ def test_non_android_run_keeps_existing_delivery_semantics(tmp_path: Path) -> No
 
 
 def test_plan_requires_single_terminal_that_owns_real_delivery() -> None:
-    files = ["lib/**", "test/**", "android/**", "pubspec.yaml", "pubspec.lock", ".github/workflows/**", "release/beibei-word-release.apk"]
+    files = [
+        "lib/**",
+        "test/**",
+        "android/**",
+        "pubspec.yaml",
+        "pubspec.lock",
+        ".github/workflows/**",
+        "release/beibei-word-release.apk",
+    ]
     broken = [
-        {"id": "T1.1", "deps": [], "allowed_files": ["lib/**"], "anchors": {"test_cases": ["TC-01"]}},
-        {"id": "T1.2", "deps": ["T1.1"], "allowed_files": [".github/workflows/**"], "anchors": {"test_cases": []}},
+        {
+            "id": "T1.1",
+            "deps": [],
+            "allowed_files": ["lib/**"],
+            "anchors": {"test_cases": ["TC-01"]},
+        },
+        {
+            "id": "T1.2",
+            "deps": ["T1.1"],
+            "allowed_files": [".github/workflows/**"],
+            "anchors": {"test_cases": []},
+        },
     ]
     gaps = delivery.plan_delivery_gaps(broken, IDEA)
     assert any("android/app/build.gradle.kts" in gap for gap in gaps)
@@ -68,14 +86,32 @@ def test_plan_requires_single_terminal_that_owns_real_delivery() -> None:
     assert any("缺少 ['TC-01']" in gap for gap in gaps)
 
     good = [
-        {"id": "T1.1", "deps": [], "allowed_files": ["lib/**", "test/**"], "anchors": {"test_cases": ["TC-01"]}},
-        {"id": "T1.2", "deps": ["T1.1"], "allowed_files": files, "anchors": {"test_cases": ["TC-01", "TC-02"]}},
+        {
+            "id": "T1.1",
+            "deps": [],
+            "allowed_files": ["lib/**", "test/**"],
+            "anchors": {"test_cases": ["TC-01"]},
+        },
+        {
+            "id": "T1.2",
+            "deps": ["T1.1"],
+            "allowed_files": files,
+            "anchors": {"test_cases": ["TC-01", "TC-02"]},
+        },
     ]
     assert delivery.plan_delivery_gaps(good, IDEA) == []
 
 
 def test_plan_rejects_disconnected_branch_or_multiple_terminals() -> None:
-    common = ["lib/**", "test/**", "android/**", "pubspec.yaml", "pubspec.lock", ".github/workflows/**", "release/beibei-word-release.apk"]
+    common = [
+        "lib/**",
+        "test/**",
+        "android/**",
+        "pubspec.yaml",
+        "pubspec.lock",
+        ".github/workflows/**",
+        "release/beibei-word-release.apk",
+    ]
     tasks: list[dict[str, Any]] = [
         {"id": "A", "deps": [], "allowed_files": ["lib/**"], "anchors": {"test_cases": []}},
         {"id": "B", "deps": [], "allowed_files": ["test/**"], "anchors": {"test_cases": []}},
@@ -90,7 +126,11 @@ def _write_tree(root: Path, *, skeleton: bool, apk: bool = True) -> Path:
     (root / "android" / "app").mkdir(parents=True, exist_ok=True)
     (root / "release").mkdir(parents=True, exist_ok=True)
     (root / "android" / "app" / "build.gradle.kts").write_text("// android\n", encoding="utf-8")
-    main = "// 工程骨架已就绪\nvoid main() {}\n" if skeleton else "import 'app/app_state.dart';\nvoid main() { runApp(RealApp()); }\n"
+    main = (
+        "// 工程骨架已就绪\nvoid main() {}\n"
+        if skeleton
+        else "import 'app/app_state.dart';\nvoid main() { runApp(RealApp()); }\n"
+    )
     (root / "lib" / "main.dart").write_text(main, encoding="utf-8")
     if apk:
         path = root / delivery._FINAL_APK
@@ -128,7 +168,9 @@ def test_snapshot_accepts_only_a_real_apk_and_rejects_skeleton(tmp_path: Path) -
 
 
 def test_review_prompt_includes_operator_idea_to_catch_fake_delivery(tmp_path: Path) -> None:
-    (tmp_path / "manifest.json").write_text(json.dumps({"idea": IDEA}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"idea": IDEA}, ensure_ascii=False), encoding="utf-8"
+    )
     prompt = Orchestrator._review_prompt(
         tmp_path,
         {"id": "T1.5", "allowed_files": [".github/workflows/ci.yml"], "anchors": {}},
@@ -143,7 +185,9 @@ def test_review_prompt_includes_operator_idea_to_catch_fake_delivery(tmp_path: P
 
 
 def test_review_prompt_scopes_whole_product_only_to_terminal_delivery(tmp_path: Path) -> None:
-    (tmp_path / "manifest.json").write_text(json.dumps({"idea": IDEA}, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"idea": IDEA}, ensure_ascii=False), encoding="utf-8"
+    )
     common = (
         tmp_path,
         {"id": "T1.1", "allowed_files": ["lib/main.dart"], "anchors": {}},

@@ -564,9 +564,7 @@ def test_commit_scoped_keeps_only_selected_paths_and_untracks_legacy_caches(
     assert sha == git.head_commit(worktree)
     committed = set(_git_ok(worktree, "ls-tree", "-r", "--name-only", sha).splitlines())
     assert "src/app.py" in committed
-    assert not any(
-        path.startswith(("build/", "android/.kotlin/")) for path in committed
-    )
+    assert not any(path.startswith(("build/", "android/.kotlin/")) for path in committed)
     assert (worktree / "build" / "test_cache" / "blob.dill").read_bytes() == b"legacy-cache"
     assert (worktree / "build" / "new.cache").read_bytes() == b"new-cache"
     # A second accept over generated leftovers is idempotent rather than an

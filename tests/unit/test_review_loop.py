@@ -146,7 +146,10 @@ def test_not_confirmed_retries_then_passed_writes_review_artifact(tmp_path: Path
     assert [attempt["outcome"] for attempt in task["attempts"]] == ["FAIL_REVIEW", "PASS"]
     assert task["attempts"][1].get("prior_evidence")
     assert task["attempts"][0]["review"]["verdict"] == "NOT_CONFIRMED"
-    assert task["attempts"][0]["review"]["rubric"][0]["item"] == "实现符合 design_section 与 allowed_files"
+    assert (
+        task["attempts"][0]["review"]["rubric"][0]["item"]
+        == "实现符合 design_section 与 allowed_files"
+    )
     assert "review-diff-marker" in task["last_coding_diff"]
     coding_tickets = [
         ticket for ticket in state["tickets"] if ticket.get("role") in {"coder", "fixer"}
