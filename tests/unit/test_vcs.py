@@ -361,6 +361,31 @@ def test_diff_text_includes_tracked_diff_and_untracked_content(
     assert "+print('review-diff-marker')" in diff
 
 
+def test_diff_text_omits_binary_and_oversized_untracked_caches(
+    repo: tuple[CliGit, Path], tmp_path: Path
+) -> None:
+    """Runtime caches must not turn a reviewer prompt into a huge binary dump."""
+    git, _ = repo
+    worktree = tmp_path / "attempt"
+    git.add_worktree(worktree)
+
+    cache = worktree / "build" / "cache"
+    cache.mkdir(parents=True)
+    (cache / "compiled.bin").write_bytes(b"\x00\xff" * 2048)
+    (cache / "large.txt").write_text("x" * (512 * 1024 + 1), encoding="utf-8")
+    (worktree / "answer.dart").write_text("const answer = 42;\n", encoding="utf-8")
+
+    diff = git.diff_text(worktree)
+
+    assert "diff --git a/build/cache/compiled.bin b/build/cache/compiled.bin" in diff
+    assert "Binary or oversized untracked file omitted (4096 bytes)." in diff
+    assert "diff --git a/build/cache/large.txt b/build/cache/large.txt" in diff
+    assert "Binary or oversized untracked file omitted (524289 bytes)." in diff
+    assert "x" * 100 not in diff
+    assert "+\x00" not in diff
+    assert "+const answer = 42;" in diff
+
+
 def test_diff_text_defaults_to_the_cut_point_not_a_moving_main(
     repo: tuple[CliGit, Path], tmp_path: Path
 ) -> None:
@@ -504,6 +529,57 @@ def test_commit_all_commits_untracked_files_and_returns_new_head(
     assert _git_ok(worktree, "status", "--porcelain") == ""
     assert "print('ok')" in _git_ok(worktree, "show", "HEAD:src/app.py")
     assert _git_ok(worktree, "log", "-1", "--format=%s").strip() == "feat(T1.1): attempt 1"
+
+
+def test_commit_scoped_keeps_only_selected_paths_and_untracks_legacy_caches(
+    repo: tuple[CliGit, Path], tmp_path: Path
+) -> None:
+    """A scoped commit cannot leak caches; an older tracked cache is dropped."""
+    git, project = repo
+    for relative in ("build/test_cache/blob.dill", "android/.kotlin/session.bin"):
+        path = project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"legacy-cache")
+    git.commit_all(project, "legacy: tracked build caches")
+    worktree = tmp_path / "attempt"
+    git.add_worktree(worktree)
+
+    (worktree / "src").mkdir()
+    (worktree / "src" / "app.py").write_text("print('reviewed')\n", encoding="utf-8")
+    (worktree / "build" / "new.cache").write_bytes(b"new-cache")
+    (worktree / "android" / ".kotlin" / "session.bin").write_bytes(b"changed-cache")
+    referenced = [
+        path
+        for path in git.tracked_paths(worktree)
+        if path.startswith(("build/", "android/.kotlin/"))
+    ]
+
+    sha = git.commit_scoped(
+        worktree,
+        "feat(T1.5): scoped release",
+        include=["src/app.py"],
+        untrack=referenced,
+    )
+
+    assert sha == git.head_commit(worktree)
+    committed = set(_git_ok(worktree, "ls-tree", "-r", "--name-only", sha).splitlines())
+    assert "src/app.py" in committed
+    assert not any(
+        path.startswith(("build/", "android/.kotlin/")) for path in committed
+    )
+    assert (worktree / "build" / "test_cache" / "blob.dill").read_bytes() == b"legacy-cache"
+    assert (worktree / "build" / "new.cache").read_bytes() == b"new-cache"
+    # A second accept over generated leftovers is idempotent rather than an
+    # empty-commit error.
+    assert (
+        git.commit_scoped(
+            worktree,
+            "feat(T1.5): duplicate accept",
+            include=["src/app.py"],
+            untrack=referenced,
+        )
+        == sha
+    )
 
 
 def test_base_commit_and_main_head_follow_cut_point_and_main(

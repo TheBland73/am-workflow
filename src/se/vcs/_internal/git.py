@@ -13,7 +13,7 @@ import re
 import shutil
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -54,6 +54,14 @@ _INITIAL_COMMIT_MESSAGE = "chore: initialize project repository"
 _README_NAME = "README.md"
 _README_TEXT = "# Subject project\n\nThis repository is the subject project for one `se` run.\n"
 
+#: Reviewer diffs must stay textual.  Untracked compiler/plugin caches can be
+#: hundreds of megabytes of binary data; decoding them with ``errors='replace'``
+#: inflated a 0.5 MB Flutter cache to a 68 MB prompt and made the provider reject
+#: the review with HTTP 413.  Omit binary and oversized untracked artefacts while
+#: keeping their paths visible in the review context.
+_MAX_UNTRACKED_TEXT_BYTES = 512 * 1024
+_BINARY_PROBE_BYTES = 8192
+
 
 class GitCommandError(RuntimeError):
     """A git invocation exited non-zero while the caller required success."""
@@ -90,6 +98,19 @@ class GitAdapter(Protocol):
     def has_pending_changes(self, worktree: str | Path) -> bool: ...
 
     def commit_all(self, worktree: str | Path, message: str) -> str: ...
+
+    def changed_paths(self, worktree: str | Path) -> list[str]: ...
+
+    def tracked_paths(self, worktree: str | Path) -> list[str]: ...
+
+    def commit_scoped(
+        self,
+        worktree: str | Path,
+        message: str,
+        *,
+        include: Sequence[str],
+        untrack: Sequence[str] = (),
+    ) -> str: ...
 
     def base_commit(self, worktree: str | Path) -> str: ...
 
@@ -597,9 +618,20 @@ class CliGit:
             if not name:
                 continue
             try:
-                content = (target / name).read_text(encoding="utf-8", errors="replace")
+                path = target / name
+                raw = path.read_bytes()
             except OSError:
                 continue
+            if (
+                len(raw) > _MAX_UNTRACKED_TEXT_BYTES
+                or b"\x00" in raw[:_BINARY_PROBE_BYTES]
+            ):
+                parts.append(
+                    f"diff --git a/{name} b/{name}\n"
+                    f"Binary or oversized untracked file omitted ({len(raw)} bytes).\n"
+                )
+                continue
+            content = raw.decode("utf-8", errors="replace")
             lines = content.splitlines()
             chunk = [
                 f"diff --git a/{name} b/{name}",
@@ -637,6 +669,115 @@ class CliGit:
         """Stage every change (including untracked files) and commit it (#31)."""
         target = _absolute_path(worktree, what="worktree path")
         self._run("add", "-A", cwd=target)
+        self._run(
+            *self._identity_args(),
+            "commit",
+            "--no-verify",
+            "-m",
+            message,
+            cwd=target,
+        )
+        return self.head_commit(target)
+
+    def changed_paths(self, worktree: str | Path) -> list[str]:
+        """Return every pending path, including individual untracked files.
+
+        ``status --porcelain -z`` is used instead of parsing the human diff:
+        paths are raw UTF-8 and may contain spaces or non-ASCII characters.
+        Renames and copies carry their source path in the following NUL field;
+        only the destination is needed for scoped staging.
+        """
+        target = _absolute_path(worktree, what="worktree path")
+        proc = self._run(
+            "-c",
+            "core.quotepath=false",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            cwd=target,
+        )
+        fields = proc.stdout.split("\0")
+        paths: list[str] = []
+        index = 0
+        while index < len(fields):
+            record = fields[index]
+            index += 1
+            if len(record) < 4:
+                continue
+            status = record[:2]
+            paths.append(record[3:])
+            if status[0] in {"R", "C"} or status[1] in {"R", "C"}:
+                index += 1
+        return list(dict.fromkeys(paths))
+
+    def tracked_paths(self, worktree: str | Path) -> list[str]:
+        """Return index paths from every tracked tree in *worktree*."""
+        target = _absolute_path(worktree, what="worktree path")
+        proc = self._run(
+            "-c", "core.quotepath=false", "ls-files", "-z", "--cached", cwd=target
+        )
+        return [path for path in proc.stdout.split("\0") if path]
+
+    def commit_scoped(
+        self,
+        worktree: str | Path,
+        message: str,
+        *,
+        include: Sequence[str],
+        untrack: Sequence[str] = (),
+    ) -> str:
+        """Commit only reviewed ticket paths and drop tracked build caches.
+
+        A coding attempt runs Flutter/Gradle/CMake in its worktree.  Those
+        commands leave multi-hundred-megabyte, machine-specific caches outside
+        the ticket.  ``commit_all`` staged them, which both polluted history and
+        made Windows reject the merge with ``Filename too long``.  The
+        orchestrator decides which paths are reviewable and which tracked
+        artifacts are disposable; this method only executes that decision.
+
+        ``:(top,literal)`` prevents a product filename from being interpreted
+        as git pathspec glob or magic.  Arguments are batched to stay below the
+        Windows process command-line limit on Android trees with many files.
+        """
+        target = _absolute_path(worktree, what="worktree path")
+        selected = list(dict.fromkeys(path for path in include if path))
+        disposable = list(dict.fromkeys(path for path in untrack if path))
+        batch_size = 80
+        for offset in range(0, len(selected), batch_size):
+            pathspecs = [
+                f":(top,literal){path}"
+                for path in selected[offset : offset + batch_size]
+            ]
+            self._run("add", "-A", "--", *pathspecs, cwd=target)
+        for offset in range(0, len(disposable), batch_size):
+            pathspecs = [
+                f":(top,literal){path}"
+                for path in disposable[offset : offset + batch_size]
+            ]
+            self._run(
+                "rm",
+                "--cached",
+                "-r",
+                "-q",
+                "--ignore-unmatch",
+                "--",
+                *pathspecs,
+                cwd=target,
+            )
+        staged = self._run("diff", "--cached", "--quiet", cwd=target, check=False)
+        if staged.returncode == 0:
+            # The quarantine may already hold the scoped commit from an earlier
+            # accept; generated leftovers must not turn that into a second,
+            # empty commit or an error.
+            return self.head_commit(target)
+        if staged.returncode != 1:
+            raise GitCommandError(
+                [self._git, "diff", "--cached", "--quiet"],
+                staged.returncode,
+                staged.stdout,
+                staged.stderr,
+            )
         self._run(
             *self._identity_args(),
             "commit",
