@@ -79,17 +79,10 @@ button { font: inherit; }
 }
 .pv-brand:focus-visible { outline: var(--se-focus-width) solid var(--se-color-focus-ring); outline-offset: 4px; }
 .pv-brand__mark {
-  display: grid;
-  place-items: center;
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: var(--se-color-accent-solid);
-  color: var(--se-color-on-accent);
   box-shadow: var(--se-shadow-sm);
-  font: 700 13px/1 var(--se-font-mono);
-  letter-spacing: -0.06em;
 }
 .pv-brand__name {
   display: block;

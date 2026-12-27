@@ -1,11 +1,10 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/se-workflow-logo-dark.svg">
-    <img src="docs/assets/se-workflow-logo-light.svg" width="460" alt="SE Workflow：亮蓝色圆角方砖上的斜向 S 形河流标识，白色主流与天蓝色支流由远及近渐宽">
-  </picture>
+  <img src="docs/assets/se-workflow-mark.svg" width="120" height="120" alt="SE Workflow 品牌标识：亮蓝色圆角方砖上的斜向 S 形河流标识，白色主流与天蓝色支流由远及近渐宽">
 </p>
 
-**多智能体编排 × 外接 Harness 的可视化工作流**
+<h1 align="center">SE Workflow</h1>
+
+<p align="center"><strong>多智能体编排 × 外接 Harness 的可视化工作流</strong></p>
 
 把想法变成可运行的软件项目：多智能体围绕文档票讨论，方案先独立评价，质量取舍保留证据。
 
@@ -41,7 +40,7 @@ SE Workflow 是一个面向真实软件交付的本地多智能体工作台。�
 
 ## 界面预览
 
-以下截图来自当前工作台的真实视图：首页来自 Electron E2E 夹具，运行概览与评价档案读取本地运行记录。
+以下截图来自当前工作台的真实视图：首页由 Electron 桌面端读取本地运行记录，运行概览与评价档案来自同一真实运行的只读页面。
 
 | 首页与记录来源 | 运行概览 |
 | --- | --- |

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PreflightCheck, PreflightResult, StartRunRequest } from '../../../../shared/app-contract.ts';
 import type { ResumeExistingResult, SupervisionRecord, SupervisorSnapshot } from '../../../../shared/supervisor-contract.ts';
+import { BrandMark } from '../../shell/BrandMark.tsx';
 import { AppApiError } from '../../shell/preferences.tsx';
 import {
   IDEA_MAX_LENGTH,
@@ -428,7 +429,7 @@ export function StartWizard({
           <h1>准备一次新的运行</h1>
           <p className="start-lede">先确认这台机器接得住你的项目，再把想法交给运行层。每一步都会留下真实的检查结果。</p>
         </div>
-        <div className="start-head-mark" aria-hidden="true"><span>SE</span><small>START</small></div>
+        <BrandMark className="start-head-mark" />
       </header>
 
       <div className="start-stack">

@@ -52,21 +52,10 @@
 }
 .start-head-mark {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
   width: 4.25rem;
   height: 4.25rem;
-  border: 1px solid var(--se-color-border-strong);
-  border-radius: var(--se-radius-md);
-  background: var(--se-color-surface);
-  box-shadow: var(--se-shadow-xs);
-  transform: rotate(2.5deg);
-  color: var(--se-color-text);
+  box-shadow: var(--se-shadow-sm);
 }
-.start-head-mark span { font-family: var(--se-font-display); font-weight: var(--se-weight-bold); font-size: 1.35rem; line-height: 1; letter-spacing: -0.04em; }
-.start-head-mark small { margin-top: 0.2rem; font-family: var(--se-font-mono); font-size: 0.58rem; letter-spacing: 0.14em; color: var(--se-color-text-tertiary); }
 
 .start-stack { display: flex; flex-direction: column; gap: var(--se-space-5); margin-top: var(--se-space-6); }
 .start-card {

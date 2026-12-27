@@ -33,20 +33,9 @@
 }
 .se-shell__brand { display: flex; align-items: center; gap: var(--se-space-3); padding: var(--se-space-1) var(--se-space-2) var(--se-space-4); min-height: 3.75rem; -webkit-app-region: drag; }
 .se-shell__brand-mark {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
   width: 2.65rem;
   height: 2.65rem;
-  border: var(--se-border-width) solid var(--se-color-accent-solid);
-  border-radius: var(--se-radius-md);
-  background: var(--se-color-accent-solid);
-  color: var(--se-color-on-accent);
-  box-shadow: var(--se-shadow-sm), inset 0 1px 0 color-mix(in srgb, var(--se-color-on-accent) 22%, transparent);
-  font-family: var(--se-font-display);
-  font-size: 0.92rem;
-  font-weight: var(--se-weight-bold);
-  letter-spacing: 0.04em;
+  box-shadow: var(--se-shadow-sm);
 }
 .se-shell__brand-text { display: flex; flex-direction: column; min-width: 0; gap: var(--se-space-0-5); white-space: nowrap; }
 .se-shell__brand-text strong { font-family: var(--se-font-display); font-size: var(--se-text-lg); letter-spacing: -0.025em; line-height: var(--se-leading-tight); font-weight: var(--se-weight-bold); }
