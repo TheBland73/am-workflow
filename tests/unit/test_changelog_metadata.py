@@ -56,9 +56,11 @@ class _Coder:
         target = worktree / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("VALUE = 1\n", encoding="utf-8")
-        change = "modified" if target.is_file() and relative == "src/app.py" and _tracked(
-            worktree, relative
-        ) else "created"
+        change = (
+            "modified"
+            if target.is_file() and relative == "src/app.py" and _tracked(worktree, relative)
+            else "created"
+        )
         return {
             "returncode": 0,
             "pid": None,
@@ -105,9 +107,11 @@ def _run(tmp_path: Path, body: str) -> Path:
 
 
 def test_explicit_type_and_legacy_task_survive_state(tmp_path: Path) -> None:
-    body = "## Phase 1\n\n" + _line(
-        "T1.1", "修复登录超时问题", suffix="; change-type: fix"
-    ) + _line("T2.1", "展示历史记录", deps="T1.1")
+    body = (
+        "## Phase 1\n\n"
+        + _line("T1.1", "修复登录超时问题", suffix="; change-type: fix")
+        + _line("T2.1", "展示历史记录", deps="T1.1")
+    )
 
     run_dir = _run(tmp_path, body)
 
@@ -118,11 +122,30 @@ def test_explicit_type_and_legacy_task_survive_state(tmp_path: Path) -> None:
     assert tasks["T2.1"]["title"] == "展示历史记录"
     assert "change_type" not in tasks["T2.1"]
 
+    records = [
+        json.loads(line)
+        for line in (run_dir / "artifacts" / "changelog.ndjson")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line
+    ]
+    code_records = {
+        record["task_id"]: record for record in records if record.get("source") == "code"
+    }
+    assert code_records["T1.1"]["title"] == "修复登录超时问题"
+    assert code_records["T1.1"]["change_type"] == "fix"
+    assert code_records["T2.1"]["title"] == "展示历史记录"
+    assert "change_type" not in code_records["T2.1"]
+
+    markdown = (run_dir / "artifacts" / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "### Added\n\n- 展示历史记录（T2.1 · " in markdown
+    assert "### Changed\n\n- （无）\n\n### Fixed" in markdown
+    assert "### Fixed\n\n- 修复登录超时问题（T1.1 · " in markdown
+    assert "src/app.py" not in markdown
+
 
 def test_unknown_change_type_is_rejected_before_any_attempt(tmp_path: Path) -> None:
-    body = "## Phase 1\n\n" + _line(
-        "T1.1", "修复登录超时问题", suffix="; change-type: guess"
-    )
+    body = "## Phase 1\n\n" + _line("T1.1", "修复登录超时问题", suffix="; change-type: guess")
     with pytest.raises(ValueError, match="unknown change-type"):
         _run(tmp_path, body)
 

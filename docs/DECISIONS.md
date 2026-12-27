@@ -1142,7 +1142,7 @@
 ## D-119 Changelog 按任务描述与显式变更类型展示，旧记录保守兼容
 - 日期：2026-12-27
 - 域：C 文档契约 / 运行记录
-- 决策：`task.md` 可在行内元数据中声明可选 `change-type`（`feature` / `improvement` / `fix` / `removal`），其左侧标题就是面向用户的任务描述；编排器将非空标题与可选类型写入任务状态和 `changelog.ndjson`（字段名 `change_type`），缺失时不写字段。`CHANGELOG.md` 每条只展示一行 `- <任务标题>（<task_id> · <commit 前 8 位>）`，保留 Added / Changed / Fixed / Removed 四栏，空栏显示 `- （无）`；显式类型优先映射，标题缺失才降级为任务 ID 或路径。旧记录无显式类型时，`status=FIXED` 归 Fixed；否则含创建文件归 Added、非空且全为删除归 Removed，其余归 Changed。`changelog.ndjson` 仍是只由代码追加的机器真源，重渲染只读它，不改源行。
+- 决策：`task.md` 可在行内元数据中声明可选 `change-type`（`feature` / `improvement` / `fix` / `removal`），其左侧标题就是面向用户的任务描述；编排器将非空标题与可选类型写入任务状态和 `changelog.ndjson`（字段名 `change_type`），缺失时不写字段。`CHANGELOG.md` 每条只展示一行 `- <任务标题>（<task_id> · <commit 前 8 位>）`，保留 Added / Changed / Fixed / Removed 四栏，空栏显示 `- （无）`；显式类型优先映射。标题优先取同条 `ndjson` 记录；旧记录没有 `title` 时，只读同一 run 已封存的 `task.md` 补齐匹配 `task_id` 的标题，仍缺失才降级为任务 ID 或首个变更路径。旧记录无显式类型时，`status=FIXED` 归 Fixed；否则含创建文件归 Added、非空且全为删除归 Removed，其余归 Changed。`changelog.ndjson` 仍是只由代码追加的机器真源，重渲染不改源行。
 - 背景：旧 Markdown 仅逐文件列出路径与完整 hash，用户无法看出完成了什么功能，重试产生的修复尝试以及新增源码也容易被误读为“修复”。
 - 放弃方案：① 根据 fixer 角色或重试次数推断 Fixed——重试只是执行路径，不代表用户可见缺陷；② 要求所有任务必须显式分类——会阻断旧任务文档与旧记录；③ 让模型手写发布说明——破坏确定性生成与只追加真源。
 - 影响：`#273` 打通任务元数据、状态/图、changelog 源与契约校验；`#274` 调整 `ChangelogWriter` 展示与兼容测试，并仅对贝贝单词真实运行重新生成派生 Markdown。新增术语 G-113。

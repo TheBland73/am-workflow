@@ -2001,6 +2001,10 @@ class Orchestrator:
         }
         if human_accept is not None:
             entry["human_accept"] = human_accept
+        if task.get("title") is not None:
+            entry["title"] = task["title"]
+        if task.get("change_type") is not None:
+            entry["change_type"] = task["change_type"]
         if review_path.is_file():
             entry["review_evidence"] = review_path.relative_to(run_dir).as_posix()
         with changelog.open("a", encoding="utf-8", newline="\n") as handle:
