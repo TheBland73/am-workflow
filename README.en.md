@@ -2,28 +2,37 @@
 
 **Multi-agent orchestration × visual workflows for external coding harnesses**
 
-Turn an idea into a working software project — with a visible process, durable records, and evidence behind every quality decision.
+Turn an idea into a working software project through structured multi-agent discussion, independent proposal evaluation, and evidence behind every quality decision.
 
 [![CI status](https://github.com/TheBland73/se-workflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TheBland73/se-workflow/actions/workflows/ci.yml)
 ![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square)
 ![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js 22.12+](https://img.shields.io/badge/Node.js-22.12%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
 
-[Interface preview](#interface-preview) · [Quick start](#quick-start) · [Architecture and layout](#architecture-and-layout) · [Run modes and configuration](#run-modes-and-configuration) · [Contributing](#contributing) · [中文](README.md)
+[Key design choices](#key-design-choices) · [Interface preview](#interface-preview) · [Quick start](#quick-start) · [Architecture and layout](#architecture-and-layout) · [Planning and evaluation](#multi-agent-planning-and-evaluation) · [Run modes and configuration](#run-modes-and-configuration) · [Contributing](#contributing) · [中文](README.md)
 
 ![SE Workflow evaluation dossier](docs/evidence/ticket-18/screenshots/packaged/06-packaged-evaluation.png)
 
 *Evaluation dossier: the rationale behind every decision stays in the workbench. Screenshot from packaged E2E test data.*
 
-## What SE Workflow does
+## Overview
 
-SE Workflow is a local multi-agent workbench for real software delivery. It turns a one-line idea into plans and tasks, delegates coding tickets to an external coding harness, and moves through revisions or convergence under evaluation rules and human decisions. It does more than generate code: it keeps the reasoning and evidence behind every trade-off.
+SE Workflow is a local multi-agent workbench for real software delivery. Eight role configurations cover product, architecture, planning, coding, testing, review, repair, and evaluation. It turns a one-line idea into a reviewable proposal and executable tasks, then delegates implementation to an external coding harness. The process is built around explicit constraints, evaluation, and evidence rather than code generation alone.
 
-- **Multi-agent orchestration**: eight built-in role configurations cover planning, architecture, coding, testing, review, evaluation, and repair. Coding tickets go to an external harness; the orchestrator owns context, dependencies, revision loops, and state convergence.
-- **Visible process**: the local workbench includes a run overview, flow diagram and tree, node inspector, timeline, evaluation dossier, evidence files, and pending interventions.
-- **Durable records**: every run writes state, events, flow diagrams, and stage artifacts to `runs/<run-id>/`. On sealing, approved documents are frozen and any missing `CHANGELOG.md` is generated.
-- **Guarded quality**: contract checks, evaluation rules, human decisions, and sealing are separate steps. A finished run is never automatically treated as accepted.
-- **Auditable model use**: planning runs offline by default; real model calls require `SE_PROVIDER` to be enabled explicitly. Coding tickets are always executed by the external harness selected under `[harness]`.
+## Key design choices
+
+These design choices run through multi-agent discussion, proposal evaluation, delivery, and run records.
+
+| Mechanism | Common approach | What SE Workflow does |
+| --- | --- | --- |
+| Structured multi-agent discussion | Open-ended chat summarized by one model | `pm → architect → planner` speak in a fixed order. Every speech is a validated document ticket with `claim`, `evidence`, `risk`, `response_to`, and `stop`. The discussion ends on any stop or a risk-free round, runs for at most 3 rounds, and carries unresolved risks in `open_questions`. |
+| Three independent evaluation seats with a rule gate | Voting among models, or a lead reviewer deciding | `requirement`, `feasibility`, and `delivery` are called independently in the same round and never see one another's drafts. A pure-code rule engine returns `pass`, `revise`, or `needs_human`; a valid blocker is never outvoted by a majority. |
+| Evaluate the proposal before entering implementation | Quality checks run after code is complete | Goal and proposal are frozen as immutable snapshots. Only a valid `AcceptanceRecord` bound to the matching version and hash unlocks requirements and downstream planning; stale acceptance records are rejected. |
+| A traceable evidence chain | Only a chat transcript or the latest files are kept | Goal, proposal revisions, three-seat reviews, automatic decisions, author responses, human decisions, and acceptance records are retained and hash-linked. Formal records use atomic writes and never overwrite earlier rounds. |
+| Planning models decoupled from the coding harness | Locked to one model or one agent runtime | Planning, review, and evaluation support Anthropic and OpenAI-compatible protocols, while coding tickets go to the external `[harness]`. Default offline planning plus a fake harness replays the full E2E path deterministically; real models are explicit opt-in. |
+| A visible process with controlled human intervention | Only terminal logs and final outputs are observed | The local Web/Electron workbench presents run overview, flow diagram and tree, node inspector, timeline, evaluation dossier, evidence files, and pending interventions. Consequential actions require confirmation; sealed runs become read-only. |
+
+Automated tests and offline E2E cover these mechanisms. [`tools/verify/`](tools/verify/) holds independent verification scripts written outside the implementation, and key fixes have "break it and red, restore it and green" mutation evidence. [`docs/evidence/`](docs/evidence/) archives real Chromium/CDP runs and packaged Windows desktop runs. See [Interface preview](#interface-preview), [Multi-agent planning and evaluation](#multi-agent-planning-and-evaluation), and [Desktop E2E and packaging](docs/step18-e2e-package.md).
 
 ## Interface preview
 
@@ -36,15 +45,22 @@ All screenshots below come from the real workbench or packaged E2E scenarios and
 
 ## Architecture and layout
 
-A run starts with an idea. Planning and orchestration turn it into coding tickets for the harness; evaluation and human decisions then trigger revision or convergence. Every stage shares the same run directory. The workbench reads that directory and submits human actions through a controlled channel.
+A run starts with an idea. Multi-agent discussion first shapes the goal and proposal, and three independent evaluation seats plus a rule gate decide whether to proceed. Once accepted, the work becomes requirements, a specification, design, tests, and a task list, with coding tickets delegated to the harness; verification, review, and human decisions then trigger rework or convergence. Every stage shares the same run directory. The workbench reads that directory and submits human actions through a controlled channel.
 
 ```mermaid
 flowchart LR
-    Idea(["Idea"]) --> Plan["Planning & model"]
-    Plan --> Orchestrator["Orchestrator"]
+    subgraph Planning["Planning & model: document tickets"]
+        direction TB
+        Discussion["Multi-agent discussion<br/>PM · Architect · Planner"] --> Proposal["Frozen goal and proposal"]
+        Proposal --> Eval{"Three independent seats<br/>+ rule gate"}
+        Eval -->|Revise| Proposal
+        Eval -->|Valid acceptance record| Docs["Requirements → specification → design/tests → tasks"]
+    end
+    Idea(["Idea"]) --> Discussion
+    Docs --> Orchestrator["Orchestrator"]
     Orchestrator --> Harness["External harness"]
-    Harness --> Gate["Evaluation & human review"]
-    Gate -->|Revise| Orchestrator
+    Harness --> Gate["Verification, review & human decisions"]
+    Gate -->|Rework| Orchestrator
     Orchestrator --> Run[("Run artifacts")]
     Gate --> Run
     Run --> Workbench["Local workbench<br/>Web · Electron"]
@@ -186,6 +202,19 @@ Expected output:
 ```
 
 Timing varies by machine; `1 passed` and exit code 0 are the checks that matter. The test goes through the CLI entry point and uses a temporary directory and fake harness to complete a minimal project. The final state is `completed`, evaluation is `accepted`, all planning tasks and coding tickets are `DONE`, and `graph.json`, `events.jsonl`, `manifest.json`, and `artifacts/CHANGELOG.md` are present. No model API is called, and nothing is left in the repository's `runs/` directory.
+
+## Multi-agent planning and evaluation
+
+With real models enabled, planning is made up of multiple document tickets, not one model call that generates every document. Multi-agent collaboration takes two distinct forms here: discussion lets roles respond and refine in a defined order; proposal evaluation requires three independent seats whose reviews feed a deterministic rule engine. Neither is an open-ended group chat, and neither is a majority vote.
+
+| Stage | Participants and responsibilities | How they collaborate | Convergence or handoff |
+| --- | --- | --- | --- |
+| Multi-agent discussion | `pm` proposes a direction; `architect` checks feasibility and architectural risk; `planner` assesses executability and ticket-splitting cost. | Each round speaks in `pm → architect → planner` order. Each speech is its own document ticket and returns a structured record with `claim`, `evidence`, `risk`, `response_to`, and `stop`. Later speakers can respond to existing records; a claim without `evidence` fails validation, and only validated speeches are appended to `artifacts/discussion.md`. | The round loop stops when any speaker sets `stop: true` or when the whole round records no risks; otherwise it runs for at most 3 rounds. Unresolved risks, with a default choice, recheck trigger, and rechecker, go into `open_questions` instead of disappearing. |
+| Goal and proposal | `pm` produces the goal and proposal from the discussion. | The goal is frozen as a snapshot, then the proposal is frozen by version. These snapshots are fixed references for evaluation; revisions never overwrite older versions. | Requirements and tasks open only after the proposal is accepted. |
+| Three-seat evaluation | `evaluator` reviews the proposal independently from requirements and scope (`requirement`), technical feasibility and risk (`feasibility`), and delivery and verification (`delivery`); `pm` responds as the author. | In each round, every seat gets its own model call and context and cannot see the other seats' drafts. A rule engine with no model call combines the three valid reviews and returns `pass`, `revise`, or `needs_human`. The seats do not vote, and no single valid blocker is overridden by a majority. | On `revise`, the author answers each point, produces a new proposal version, and the same seats re-review. The default budget is at most 2 proposal revisions. No progress, unresolved disagreement, exhausted budget, or a decision reserved for the user goes to a human; automation does not choose `terminate`. |
+| Document expansion and handoff | Planning roles produce requirements, specification, design, tests, and a task list in order. | Only a valid acceptance record bound to the accepted proposal version unlocks downstream planning documents; tasks advance in dependency order. | Coding tickets then go to the orchestrator and external harness; results enter verification, review, and human decisions. |
+
+Models are used for speeches, proposal documents, reviews, and revisions; code implementation still belongs to the external harness. In the default offline mode, a deterministic planning executor drives the same orchestration path but does not measure the quality of real-model discussion or review. Real model calls require explicitly enabling `SE_PROVIDER`. See the [evaluation specification](docs/spec-evaluation.md) and [execution specification](docs/spec-execution.md) for the full rules.
 
 ## Run modes and configuration
 

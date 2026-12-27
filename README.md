@@ -2,28 +2,37 @@
 
 **多智能体编排 × 外接 Harness 的可视化工作流**
 
-把想法变成可运行的软件项目：过程看得见，痕迹留得住，质量有依据。
+把想法变成可运行的软件项目：多智能体围绕文档票讨论，方案先独立评价，质量取舍保留证据。
 
 [![CI 状态](https://github.com/TheBland73/se-workflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TheBland73/se-workflow/actions/workflows/ci.yml)
 ![版本 0.1.0](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square)
 ![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Node.js 22.12+](https://img.shields.io/badge/Node.js-22.12%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
 
-[界面预览](#界面预览) · [快速开始](#快速开始) · [架构与目录](#架构与目录) · [运行模式与配置](#运行模式与配置) · [贡献](#贡献) · [English](README.en.md)
+[核心机制](#核心机制) · [界面预览](#界面预览) · [快速开始](#快速开始) · [架构与目录](#架构与目录) · [规划与评价](#规划与模型的多智能体协作) · [运行模式与配置](#运行模式与配置) · [贡献](#贡献) · [English](README.en.md)
 
 ![SE Workflow 的评价档案界面](docs/evidence/ticket-18/screenshots/packaged/06-packaged-evaluation.png)
 
 *评价档案：把每一轮取舍的依据留在工作台里。图为打包版 E2E 测试数据。*
 
-## 项目定位与核心能力
+## 项目概览
 
-SE Workflow 是一个面向真实软件交付的本地多智能体工作台。它把一句话想法拆成计划与任务，交由外部编码 Harness 执行具体编码票，并在评价规则与人工裁决的共同约束下推进返工或收敛。它不只生成代码，也留下每次取舍的依据。
+SE Workflow 是一个面向真实软件交付的本地多智能体工作台。它用 8 个角色配置覆盖产品、架构、规划、编码、测试、审查、修复与评价，把一句话想法变成可评审的方案与可执行的任务，再由外部编码 Harness 完成具体实现。整个过程围绕明确的约束、评价与证据展开，而不仅是生成代码。
 
-- **多智能体编排**：仓库内置 8 个角色配置，覆盖规划、架构、编码、测试、审查、评价与修复等职责。编码票交给外部 Harness，编排器负责上下文、依赖、返工与状态收敛。
-- **过程可视**：本地工作台提供运行总览、流程图与树、节点检查器、时间线、评价档案、证据文件与待处理干预。
-- **痕迹可查**：每次运行都会在 `runs/<run-id>/` 写入状态、事件、流程图与阶段产物；封存后，已批准文档转为冻结状态，并补齐缺失的 `CHANGELOG.md`。
-- **质量可守**：契约检查、评价规则、人工裁决与封存是彼此独立的环节。“运行结束”不会被自动当作“通过验收”。
-- **调用可审计**：规划默认离线运行；只有显式开启 `SE_PROVIDER` 才会调用真实模型。编码票始终由 `[harness]` 指向的外部 Harness 执行。
+## 核心机制
+
+以下机制覆盖从多智能体讨论到交付及运行介入的主要环节。
+
+| 机制 | 常见做法 | SE Workflow 的实现 |
+| --- | --- | --- |
+| 结构化多智能体讨论 | 多模型自由聊天，最后由一个模型总结 | `pm → architect → planner` 按轮发言；每次发言都是可校验的文档票，带 `claim`、`evidence`、`risk`、`response_to`、`stop`。最多 3 轮，未决风险留在 `open_questions` 中。 |
+| 三席独立评价与规则门裁决 | 多个模型投票，或由评审主席决定 | `requirement`、`feasibility`、`delivery` 三席同轮独立调用、互不可见；纯代码规则引擎给出 `pass`、`revise` 或 `needs_human`，任一有效阻断都不会被多数票覆盖。 |
+| 方案通过后再进入编码 | 代码完成后统一做质量检查 | 目标与方案先冻结为不可变快照；只有版本与哈希匹配的有效 `AcceptanceRecord` 才能解锁需求及后续规划，过期接受记录会被拒绝。 |
+| 可追溯的证据链 | 只保留聊天记录或最新文件 | 目标、方案修订、三席评审、自动决定、作者回应、人工决定与接受记录都留档并哈希绑定；正式记录原子写入，不覆盖旧轮次。 |
+| 规划模型与编码 Harness 解耦 | 绑定单一模型或单一 Agent | 规划、评审与评价支持 Anthropic 和 OpenAI 兼容协议，编码票交给 `[harness]`。默认离线规划配合假 Harness 可重复跑通完整 E2E，真实模型按需显式开启。 |
+| 过程可视化与受控人工介入 | 仅通过终端日志和最终产出观察 | 本地 Web / Electron 工作台呈现运行总览、流程图与树、节点检查器、时间线、评价档案、证据文件与待处理干预；关键操作二次确认，封存后只读。 |
+
+上述机制由自动化测试与离线 E2E 覆盖。[`tools/verify/`](tools/verify/) 保存由非实现方编写的独立验收脚本，关键修复执行“改坏会红、还原再绿”的变异验证；[`docs/evidence/`](docs/evidence/) 归档真实 Chromium/CDP 与 Windows 打包版运行证据。详见[界面预览](#界面预览)、[多智能体协作机制](#规划与模型的多智能体协作)与[桌面端 E2E 与打包](docs/step18-e2e-package.md)。
 
 ## 界面预览
 
@@ -36,15 +45,22 @@ SE Workflow 是一个面向真实软件交付的本地多智能体工作台。�
 
 ## 架构与目录
 
-一次运行从想法出发，经过规划与编排，把编码票交给 Harness，再由评价与人工裁决决定是否返工。所有阶段共用同一份运行目录；工作台读取它，并通过受控通道提交人工操作。
+一次运行从想法出发，先在多智能体讨论中形成目标与建设方案，再由三席独立评价与规则门决定是否进入展开；通过后转成需求、规格、设计、测试与任务，把编码票交给 Harness，后续由验证、审查与人工裁决决定是否返工。所有阶段共用同一份运行目录；工作台读取它，并通过受控通道提交人工操作。
 
 ```mermaid
 flowchart LR
-    Idea(["一句话想法"]) --> Plan["规划与模型"]
-    Plan --> Orchestrator["编排器"]
+    subgraph Planning["规划与模型：文档票"]
+        direction TB
+        Discussion["多智能体讨论<br/>PM · Architect · Planner"] --> Proposal["目标快照与建设方案"]
+        Proposal --> Eval{"三席独立评价<br/>+ 规则门"}
+        Eval -->|修订| Proposal
+        Eval -->|有效接受记录| Docs["需求 → 规格 → 设计/测试 → 任务"]
+    end
+    Idea(["一句话想法"]) --> Discussion
+    Docs --> Orchestrator["编排器"]
     Orchestrator --> Harness["外接 Harness"]
-    Harness --> Gate["评价与人工裁决"]
-    Gate -->|修订| Orchestrator
+    Harness --> Gate["验证、审查与人工裁决"]
+    Gate -->|返工| Orchestrator
     Orchestrator --> Run[("运行产物")]
     Gate --> Run
     Run --> Workbench["本地工作台<br/>Web · Electron"]
@@ -186,6 +202,19 @@ uv run pytest tests/e2e/test_run_full_flow.py -q
 ```
 
 耗时随机器变化，关键是 `1 passed` 与退出码 0。该用例通过 CLI 入口，在临时目录使用假 Harness 完成一个最小项目：最终状态为 `completed`，评价为 `accepted`，规划任务与编码票均为 `DONE`，`graph.json`、`events.jsonl`、`manifest.json` 与 `artifacts/CHANGELOG.md` 均已生成。全程不调用模型 API，也不会在仓库根的 `runs/` 下留下记录。
+
+## 规划与模型的多智能体协作
+
+真实模型模式下，规划由多张文档票组成，并非一次模型调用直接生成所有文档。多智能体协作在这里有两种不同形态：讨论阶段允许有秩序地回应与修正；方案评价阶段要求三席独立判断，再把结果交给确定性规则。它们都不是自由群聊，也不靠多数投票。
+
+| 环节 | 参与者与职责 | 如何协作 | 收敛或交接 |
+| --- | --- | --- | --- |
+| 多智能体讨论 | `pm` 提出方案，`architect` 检查可行性与架构风险，`planner` 评估可执行性与拆票代价。 | 每轮按 `pm → architect → planner` 顺序发言；每次发言都是一张独立文档票，输出包含 `claim`、`evidence`、`risk`、`response_to`、`stop` 的结构化记录。后续发言可回应已有记录；缺少 `evidence` 的主张不成立，校验通过后才追加到 `artifacts/discussion.md`。 | 任一发言者以 `stop: true` 要求停止，或整轮均无风险时结束；否则最多 3 轮。未决风险连同默认选择、复查触发条件与复查人写入 `open_questions`，不会静默消失。 |
+| 目标与建设方案 | `pm` 结合讨论结果产出目标与建设方案。 | 先冻结目标快照，再将建设方案冻结为版本；这些快照成为后续评价的固定对照，修订不覆盖旧版本。 | 只有方案通过评价，才允许展开需求与任务。 |
+| 三席独立评价 | `evaluator` 角色分别从需求与范围（`requirement`）、技术可行性与风险（`feasibility`）、交付与验证（`delivery`）审查方案；`pm` 作为作者回应。 | 同一轮每席独立调用、独立上下文，彼此看不到同轮草稿；不调用模型的规则引擎综合三份有效评审，输出 `pass`、`revise` 或 `needs_human`。三席不是投票，任一有效阻断都不能被多数意见覆盖。 | `revise` 时作者逐项回应，生成新方案版本并由原席位复核；默认最多 2 次方案修改。无进展、争议未解决、预算耗尽或需要用户决定时交人工处理，自动流程不选择 `terminate`。 |
+| 文档展开与交接 | 规划角色依次生成需求、规格、设计、测试与任务清单。 | 只有与被接受方案版本匹配的有效接受记录才能解锁后续规划文档；任务按依赖顺序推进。 | 编码票随后交给编排器和外接 Harness；实现结果再进入验证、审查与人工裁决。 |
+
+模型用于发言、方案文档、评审与修订这些调用；编码实现仍由外部 Harness 完成。默认离线模式由确定性规划执行器走通同一编排链路，但不衡量真实模型讨论或评审的质量；真实模型调用需要显式开启 `SE_PROVIDER`。完整约束见[评价规格](docs/spec-evaluation.md)与[执行规格](docs/spec-execution.md)。
 
 ## 运行模式与配置
 
