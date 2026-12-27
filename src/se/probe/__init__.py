@@ -649,12 +649,28 @@ def _run_command(
         out.flush()
         err.flush()
         try:
+            probe_env = os.environ.copy()
+            # Probe commands are verification, not build artifacts.  Without
+            # this, ``python probe.py`` inside a fresh ticket worktree creates
+            # ``__pycache__`` after the drift check and the reviewer sees an
+            # out-of-scope file in the final diff.  Keep the override local to
+            # this child so the orchestrator's own Python process is unchanged.
+            probe_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            # Probes are generated and run on the same Windows host.  Its
+            # legacy code page (cp936 here) makes Python's default text-mode
+            # ``open()`` emit bytes that Flutter's UTF-8 reader rejects.  The
+            # orchestrator may be launched with ``-X utf8``, but that flag is
+            # not an environment variable and is not inherited by this child.
+            # Pin UTF-8 for every probe process (and any Python it spawns).
+            probe_env["PYTHONUTF8"] = "1"
+            probe_env["PYTHONIOENCODING"] = "utf-8"
             process = subprocess.Popen(
                 argv,
                 cwd=cwd,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
+                env=probe_env,
                 **_popen_kwargs(job is not None),
             )
         except OSError as exc:
