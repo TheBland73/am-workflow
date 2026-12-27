@@ -26,10 +26,10 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: clamp(1.5rem, 4vw, 3.5rem);
+  gap: clamp(1rem, 2.5vw, 2rem);
   align-items: center;
   overflow: hidden;
-  padding: clamp(1.5rem, 3.2vw, 2.6rem);
+  padding: clamp(1.15rem, 2vw, 1.65rem);
   border: var(--se-border-width) solid var(--se-color-accent-border);
   border-radius: var(--se-radius-xl);
   background:
@@ -38,30 +38,30 @@
   box-shadow: inset 0 1px 0 color-mix(in srgb, white 65%, transparent), 0 1px 2px rgb(24 34 44 / 4%);
 }
 .ov-hero::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--se-color-accent); }
-.ov-hero::after { content: ""; position: absolute; right: -3.8rem; bottom: -5rem; width: 16rem; height: 16rem; border: 1px solid color-mix(in srgb, var(--se-color-accent) 13%, transparent); border-radius: 50%; box-shadow: 0 0 0 1.8rem color-mix(in srgb, var(--se-color-accent) 3%, transparent), 0 0 0 4rem color-mix(in srgb, var(--se-color-accent) 3%, transparent); pointer-events: none; }
+.ov-hero::after { content: ""; position: absolute; right: -3rem; bottom: -4rem; width: 12rem; height: 12rem; border: 1px solid color-mix(in srgb, var(--se-color-accent) 12%, transparent); border-radius: 50%; box-shadow: 0 0 0 1.4rem color-mix(in srgb, var(--se-color-accent) 3%, transparent), 0 0 0 3rem color-mix(in srgb, var(--se-color-accent) 3%, transparent); pointer-events: none; }
 .ov-hero__copy { position: relative; z-index: 1; min-width: 0; }
-.ov-hero__eyebrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 0.85rem; color: var(--se-color-accent); font-family: var(--se-font-mono); font-size: 0.67rem; font-weight: 650; letter-spacing: 0.11em; text-transform: uppercase; }
+.ov-hero__eyebrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem; color: var(--se-color-accent); font-family: var(--se-font-mono); font-size: 0.65rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; }
 .ov-hero__eyebrow i { width: 1.1rem; height: 1px; background: currentColor; opacity: 0.55; }
-.ov-hero h1 { max-width: 36em; margin: 0; color: var(--se-color-text); font-family: var(--se-font-display); font-size: clamp(1.55rem, 2.6vw, 2.3rem); font-weight: 660; letter-spacing: -0.028em; line-height: 1.28; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: balance; }
-.ov-hero__goal { margin-top: 1rem; padding: 0.7rem 0.9rem; border-left: 2px solid var(--se-color-accent-border); background: color-mix(in srgb, var(--se-color-surface-raised) 58%, transparent); border-radius: 0 0.5rem 0.5rem 0; }
-.ov-hero__goal span { display: block; margin-bottom: 0.18rem; color: var(--se-color-text-tertiary); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; }
-.ov-hero__goal p { margin: 0; font-size: var(--se-text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ov-hero__missing { margin: 0.8rem 0 0; color: var(--se-color-text-secondary); font-size: var(--se-text-sm); }
-.ov-meta { display: flex; flex-wrap: wrap; gap: 0.55rem 1.5rem; margin: 1.4rem 0 0; }
+.ov-hero h1 { max-width: 48em; margin: 0; color: var(--se-color-text); font-family: var(--se-font-display); font-size: clamp(1.3rem, 1.6vw, 1.5rem); font-weight: 600; letter-spacing: -0.012em; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-hero__goal { margin-top: 0.65rem; padding: 0.55rem 0.8rem; border-left: 2px solid var(--se-color-accent-border); background: color-mix(in srgb, var(--se-color-surface-raised) 58%, transparent); border-radius: 0 0.45rem 0.45rem 0; }
+.ov-hero__goal span { display: block; margin-bottom: 0.12rem; color: var(--se-color-text-tertiary); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.07em; }
+.ov-hero__goal p { margin: 0; font-size: 0.8rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-hero__missing { margin: 0.65rem 0 0; color: var(--se-color-text-secondary); font-size: 0.8rem; }
+.ov-meta { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.75rem 0 0; }
 .ov-meta div { min-width: 0; }
-.ov-meta dt { margin-bottom: 0.1rem; color: var(--se-color-text-tertiary); font-size: 0.66rem; font-weight: 600; letter-spacing: 0.06em; }
-.ov-meta dd { margin: 0; color: var(--se-color-text-secondary); font-size: 0.75rem; overflow-wrap: anywhere; }
+.ov-meta dt { margin-bottom: 0.08rem; color: var(--se-color-text-tertiary); font-size: 0.63rem; font-weight: 600; letter-spacing: 0.06em; }
+.ov-meta dd { margin: 0; color: var(--se-color-text-secondary); font-size: 0.72rem; overflow-wrap: anywhere; }
 .ov-meta code { color: var(--se-color-text); }
-.ov-hero__status { position: relative; z-index: 1; min-width: 10.8rem; padding: 1.05rem 1.2rem; border: 1px solid color-mix(in srgb, var(--se-color-accent-border) 72%, transparent); border-radius: var(--se-radius-lg); background: color-mix(in srgb, var(--se-color-surface-raised) 78%, transparent); box-shadow: 0 5px 18px rgb(24 34 44 / 5%); }
-.ov-hero__status-label { display: block; margin-bottom: 0.38rem; color: var(--se-color-text-tertiary); font-size: 0.68rem; letter-spacing: 0.08em; }
-.ov-hero__status strong { display: flex; align-items: center; gap: 0.5rem; font-size: 1.02rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.ov-hero__status { position: relative; z-index: 1; min-width: 9rem; padding: 0.7rem 0.9rem; border: 1px solid color-mix(in srgb, var(--se-color-accent-border) 72%, transparent); border-radius: var(--se-radius-md); background: color-mix(in srgb, var(--se-color-surface-raised) 78%, transparent); box-shadow: 0 3px 12px rgb(24 34 44 / 5%); }
+.ov-hero__status-label { display: block; margin-bottom: 0.25rem; color: var(--se-color-text-tertiary); font-size: 0.65rem; letter-spacing: 0.08em; }
+.ov-hero__status strong { display: flex; align-items: center; gap: 0.42rem; font-size: 0.92rem; font-weight: 640; line-height: 1.35; overflow-wrap: anywhere; }
 .ov-hero__status strong i { flex: none; width: 0.52rem; height: 0.52rem; border-radius: 50%; background: var(--se-color-accent); box-shadow: 0 0 0 3px var(--se-color-accent-soft); }
 .ov-hero[data-attention="none"] .ov-hero__status strong i { background: var(--se-color-success); box-shadow: 0 0 0 3px var(--se-color-success-soft); }
 .ov-hero[data-attention="attention"] .ov-hero__status strong i { background: var(--se-color-warning); box-shadow: 0 0 0 3px var(--se-color-warning-soft); }
 .ov-hero[data-attention="unknown"] .ov-hero__status strong i { background: var(--se-color-text-tertiary); box-shadow: 0 0 0 3px var(--se-color-surface-subtle); }
 .ov-hero__status[data-known="false"] strong i { background: transparent; outline: 1px dashed var(--se-color-text-tertiary); box-shadow: none; }
-.ov-hero__status small { display: block; margin-top: 0.45rem; color: var(--se-color-text-tertiary); font-size: 0.66rem; }
-.ov-signal { display: flex; align-items: flex-start; gap: 0.78rem; margin-top: 0.9rem; padding: 0.8rem 1rem; border: 1px solid var(--tone-line); border-radius: var(--se-radius-md); background: color-mix(in srgb, var(--tone-soft) 78%, var(--se-color-surface)); color: var(--tone); }
+.ov-hero__status small { display: block; margin-top: 0.3rem; color: var(--se-color-text-tertiary); font-size: 0.63rem; }
+.ov-signal { display: flex; align-items: flex-start; gap: 0.68rem; margin-top: 0.65rem; padding: 0.62rem 0.85rem; border: 1px solid var(--tone-line); border-radius: var(--se-radius-md); background: color-mix(in srgb, var(--tone-soft) 78%, var(--se-color-surface)); color: var(--tone); }
 .ov-signal[data-tone="done"] { --tone: var(--se-color-success); --tone-soft: var(--se-color-success-soft); --tone-line: var(--se-color-success-border); }
 .ov-signal[data-tone="human"] { --tone: var(--se-color-warning); --tone-soft: var(--se-color-warning-soft); --tone-line: var(--se-color-warning-border); }
 .ov-signal[data-tone="unknown"] { --tone: var(--ov-unknown); --tone-soft: color-mix(in srgb, var(--ov-unknown) 12%, var(--se-color-surface)); --tone-line: color-mix(in srgb, var(--ov-unknown) 38%, transparent); }
@@ -70,9 +70,9 @@
 .ov-signal strong { display: block; font-size: var(--se-text-sm); font-weight: 680; }
 .ov-signal p { margin: 0.12rem 0 0; color: var(--se-color-text-secondary); font-size: var(--se-text-sm); overflow-wrap: anywhere; }
 .ov-signal__source { margin-left: auto; align-self: center; flex: none; font-family: var(--se-font-mono); font-size: 0.6rem; font-weight: 650; letter-spacing: 0.1em; opacity: 0.82; }
-.ov-section { margin-top: 1.8rem; }
+.ov-section { margin-top: 1.35rem; }
 .ov-section__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 0.85rem; }
-.ov-section__head h2 { margin: 0.13rem 0 0; font-family: var(--se-font-display); font-size: 1.22rem; font-weight: 660; letter-spacing: -0.012em; line-height: 1.35; }
+.ov-section__head h2 { margin: 0.1rem 0 0; font-family: var(--se-font-display); font-size: 1.08rem; font-weight: 630; letter-spacing: -0.008em; line-height: 1.35; }
 .ov-section__head > p { max-width: 38rem; margin: 0; color: var(--se-color-text-secondary); font-size: 0.76rem; line-height: 1.55; text-align: right; }
 /* Five-stage track. Tone is never the only carrier: each stage has a mark and text. */
 .ov-rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.62rem; margin: 0; padding: 0; list-style: none; }
