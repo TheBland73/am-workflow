@@ -1,4 +1,9 @@
-# SE Workflow
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/se-workflow-logo-dark.svg">
+    <img src="docs/assets/se-workflow-logo-light.svg" width="460" alt="SE Workflow：亮蓝色圆角方砖上的斜向 S 形河流标识，白色主流与天蓝色支流由远及近渐宽">
+  </picture>
+</p>
 
 **多智能体编排 × 外接 Harness 的可视化工作流**
 
