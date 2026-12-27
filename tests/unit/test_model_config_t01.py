@@ -52,8 +52,8 @@ def test_shipped_config_resolves_both_cli_roles_through_explicit_mapping() -> No
     config = load_config(ROOT / "se.toml")
     roles = load_roles(config=config)
     assert config.model.name == "deepseek-chat"
-    assert config.harness.claude_models == {"deepseek-chat": "claude-haiku-5-5"}
-    assert roles["coder"].model == roles["fixer"].model == "claude-haiku-5-5"
+    assert config.harness.claude_models == {"deepseek-chat": "deepseek-v4.1-flash"}
+    assert roles["coder"].model == roles["fixer"].model == "deepseek-v4.1-flash"
 
 
 def test_coder_and_fixer_share_central_mapping_and_fallback(tmp_path: Path) -> None:
