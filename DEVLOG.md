@@ -3845,3 +3845,91 @@ pytest 的 `2 deselected` 为默认配置真实输出，不表述为无跳过；
   `README_OK README.en.md links=47 local_links=30 missing=0 new_assets=3`
   `GIT_DIFF_CHECK_OK`（退出码 0，无空白错误）。
 - **测试边界**：本次仅文档与图片变更，没有改 `.py`/UI 代码与测试断言，因此不重跑全量构建或测试；以链接完整性、图片真实性/尺寸/哈希、diff 空白检查和最终改动范围作为验收。已更新 `PROGRESS.md` 与 DEVLOG 本段。
+
+## 2026-12-27 · README 品牌标识：三脉同流 Logo（feat/oblique-logo-icon-20261227）
+
+- **需求与方向**：用户希望仓库 README 拥有自己的 Logo，像成熟开源项目一样以河水的流动表达 flow，并要求简约。最终确定为「三脉同流 / Three Currents, One Flow」：深松绿圆角方形内，一条较粗的暖白主流与两侧较细的海玻璃色支流沿同一开放 S 形河道向前；S 既像河道转弯，也呼应 SE、Stream 与 flow。先后实渲单 S、源点、汇流、双线、回环、渐宽与水纹等候选，最后收敛为三股等距圆头水脉；在 28/44/64/88 px 下仍保持清楚的方向与轮廓。
+- **视觉资产**：新增 `docs/assets/se-workflow-mark.svg`（256×256，三条路径；偏移 -21/0/+21，线宽 11/20/11，tile x=8 y=8 w=240 h=240 rx=58）、`docs/assets/se-workflow-logo-light.svg` 与 `docs/assets/se-workflow-logo-dark.svg`（524×160，图标 136、字距与字重调校后的完整 lockup）、`docs/assets/se-workflow-logo-showcase.png`（1600×1080 品牌板）。字标使用 Segoe UI Semibold 并全部转轮廓路径，无外部字体/图片/脚本依赖。色板：Deep Pine `#14261F`、Warm Paper `#F5F0E4`、Sea Glass `#8BD2BF`、Flow Teal `#267864`；浅底 Pine/Paper，深底 Paper/Mint，细描边 `#2B493D` 守住深色轮廓。
+- **README 接入**：`README.md:1` 与 `README.en.md:1` 用居中 `<picture>` 展示品牌页眉；`prefers-color-scheme: dark` 选择 `docs/assets/se-workflow-logo-dark.svg`，默认使用 `docs/assets/se-workflow-logo-light.svg`，宽度 460、`alt="SE Workflow"`。装饰性品牌板不写入 README 正文，保留既有内容、目录锚点与链接结构。
+- **验收证据**：系统 Python 解析 3 个 SVG 的 XML/尺寸/路径数/禁用外部依赖，读取 PNG 签名与尺寸，核对中英 README 的 `<picture>` 两路引用及全部本地引用，再执行 `git diff --check -- README.md README.en.md`；原始输出：
+  `SVG_OK se-workflow-mark.svg viewBox=0 0 256 256 width=256 height=256 paths=3 bytes=3015 sha256=dbee5684ed37613ca054ce5a05f8a826c842a4e5284dff3d971ada8cf39e4f7b`
+  `SVG_OK se-workflow-logo-light.svg viewBox=0 0 524 160 width=524 height=160 paths=5 bytes=6370 sha256=03e9d515c8ac45efe32ebaf5e5a374616add7a8952039bbff29524431e4b0558`
+  `SVG_OK se-workflow-logo-dark.svg viewBox=0 0 524 160 width=524 height=160 paths=5 bytes=6369 sha256=73060540db7da1f7348774ee14b1d92d69224f057f2865b2f2a9c66436029b4d`
+  `PNG_OK docs/assets/se-workflow-logo-showcase.png 1600x1080 bytes=181199 sha256=e81d15ab9c0a1a38901198d0ea36e3b047bef65df091b41f3bc5339394eb0c47`
+  `README_OK README.md local_refs=32 missing=0 logo_refs=2 picture_theme=dark/light accessible_alt=yes`
+  `README_OK README.en.md local_refs=32 missing=0 logo_refs=2 picture_theme=dark/light accessible_alt=yes`
+  `GIT_DIFF_CHECK_OK`
+- **视觉验收与边界**：用 Chrome headless 实际加载最终 light/dark SVG 渲染品牌板并读图检查，浅底主标、深底反白、28–88 px 图标、三脉间距与文案换行均正常。仅新增 4 个文档设计资产并更新两份 README 与本台账；0 个源码/测试文件、未改 `src/` 应用图标、随 feat/oblique-logo-icon-20261227 提交。因此未重跑代码构建或全量测试，验收以 SVG/PNG/README 结构校验、diff 检查与真实渲染读图为准。已更新 `PROGRESS.md` 与 DEVLOG 本段。
+
+## 2026-12-27 · 品牌标识修订：蓝色「向前看」河流透视（feat/oblique-logo-icon-20261227）
+
+- **改稿依据**：用户要求把 README 自有 Logo 从绿色改为蓝色系，并明确“流动方向不是俯视视角上的，是往前看视角的”。在保留 `SE Workflow` 字标名称与资产路径的前提下，将旧版深松绿 + 俯视 S 河湾改为午夜蓝 + 第一人称河面透视；旧绿版记录保留在上一节作为历史，本节记录修订后的最终状态。
+- **设计收敛**：先以纯发光条带试验 11 个候选并实渲读图——没有实体水面时，三股细带容易被读成火焰、火箭尾翼或公路。最终改为“站在河面前方略低机位、沿河道向前看”：深海军蓝圆角方形内，一片可见的近景蓝色河面从画面下缘向远处收束，三股明亮水流（中央冰白主流、两侧天蓝支流）由近处宽阔水面沿河弯汇入同一点；前景河面两侧加入 9 处克制的透视波光。相比旧版，视觉重心由俯视曲线改为前向纵深，蓝色承担理性、清晰与流动感。
+- **SVG 规格**：`docs/assets/se-workflow-mark.svg` 为 256×256，圆角方砖 `x=8 y=8 w=240 h=240 rx=58`，天空 `#06152C → #091E3B → #0D2C53`；地平线 `y=76`，径向天光 `#71D2FF`；可见河面由 `#38A9F2 → #1252A6` 渐变承托，中央水流 `#D3F1FF → #F2FAFF → #FFFFFF`、两侧水流 `#5DC8FB → #7BDDFF → #92E7FF`，河面描边/外缘光为 `#82D5FF`。前景主水流半宽约 35.4、侧流半宽约 9.8、河面半宽约 102.6，三条中心线按同一消失点透视汇拢；仅用内联矢量渐变与路径，无位图、外链或字体依赖。新增 `<title>` / `<desc>` / `aria-labelledby` 描述前向蓝色河流语义。
+- **字标与色板**：`se-workflow-logo-light.svg` / `se-workflow-logo-dark.svg`（524×160）沿用已验收的 Segoe UI Semibold 转轮廓字标几何，仅重着色并更新图标与无障碍描述：浅底 `#07182F`（Midnight）+ `#1769D2`（River Blue），深底 `#F2FAFF`（Ice White）+ `#6FD4FF`（Clear Sky）。核心色板为 Midnight `#07182F`、River Blue `#1769D2`、Clear Sky `#6FD4FF`、Ice White `#F2FAFF`。对比度校验输出：`#07182F/#F2FAFF = 16.85`、`#1769D2/#F2FAFF = 4.99`、`#1769D2/#F5F0E4 = 4.63`、`#6FD4FF/#081A32 = 10.41`。
+- **README 与展示资产**：双语页眉路径、460px 显示宽度与 `prefers-color-scheme` 明暗切换保持不变；`README.md:4` 与 `README.en.md:4` 更新为描述蓝色前向河流的 `alt`。重制 `docs/assets/se-workflow-logo-showcase.png`（1600×1200，RGB）：暖纸底上呈现大标、光晕、同一地平线、浅色页眉字标、深蓝反白应用卡与四枚核心色板；图标置于暖纸舞台，避免午夜蓝方砖在深底上失去边界。
+- **验收证据**：系统 Python 解析 3 个 SVG（XML、viewBox/宽高、渐变引用闭环、旧绿色值计数、外链/脚本检测）、读取 PNG 格式尺寸、核对中英 README 本地链接与主题引用，并执行 `git diff --check`；原始输出：
+  `SVG_OK se-workflow-mark.svg viewBox=0 0 256 256 bytes=14033 ids=8 refs=6 oldGreen=0 externalOrScript=False sha256=8d1a8e4623c6ac5302b2064adcebd8696088beb1698a880fee129549723bf22c`
+  `SVG_OK se-workflow-logo-light.svg viewBox=0 0 524 160 bytes=17394 ids=8 refs=6 oldGreen=0 externalOrScript=False sha256=d34cc57c2efba5d63331aac10c8c39dd5c5882ccec1dbd3a543d4529e86dbe13`
+  `SVG_OK se-workflow-logo-dark.svg viewBox=0 0 524 160 bytes=17392 ids=8 refs=6 oldGreen=0 externalOrScript=False sha256=ce55897c4df83e72cdca9323e673842f3b9eb7d1b696e25d281bd86a365778de`
+  `PNG_OK se-workflow-logo-showcase.png 1600x1200 mode=RGB bytes=864931 sha256=6c645c209a9f5b90ef8f40359ec34a1c31cfdccf856c7d0541c32719ac5835e9`
+  `README_OK README.md local_links=30 missing=0 logo_refs=2 theme_sources=1 alt_len=33`
+  `README_OK README.en.md local_links=30 missing=0 logo_refs=2 theme_sources=1 alt_len=82`
+  `VALIDATION PASS`
+  `GIT_DIFF_CHECK_OK exit=0`（仅 stderr 提示既有 LF/CRLF 自动转换，无空白错误）。
+- **视觉验收与边界**：Chrome headless 实际加载最终 SVG 生成品牌板，并用读图工具检查大标（520px）、浅底页眉字标、深底反白卡、三股水流透视与文案/色板换行均正常；最终展示图见 `docs/assets/se-workflow-logo-showcase.png`。本次只修订 4 个文档设计资产（2 个既有 SVG + 1 个既有主标 SVG + 重制展示 PNG）、双语 README 的页眉替代文本与本台账；未改 `src/`、应用图标、源码或测试断言，随 feat/oblique-logo-icon-20261227 提交。纯设计/文档变更，因此不重跑代码构建或全量测试，以结构校验、真实渲染读图和 diff 检查作为验收。已更新 `PROGRESS.md` 与 DEVLOG 本段。
+
+## 2026-12-27 · 品牌标识二次改稿：极简蓝色「斜流」S 河（feat/oblique-logo-icon-20261227）
+
+- **改稿依据**：用户评价上一版蓝色“视角太正了，而且风格不简约，重新做”。上一版以居中一点透视、午夜蓝渐变、地平线光晕、河面渐变、三股渐变水流、描边与 9 处波光构成，信息过密且正面视角显得静止。本节保留旧版记录为历史，只替换当前生效的设计资产、README 页眉描述与展示板。
+- **候选收敛**：在 `.se/ctx/logo-design-v3/` 先后实渲并读图两组候选。第一组 A/B 系改为纯色扁平、偏心斜向，但单带/双带仍像帆、羽毛或通用 swoosh；第二组沿 S 形河道斜穿方砖，在 10 个单流、双流、三流及明暗变化中选定 `c6_duo_strong`：双流既保留品牌辨识度，又比三股更克制，斜向宽度变化也比正面地平线更耐看、更像一条被斜瞥见的河。
+- **最终构图**：亮蓝 `#1264E8` 圆角方砖（`x=8 y=8 width=240 height=240 rx=56`）内只放两条纯色路径——云白 `#F8FCFF` 主流与浅天蓝 `#92DEFF` 伴随流，先绘浅青再叠白色。S 河道参数化 `x(t)=252+(74-252)t+34*sin(2πt)*t^0.62`、`y=58+216t`（t=0 右上远端，t=1 左下近端），主流水平半宽 `wc=.9+20.5t^1.05`、伴随流半宽 `wo=.55+6.8t^1.10`、间距 `gap=.7+5.5t^.95`，伴随流中心偏移 `wc+gap+wo`，各以 71 个采样点构造上下边界后沿圆角砖轮廓裁切。远端细、近端宽，斜穿而非居中汇聚；无渐变、光晕、描边、波光、滤镜、阴影或额外装饰。
+- **SVG 与字标规格**：覆盖 `docs/assets/se-workflow-mark.svg`（viewBox 0 0 256 256，2 条路径，5097 bytes）、`docs/assets/se-workflow-logo-light.svg` 与 `se-workflow-logo-dark.svg`（viewBox 0 0 524 160，图标 136 + 4 条路径：2 条水流与 2 条转轮廓字标，8535/8532 bytes）。`SE Workflow` 字标沿用此前已验收的 Segoe UI Semibold 转轮廓几何，不依赖外部字体；仅重新着色：浅底 Deep Ink `#071C33` + Current Blue `#1264E8`，深底 Pale White `#F4F9FF` + Sky Accent `#92DEFF`。三文件均保留 `<title>`、`<desc>`、`aria-labelledby`，仅含内联矢量；无 `linearGradient`、`radialGradient`、`filter`、`stroke`、位图、脚本或外部引用。
+- **README 与展示资产**：`README.md:4` / `README.en.md:4` 保持明暗 `<picture>`、SVG 路径与 `width=460`，仅把 alt 更新为斜向 S 形河流与由远及近渐宽的准确描述。重制 `docs/assets/se-workflow-logo-showcase.png`（1600×1080，RGB，95093 bytes）：暖纸底、浅底与深墨底并列展示两套主标，下排为 148→26px 图标标尺、设计说明与四色板（Current Blue `#1264E8`、River White `#F8FCFF`、Sky Accent `#92DEFF`、Deep Ink `#071C33`）；Chrome headless 实际加载最终 SVG 渲染，读图确认字标、两条水流、小尺寸与中英文案均无截断。
+- **验收证据**：系统 Python 解析 3 个 SVG、载入 PNG 并核对本地引用/对比度；发布后 4 文件与渲染源逐一 SHA-256 相同。原始输出：
+  `SVG_OK se-workflow-mark.svg viewBox=256x256 paths=2 bytes=5097 ids=3 refs=3 sha256=15e5f168b910d01fc810239878bc11781313ee18fae2b15745657fb230ad5c64`
+  `SVG_OK se-workflow-logo-light.svg viewBox=524x160 paths=4 bytes=8535 ids=4 refs=3 sha256=701ba71cc721fe8581c13b018903a654fe3157d3b7b3fcbcf7e0b4fb4a2a093a`
+  `SVG_OK se-workflow-logo-dark.svg viewBox=524x160 paths=4 bytes=8532 ids=4 refs=3 sha256=c2c7ce785b9ddf4271a541edbd9ed93ed621c9b45f15a1eed13ad4407a7b22a0`
+  `PNG_OK se-workflow-logo-showcase.png 1600x1080 mode=RGB bytes=95093 sha256=34e46bdce76fcec653724226eb98dc4c466b6444f84e06ff15860b6eb7808740`
+  `COPIES_MATCH_SOURCE true (4/4)`
+  `README_OK README.md local_links=32 missing=0 logo_refs=2`
+  `README_OK README.en.md local_links=32 missing=0 logo_refs=2`
+  `CONTRAST Ink / Daylight #071C33/#FCFAF4=16.45:1`
+  `CONTRAST Current Blue / Daylight #1264E8/#FCFAF4=5.01:1`
+  `CONTRAST Pale White / Midnight #F4F9FF/#071C33=16.22:1`
+  `CONTRAST Sky / Midnight #92DEFF/#071C33=11.54:1`
+  `CONTRAST White / Current Blue #F8FCFF/#1264E8=5.07:1`
+  `GIT_DIFF_CHECK_EXIT=0`（仅 stderr 既有 LF→CRLF 提示，无空白错误）。
+- **视觉验收与边界**：先看两组候选全尺寸/小尺寸实渲，最终品牌板读图确认浅底 `SE` 深墨、`Workflow` 亮蓝，深底 `SE` 近白、`Workflow` 浅天蓝的层次，图标在 148、54、42、30、26px 下两条水流仍可辨。只替换 4 个既有设计资产、更新双语 README 的 Logo 替代文本并追加台账；源码、测试断言、应用图标、`src/` 均未改。纯设计/文档任务，未跑无关全量构建/测试，以结构、链接、对比度、diff 与真实渲染读图为验收。已更新 `PROGRESS.md` 与 DEVLOG 本段。
+
+## 2026-12-27 · start.exe 图标同步为蓝色「斜流」品牌标识（feat/oblique-logo-icon-20261227）
+
+- **任务与根因**：用户贴出 Explorer 中 `start.exe` 仍显示旧深蓝底金色 `SE` 的截图，要求同步更新启动器图标。`tools/build-start-launcher.ps1:5` 将图标源固定为 `src/desktop/resources/icon.ico`，`:24` 用 `csc.exe /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /win32icon:$icon /out:$tempOutput $source` 将图标嵌入 PE；`:32-42` 备份旧 `start.exe` 后原子替换。`src/desktop/electron-builder.yml:20` 的 Windows 打包图标也指向同一个 `resources/icon.ico`，因此更新图标源并重跑原构建脚本即可同时修复 `start.exe`，后续桌面构建也不会回退旧标。
+- **图标制作**：图形唯一源为已验收的 `docs/assets/se-workflow-mark.svg`（亮蓝 `#1264E8` 圆角方砖，云白 `#F8FCFF` 主流 + 浅天蓝 `#92DEFF` 伴随流，无渐变/描边）。Chrome headless 以透明背景栅格化 1024×1024 母版（alpha 0..255，四角 alpha=0，非透明 bbox 为 `32,32,992,992`），Pillow 12.1.1 用 LANCZOS 生成 16/20/24/32/40/48/64/128/256 九档 RGBA 图标；相对旧资源增加 20/40 两档，改善 125%/150% 缩放下的清晰度。读图核对 16–64px 在浅/深背景的小尺寸辨识度，均保留斜向白色水流与蓝色砖主体。
+- **资产更新**：覆盖 `src/desktop/resources/icon.ico`（34920 bytes；ICO 目录 9 项，全部为 32bpp PNG-compressed RGBA，小至 16×16、大至 256×256，SHA-256 `b84d5b4d1280a0ec96f23581278a35e5906e5b649d808104096d15e91c7a2812`）与 `src/desktop/resources/icon.png`（512×512 RGBA，透明四角，35642 bytes，SHA-256 `c337d63814660553aaeed47f443256fe6f5389824bf9ec89ac1815e8582856f1`）。原资源与构建/视觉检查中间件保留在忽略工作区 `.se/ctx/icon-refresh/`，未纳入变更清单。
+- **重建与回退**：执行 `tools/build-start-launcher.ps1`，实际输出 `Built launcher: D:\Project\SE\start.exe`、`Rollback copy: D:\Project\SE\.se\backups\start-launcher\start-20261227-214937-before-build.exe`、`build_exit=0`。`start.exe` 39424 → 43008 bytes，SHA-256 `935c6e4ae69bb05fde7fec49315f79cdf8addd3e490f58b41a465daa2d9e2d14`；回退副本 39424 bytes，SHA-256 `a551685b14b53e398d903852b152a28a5903bf82067c36aa698f8cccda4f2c4d`，与改动前启动器一致。脚本退出码 0，原生编译器无警告/错误输出。
+- **嵌入验证**：用 pefile 读取重建后的 PE 资源并与源 ICO 逐帧对照，原始结果：
+
+  ```text
+  EMBEDDED RT_ICON count: 9 RT_GROUP_ICON count: 1
+  EMBEDDED GROUP entries: 9
+  group  2:  16x16 bpp=32 bytes=  626 ... alpha=0..255 exact_source_match=True
+  group  3:  20x20 bpp=32 bytes=  804 ... alpha=0..255 exact_source_match=True
+  group  4:  24x24 bpp=32 bytes=  956 ... alpha=0..255 exact_source_match=True
+  group  5:  32x32 bpp=32 bytes= 1384 ... alpha=0..255 exact_source_match=True
+  group  6:  40x40 bpp=32 bytes= 1697 ... alpha=0..255 exact_source_match=True
+  group  7:  48x48 bpp=32 bytes= 2160 ... alpha=0..255 exact_source_match=True
+  group  8:  64x64 bpp=32 bytes= 3162 ... alpha=0..255 exact_source_match=True
+  group  9: 128x128 bpp=32 bytes= 7429 ... alpha=0..255 exact_source_match=True
+  group 10: 256x256 bpp=32 bytes=16552 ... alpha=0..255 exact_source_match=True
+  All 9 embedded frames match refreshed source icon exactly.
+  ```
+
+  另经 Windows Shell API `PrivateExtractIcons(start.exe, 0, 256, ...)` 实取图标，输出 `PrivateExtractIcons: 256x256 saved=D:\Project\SE\.se\ctx\icon-refresh\shell-extracted-256.png`；直接读图确认是亮蓝圆角方砖、白色主流与浅蓝伴随流，旧深蓝/金色图标已被替换。提取图保存在 `.se/ctx/icon-refresh/shell-extracted-256.png`，未纳入交付文件。
+- **边界与台账**：本次只更新 2 个桌面图标资源、重建 `start.exe` 并更新本段与 `PROGRESS.md`（APP-ICON-20261227-START）；`src/` 下 `.py` 变更 0，无源码/测试断言/README/Logo SVG 改动。未重打 NSIS/Portable 安装包，随 feat/oblique-logo-icon-20261227 提交；图标资源/二进制更新以资源格式、PE 逐帧一致性、Shell 实取和视觉验收为准，未跑无关代码全量测试。若已打开的 Explorer 仍显示缓存旧图，刷新/重开该窗口即可读取新图标。
+
+### Explorer 仍显示旧图标：缓存复核与刷新
+
+- **现象与复核**：用户反馈目录中的 `start.exe` 仍为旧深蓝金色 `SE`。再次核对 `start.exe` 大小 43008 bytes、SHA-256 `935c6e4ae69bb05fde7fec49315f79cdf8addd3e490f58b41a465daa2d9e2d14`，文件未回退；`SHGetFileInfo(SHGFI_LARGEICON)` 的 Shell 解析结果已为新版亮蓝双水流。问题位于 Windows/Explorer 图标缓存层，不是 PE 嵌入或构建失败。
+- **缓存证据**：刷新前 `%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_48.db` 最后修改为 `2026-12-27 10:46:21`、`iconcache_idx.db` 为 `2026-12-27 14:55:25`，均早于 21:49:37 的重建；当前 Explorer 进程启动时间分别为 2026-12-26 19:38、2026-12-27 12:21、14:43，均早于替换。首次 `SHCNE_UPDATEITEM` 通知没有让旧进程重建磁盘缓存。
+- **修复与复核命令**：执行 `ie4uinit.exe -show`（`ie4uinit_exit=0`），随后调用 `SHChangeNotify(0x08000000, SHCNF_IDLIST, NULL, NULL)` 广播全局图标变更。刷新后原始输出：`iconcache_16.db bytes=1048576 modified=2026-12-27 21:54:27`、`iconcache_32.db bytes=1048576 modified=2026-12-27 21:54:27`、`iconcache_48.db bytes=2097152 modified=2026-12-27 21:54:27`、`iconcache_idx.db bytes=7416 modified=2026-12-27 21:54:27`；再次 Shell 解析输出 `ShellResolvedAfterRefresh: 32x32 bytes=1278 sampleBlue=21,102,232 sampleNearCenter=19,101,232`，读图确认白色主流与浅蓝伴随流均为新版。已追加 `PROGRESS.md`（APP-ICON-20261227-START-CACHE）；本轮仅重建系统图标缓存，无项目二进制/源码改动，未重启 Explorer，随 feat/oblique-logo-icon-20261227 提交。

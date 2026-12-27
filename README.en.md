@@ -1,4 +1,9 @@
-# SE Workflow
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/se-workflow-logo-dark.svg">
+    <img src="docs/assets/se-workflow-logo-light.svg" width="460" alt="SE Workflow: an oblique S-shaped river mark on an electric-blue rounded tile, with a white main current and a sky-blue companion widening toward the near edge">
+  </picture>
+</p>
 
 **Multi-agent orchestration × visual workflows for external coding harnesses**
 
