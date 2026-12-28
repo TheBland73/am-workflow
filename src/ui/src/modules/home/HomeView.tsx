@@ -389,7 +389,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
         <div className="se-home__hero-copy">
           <span className="se-home__eyebrow">HOME / 本机工作台</span>
           <h1>首页</h1>
-          <p>这里汇总这台机器上的运行记录、环境状态和仍在后台的任务。信息全部来自本机服务，你可以直接查看详情、重新检查环境，或处理需要你决定的提醒。</p>
+          <p>运行记录、环境状态和后台任务都来自本机服务。</p>
         </div>
         <div className="se-home__hero-actions">
           <div className="se-home__cta">
@@ -449,7 +449,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
               ) : (
                 <p className="se-home__source-hint">记录目录信息尚未读取。</p>
               )}
-              <p className="se-home__source-hint">可以选择项目目录（自动读取其中的 runs），也可以直接选择运行记录目录。</p>
+              <p className="se-home__source-hint">可选项目目录（自动读取其中的 runs）或运行记录目录。</p>
             </div>
             <div className="se-home__source-actions">
               <Button
@@ -568,7 +568,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
           id="home-attention"
           className="se-home__attention"
           title="需要我处理"
-        description="只依据本机服务给出的运行状态与待处理标记汇总，包含任务、工单或评估中等待人工处理的记录；状态不明且没有待处理标记的，只提示进入运行查看，不猜测数量。"
+        description="按运行状态汇总待处理事项；状态未知的单独列出，不计入待处理数量。"
           actions={
             runs !== null ? (
               <Badge tone={attention.waiting.length > 0 ? "danger" : attention.uncertain.length > 0 ? "warning" : "neutral"} data-testid="home-attention-count">
@@ -617,7 +617,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
 
               {attention.uncertain.length > 0 ? (
                 <Callout tone="warning" title="有运行状态待确认" data-testid="home-attention-uncertain">
-            <p className="se-home__attention-copy">以下运行的状态未知，也没有可确认的待处理标记，暂时无法可靠判断是否需要你处理；它们不计入上面的待处理数量，请进入运行查看确认。</p>
+            <p className="se-home__attention-copy">这些运行状态未知，未计入上方待处理数量；进入运行后可确认。</p>
                   <ul className="se-home__attention-list" aria-label="状态待确认的运行">
                     {attention.uncertain.map((run) => (
                       <li key={run.runId} className="se-home__attention-row" data-testid="home-attention-row" data-run-id={run.runId} data-uncertain="true">
@@ -646,7 +646,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
           <Section
             id="home-environment"
             title="环境状态"
-            description="来自本机最近一次环境检查。超过 30 分钟的结果会标旧，直到你重新检查。"
+            description="来自最近一次环境检查；超过 30 分钟会标为过时，可重新检查。"
             actions={
               envSummary !== null ? (
                 <Badge
@@ -719,7 +719,7 @@ export default function HomeView({ context, api }: HomeViewProps) {
           <Section
             id="home-supervisor"
             title="后台任务与恢复"
-            description="这里只呈现本机运行层报告的后台进程与提醒；继续或停止都需要你明确点击。"
+            description="本机运行层报告的后台进程与提醒。"
             actions={
               supervisor !== null ? (
                 <Badge tone={visibleNotices.length > 0 ? "warning" : "neutral"}>

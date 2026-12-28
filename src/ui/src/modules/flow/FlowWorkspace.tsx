@@ -51,7 +51,7 @@ export function FlowWorkspace({
           <div className="flow-loading" role="status" aria-live="polite">
             <span className="flow-loading-mark" aria-hidden="true" />
             <strong>正在读取运行流程</strong>
-            <p>等待运行图与状态切片，尚未生成任何节点或边。</p>
+            <p>正在加载运行图和状态。</p>
           </div>
         ) : view === "graph" ? (
           model.nodes.length > 0 ? (
@@ -72,7 +72,7 @@ export function FlowWorkspace({
             <div className="flow-empty">
               <span className="flow-kicker">EMPTY GRAPH</span>
               <h3>运行图暂无可显示的节点</h3>
-              <p>{model.source === "state-only" ? "当前只加载到 state 切片；这里不把任务项伪造成节点或边。可切换到「结构化树」查看任务项。" : "运行图切片没有提供节点。可切换到「结构化树」查看任务项、票与尝试。"}</p>
+              <p>{model.source === "state-only" ? "当前只有 state 中的任务项，可切换到「结构化树」查看。" : "运行图没有节点，可切换到「结构化树」查看任务项、票与尝试。"}</p>
             </div>
           )
         ) : (
@@ -103,7 +103,7 @@ export function FlowHeader({
       <div className="flow-header-copy">
         <span className="flow-kicker">FLOW / READ-ONLY INSPECTION</span>
         <h1 id="flow-title">运行流程</h1>
-        <p>沿节点、任务项、票和尝试检查运行证据。图与树共享同一份投影；检查器只读取当前运行。</p>
+        <p>查看节点、任务项、票和尝试；图和树使用同一份数据。</p>
         <div className="flow-meta-line">
           <span className={`flow-source-badge is-${model.source}`}>{model.source === "graph" ? "权威运行图" : model.source === "state-only" ? "仅 state 降级" : "暂无流程数据"}</span>
           <span>{countsLine(model)}</span>

@@ -426,8 +426,8 @@ export function StartWizard({
       <header className="start-head">
         <div>
           <p className="start-eyebrow">WORKBENCH / NEW RUN</p>
-          <h1>准备一次新的运行</h1>
-          <p className="start-lede">先确认这台机器接得住你的项目，再把想法交给运行层。每一步都会留下真实的检查结果。</p>
+          <h1>新建运行</h1>
+          <p className="start-lede">先检查项目环境，再确认并启动运行。</p>
         </div>
         <BrandMark className="start-head-mark" />
       </header>
@@ -527,7 +527,7 @@ export function StartWizard({
             value={idea}
             onChange={(event) => setIdea(event.target.value)}
             rows={5}
-            placeholder="用白话写下目标、约束和验收标准。越具体，运行层越容易做对。"
+            placeholder="写下目标、约束和验收标准。"
             disabled={submitting}
           />
           <div className="start-idea-foot">
@@ -556,7 +556,7 @@ export function StartWizard({
         <section className="start-card start-resume-card" aria-labelledby="start-step-resume">
           <div className="start-card-head">
             <span className="start-step-number">02</span>
-            <div><h2 id="start-step-resume">继续已有的运行</h2><p>接着已完成前期工作、还值得继续的运行往下走。</p></div>
+            <div><h2 id="start-step-resume">继续已有的运行</h2><p>继续尚未完成的运行。</p></div>
           </div>
           {supervisorError !== null && (
             <p className="start-error-box" role="alert">
@@ -568,7 +568,7 @@ export function StartWizard({
           {supervisor !== null && !resumeExisting && (
             <div className="start-gate-note">
               <span className="start-gate-icon" aria-hidden="true">—</span>
-              <p>当前运行层还没有提供「继续已有运行」的能力。这里先把入口收起来，等这项能力可用后再出现。</p>
+              <p>运行层暂未提供继续已有运行的能力。</p>
             </div>
           )}
           {supervisor !== null && resumeExisting && (
@@ -597,7 +597,7 @@ export function StartWizard({
                   ))}
                 </ul>
               )}
-              <p className="start-resume-foot">已完成、已封存或状态不明的运行不会出现在这里。</p>
+              <p className="start-resume-foot">仅列出可继续的运行。</p>
             </div>
           )}
         </section>
@@ -607,14 +607,14 @@ export function StartWizard({
             <div className="start-launch-head">
               <span className="start-pulse" aria-hidden="true" />
               <div>
-                <h2>{launch.state === 'unconfirmed' ? '运行层没能确认这次启动的归属' : launch.state === 'polling' && launch.error === null ? '正在确认这次运行' : launch.state === 'polling' ? '状态还没确认，正在重试' : launch.state === 'auth-error' ? '读取运行状态时被挡住了' : '暂时找不到这次启动的记录'}</h2>
+                <h2>{launch.state === 'unconfirmed' ? '运行层没能确认这次启动的归属' : launch.state === 'polling' && launch.error === null ? '正在确认这次运行' : launch.state === 'polling' ? '状态还没确认，正在重试' : launch.state === 'auth-error' ? '读取运行状态失败' : '暂时找不到这次启动的记录'}</h2>
                 <p>{launch.error !== null ? launch.error + ' ' : ''}
                   {launch.state === 'polling' && (launch.error === null
-                    ? '启动请求已经受理，运行层正在创建并接管这次运行。确认归属和正式状态之后，才算启动成功，也才会带你进入运行页。'
-                    : '还没有确认启动成功；向导会自动重试，请先留在这里。')}
-                  {launch.state === 'auth-error' && '这次启动还没有被当作成功。重新连接应用并确认访问权限后，可以再查询一次。'}
-                  {launch.state === 'missing' && '缺少这份归属记录时，不会把你带进任何一个运行页。'}
-                  {launch.state === 'unconfirmed' && `运行层给出的说明：${launch.record.attributionNote ?? '没有附加说明'}。为了避免打开错误的运行页，向导停在这里；这次启动没有跳转，也没有被当作成功。`}
+                    ? '启动请求已受理，正在创建并确认运行；确认后会进入运行页。'
+                    : '尚未确认，系统会自动重试；请留在本页。')}
+                  {launch.state === 'auth-error' && '尚未确认。请重新连接应用并确认访问权限后再查询。'}
+                  {launch.state === 'missing' && '缺少归属记录，先留在当前页。'}
+                  {launch.state === 'unconfirmed' && `运行层给出的说明：${launch.record.attributionNote ?? '没有附加说明'}。当前留在本页，尚未跳转。`}
                 </p>
               </div>
             </div>
@@ -651,14 +651,14 @@ export function StartWizard({
               <>
                 <p className="start-eyebrow">确认启动</p>
                 <h2 id="start-confirm-title">现在开始这次新的运行？</h2>
-                <p className="start-modal-lede">确认后会把下面的项目和想法交给运行层。启动可能需要一点时间，请看页面下方的进度，不要重复点。</p>
+                <p className="start-modal-lede">确认后提交项目和想法；可在下方查看启动进度。</p>
                 <dl className="start-confirm-facts">
                   <div><dt>项目</dt><dd><code>{confirm.projectPath}</code></dd></div>
                   <div><dt>想法</dt><dd className="start-confirm-idea">{confirm.idea}</dd></div>
                 </dl>
                 {confirmError !== null && (
                   <p className="start-modal-error" role="alert">{confirmError.message}{' '}
-                    {confirmError.uncertain ? '这次请求的结果还没确定；同一份确认重试时会沿用同一个请求编号，不会新建第二次启动。' : '这次没有启动成功，可以直接重试。'}</p>
+                    {confirmError.uncertain ? '结果未确认；重试会沿用同一请求编号。' : '这次没有启动成功，可以直接重试。'}</p>
                 )}
                 <div className="start-modal-actions">
                   <button type="button" className="start-button start-button-quiet" onClick={closeConfirm} disabled={submitting}>返回修改</button>
@@ -671,14 +671,14 @@ export function StartWizard({
               <>
                 <p className="start-eyebrow">确认续跑</p>
                 <h2 id="start-confirm-title">继续这次已有的运行？</h2>
-                <p className="start-modal-lede">继续后会接着这份运行已有的进度往下走，不会新建另一条运行。运行层会再核对它当前是否仍可继续。</p>
+                <p className="start-modal-lede">只继续现有运行；提交时会再次检查是否可继续。</p>
                 <dl className="start-confirm-facts">
                   <div><dt>运行</dt><dd><code>{confirm.runId}</code></dd></div>
                   {result !== null && <div><dt>项目</dt><dd><code>{result.projectPath}</code></dd></div>}
                 </dl>
                 {confirmError !== null && (
                   <p className="start-modal-error" role="alert">{confirmError.message}{' '}
-                    {confirmError.uncertain ? '结果还没确定，可以重试；也可以稍后到运行列表核对，别另开一条运行。' : '这次没有继续成功，可以直接重试。'}</p>
+                    {confirmError.uncertain ? '结果未确认；可重试，或稍后在运行列表核对。' : '这次没有继续成功，可以直接重试。'}</p>
                 )}
                 <div className="start-modal-actions">
                   <button type="button" className="start-button start-button-quiet" onClick={closeConfirm} disabled={submitting}>先不继续</button>
