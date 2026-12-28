@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createElement, lazy } from "react";
 import type { ModuleManifest } from "../../core/registry";
+import { Glyph } from "../../shell/icons";
 
 /** Built-in settings and diagnostics surface, enabled by the host capability registry. */
 export const settingsModule = {
@@ -16,8 +17,22 @@ export const settingsModule = {
       description: "外观与交互、环境检查，以及关于与诊断。",
       component: lazy(() => import("./SettingsView")),
     },
+    {
+      id: "roles",
+      title: "角色",
+      description: "8 个固定角色与对应配置文件。",
+      component: lazy(() => import("./RolesView")),
+    },
   ],
   nav: { viewId: "preferences", group: "settings", label: "设置与诊断" },
+  navs: [
+    {
+      viewId: "roles",
+      group: "settings",
+      label: "角色",
+      icon: createElement(Glyph, { name: "roles" }),
+    },
+  ],
   commands: [
     {
       id: "app-settings.open",

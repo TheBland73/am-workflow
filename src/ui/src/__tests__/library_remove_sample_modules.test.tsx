@@ -68,7 +68,7 @@ describe("resource library excludes demonstration modules", () => {
     if (!registryResult.ok) return;
     const context = createCapabilityContext(capabilities);
     const navigationEntries = listNavigation(registryResult.registry, context);
-    expect(navigationEntries.map((entry) => entry.title)).toEqual(["首页", "设置与诊断"]);
+    expect(navigationEntries.map((entry) => entry.title)).toEqual(["首页", "设置与诊断", "角色"]);
     expect(listCommands(registryResult.registry, context).map((entry) => entry.id)).toEqual([
       "app-home.open",
       "app-start.open",
@@ -79,6 +79,7 @@ describe("resource library excludes demonstration modules", () => {
     const navigation = screen.getByRole("navigation", { name: "主导航" });
     expect(within(navigation).getByRole("button", { name: "首页" })).toHaveAttribute("aria-current", "page");
     expect(within(navigation).getByRole("button", { name: "设置与诊断" })).toBeInTheDocument();
+    expect(within(navigation).getByRole("button", { name: "角色" })).toBeInTheDocument();
     expect(within(navigation).queryByText(/示例\s*(?:Alpha|Beta)/)).not.toBeInTheDocument();
     expect(screen.queryByText(/sample-(?:alpha|beta)/)).not.toBeInTheDocument();
   });
