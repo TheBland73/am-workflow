@@ -78,6 +78,7 @@ import { createLocalReceiptsStore, LocalReceiptInputError } from './local-receip
 import { isRunsSourceSnapshot, parseRunsSourceChange } from '../../shared/runs-source-contract.ts';
 import { createRunsSourceStore, RunsSourceInputError } from './runs-source-store.ts';
 import { readRunStateSummary } from './run-state-summary.ts';
+import { readRolesCatalog } from './roles-service.ts';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -681,8 +682,9 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   const secureCookies = options.secureCookies ?? true;
   const now = options.now ?? Date.now;
   const supervisor = options.supervisor;
+  const projectRoot = resolve(options.projectRoot ?? process.cwd());
   const preflight: PreflightService = options.preflightService ?? createPreflightService({
-    projectRoot: resolve(options.projectRoot ?? process.cwd()),
+    projectRoot,
     env: options.environment ?? process.env,
     now,
     getSupervisor: () => supervisor,
@@ -702,7 +704,7 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
   const RECEIPTS_PATH = /^\/api\/runs\/([^/]+)\/receipts$/;
   const errorLog = options.errorLog ?? createErrorLog({ now });
   const environment: EnvironmentService = options.environmentService ?? createEnvironmentService({
-    projectRoot: resolve(options.projectRoot ?? process.cwd()),
+    projectRoot,
     env: options.environment ?? process.env,
     now,
     probes: options.environmentProbes,
@@ -1109,6 +1111,14 @@ export function createAppService(options: AppServiceOptions): AppServiceInstance
     }
     if (segments.length === 1 && segments[0] === 'settings') {
       sendJson(res, 200, makeApiSuccess(await settingsStore.load()));
+      return;
+    }
+    if (segments.length === 1 && segments[0] === 'roles') {
+      try {
+        sendJson(res, 200, makeApiSuccess(await readRolesCatalog(projectRoot)));
+      } catch {
+        sendError(res, 'INTERNAL_ERROR', '角色配置读取失败');
+      }
       return;
     }
     if (segments.length === 1 && segments[0] === 'runs-source') {

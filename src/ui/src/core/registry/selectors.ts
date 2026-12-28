@@ -24,17 +24,19 @@ export function listNavigation(registry: ModuleRegistry, capabilities: Capabilit
   const entries: NavigationEntry[] = [];
   for (const group of NAVIGATION_GROUPS) {
     for (const module of registry.modules) {
-      const nav = module.nav;
-      if (nav?.group !== group || !isModuleEnabled(module, capabilities)) continue;
-      const view = module.views.find((candidate) => candidate.id === nav.viewId);
-      if (!view) continue;
-      entries.push({
-        moduleId: module.id,
-        viewId: view.id,
-        title: nav.label ?? view.title,
-        group,
-        ...(nav.icon !== undefined ? { icon: nav.icon } : {}),
-      });
+      if (!isModuleEnabled(module, capabilities)) continue;
+      for (const nav of [module.nav, ...(module.navs ?? [])]) {
+        if (nav?.group !== group) continue;
+        const view = module.views.find((candidate) => candidate.id === nav.viewId);
+        if (!view) continue;
+        entries.push({
+          moduleId: module.id,
+          viewId: view.id,
+          title: nav.label ?? view.title,
+          group,
+          ...(nav.icon !== undefined ? { icon: nav.icon } : {}),
+        });
+      }
     }
   }
   return entries;
