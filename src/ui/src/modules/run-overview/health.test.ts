@@ -181,7 +181,7 @@ describe("run overview health projection", () => {
     expect(stage(view, "execute").summary).toContain("PAUSED_SOMEDAY");
     expect(view.tasks.unknown).toEqual([{ raw: "PAUSED_SOMEDAY", count: 1 }]);
     expect(view.attention).toBe("unknown");
-    expect(view.activeItems).toEqual([{ kind: "工单", id: "T1.1-a1", status: "RUNNING" }]);
+    expect(view.activeItems).toEqual([{ kind: "票", id: "T1.1-a1", status: "RUNNING" }]);
 
     const evaluating = { ...raw, status: "needs_human", tasks: [{ id: "T1.1", status: "DONE" }],
       evaluation: { status: "running", current_round: 1, current_acceptance_id: null } };

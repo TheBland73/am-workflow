@@ -41,7 +41,7 @@ function focusLabel(focus: TimelineFocus | null): string {
   switch (focus.kind) {
     case "event": return `事件 #${focus.seq}`;
     case "task": return `任务 ${focus.id}`;
-    case "ticket": return `票据 ${focus.id}`;
+    case "ticket": return `票 ${focus.id}`;
     case "log": return `日志 ${focus.ticketId}`;
   }
 }
@@ -112,7 +112,7 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
       return;
     }
     const title = target.kind === "task" ? "工作流任务尚未接入"
-      : target.kind === "ticket" ? "工作流工单尚未接入"
+      : target.kind === "ticket" ? "工作流票尚未接入"
       : target.kind === "node" ? "工作流节点尚未接入"
       : "评价轮次尚未接入";
     context?.notify({ tone: "info", title, message: "当前工作区没有可接收这种定位的视图；证据时间线保持原位。" });
@@ -303,8 +303,8 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
                   </div>
                   {item.taskId || ticketWorkflow || node || evaluation ? <div className="timeline-row__actions" aria-label={`事件 #${item.seq} 的关联对象`}>
                     {item.taskId ? <button type="button" className="timeline-action" onClick={() => locateTarget({ kind: "task", taskId: item.taskId! })} title="在运行工作流中定位任务">定位任务 {item.taskId}</button> : null}
-                    {ticketWorkflow ? <button type="button" className="timeline-action" onClick={() => locateTarget({ kind: "ticket", ticketId: ticketWorkflow })} title="在运行工作流中定位工单">定位工单 {ticketWorkflow}</button> : null}
-                    {logAvailable && ticketWorkflow ? <button type="button" className="timeline-action" onClick={() => locateTarget({ kind: "log", ticketId: ticketWorkflow })}>查看工单日志 {ticketWorkflow}</button> : null}
+                    {ticketWorkflow ? <button type="button" className="timeline-action" onClick={() => locateTarget({ kind: "ticket", ticketId: ticketWorkflow })} title="在运行工作流中定位票">定位票 {ticketWorkflow}</button> : null}
+                    {logAvailable && ticketWorkflow ? <button type="button" className="timeline-action" onClick={() => locateTarget({ kind: "log", ticketId: ticketWorkflow })}>查看票日志 {ticketWorkflow}</button> : null}
                     {node ? <button type="button" className="timeline-action" onClick={() => locateTarget(node)} title="定位工作流节点">定位节点 {node.kind === "node" ? node.nodeId : ""}</button> : null}
                     {evaluation ? <button type="button" className="timeline-action" onClick={() => locateTarget(evaluation)} title="定位评价轮次">{`定位评价轮次 ${evaluation.kind === "evaluation" ? (evaluation.roundNo === undefined ? evaluation.evaluationId ?? "" : `第 ${evaluation.roundNo} 轮${evaluation.evaluationId ? ` · ${evaluation.evaluationId}` : ""}`) : ""}`}</button> : null}
                   </div> : null}

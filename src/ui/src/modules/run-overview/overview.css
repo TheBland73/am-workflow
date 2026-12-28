@@ -184,9 +184,6 @@
 .ov-issues li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.65rem; padding: 0.65rem 0.85rem; }
 .ov-issues li + li { border-top: 1px solid var(--ov-line); }
 .ov-issues li > p { flex: 1 1 16rem; margin: 0; color: var(--se-color-text-secondary); font-size: 0.75rem; overflow-wrap: anywhere; }
-.ov-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem 0.65rem; margin-top: 1.5rem; padding: 0.75rem 0.1rem 0; border-top: 1px solid var(--ov-line); color: var(--se-color-text-tertiary); font-family: var(--se-font-mono); font-size: 0.61rem; letter-spacing: 0.06em; }
-.ov-footer i { width: 2px; height: 2px; border-radius: 50%; background: currentColor; }
-.ov-footer__id { margin-left: auto; overflow-wrap: anywhere; text-align: right; }
 .ov-loading { display: grid; place-items: center; align-content: center; min-height: 25rem; padding: 2rem; color: var(--se-color-text-secondary); text-align: center; }
 .ov-loading span { width: 1.6rem; height: 1.6rem; margin-bottom: 0.85rem; border: 2px solid var(--se-color-border-strong); border-top-color: var(--se-color-accent); border-radius: 50%; animation: ov-spin 850ms linear infinite; }
 .ov-loading strong { color: var(--se-color-text); font-size: 1rem; }
@@ -222,7 +219,6 @@
   .ov-table { font-size: 0.69rem; }
   .ov-table th, .ov-table td { padding: 0.42rem 0.45rem; }
   .ov-events__seq { min-width: 2.5rem; }
-  .ov-footer__id { width: 100%; margin-left: 0; text-align: left; }
 }
 @media (max-width: 440px) {
   .ov-rail { grid-template-columns: 1fr; }

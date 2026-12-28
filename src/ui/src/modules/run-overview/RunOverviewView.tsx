@@ -230,7 +230,7 @@ export function RunOverviewScreen({ overview, goal = null, loading = false }: { 
         <StagePanel stages={overview.stages} selected={selected} onSelect={setSelectedId} />
         <section className="ov-section" aria-labelledby="ov-inventory-title">
           <div className="ov-section__head"><div><span className="ov-kicker">INVENTORY</span><h2 id="ov-inventory-title">运行盘点</h2></div><p>数量只认已加载的权威切片；未知原文单列，不计入任何成功或失败。</p></div>
-          <div className="ov-grid ov-grid--tallies"><TallyCard title="任务" caption="TASKS / STATUS" tally={overview.tasks} /><TallyCard title="工单" caption="TICKETS / STATUS" tally={overview.tickets} /></div>
+          <div className="ov-grid ov-grid--tallies"><TallyCard title="任务" caption="TASKS / STATUS" tally={overview.tasks} /><TallyCard title="票" caption="TICKETS / STATUS" tally={overview.tickets} /></div>
           <div className="ov-grid ov-grid--ops">
             <article className="ov-card ov-execution">
               <div className="ov-card__head"><div><span className="ov-kicker">EXECUTION QUEUE</span><h3>执行队列</h3></div></div>
@@ -247,8 +247,8 @@ export function RunOverviewScreen({ overview, goal = null, loading = false }: { 
         <section className="ov-section" aria-labelledby="ov-focus-title">
           <div className="ov-section__head"><div><span className="ov-kicker">WORK FOCUS</span><h2 id="ov-focus-title">工作焦点</h2></div><p>正在执行与需要人看一眼的事项分开列出，评价信号见上方关注条。</p></div>
           <div className="ov-grid ov-grid--work">
-            <WorkList title="正在执行" caption="IN MOTION" empty="当前未列出正在执行的任务或工单。" items={overview.activeItems} />
-            <WorkList title="待处理与异常" caption="NEEDS ATTENTION" empty="当前未列出需要人工处理的任务或工单。" items={overview.attentionItems} />
+            <WorkList title="正在执行" caption="IN MOTION" empty="当前未列出正在执行的任务或票。" items={overview.activeItems} />
+            <WorkList title="待处理与异常" caption="NEEDS ATTENTION" empty="当前未列出需要人工处理的任务或票。" items={overview.attentionItems} />
           </div>
         </section>
         <EventsCard events={overview.recentEvents} />
@@ -260,7 +260,6 @@ export function RunOverviewScreen({ overview, goal = null, loading = false }: { 
             ))}</ul>
           </section>
         ) : null}
-        <footer className="ov-footer"><span>READ-ONLY RUN VIEW</span><i aria-hidden="true" /><span>持久数据投影 · 无写入口</span><span className="ov-footer__id">{overview.header.runId ?? "未选择运行"}</span></footer>
       </div>
     </article>
   );

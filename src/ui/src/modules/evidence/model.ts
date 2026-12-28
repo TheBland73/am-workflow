@@ -1,9 +1,9 @@
 import { KNOWN_EVENT_NAMES, isAllowedRunDataPath, type RunEvent, type RunSnapshot } from "../../core/run/index.ts";
 
 export const EVENT_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  run_started: "运行开始", template_frozen: "模板冻结", task_created: "任务创建", ticket_selected: "工单选定",
-  ticket_dispatched: "工单分派", ticket_finished: "工单结束", outcome_derived: "结果判定", retry_scheduled: "安排重试",
-  quarantine_created: "工单隔离", adjudication_received: "收到裁决", human_accept: "人工接受", merge_completed: "合并完成",
+  run_started: "运行开始", template_frozen: "模板冻结", task_created: "任务创建", ticket_selected: "票选定",
+  ticket_dispatched: "票分派", ticket_finished: "票结束", outcome_derived: "结果判定", retry_scheduled: "安排重试",
+  quarantine_created: "票隔离", adjudication_received: "收到裁决", human_accept: "人工接受", merge_completed: "合并完成",
   changelog_appended: "追加变更记录", task_graph_sealed: "任务图封存", run_status_changed: "运行状态变化",
   config_error: "配置错误", startup_reconciled: "启动对账", run_completed: "运行完成", run_failed: "运行失败",
   doc_status_changed: "文档状态变化", goal_snapshot_frozen: "目标快照冻结", evaluation_round_started: "评价轮次开始",
@@ -238,7 +238,7 @@ export type EvidenceCategory = "artifacts" | "logs" | "quarantine" | "rejected" 
 export interface EvidenceCategoryInfo { readonly id: EvidenceCategory; readonly title: string; readonly root: string | null; readonly note: string }
 export const EVIDENCE_CATEGORIES: readonly EvidenceCategoryInfo[] = Object.freeze([
   { id: "artifacts", title: "产物文档", root: "artifacts", note: "规格列出的构建产物与评审文档；doc_status 按原文徽章显示。" },
-  { id: "logs", title: "执行日志", root: "logs", note: "按工单归档的 result.json 与文本日志。" },
+  { id: "logs", title: "执行日志", root: "logs", note: "按票归档的 result.json 与文本日志。" },
   { id: "quarantine", title: "隔离区", root: "quarantine", note: "只列文件名；隔离内容不提供读取。" },
   { id: "rejected", title: "被拒命令", root: "control/rejected", note: "命令包与随附的拒绝原因，原文只读。" },
   { id: "targets", title: "目标与方案", root: "targets", note: "冻结目标快照与作者修订快照。" },

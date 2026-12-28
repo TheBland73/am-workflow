@@ -60,7 +60,7 @@ describe("#99 confirmed-only evidence timeline", () => {
     expect(screen.queryByText("ticket · TCK-001")).not.toBeInTheDocument();
     expect(screen.getByTitle("定位评价轮次")).toBeInTheDocument();
     expect(screen.queryByTitle("在运行工作流中定位任务")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("在运行工作流中定位工单")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("在运行工作流中定位票")).not.toBeInTheDocument();
     fireEvent.change(screen.getByTestId("filter-task"), { target: { value: "T-1" } });
     expect(screen.queryByTestId("timeline-event")).not.toBeInTheDocument();
   });
@@ -159,7 +159,8 @@ describe("#99 confirmed-only evidence timeline", () => {
       .mockRejectedValueOnce(new Error("offline fixture"))
       .mockResolvedValueOnce(ok(page(first.rawLine, 50)));
     render(<TimelineView port={port(read)} runId={RUN} snapshot={snap([first, second])} />);
-    await screen.findByText("工单选定");
+    await screen.findByText("票选定");
+    expect(screen.queryByText(/工单|票据/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "向历史载入更早一页" }));
     expect(await screen.findByText(/读取更早事件失败：offline fixture。已保留当前时间线/)).toBeInTheDocument();
     expect(screen.getAllByTestId("timeline-event").map((row) => row.getAttribute("data-seq"))).toEqual(["2"]);
