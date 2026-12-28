@@ -57,6 +57,13 @@ describe("#98 evidence-first run overview", () => {
     expect(screen.queryByRole("button", { name: /运行健康轨道/ })).toBeNull();
   });
 
+  it("ends after the evidence sections without a read-only footer", () => {
+    const { container } = render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
+    expect(container.querySelector(".ov-footer")).toBeNull();
+    expect(screen.queryByText("READ-ONLY RUN VIEW")).not.toBeInTheDocument();
+    expect(screen.queryByText("持久数据投影 · 无写入口")).not.toBeInTheDocument();
+  });
+
   it("shows the goal, authoritative status, five declared stages and raw evidence on demand", () => {
     render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
     expect(screen.getByRole("heading", { level: 1, name: GOAL })).toBeInTheDocument();
@@ -113,7 +120,7 @@ describe("#98 evidence-first run overview", () => {
   it("keeps unknown tally labels raw and distinguishes durable counts from cumulative ticket attempts", () => {
     render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
     const tasks = screen.getByRole("heading", { name: "任务" }).closest("article")!;
-    const tickets = screen.getByRole("heading", { name: "工单" }).closest("article")!;
+    const tickets = screen.getByRole("heading", { name: "票" }).closest("article")!;
     expect(tasks).toHaveTextContent("未识别状态 · 保留原文");
     expect(tasks).toHaveTextContent("MIGRATING");
     expect(tasks).toHaveTextContent("× 1");
@@ -136,7 +143,8 @@ describe("#98 evidence-first run overview", () => {
     const { rerender } = render(<RunOverviewScreen overview={projected()} goal={GOAL} />);
     const recent = screen.getByRole("heading", { name: "最近事件" }).closest("article")!;
     expect(recent).toHaveTextContent("对齐至 #42");
-    expect(recent).toHaveTextContent("工单结束");
+    expect(recent).toHaveTextContent("票结束");
+    expect(recent).not.toHaveTextContent("工单");
     expect(recent).toHaveTextContent("ticket_id=TCK-3");
     expect(recent).not.toHaveTextContent("人工接受");
     expect(recent).toHaveTextContent("只显示 seq ≤ 42 的最近 1 条已确认事件");

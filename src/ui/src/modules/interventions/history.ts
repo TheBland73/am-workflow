@@ -118,7 +118,7 @@ function formalEvent(event: RunEvent): HistoryEntry | null {
   return {
     id: `event-${event.seq}`, authority: "formal_event", sourceLabel: "正式事件", title: `正式事件 · ${EVENT_LABELS[name] ?? name}`,
     status: name, time: str(raw.ts) ?? timeOf(record, ["created_at", "recorded_at"]),
-    fields: fields(raw, [["seq", "事件序号"], ["event", "事件类型"], ["evaluation_id", "评价"], ["round_no", "轮次"], ["decision_id", "自动决定"], ["human_decision_id", "人工决定"], ["acceptance_id", "接受记录"], ["outcome", "结论"], ["decision", "决定"], ["reason", "原因"], ["reason_codes", "原因码"], ["rule_id", "规则"], ["task_id", "工单"], ["proposal_revision_id", "修订"]]),
+    fields: fields(raw, [["seq", "事件序号"], ["event", "事件类型"], ["evaluation_id", "评价"], ["round_no", "轮次"], ["decision_id", "自动决定"], ["human_decision_id", "人工决定"], ["acceptance_id", "接受记录"], ["outcome", "结论"], ["decision", "决定"], ["reason", "原因"], ["reason_codes", "原因码"], ["rule_id", "规则"], ["task_id", "任务项"], ["proposal_revision_id", "修订"]]),
     raw: pretty(raw), commandKeys: [...new Set(keys)], relation: null, order: 10_000 + event.seq,
   };
 }
@@ -193,7 +193,7 @@ export function projectFormal(ledger: EvaluationLedger, events: readonly RunEven
 }
 
 function receiptActionLabel(type: string): string {
-  return ({ pause: "暂停", resume: "继续", "rerun-ticket": "重跑工单", adjudicate: "人工裁决", "evaluation-decision": "评价人工决定", unknown: "未知操作" } as Record<string, string>)[type] ?? type;
+  return ({ pause: "暂停", resume: "继续", "rerun-ticket": "重跑任务项", adjudicate: "人工裁决", "evaluation-decision": "评价人工决定", unknown: "未知操作" } as Record<string, string>)[type] ?? type;
 }
 export function receiptOutcomeLabel(outcome: LocalReceipt["outcome"]): string {
   return ({ submitted: "已提交，待编排器处理", processed: "已处理", duplicate_pending: "重复幂等键，待处理中", rejected_by_service: "服务拒绝", sealed: "已封存，拒绝操作", failed: "提交失败", network_failure: "网络结果未知，不代表已生效" } as Record<string, string>)[outcome] ?? outcome;
@@ -217,7 +217,7 @@ export function projectLocal(ledger: LocalReceiptLedger | null, formal: readonly
       status: receiptOutcomeLabel(receipt.outcome), time: receipt.recordedAt,
       fields: [
         { label: "本机结果", value: `${receipt.outcome} · ${receiptOutcomeLabel(receipt.outcome)}` },
-        ...fields({ actionKey: receipt.actionKey, httpStatus: receipt.httpStatus, code: receipt.code, message: receipt.message, taskId: action.taskId, evaluationId: action.evaluationId, decision: action.decision, killRunning: action.killRunning, reason: action.reason, requiredChanges: action.requiredChanges }, [["actionKey", "幂等键"], ["httpStatus", "HTTP 状态"], ["code", "代码"], ["message", "服务消息"], ["taskId", "工单"], ["evaluationId", "评价"], ["decision", "决定"], ["killRunning", "同时终止运行"], ["reason", "理由"], ["requiredChanges", "要求修改"]]),
+        ...fields({ actionKey: receipt.actionKey, httpStatus: receipt.httpStatus, code: receipt.code, message: receipt.message, taskId: action.taskId, evaluationId: action.evaluationId, decision: action.decision, killRunning: action.killRunning, reason: action.reason, requiredChanges: action.requiredChanges }, [["actionKey", "幂等键"], ["httpStatus", "HTTP 状态"], ["code", "代码"], ["message", "服务消息"], ["taskId", "任务项"], ["evaluationId", "评价"], ["decision", "决定"], ["killRunning", "同时终止运行"], ["reason", "理由"], ["requiredChanges", "要求修改"]]),
       ],
       raw: pretty(receipt), commandKeys: key === null ? [] : [key.toLowerCase()], relation, order: 20_000 + index,
     };

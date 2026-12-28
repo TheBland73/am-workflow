@@ -26,7 +26,7 @@ export interface HealthStage {
 export interface TallyEntry { readonly status: string; readonly label: string; readonly count: number }
 export interface UnknownEntry { readonly raw: string; readonly count: number }
 export interface StatusTally { readonly total: number | null; readonly entries: readonly TallyEntry[]; readonly unknown: readonly UnknownEntry[] }
-export interface WorkItem { readonly kind: "任务" | "工单"; readonly id: string; readonly status: string }
+export interface WorkItem { readonly kind: "任务" | "票"; readonly id: string; readonly status: string }
 export interface OverviewIssue { readonly source: string; readonly status: RunSliceStatus; readonly message: string }
 export interface RecentEvent { readonly seq: number; readonly type: string; readonly label: string; readonly ts: string | null; readonly detail: string }
 export interface RecentEventsResult { readonly state: "ready" | "unavailable"; readonly cutoff: number | null; readonly items: readonly RecentEvent[]; readonly note: string }
@@ -46,9 +46,9 @@ export interface RunOverview {
 }
 
 const EVENT_LABELS: Readonly<Record<string, string>> = {
-  run_started: "运行开始", template_frozen: "模板冻结", task_created: "任务创建", ticket_selected: "工单选定",
-  ticket_dispatched: "工单分派", ticket_finished: "工单结束", outcome_derived: "结果判定", retry_scheduled: "安排重试",
-  quarantine_created: "工单隔离", adjudication_received: "收到裁决", human_accept: "人工接受", merge_completed: "合并完成",
+  run_started: "运行开始", template_frozen: "模板冻结", task_created: "任务创建", ticket_selected: "票选定",
+  ticket_dispatched: "票分派", ticket_finished: "票结束", outcome_derived: "结果判定", retry_scheduled: "安排重试",
+  quarantine_created: "票隔离", adjudication_received: "收到裁决", human_accept: "人工接受", merge_completed: "合并完成",
   changelog_appended: "追加变更记录", task_graph_sealed: "任务图封存", run_status_changed: "运行状态变化",
   config_error: "配置错误", startup_reconciled: "启动校正", run_completed: "运行完成", run_failed: "运行失败",
   doc_status_changed: "文档状态变化", goal_snapshot_frozen: "目标快照冻结", evaluation_round_started: "评价轮次开始",
@@ -179,7 +179,7 @@ function executionStage(snapshot: RunSnapshot, tasks: StatusTally, tickets: Stat
   if (selected.length === 0) {
     const empty = tasks.total === 0;
     return { id, title, tone: empty ? "pending" : "unknown", status: empty ? "尚无执行任务" : tasks.total === null ? "任务数据不可用" : "无法归属",
-      summary: empty ? "尚未生成执行任务或工单。" : tasks.total === null ? "state.tasks 缺失或结构不可用，不能当作空列表。" : "任务缺少可识别的执行归属，无法判断。", evidence: counts, target: target(id, title) };
+      summary: empty ? "尚未生成执行任务或票。" : tasks.total === null ? "state.tasks 缺失或结构不可用，不能当作空列表。" : "任务缺少可识别的执行归属，无法判断。", evidence: counts, target: target(id, title) };
   }
   const grouped = aggregate(selected.map((task) => task.status));
   const notes: string[] = [];
@@ -390,7 +390,7 @@ export function projectRunOverview(snapshot: RunSnapshot, rawManifest: unknown =
   }
   for (const item of state?.tickets ?? []) {
     const id = item.id ?? `#${item.index + 1}`;
-    const entry = { kind: "工单" as const, id, status: statusLabel(item.status) };
+    const entry = { kind: "票" as const, id, status: statusLabel(item.status) };
     if (item.status.state === "known" && item.status.value === "RUNNING") activeItems.push(entry);
     if (item.status.state === "known" && item.status.value === "NEEDS_HUMAN" && !(item.taskId !== null && taskNeedsAttention.has(item.taskId))) attentionItems.push(entry);
   }

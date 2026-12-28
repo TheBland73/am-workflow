@@ -31,7 +31,7 @@ function parentOf(path: string): string {
 function workflowLinkFor(path: string | null): { readonly target: RunLocateTarget; readonly label: string } | null {
   if (!path) return null;
   const log = /^logs\/([A-Za-z][A-Za-z0-9._-]*)(?:\/|$)/.exec(path);
-  if (log?.[1]) return { target: { kind: "ticket", ticketId: log[1] }, label: `回到工作流 · 工单 ${log[1]}` };
+  if (log?.[1]) return { target: { kind: "ticket", ticketId: log[1] }, label: `回到工作流 · 票 ${log[1]}` };
   const quarantined = /^quarantine\/([A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|$)/.exec(path);
   if (quarantined?.[1]) return { target: { kind: "task", taskId: quarantined[1] }, label: `回到工作流 · 任务 ${quarantined[1]}` };
   return null;
@@ -213,7 +213,7 @@ export function FilesView({ port, runId, context }: {
     if (requestRunLocate({ runId, target, origin: "evidence.files" })) return;
     context?.notify({
       tone: "info",
-      title: target.kind === "task" ? "工作流任务尚未接入" : "工作流工单尚未接入",
+      title: target.kind === "task" ? "工作流任务尚未接入" : "工作流票尚未接入",
       message: "当前工作区没有可接收该定位的工作流视图；证据目录保持原位。",
     });
   };

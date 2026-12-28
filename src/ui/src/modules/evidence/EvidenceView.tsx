@@ -67,7 +67,7 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
       };
       const acceptFlow = (node: string): void => {
         if (node.trim().length === 0) {
-          reject("工作流定位无效", "工作流定位需要非空的节点、任务或工单 ID。证据视图保持原位。");
+          reject("工作流定位无效", "工作流定位需要非空的节点、任务或票 ID。证据视图保持原位。");
           return;
         }
         rawEvent.preventDefault();
@@ -90,7 +90,7 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
           return;
         case "ticket":
           if (!ID.test(target.ticketId)) {
-            reject("工单定位无效", "工单定位需要合法的 ticket ID。证据视图保持原位。");
+            reject("票定位无效", "票定位需要合法的 ticket ID。证据视图保持原位。");
             return;
           }
           // Ticket intent emitted by the workflow evidence inspector targets its timeline.
@@ -111,14 +111,14 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
         case "log": {
           const directory = `logs/${target.ticketId}`;
           if (!ID.test(target.ticketId) || !isEvidenceDirectory(directory)) {
-            reject("日志定位无效", "工单日志定位需要合法的 ticket ID。证据视图保持原位。");
+            reject("日志定位无效", "票日志定位需要合法的 ticket ID。证据视图保持原位。");
             return;
           }
           let file: string | null = null;
           if (target.file !== undefined) {
             const joined = joinEvidencePath(directory, target.file);
             if (joined === null || !isEvidencePath(joined)) {
-              reject("日志文件无效", "日志定位的 file 必须是工单目录下的文件名。证据视图保持原位。");
+              reject("日志文件无效", "日志定位的 file 必须是票目录下的文件名。证据视图保持原位。");
               return;
             }
             file = joined;
