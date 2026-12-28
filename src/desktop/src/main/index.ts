@@ -29,6 +29,7 @@ import {
 } from './navigation-policy';
 import { installWindowSecurity } from './window-security';
 import { buildWindowOptions } from './window-options';
+import { resolveWindowIconPath } from './window-icon';
 import { resolveDesktopRuntimePaths } from './runtime-paths';
 
 // Remote/headless Windows launchers can disallow Chromium child sandboxes.
@@ -311,7 +312,8 @@ async function createMainWindow(): Promise<void> {
   const serviceAddress = await ensureAppService();
   const policy = createControlledNavigationPolicy(serviceAddress.origin);
   const preloadPath = join(__dirname, '../preload/index.js');
-  const window = new BrowserWindow(buildWindowOptions(preloadPath, mode === 'development'));
+  const iconPath = resolveWindowIconPath(__dirname, process.resourcesPath, app.isPackaged);
+  const window = new BrowserWindow(buildWindowOptions(preloadPath, mode === 'development', iconPath));
   mainWindow = window;
   disposeWindowSecurity = installWindowSecurity(window.webContents, policy);
 
