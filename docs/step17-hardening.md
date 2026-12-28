@@ -20,7 +20,6 @@
 | `flow` | `run:read`；保存另有 `run:layout:write` | 宿主声明接口能力只说明可保存；运行封存、汇总未知、清单非法或结构不合法仍只读 | 缺写能力或上下文未知时节点拖动和布局保存停用，显示“布局写入未开启（原因）”；封存保留明确只读提示 | `modules/flow/FlowView.tsx:113-125,319-323`；`ticket_100_flow_workbench.test.tsx` |
 | `evidence` | `run:read` | 只读分页和预览；只走白名单路径与字节上限 | 分页失败保留当前时间线并给重试；截断/二进制/缺失分状态，不渲染恶意 HTML；大日志最多取有界前缀 | `modules/evidence/manifest.ts`；`useEventPages.ts`；`ticket-99` 证据 |
 | `interventions` | `run:read`、`run:control` | `run:control` 只表示本机控制队列接口存在，排队/受理不代表执行；正式结果由权威历史决定 | 缺控制能力时禁用草稿修改与提交并显示原因；封存、状态过期或权威状态不可用时保留原文只读；不可把 202 或本机回执当已生效 | `modules/interventions/manifest.ts`；`InterventionsView.tsx:59-60,238-246`；`ticket_104`/`ticket_105` 证据 |
-| 示例 `sample-alpha` / `sample-beta` | 无 | 内置演示注册项，不访问宿主权限或伪造运行数据 | 只作为本地示例页面存在，不被当作真实运行模块 | `modules/index.ts`；示例清单 |
 
 ### 能力刷新与恢复事实
 

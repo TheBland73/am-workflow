@@ -1,6 +1,4 @@
 import type { ModuleManifest } from "../core/registry";
-import { sampleAlphaModule } from "./sample-alpha/manifest";
-import { sampleBetaModule } from "./sample-beta/manifest";
 import { runOverviewModule } from "./run-overview/manifest";
 import { evidenceModule } from "./evidence/manifest";
 import { flowModule } from "./flow/manifest";
@@ -10,16 +8,8 @@ import { startModule } from "./start/manifest";
 import { homeModule } from "./home/manifest";
 
 /**
- * Production module aggregation entry.
- * A new built-in module contributes its own folder and one static manifest here.
- * Importing this module performs no requests, file reads or state changes.
- */
-export const builtInModules: readonly ModuleManifest[] = [sampleAlphaModule, sampleBetaModule];
-
-/**
  * Run-scoped contributions mounted inside the run workbench. Adding a flow,
  * timeline or evaluation manifest here adds it to every run's sub-navigation.
- * The standalone demonstration modules above remain unchanged.
  */
 export const runModules: readonly ModuleManifest[] = [runOverviewModule, evaluationModule, evidenceModule];
 
@@ -27,7 +17,8 @@ export const runModules: readonly ModuleManifest[] = [runOverviewModule, evaluat
 export const workbenchRunModules: readonly ModuleManifest[] = [...runModules, flowModule];
 
 /**
- * Complete module set mounted by the production workbench. Kept separate from
- * the two-specimen aggregate so existing #89/#91 registry contracts stay exact.
+ * Production module aggregation entry.
+ * A new application module contributes its own folder and one static manifest here.
+ * Importing this module performs no requests, file reads or state changes.
  */
-export const workbenchModules: readonly ModuleManifest[] = [...builtInModules, homeModule, startModule, settingsModule];
+export const workbenchModules: readonly ModuleManifest[] = [homeModule, startModule, settingsModule];

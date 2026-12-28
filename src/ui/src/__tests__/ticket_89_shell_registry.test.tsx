@@ -25,7 +25,6 @@ import type {
 } from "../core/registry";
 import { AppShell } from "../shell";
 import type { NavigationContext } from "../shell";
-import { builtInModules } from "../modules";
 
 const shellSources = import.meta.glob("../shell/**/*.{ts,tsx,css}", {
   query: "?raw",
@@ -137,8 +136,6 @@ describe("#89 registry contract", () => {
     expect(viewLoader).not.toHaveBeenCalled();
     expect(command).not.toHaveBeenCalled();
     expect(inspector).not.toHaveBeenCalled();
-    // #91 replaces the empty aggregate with the two declared demonstration manifests.
-    expect(builtInModules.map((module) => module.id)).toEqual(["sample-alpha", "sample-beta"]);
   });
 
   it("derives enabled navigation, commands and view resolution from capability context", () => {

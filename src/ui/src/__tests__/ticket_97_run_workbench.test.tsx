@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModuleManifest, ModuleSurfaceProps } from "../core/registry";
-import { builtInModules, runModules } from "../modules";
+import { runModules } from "../modules";
 import { createAppService } from "../../server/app-service.ts";
 import { runIdFromPath, runPath } from "../workbench/run-route";
 import { RunWorkbench } from "../workbench/RunWorkbench";
@@ -69,8 +69,7 @@ describe("#97 run-scoped workbench host", () => {
     }
   });
 
-  it("registers a lazy run overview without changing the standalone demonstration aggregate", () => {
-    expect(builtInModules.map((module) => module.id)).toEqual(["sample-alpha", "sample-beta"]);
+  it("registers a lazy run overview with the other run-scoped modules", () => {
     expect(runModules.map((module) => [module.id, module.scope, module.order, module.nav?.group, module.requires])).toEqual([
       ["run-overview", "run", 0, "run", ["run:read"]],
       ["evaluation", "run", 10, "run", ["run:read"]],
