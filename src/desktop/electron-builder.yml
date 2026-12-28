@@ -12,6 +12,10 @@ extraResources:
     to: runtime
   - from: ../ui/dist
     to: ui/dist
+  - from: resources/icon.ico
+    to: icon.ico
+  - from: resources/icon.png
+    to: icon.png
 asar: true
 npmRebuild: false
 # 复用已安装的 Electron 二进制，避免打包阶段再次访问 GitHub 下载；版本由 package.json 固定。

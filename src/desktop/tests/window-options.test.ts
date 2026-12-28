@@ -4,12 +4,13 @@ import { buildWindowOptions } from '../src/main/window-options';
 
 describe('desktop window configuration', () => {
   it('hides the title bar behind a native overlay and keeps every Electron isolation baseline', () => {
-    const options = buildWindowOptions('/app/out/preload/index.js', false);
+    const options = buildWindowOptions('/app/out/preload/index.js', false, '/app/resources/icon.ico');
     expect(options).toMatchObject({
       width: 1200,
       height: 800,
       show: false,
       frame: true,
+      icon: '/app/resources/icon.ico',
       titleBarStyle: 'hidden',
       autoHideMenuBar: true,
       backgroundColor: '#f5f5f7',
@@ -36,7 +37,7 @@ describe('desktop window configuration', () => {
   });
 
   it('opens developer tools only in development', () => {
-    const development = buildWindowOptions('/preload.js', true);
+    const development = buildWindowOptions('/preload.js', true, '/preload-icon.ico');
     expect(development.webPreferences?.devTools).toBe(true);
   });
 

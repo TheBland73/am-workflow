@@ -4,6 +4,7 @@ import { TITLEBAR_OVERLAY_COLORS } from '@shared/desktop-contract';
 export function buildWindowOptions(
   preloadPath: string,
   isDevelopment: boolean,
+  iconPath: string,
 ): BrowserWindowConstructorOptions {
   return {
     width: 1200,
@@ -12,6 +13,7 @@ export function buildWindowOptions(
     minHeight: 600,
     show: false,
     title: 'SE',
+    icon: iconPath,
     frame: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
