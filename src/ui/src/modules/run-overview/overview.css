@@ -21,7 +21,7 @@
 .ov-page code { font-family: var(--se-font-mono); font-size: 0.92em; }
 .ov-kicker { display: block; color: var(--se-color-text-tertiary); font-family: var(--se-font-mono); font-size: 0.66rem; font-weight: 600; letter-spacing: 0.12em; line-height: 1.4; }
 .ov-muted { margin: 0; color: var(--se-color-text-secondary); font-size: var(--se-text-sm); }
-/* Hero: the goal stays intact; nothing is clamped or abbreviated. */
+/* Hero: the full goal stays in the DOM; only an unusually long title gets its own viewport. */
 .ov-hero {
   position: relative;
   display: grid;
@@ -40,9 +40,26 @@
 .ov-hero::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--se-color-accent); }
 .ov-hero::after { content: ""; position: absolute; right: -3rem; bottom: -4rem; width: 12rem; height: 12rem; border: 1px solid color-mix(in srgb, var(--se-color-accent) 12%, transparent); border-radius: 50%; box-shadow: 0 0 0 1.4rem color-mix(in srgb, var(--se-color-accent) 3%, transparent), 0 0 0 3rem color-mix(in srgb, var(--se-color-accent) 3%, transparent); pointer-events: none; }
 .ov-hero__copy { position: relative; z-index: 1; min-width: 0; }
-.ov-hero__eyebrow { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.45rem; color: var(--se-color-accent); font-family: var(--se-font-mono); font-size: 0.65rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; }
-.ov-hero__eyebrow i { width: 1.1rem; height: 1px; background: currentColor; opacity: 0.55; }
-.ov-hero h1 { max-width: 48em; margin: 0; color: var(--se-color-text); font: inherit; font-weight: var(--se-weight-medium); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-hero__eyebrow { margin-bottom: 0.3rem; color: var(--se-color-text-tertiary); font-size: 0.72rem; font-weight: 600; line-height: 1.4; }
+.ov-hero h1 {
+  max-width: 48em;
+  max-height: clamp(7.5rem, 24vh, 15rem);
+  margin: 0;
+  padding-right: 0.35rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  color: var(--se-color-text);
+  font: inherit;
+  font-weight: var(--se-weight-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ov-hero h1::-webkit-scrollbar { width: 0.4rem; }
+.ov-hero h1::-webkit-scrollbar-track { background: transparent; }
+.ov-hero h1::-webkit-scrollbar-thumb { border-radius: var(--se-radius-full); background: color-mix(in srgb, var(--se-color-accent) 38%, transparent); }
+.ov-hero h1::-webkit-scrollbar-thumb:hover { background: var(--se-color-accent); }
 .ov-hero__goal { margin-top: 0.5rem; padding: 0.45rem 0.7rem; border-left: 2px solid var(--se-color-accent-border); background: color-mix(in srgb, var(--se-color-surface-raised) 58%, transparent); border-radius: 0 0.45rem 0.45rem 0; }
 .ov-hero__goal span { display: block; margin-bottom: 0.12rem; color: var(--se-color-text-tertiary); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.07em; }
 .ov-hero__goal p { margin: 0; font-size: 0.8rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -53,7 +70,6 @@
 .ov-meta dd { margin: 0; color: var(--se-color-text-secondary); font-size: 0.72rem; overflow-wrap: anywhere; }
 .ov-meta code { color: var(--se-color-text); }
 .ov-hero__status { position: relative; z-index: 1; min-width: 9rem; padding: 0.7rem 0.9rem; border: 1px solid color-mix(in srgb, var(--se-color-accent-border) 72%, transparent); border-radius: var(--se-radius-md); background: color-mix(in srgb, var(--se-color-surface-raised) 78%, transparent); box-shadow: 0 3px 12px rgb(24 34 44 / 5%); }
-.ov-hero__status-label { display: block; margin-bottom: 0.25rem; color: var(--se-color-text-tertiary); font-size: 0.65rem; letter-spacing: 0.08em; }
 .ov-hero__status strong { display: flex; align-items: center; gap: 0.42rem; font-size: 0.92rem; font-weight: 640; line-height: 1.35; overflow-wrap: anywhere; }
 .ov-hero__status strong i { flex: none; width: 0.52rem; height: 0.52rem; border-radius: 50%; background: var(--se-color-accent); box-shadow: 0 0 0 3px var(--se-color-accent-soft); }
 .ov-hero[data-attention="none"] .ov-hero__status strong i { background: var(--se-color-success); box-shadow: 0 0 0 3px var(--se-color-success-soft); }

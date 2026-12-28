@@ -1,8 +1,16 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { projectState, type RunSnapshot } from "../core/run";
 import { projectRunOverview } from "../modules/run-overview";
 import { RunOverviewScreen } from "../modules/run-overview/RunOverviewView";
+
+const overviewCss = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../modules/run-overview/overview.css"),
+  "utf8",
+);
 
 const RUN = "20261222T120000000000Z-fixture01";
 const GOAL = "把一份需要多人协作的长篇产品规划，变成可追踪、可验证、可回到证据的交付过程";
@@ -54,6 +62,10 @@ describe("#98 evidence-first run overview", () => {
     expect(screen.getByRole("heading", { level: 1, name: GOAL })).toBeInTheDocument();
     expect(screen.getByText("Atlas / 交付工作台")).toBeInTheDocument();
     expect(screen.getByText("等待人工处理", { selector: "strong" })).toBeInTheDocument();
+    const hero = screen.getByRole("heading", { level: 1, name: GOAL }).closest(".ov-hero")!;
+    expect(hero).not.toHaveTextContent("来自权威状态");
+    expect(hero).not.toHaveTextContent("运行状态");
+    expect(document.querySelector(".ov-hero__status small")).toBeNull();
     expect(screen.getByRole("status", { name: "运行关注信号" })).toHaveTextContent("有事项需要关注");
     expect(screen.getByRole("status", { name: "运行关注信号" })).toHaveTextContent("T-2 NEEDS_HUMAN");
     const rail = screen.getByRole("heading", { name: "运行健康轨道" }).closest("section")!;
@@ -73,11 +85,29 @@ describe("#98 evidence-first run overview", () => {
   });
 
   it("does not repeat a goal-derived project label above the full goal", () => {
-    render(<RunOverviewScreen overview={projected("rich", GOAL.slice(0, 24))} goal={GOAL} />);
-    const eyebrow = screen.getByText("RUN OVERVIEW").closest(".ov-hero__eyebrow")!;
-    expect(eyebrow).not.toHaveTextContent(GOAL.slice(0, 24));
+    const { container } = render(<RunOverviewScreen overview={projected("rich", GOAL.slice(0, 24))} goal={GOAL} />);
+    expect(container.querySelector(".ov-hero__eyebrow")).toBeNull();
+    expect(screen.queryByText("RUN OVERVIEW")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: GOAL })).toBeInTheDocument();
     expect(screen.getAllByText(GOAL)).toHaveLength(1);
+  });
+
+  it("keeps the non-authoritative source warning and removes it once status is authoritative", () => {
+    const base = projected();
+    const unverified = {
+      ...base,
+      header: {
+        ...base.header,
+        status: { known: false, raw: "running", source: "summary" as const, text: "状态不可用（摘要：运行中）" },
+      },
+    };
+    const { rerender } = render(<RunOverviewScreen overview={unverified} goal={GOAL} />);
+    expect(document.querySelector(".ov-hero__status")).toHaveTextContent("来源：摘要（非权威）");
+    expect(document.querySelector(".ov-hero__status")).toHaveAttribute("data-known", "false");
+
+    rerender(<RunOverviewScreen overview={projected()} goal={GOAL} />);
+    expect(document.querySelector(".ov-hero__status")).not.toHaveTextContent("来源：摘要（非权威）");
+    expect(document.querySelector(".ov-hero__status small")).toBeNull();
   });
 
   it("keeps unknown tally labels raw and distinguishes durable counts from cumulative ticket attempts", () => {
@@ -123,5 +153,22 @@ describe("#98 evidence-first run overview", () => {
     expect(notes).toHaveTextContent("缺失");
     expect(notes).toHaveTextContent("无法确认评价配置");
     expect(screen.queryByText("已验收封存")).toBeNull();
+  });
+
+  it("keeps the full long title in a keyboard-focusable, height-bounded scroll viewport", () => {
+    const title = `# 教务管理系统设计规格说明书\n\n${"需求原文必须完整保留，页面只限制标题视口高度。".repeat(260)}`;
+    const base = projected();
+    const overview = { ...base, header: { ...base.header, title, titleSource: "manifest" as const } };
+    render(<RunOverviewScreen overview={overview} goal={title} />);
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe(title);
+    expect(heading).toHaveAttribute("title", title);
+    expect(heading).toHaveAttribute("tabindex", "0");
+
+    const heroTitleRule = overviewCss.match(/\.ov-hero h1\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(heroTitleRule).toMatch(/max-height:\s*clamp\(7\.5rem, 24vh, 15rem\)/);
+    expect(heroTitleRule).toMatch(/overflow-y:\s*auto/);
+    expect(heroTitleRule).toMatch(/overscroll-behavior:\s*contain/);
   });
 });

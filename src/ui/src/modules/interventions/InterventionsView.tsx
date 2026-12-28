@@ -253,7 +253,6 @@ export default function InterventionsView({ context, runId: injectedRunId, store
       <div><span className="iv-eyebrow">INTERVENTIONS · 人工待办</span><h1>现在，需要你作决定</h1><p>从权威状态找出真正等你处理的事。界面只写受控命令草稿；是否生效，由编排器和正式记录回答。</p></div>
       <div className="iv-header-side"><span className={`iv-status iv-status-${rawStatus || "unknown"}`}><i />{statusLabel}</span><span className="iv-run-id">运行 {runId ?? "未定位"}</span></div>
     </header>
-    <div className="iv-boundary" role="note"><strong>边界先说清</strong><span>提交成功 ≠ 已暂停 / 已通过。服务只检查形状并排队；语义规则由编排器裁决。</span></div>
     {receiptNotice && <p className="iv-info iv-receipt-notice" role="alert">{receiptNotice}</p>}
     <div className="iv-tabs" role="tablist" aria-label="人工操作面板">
       <button type="button" role="tab" aria-selected={panel === "todos"} className={panel === "todos" ? "iv-tab iv-tab-on" : "iv-tab"} onClick={() => switchPanel("todos")}>待处理与操作</button>
@@ -302,6 +301,5 @@ export default function InterventionsView({ context, runId: injectedRunId, store
         {selectedResultLocked && <p className="iv-footnote">本次结果保留在当前页面；<button type="button" className="iv-quiet" data-testid="receipt-history-link" onClick={() => switchPanel("history")}>去「历史与回执」核对</button>该运行的正式记录与仅存本机的回执。</p>}
       </main>
     </div>}
-    <footer className="iv-footer"><span>形状与必填只是第一道门。语义拒绝码、失败记录与最终结果以编排器及正式档案为准。</span><span>不手填目标 ID · 不直写运行文件 · 不重算规则</span></footer>
   </div>;
 }

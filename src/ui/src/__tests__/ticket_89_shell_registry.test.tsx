@@ -226,6 +226,13 @@ describe("#89 shell integration", () => {
     const navButtons = within(navigation).getAllByRole("button");
     expect(navButtons.map((button) => button.getAttribute("aria-label"))).toEqual(["Alpha 总览", "Beta 目录"]);
     expect(within(navigation).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["运行", "资源库"]);
+    expect(navigation).not.toHaveTextContent(/RUN \/|LIBRARY \/|SETTINGS/);
+    const sidebar = screen.getByRole("complementary", { name: "侧栏" });
+    expect(sidebar).not.toHaveTextContent("壳已就绪");
+    expect(sidebar).not.toHaveTextContent("NAVIGATE");
+    const commandTrigger = screen.getByRole("button", { name: "打开命令面板" });
+    expect(commandTrigger).toHaveTextContent("Ctrl K");
+    expect(commandTrigger).not.toHaveTextContent("搜索或运行命令");
     expect(navButtons[0]).toHaveAttribute("aria-current", "page");
     await user.click(navButtons[1]!);
     expect(await screen.findByTestId("beta-view")).toHaveTextContent("alpha:read,beta:read");

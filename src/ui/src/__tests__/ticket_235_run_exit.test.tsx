@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModuleManifest } from "../core/registry";
 import { RunWorkbench } from "../workbench/RunWorkbench";
@@ -39,8 +39,11 @@ describe("#235 run exit action", () => {
 
     expect(await screen.findByText("second")).toBeInTheDocument();
     const exit = screen.getByRole("button", { name: "返回工作台" });
-    expect(exit).toHaveAttribute("title", "返回工作台，不影响正在运行的任务");
-    expect(within(exit).getByText("不影响正在运行的任务")).toBeInTheDocument();
+    expect(exit).toHaveAttribute("title", "返回工作台");
+    expect(exit).not.toHaveTextContent("不影响正在运行的任务");
+    expect(document.querySelector(".run-subnav__context")).toBeNull();
+    expect(document.querySelector(".run-subnav__tab small")).toBeNull();
+    expect(screen.queryByText(`RUN · ${RUN}`)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /字迹 first/ }));
     expect(await screen.findByText("first")).toBeInTheDocument();

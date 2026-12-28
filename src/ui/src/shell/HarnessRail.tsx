@@ -26,11 +26,7 @@ export function HarnessRail({ harnesses }: HarnessRailProps) {
   if (harnesses.length === 0) return null;
 
   return (
-    <section className="se-shell__harnesses" aria-labelledby="se-shell-harness-heading">
-      <div className="se-shell__harness-head">
-        <h2 id="se-shell-harness-heading">已接入 Harness</h2>
-        <span className="se-shell__harness-count">{String(harnesses.length).padStart(2, "0")}</span>
-      </div>
+    <section className="se-shell__harnesses" aria-label="已接入 Harness">
       <ul className="se-shell__harness-list" aria-label="已接入的外部 Harness">
         {harnesses.map((harness) => {
           const mark = HARNESS_MARKS[harness.brand];

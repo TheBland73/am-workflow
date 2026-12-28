@@ -51,11 +51,8 @@ function Hero({ header, attention, goal }: { header: OverviewHeader; attention: 
   return (
     <header className="ov-hero" data-attention={attention}>
       <div className="ov-hero__copy">
-        <div className="ov-hero__eyebrow">
-          <span>RUN OVERVIEW</span>
-          {showProjectName ? <><i aria-hidden="true" /><span>{header.projectName}</span></> : null}
-        </div>
-        <h1 id="ov-run-title" title={header.title || undefined}>{title}</h1>
+        {showProjectName ? <div className="ov-hero__eyebrow">{header.projectName}</div> : null}
+        <h1 id="ov-run-title" tabIndex={0} title={header.title || undefined}>{title}</h1>
         {goal !== null && goal !== header.title ? (
           <div className="ov-hero__goal"><span>原始目标</span><p>{goal}</p></div>
         ) : header.titleSource === "none" ? <p className="ov-hero__missing">目标原文尚未到达；页面不补写标题。</p> : null}
@@ -67,9 +64,10 @@ function Hero({ header, attention, goal }: { header: OverviewHeader; attention: 
         </dl>
       </div>
       <div className="ov-hero__status" data-known={header.status.known}>
-        <span className="ov-hero__status-label">运行状态</span>
         <strong><i aria-hidden="true" />{header.status.text}</strong>
-        <small>{header.status.known ? "来自权威状态" : `来源：${header.status.source === "summary" ? "摘要（非权威）" : "尚未就绪"}`}</small>
+        {header.status.known ? null : (
+          <small>来源：{header.status.source === "summary" ? "摘要（非权威）" : "尚未就绪"}</small>
+        )}
       </div>
     </header>
   );

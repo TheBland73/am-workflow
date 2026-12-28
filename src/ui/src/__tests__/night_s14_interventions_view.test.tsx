@@ -190,4 +190,27 @@ describe("step14 interventions view authority", () => {
     expect((view.container.querySelector(".iv-primary") as HTMLButtonElement).disabled).toBe(true);
     expect(harness.controlPort.submit).not.toHaveBeenCalled();
   });
+
+  it("omits the boundary and procedural footer copy from the pending view", async () => {
+    const harness = makeHarness(["F-102"]);
+    const view = render(<InterventionsView runId="run-view" store={harness.store} port={harness.controlPort} />);
+    await act(async () => { void harness.store.refresh(); await tick(); });
+
+    const text = view.container.textContent ?? "";
+    expect(view.container.querySelector(".iv-boundary")).toBeNull();
+    expect(view.container.querySelector(".iv-footer")).toBeNull();
+    expect(text).not.toContain("边界先说清");
+    expect(text).not.toContain("提交成功 ≠ 已暂停 / 已通过");
+    expect(text).not.toContain("只检查形状并排队");
+    expect(text).not.toContain("语义规则由编排器裁决");
+    expect(text).not.toContain("形状与必填只是第一道门");
+    expect(text).not.toContain("语义拒绝码");
+    expect(text).not.toContain("失败记录与最终结果");
+    expect(text).not.toContain("不手填目标 ID");
+    expect(text).not.toContain("不直写运行文件");
+    expect(text).not.toContain("不重算规则");
+    expect(view.container.querySelector(".iv-header h1")?.textContent).toBe("现在，需要你作决定");
+    expect(view.container.querySelectorAll(".iv-todo")).toHaveLength(1);
+    expect(view.container.querySelector(".iv-draft-meta")).not.toBeNull();
+  });
 });
