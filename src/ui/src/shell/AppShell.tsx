@@ -27,10 +27,10 @@ import { safeErrorText } from "../app/ErrorBoundary";
 import "../styles/tokens.css";
 import "./shell.css";
 
-const GROUPS: readonly { id: NavigationGroup; title: string; caption: string; icon: GlyphName }[] = [
-  { id: "run", title: "运行", caption: "RUN", icon: "play" },
-  { id: "library", title: "资源库", caption: "LIBRARY", icon: "layers" },
-  { id: "settings", title: "设置", caption: "SETTINGS", icon: "settings" },
+const GROUPS: readonly { id: NavigationGroup; title: string; icon: GlyphName }[] = [
+  { id: "run", title: "运行", icon: "play" },
+  { id: "library", title: "资源库", icon: "layers" },
+  { id: "settings", title: "设置", icon: "settings" },
 ];
 
 const TONE_MARK: Record<ShellNotification["tone"], string> = {
@@ -91,10 +91,6 @@ export function AppShell({
 
   const navigationEntries = useMemo(() => listNavigation(registry, capabilities), [registry, capabilities]);
   const commands = useMemo(() => listCommands(registry, capabilities), [registry, capabilities]);
-  const enabledCount = useMemo(
-    () => registry.modules.filter((module) => isModuleEnabled(module, capabilities)).length,
-    [registry, capabilities],
-  );
   const unavailableModules = useMemo(() => registry.modules
     .filter((module) => !isModuleEnabled(module, capabilities))
     .map((module) => ({
@@ -200,7 +196,6 @@ export function AppShell({
               <section key={group.id} className="se-shell__group" aria-labelledby={`se-group-${group.id}`}>
                 <div className="se-shell__group-heading">
                   <h2 id={`se-group-${group.id}`}>{group.title}</h2>
-                  <span>{group.caption} / {String(entries.length).padStart(2, "0")}</span>
                 </div>
                 <div className="se-shell__group-list">
                   {entries.map((entry) => {
@@ -249,13 +244,6 @@ export function AppShell({
         </nav>
         <HarnessRail harnesses={harnesses} />
         <div className="se-shell__sidebar-foot">
-          <div className="se-shell__readiness" title={`${registry.modules.length} 个已注册模块`}>
-            <span className="se-shell__pulse" aria-hidden="true" />
-            <span className="se-shell__brand-text">
-              <strong>壳已就绪</strong>
-              <small>{enabledCount} 个模块可用 · {registry.capabilities.length} 项能力声明</small>
-            </span>
-          </div>
           <button
             type="button"
             className="se-shell__rail-toggle"
@@ -268,7 +256,6 @@ export function AppShell({
             <Glyph name={sidebarOpen ? "chevronLeft" : "chevronRight"} size={17} />
           </button>
         </div>
-        <p className="se-shell__rail-caption" aria-hidden="true">NAV<br />IGATE</p>
       </aside>
 
       <div className="se-shell__workspace">
@@ -287,7 +274,6 @@ export function AppShell({
               onClick={() => setPaletteOpen(true)}
             >
               <Glyph name="search" size={17} />
-              <span>搜索或运行命令</span>
               <kbd>Ctrl K</kbd>
             </button>
             <button

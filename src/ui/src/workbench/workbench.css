@@ -12,7 +12,6 @@
 .run-subnav__tab {
   display: inline-flex;
   align-items: center;
-  gap: var(--se-space-2);
   padding: 0 var(--se-space-3);
   border: 0;
   border-bottom: 2px solid transparent;
@@ -23,15 +22,12 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.run-subnav__tab small { font-size: 0.625rem; letter-spacing: 0.09em; opacity: 0.62; }
 .run-subnav__tab:hover { color: var(--se-color-text); background: var(--se-color-surface-subtle); }
 .run-subnav__tab[data-active="true"] { color: var(--se-color-accent); border-bottom-color: var(--se-color-accent); font-weight: 650; }
 .run-subnav__tab:focus-visible, .run-theme__option:focus-visible { outline: 2px solid var(--se-color-accent); outline-offset: 2px; }
-.run-subnav__context { align-self: center; flex-shrink: 0; font-family: var(--se-font-mono); font-size: 0.68rem; letter-spacing: 0.04em; color: var(--se-color-text-tertiary); }
 .run-subnav__empty { align-self: center; color: var(--se-color-text-secondary); font-size: var(--se-text-sm); }
 .run-workbench__leading { display: flex; align-items: center; gap: var(--se-space-4); min-width: 0; }
-.run-workbench__crumb { display: inline-flex; align-items: center; gap: var(--se-space-2); font-size: var(--se-text-sm); color: var(--se-color-text-secondary); white-space: nowrap; }
-.run-workbench__crumb b { color: var(--se-color-border-strong); font-weight: 400; }
+.run-workbench__crumb { font-size: var(--se-text-sm); color: var(--se-color-text-secondary); white-space: nowrap; }
 .run-switch { position: relative; display: flex; align-items: center; gap: var(--se-space-1); }
 .run-switch label { color: var(--se-color-text-tertiary); font-size: var(--se-text-xs); white-space: nowrap; }
 .run-switch input {
@@ -80,9 +76,7 @@
 .run-theme__option[aria-pressed="true"] { background: var(--se-color-surface); color: var(--se-color-text); box-shadow: 0 1px 2px rgb(0 0 0 / 10%); font-weight: 600; }
 .se-shell__subnav-slot { position: relative; z-index: 2; flex: none; }
 @media (max-width: 900px) {
-  .run-subnav__context { display: none; }
   .run-subnav { padding: 0 var(--se-space-3); }
-  .run-subnav__tab small { display: none; }
   .run-workbench__crumb { display: none; }
 }
 @media (max-width: 70rem) {

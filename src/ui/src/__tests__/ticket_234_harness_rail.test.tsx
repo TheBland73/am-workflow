@@ -49,7 +49,8 @@ describe("#234 connected harness rail", () => {
     ];
     renderShell(harnesses);
     const rail = screen.getByRole("region", { name: "已接入 Harness" });
-    expect(within(rail).getByText("02")).toBeInTheDocument();
+    expect(within(rail).queryByText("02")).not.toBeInTheDocument();
+    expect(within(rail).queryByRole("heading", { name: "已接入 Harness" })).not.toBeInTheDocument();
     const list = within(rail).getByRole("list", { name: "已接入的外部 Harness" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);

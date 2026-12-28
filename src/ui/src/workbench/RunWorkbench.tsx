@@ -150,14 +150,12 @@ export function RunWorkbench({
         onClick={() => { navigate({ moduleId: module.id, viewId: defaultView(module)?.id ?? "unavailable", runId }); }}
       >
         <span>{module.title}</span>
-        <small>{module.scope === "run" ? `RUN / ${module.id}` : module.id}</small>
       </button>
     );
   });
   const subnav: ReactNode = tabs.length > 0 ? (
     <nav className="run-subnav" aria-label="运行内导航" data-testid="run-subnav">
       <div className="run-subnav__tabs">{tabs}</div>
-      <span className="run-subnav__context">只读工作区 · {runId}</span>
     </nav>
   ) : undefined;
   const current = resolution.status === "available" ? resolution.module.title : "运行工作台";
@@ -187,13 +185,12 @@ export function RunWorkbench({
       capabilities={capabilities}
       harnesses={harnesses}
       subnav={subnav}
-      sidebarAction={{ label: "返回工作台", detail: "不影响正在运行的任务", onClick: exitRun }}
+      sidebarAction={{ label: "返回工作台", onClick: exitRun }}
       defaultInspectorOpen={false}
-      subtitle={`RUN · ${runId}`}
       toolbar={{
         leading: (
           <div className="run-workbench__leading">
-            <span className="run-workbench__crumb">运行 <b>/</b> {current}</span>
+            <span className="run-workbench__crumb">{current}</span>
             <form className="run-switch" aria-label="切换运行" onSubmit={submitRun} noValidate>
               <label htmlFor="run-switcher-input">切换运行</label>
               <input
