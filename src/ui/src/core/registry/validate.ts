@@ -144,24 +144,33 @@ export function validateRegistry(input: RegistryInput): RegistryValidationResult
       });
     }
 
-    const rawNav = rawModule.nav;
-    if (rawNav !== undefined && rawNav !== null) {
-      const path = `${base}.nav`;
+    const validateNav = (rawNav: unknown, path: string): void => {
       if (!isRecord(rawNav)) {
         add("invalid-contribution", path, "A navigation contribution must be an object.");
         valid = false;
+        return;
+      }
+      if (typeof rawNav.group !== "string" || !GROUPS.has(rawNav.group)) {
+        add("invalid-navigation-group", `${path}.group`, "Navigation group must be run, library or settings.");
+        valid = false;
+      }
+      if (!isText(rawNav.viewId)) {
+        add("empty-id", `${path}.viewId`, "Navigation viewId must be a non-empty string.");
+        valid = false;
+      } else if (!ownViewIds.has(rawNav.viewId)) {
+        add("unknown-view", `${path}.viewId`, `Navigation references unknown view "${rawNav.viewId}".`);
+        valid = false;
+      }
+    };
+    if (rawModule.nav !== undefined && rawModule.nav !== null) {
+      validateNav(rawModule.nav, `${base}.nav`);
+    }
+    if (rawModule.navs !== undefined && rawModule.navs !== null) {
+      if (!Array.isArray(rawModule.navs)) {
+        add("invalid-contribution", `${base}.navs`, "navs must be a list of contributions.");
+        valid = false;
       } else {
-        if (typeof rawNav.group !== "string" || !GROUPS.has(rawNav.group)) {
-          add("invalid-navigation-group", `${path}.group`, "Navigation group must be run, library or settings.");
-          valid = false;
-        }
-        if (!isText(rawNav.viewId)) {
-          add("empty-id", `${path}.viewId`, "Navigation viewId must be a non-empty string.");
-          valid = false;
-        } else if (!ownViewIds.has(rawNav.viewId)) {
-          add("unknown-view", `${path}.viewId`, `Navigation references unknown view "${rawNav.viewId}".`);
-          valid = false;
-        }
+        rawModule.navs.forEach((nav, index) => validateNav(nav, `${base}.navs[${index}]`));
       }
     }
 

@@ -100,6 +100,8 @@ export interface ModuleManifest {
   readonly requires: readonly CapabilityId[];
   readonly views: readonly ViewContribution[];
   readonly nav?: NavigationContribution;
+  /** Additional navigation entries for sibling views in this module. */
+  readonly navs?: readonly NavigationContribution[];
   readonly inspector?: InspectorContribution;
   readonly commands?: readonly CommandContribution[];
 }

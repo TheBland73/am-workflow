@@ -8,6 +8,7 @@ export type GlyphName =
   | "inspector"
   | "layers"
   | "play"
+  | "roles"
   | "search"
   | "settings"
   | "sliders"
@@ -22,6 +23,7 @@ const GLYPHS: Record<GlyphName, ReactNode> = {
   inspector: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M15 4v16M6.5 9h5M6.5 13h3" /></>,
   layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5" /><path d="m3 16 9 5 9-5" /></>,
   play: <><circle cx="12" cy="12" r="9" /><path d="m10 8 6 4-6 4Z" /></>,
+  roles: <><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.5 19c.4-3 2.3-4.8 5.5-4.8s5.1 1.8 5.5 4.8" /><path d="M15 6.2a2.8 2.8 0 0 1 0 5.6M17 14.5c2.5.4 4 2 4.4 4.5" /></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2.1 2.1M16.9 16.9 19 19M19 5l-2.1 2.1M7.1 16.9 5 19" /></>,
   sliders: <><path d="M4 7h8M16 7h4M4 17h3M11 17h9" /><circle cx="14" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
