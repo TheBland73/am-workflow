@@ -28,13 +28,12 @@ export function EnumValue({ map, value }: { readonly map: Readonly<Record<string
 }
 
 function ResourceProblem({ resource, subject }: { readonly resource: Resource<unknown> | null | undefined; readonly subject: string }) {
-  if (!resource) return <div className="ev-problem" data-kind="missing"><strong>{subject}未形成</strong><p>没有可供展示的记录，不推断为空或通过。</p></div>;
+  if (!resource) return <div className="ev-problem" data-kind="missing"><strong>{subject}未形成</strong><p>没有记录。</p></div>;
   if (resource.state === "ok") return null;
   return (
     <div className="ev-problem" data-kind={resource.error.kind} role="note">
       <strong>{resource.error.kind === "missing" ? `${subject}不存在` : `${subject}无法读取`}</strong>
       <p><code>{resource.path}</code> · {resource.error.reason}</p>
-      <p>原始记录缺口保留为未知，不补写内容。</p>
     </div>
   );
 }
@@ -68,9 +67,9 @@ function FindingCard({ finding }: { readonly finding: FindingView }) {
   const resolvedStatus = labelOrNull(FINDING_STATUS_LABELS, finding.status);
   const rowStatus: Tone = finding.status === "resolved" || finding.status === "withdrawn" || finding.status === "waived" ? "neutral" : "active";
   return (
-    <details className="ev-finding" data-tone={blocking ? "danger" : "neutral"} open={blocking}>
+    <details className="ev-finding" data-tone={blocking ? "danger" : "neutral"}>
       <summary>
-        <span className="ev-finding__severity" data-tone={blocking ? "danger" : "neutral"}><EnumValue map={SEVERITY_LABELS} value={finding.severity} /></span>
+        <span className="ev-finding__severity"><ToneBadge tone={blocking ? "danger" : "neutral"}><EnumValue map={SEVERITY_LABELS} value={finding.severity} /></ToneBadge></span>
         <span className="ev-finding__claim">{text(raw.claim, "未提供问题陈述")}</span>
         <span className="ev-finding__toggle" aria-hidden="true">＋</span>
       </summary>
@@ -105,7 +104,7 @@ function FindingCard({ finding }: { readonly finding: FindingView }) {
           <div className="ev-field"><span>影响的目标 / 规则</span><p>{statusText(raw.affected_goal_or_rule)}</p></div>
         ) : null}
         {resolvedStatus === null && typeof finding.status === "string" && finding.status !== "" && finding.status !== "—" ? (
-          <p className="ev-warning">状态原文 <code>{finding.status}</code> 未识别；不映射为任何关闭状态。</p>
+          <p className="ev-warning">状态未识别：<code>{finding.status}</code>。</p>
         ) : null}
       </div>
     </details>
@@ -115,7 +114,7 @@ function FindingCard({ finding }: { readonly finding: FindingView }) {
 export function ReviewGrid({ bundle }: { readonly bundle: EvaluationBundle }) {
   return (
     <div className="ev-reviews">
-      {SEAT_ORDER.map((seat: Seat, index) => {
+      {SEAT_ORDER.map((seat: Seat) => {
         const resource = bundle.reviews[seat];
         const review = resource.state === "ok" ? resource.data : null;
         const { items, warning } = findingsForReview(review);
@@ -127,11 +126,7 @@ export function ReviewGrid({ bundle }: { readonly bundle: EvaluationBundle }) {
         return (
           <article className="ev-review" key={seat} aria-label={`评审席位：${SEAT_LABELS[seat]}`} data-tone={review ? "neutral" : "unknown"}>
             <header className="ev-review__head">
-              <span className="ev-review__index">{String(index + 1).padStart(2, "0")}</span>
-              <div>
-                <h3>{SEAT_LABELS[seat]}</h3>
-                <span className="ev-review__code">{seat} / REVIEW</span>
-              </div>
+              <h3>{SEAT_LABELS[seat]}</h3>
               {review ? (
                 <ToneBadge tone={review.status === "complete" && statusLabel !== null ? "ok" : "unknown"}>
                   {statusLabel !== null ? statusLabel : <>— <code>{rawOrDash(review.status)}</code></>}
@@ -146,7 +141,7 @@ export function ReviewGrid({ bundle }: { readonly bundle: EvaluationBundle }) {
                   {statusLabel === null ? <span className="ev-warning">未知状态 <code>{rawOrDash(review.status)}</code></span> : null}
                 </div>
                 {mismatchedSeat || mismatchedEval ? (
-                  <p className="ev-warning">评审归属与文件位置不一致：seat=<code>{rawOrDash(review.seat)}</code>，evaluation_id=<code>{rawOrDash(review.evaluation_id)}</code>。保留原文，不静默改归。</p>
+                  <p className="ev-warning">评审归属与文件位置不一致：seat=<code>{rawOrDash(review.seat)}</code>，evaluation_id=<code>{rawOrDash(review.evaluation_id)}</code>。</p>
                 ) : null}
                 {warning !== null ? <p className="ev-warning">{warning}</p> : null}
                 {items.length > 0 ? (
@@ -186,7 +181,7 @@ function AutoDecisionCard({ bundle }: { readonly bundle: EvaluationBundle }) {
       <div className="ev-decision__verdict">
         <span className="ev-decision__seal">规则结论</span>
         {context.known && context.outcomeText ? <strong>{context.outcomeText}</strong> : <strong>— <code>{rawOrDash(context.outcome)}</code></strong>}
-        {!context.known ? <p className="ev-warning">自动决定 outcome 未识别或缺失；显示原文，不将其折算为通过或等待人工。</p> : null}
+        {!context.known ? <p className="ev-warning">自动决定结果未识别或缺失，显示原始值。</p> : null}
       </div>
       <p className="ev-decision__rule">{context.blockingLine}</p>
       <dl className="ev-facts ev-facts--compact">
@@ -205,7 +200,7 @@ function AutoDecisionCard({ bundle }: { readonly bundle: EvaluationBundle }) {
           <ul className="ev-id-list">{asArray(decision.open_blocking_finding_ids).map((id, index) => <li key={`${index}-${String(id)}`}><code>{rawOrDash(id)}</code></li>)}</ul>
         ) : <span className="ev-muted">无（{text(decision.outcome)}）</span>}
       </div>
-      <p className="ev-card__foot">来源 <code>{resource.path}</code>。这是规则决定，不是人工决定，也不等同于接受记录。</p>
+      <p className="ev-card__foot">来源 <code>{resource.path}</code>。</p>
     </article>
   );
 }
@@ -213,7 +208,7 @@ function AutoDecisionCard({ bundle }: { readonly bundle: EvaluationBundle }) {
 function DecisionHeading({ ruleId }: { readonly ruleId?: string | null }) {
   return (
     <header className="ev-card__head">
-      <div><span className="ev-eyebrow">RULE DECISION / 规则决定</span><h3>自动决定</h3></div>
+      <h3>自动决定</h3>
       {ruleId ? <ToneBadge tone="neutral">规则 <code>{ruleId}</code></ToneBadge> : null}
     </header>
   );
@@ -228,7 +223,7 @@ function Retrospective({ bundle }: { readonly bundle: EvaluationBundle }) {
   return (
     <article className="ev-card ev-retro" aria-label="往轮问题复盘">
       <header className="ev-card__head">
-        <div><span className="ev-eyebrow">THEN → NOW / 复盘</span><h3>旧问题去了哪里</h3></div>
+        <h3>往轮问题处理结果</h3>
         <ToneBadge tone={rows.length > 0 || fresh.length > 0 ? "active" : "neutral"}>{rows.length} 条复核 · {fresh.length} 条新增</ToneBadge>
       </header>
       {rows.length > 0 ? (
@@ -243,10 +238,10 @@ function Retrospective({ bundle }: { readonly bundle: EvaluationBundle }) {
             {row.reason !== "—" && row.reason !== "" ? <p>{row.reason}</p> : null}
             {row.seat ? <span className="ev-retro__seat">原席位 {labelOrNull({ requirement: SEAT_LABELS.requirement, feasibility: SEAT_LABELS.feasibility, delivery: SEAT_LABELS.delivery }, row.seat) ?? row.seat}</span> : null}
             <div className="ev-source-tags">{row.sources.map((source) => <code key={source}>{source}</code>)}</div>
-            {row.conflict ? <p className="ev-warning">不同来源给出的解决状态不一致，均保留来源，不擅自覆盖。</p> : null}
+            {row.conflict ? <p className="ev-warning">不同来源的处理状态不一致，以下分别列出。</p> : null}
           </li>
         ))}</ol>
-      ) : <p className="ev-muted ev-card__empty">所读记录没有列出往轮问题复核。</p>}
+      ) : <p className="ev-muted ev-card__empty">没有往轮复核记录。</p>}
       <div className="ev-retro__new">
         <span className="ev-label">本轮新增问题</span>
         {fresh.length > 0 ? (
@@ -282,15 +277,15 @@ function HumanDecisionCard({ human, evaluationId, bundle }: { readonly human: Hu
   return (
     <article className="ev-card ev-human" aria-label={`人工决定 ${human.id}`}>
       <header className="ev-card__head">
-        <div><span className="ev-eyebrow">HUMAN RECORD / 人工留痕</span><h3>人工决定 <code>{human.id}</code></h3></div>
+        <h3><code>{human.id}</code></h3>
         <ToneBadge tone={kindLabel === null ? "unknown" : record?.decision === "terminate" || record?.decision === "retry_evaluation" ? "neutral" : "human"}>
           {kindLabel ?? <>— <code>{rawOrDash(record?.decision)}</code></>}
         </ToneBadge>
       </header>
       {!record ? <ResourceProblem resource={human.record} subject="人工决定记录" /> : (
         <>
-          {kindLabel === null ? <p className="ev-warning">决定类型未识别，原文 <code>{rawOrDash(record.decision)}</code> 保留；不推断它代表接受或修改。</p> : null}
-          {warnings.map((warning) => <p className="ev-warning" key={warning}>{warning}；只读展示，不据此重写记录。</p>)}
+          {kindLabel === null ? <p className="ev-warning">决定类型未识别，原文 <code>{rawOrDash(record.decision)}</code>。</p> : null}
+          {warnings.map((warning) => <p className="ev-warning" key={warning}>{warning}</p>)}
           <dl className="ev-facts ev-facts--compact">
             <div><dt>对应评价</dt><dd><code>{text(record.evaluation_id)}</code></dd></div>
             <div><dt>对应修订</dt><dd><code>{text(record.proposal_revision_id)}</code></dd></div>
@@ -354,25 +349,25 @@ export function HumanDecisionsAndAcceptance({ bundle, ledger, raw }: {
   return (
     <div className="ev-two-col ev-two-col--records">
       <div className="ev-stack">
-        <div className="ev-subhead"><span className="ev-eyebrow">HUMAN DECISIONS / 人工留痕</span><p>只读。提交决定、校验命令与回执不在此模块。</p></div>
+        <div className="ev-subhead"><h3>人工决定</h3></div>
         {bundle.humanDecisions.length > 0 ? bundle.humanDecisions.map((human) => (
           <HumanDecisionCard key={human.id} human={human} evaluationId={bundle.id} bundle={bundle} />
         )) : (
           <article className="ev-card ev-empty-card">
             <h3>尚无人工决定记录</h3>
-            <p>没有读到本轮的人工决定文件。没有记录不等于已处理，也不等于已通过。</p>
+            <p>没有读到本轮的人工决定文件。</p>
             <p className="ev-card__foot">读取位置 <code>evaluations/{bundle.id}/human-decisions/</code></p>
           </article>
         )}
       </div>
       <div className="ev-stack">
-        <div className="ev-subhead"><span className="ev-eyebrow">ACCEPTANCE / 接受记录</span><p>三型：自动接受、人工接受、人工豁免接受。只认当前有效记录。</p></div>
+        <div className="ev-subhead"><h3>接受记录</h3><p>自动接受、人工接受、人工豁免接受；仅显示当前有效记录。</p></div>
         {localAcceptances.length > 0 ? localAcceptances.map((entry) => (
           <AcceptanceCard key={entry.id} entry={entry} raw={raw} ledger={ledger} />
         )) : (
           <article className="ev-card ev-empty-card">
             <h3>本轮尚无接受记录</h3>
-            <p>不存在可展示的接受文件。未记录不等于尚未处理，也不代表已获准进入下游。</p>
+            <p>没有可显示的接受文件。</p>
             <p className="ev-card__foot">读取位置 <code>acceptances/</code></p>
           </article>
         )}
@@ -389,7 +384,7 @@ function AcceptanceCard({ entry, raw, ledger }: { readonly entry: AcceptanceBund
   return (
     <article className="ev-card ev-acceptance" data-valid={valid} aria-label={`接受记录 ${entry.id}`}>
       <header className="ev-card__head">
-        <div><span className="ev-eyebrow">ACCEPTANCE RECORD</span><h3><code>{entry.id}</code></h3></div>
+        <h3><code>{entry.id}</code></h3>
         <ToneBadge tone={valid ? "ok" : "danger"}>{assessment.label}</ToneBadge>
       </header>
       {!record ? <ResourceProblem resource={entry.record} subject="接受记录" /> : (

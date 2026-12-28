@@ -259,7 +259,7 @@ describe("#102 confirmation, idempotent start and post-start truth", () => {
     expect(start.mock.calls[0]?.[0]).toEqual({ projectPath: PROJECT, idea: "只改界面，不改运行层" });
 
     await act(async () => { first.reject(new AppApiError("响应超时，结果不确定", 0, "TIMEOUT")); await first.promise.catch(() => undefined); });
-    expect(await screen.findByText(/这次请求的结果还没确定/)).toBeInTheDocument();
+    expect(await screen.findByText(/结果未确认/)).toBeInTheDocument();
     expect(localStorage.getItem(RECENT_PROJECTS_KEY)).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "重试本次启动" }));
@@ -355,7 +355,7 @@ describe("#102 confirmation, idempotent start and post-start truth", () => {
     await fillReady();
     fireEvent.click(screen.getByRole("button", { name: "开始运行" }));
     fireEvent.click(screen.getByRole("button", { name: "确认开始" }));
-    expect(await screen.findByRole("heading", { name: "读取运行状态时被挡住了" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "读取运行状态失败" })).toBeInTheDocument();
     const calls = supervisor.mock.calls.length;
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
     expect(supervisor.mock.calls.length).toBe(calls);
@@ -405,7 +405,7 @@ describe("#102 capability-gated resume and leave protection", () => {
     api.preflight = vi.fn(async () => preflight({ resumableRuns: runs }));
     setup(api);
     await fillReady();
-    expect(screen.getByText(/当前运行层还没有提供「继续已有运行」的能力/)).toBeInTheDocument();
+    expect(screen.getByText("运行层暂未提供继续已有运行的能力。")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "继续运行" })).not.toBeInTheDocument();
     expect(screen.queryByText("run-resume-1")).not.toBeInTheDocument();
     expect(resume).not.toHaveBeenCalled();
@@ -445,7 +445,7 @@ describe("#102 capability-gated resume and leave protection", () => {
     expect(resume).toHaveBeenCalledTimes(1);
     expect(resume).toHaveBeenCalledWith("run-resume-1");
     await act(async () => { first.reject(new AppApiError("续跑响应超时", 0, "TIMEOUT")); await first.promise.catch(() => undefined); });
-    expect(await screen.findByText(/结果还没确定/)).toBeInTheDocument();
+    expect(await screen.findByText(/结果未确认/)).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "重试继续运行" }));
