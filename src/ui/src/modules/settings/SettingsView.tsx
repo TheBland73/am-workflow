@@ -17,7 +17,7 @@ export default function SettingsView() {
         <div>
           <span className="se-settings__eyebrow">SETTINGS / 本机工作台</span>
           <h1>设置与诊断</h1>
-          <p>调整这台设备上的外观，检查真实运行环境，并在需要时导出一份不包含密钥与任务内容的诊断包。</p>
+          <p>调整外观、检查运行环境，或导出不含密钥和任务内容的诊断包。</p>
         </div>
         <nav className="se-settings__toc" aria-label="本页分区">
           {SECTIONS.map((section) => (
@@ -36,7 +36,7 @@ export default function SettingsView() {
 
       <footer className="se-settings__footer">
         <BrandMark className="se-settings__footer-mark" />
-        <p>偏好保存在本机应用数据目录；环境检查只读；诊断包只在本机导出。这些操作都不会修改项目文件或上传数据。</p>
+        <p>偏好保存在本机；环境检查只读；诊断包只在本机导出。</p>
       </footer>
     </div>
   );

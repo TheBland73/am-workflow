@@ -147,8 +147,8 @@ export function AppShell({
     <div className="se-shell__recovery" role="alert">
       <span className="se-shell__recovery-mark"><Glyph name="spark" size={24} /></span>
       <span className="se-shell__eyebrow">ISOLATED RECOVERY</span>
-      <h1>这个视图暂时没有响应</h1>
-      <p>应用壳仍在工作。可以重试当前视图，或从左侧切换到其他可用模块。</p>
+      <h1>当前视图加载失败</h1>
+      <p>可重试，或从左侧切换其他视图。</p>
       <code>{describeError(error)}</code>
       <Button variant="primary" onClick={retry}>重试当前视图</Button>
     </div>
@@ -372,14 +372,13 @@ export function AppShell({
                 <div className="se-shell__inspector-empty">
                   <span className="se-shell__empty-glyph"><Glyph name="inspector" size={22} /></span>
                   <strong>此视图没有检查器</strong>
-                  <p>模块「{resolution.module.title}」没有为当前视图声明可选检查器贡献，画布不会被占用。</p>
                 </div>
               )
             ) : (
               <div className="se-shell__inspector-empty">
                 <span className="se-shell__empty-glyph"><Glyph name="inspector" size={22} /></span>
-                <strong>{resolution.status === "disabled" ? "检查器当前不可用" : "等待一个有效视图"}</strong>
-                <p>{resolution.status === "disabled" ? "该模块所需的能力标记未全部开启，检查器贡献没有被实例化。" : "从左侧选择一个可用视图后，这里会显示对应模块的检查器贡献。"}</p>
+                <strong>{resolution.status === "disabled" ? "检查器当前不可用" : "尚未选择可用视图"}</strong>
+                <p>{resolution.status === "disabled" ? "所需能力未开启。" : "从左侧选择一个视图后，这里会显示对应检查器。"}</p>
               </div>
             )}
             <div className="se-shell__context-card">

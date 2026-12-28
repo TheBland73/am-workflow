@@ -83,6 +83,10 @@ describe("#101 read-only evaluation dossier screen", () => {
     const { container } = render(<EvaluationScreen ledger={ledger} runId="run-101" onSelect={onSelect} currentHref="/runs/run-101?tab=evaluation&evaluationId=eval-0002" />);
     const root = screen.getByRole("article", { name: "评价档案" });
     expect(within(screen.getByRole("complementary", { name: "运行当前评价状态" })).getByText("已接受 · 接受依据有效")).toBeInTheDocument();
+    const status = screen.getByRole("complementary", { name: "运行当前评价状态" });
+    expect(status.querySelector(".ev-status__summary")).toHaveTextContent("已接受 · 接受依据有效");
+    expect(container.querySelector(".ev-rail")).toBeNull();
+    expect(container.querySelector(".ev-workspace > .ev-main")).not.toBeNull();
     expect(screen.getByRole("navigation", { name: "评价轮次" })).toBeInTheDocument();
     expect(within(screen.getByRole("article", { name: "修订预算" })).getByText("3")).toBeInTheDocument();
 
@@ -169,9 +173,25 @@ describe("#101 read-only evaluation dossier screen", () => {
     rerender(<EvaluationScreen ledger={ledger} runId="run-101" requestedId="eval-0002" invalidRound="2.5" />);
     expect(screen.getByText(/不是有效轮次，已忽略该筛选/)).toBeInTheDocument();
     rerender(<EvaluationScreen ledger={null} loading />);
-    expect(screen.getByRole("status")).toHaveTextContent("加载中不预先显示");
+    expect(screen.getByRole("status")).toHaveTextContent("正在翻阅评价档案");
     rerender(<EvaluationScreen ledger={null} error="网络断开" />);
     expect(screen.getByRole("alert")).toHaveTextContent("评价档案未能打开");
     expect(screen.getByRole("alert")).toHaveTextContent("网络断开");
+  });
+
+  it("keeps findings and source records collapsed by default without the removed overview callout", () => {
+    const { container } = render(<EvaluationScreen ledger={fixture()} runId="run-101" />);
+    expect(container.querySelector(".ev-glance")).toBeNull();
+    expect(container.querySelector(".ev-attention")).toBeNull();
+
+    const finding = container.querySelector<HTMLDetailsElement>(".ev-finding")!;
+    expect(finding.open).toBe(false);
+    expect(finding.querySelector("summary")).toHaveTextContent("这条阻断仍需补证");
+    expect(finding.querySelector(".ev-finding__body")).toHaveTextContent("补齐可执行证据");
+
+    const target = container.querySelector<HTMLDetailsElement>(".ev-target")!;
+    expect(target.open).toBe(false);
+    expect(target.querySelector("summary")).toHaveTextContent("展开冻结方案原文");
+    expect(container.querySelector<HTMLDetailsElement>(".ev-raw")!.open).toBe(false);
   });
 });

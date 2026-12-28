@@ -298,7 +298,7 @@ describe("#89 shell integration", () => {
     });
     render(<Harness registry={registry} initial={{ moduleId: "alpha", viewId: "flaky" }} />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("这个视图暂时没有响应");
+    expect(alert).toHaveTextContent("当前视图加载失败");
     expect(alert).toHaveTextContent("模块绘图崩溃");
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "打开命令面板" })).toBeEnabled();
@@ -371,7 +371,7 @@ describe("#89 shell integration", () => {
     const registry = validated({ capabilities: ["alpha:read"], modules: [baseInput().modules[1]!] });
     render(<Harness registry={registry} capabilities={["alpha:read"]} initial={{ moduleId: "ghost", viewId: "nowhere" }} />);
     expect(screen.getByText("没有找到这个视图")).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "检查器" })).toHaveTextContent("等待一个有效视图");
+    expect(screen.getByRole("complementary", { name: "检查器" })).toHaveTextContent("尚未选择可用视图");
     await user.click(screen.getByRole("button", { name: "回到第一个可用视图" }));
     expect(await screen.findByTestId("alpha-view")).toBeInTheDocument();
     expect(screen.getByTestId("host-location")).toHaveTextContent("alpha/alpha-view");
