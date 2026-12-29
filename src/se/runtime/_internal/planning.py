@@ -208,6 +208,32 @@ def _verify_discussion(text: str) -> bool:
     return True
 
 
+_PHASE_HEADING = re.compile(r"^## Phase (\S+)\s*$")
+_TASK_ITEM_LINE = re.compile(r"^- \[ \] (\S+)(?:\s|$)")
+_T_PREFIXED_TASK_ID = re.compile(r"^T(\d+)(?=$|[.\-_\s])", re.IGNORECASE)
+
+
+def _task_phase_ids_consistent(text: str) -> bool:
+    """Numeric phases and ``T<number>.<seq>`` ids must not contradict each other.
+
+    Phase count and names stay content-driven: named phases accept any unique id,
+    and a numeric phase only constrains ids that opt into the ``T<n>.<seq>`` shape.
+    """
+    phase: str | None = None
+    for line in text.splitlines():
+        heading = _PHASE_HEADING.fullmatch(line)
+        if heading is not None:
+            phase = heading.group(1)
+            continue
+        item = _TASK_ITEM_LINE.match(line)
+        if item is None or phase is None or not phase.isdigit():
+            continue
+        id_prefix = _T_PREFIXED_TASK_ID.match(item.group(1))
+        if id_prefix is not None and int(id_prefix.group(1)) != int(phase):
+            return False
+    return True
+
+
 class PlanningExecutor:
     """Direct executor (G-77) rendering deterministic planning documents."""
 
@@ -298,6 +324,8 @@ class PlanningExecutor:
             if not phase_lines or any(
                 re.fullmatch(r"## Phase \S+\s*", line) is None for line in phase_lines
             ):
+                return 1
+            if not _task_phase_ids_consistent(text):
                 return 1
             sections = re.findall(r"design-section:\s*([^;\s]+)", text)
             design = run_dir / "artifacts" / "design.md"

@@ -245,15 +245,6 @@ export function TimelineView({ port, runId, snapshot, context }: EvidenceReadOnl
         </div>
       ) : null}
 
-      <div className="evidence-diagnostics" role="group" aria-label="事件对齐计数" data-testid="timeline-counts">
-        <span title="高于运行状态游标、尚待确认的事件，包含未识别类型">未确认<b>{counts.pending}</b></span>
-        <span title="损坏、截断或缺少有效 seq/event 的事件行">坏行<b>{counts.malformed}</b></span>
-        <span title="重复 seq；只保留首次出现的事件">重复<b>{counts.duplicates}</b></span>
-        <span title="事件类型不在已发布词表中；原文仍按只读 JSON 展示">未识别类型<b>{counts.unknown}</b></span>
-        {counts.otherRun > 0 ? <span title="run_id 不属于当前运行，不会进入时间线">其他运行<b>{counts.otherRun}</b></span> : null}
-        {counts.outOfOrder > 0 ? <span title="到达时 seq 逆序；确认仍以权威游标为准">乱序到达<b>{counts.outOfOrder}</b></span> : null}
-      </div>
-
       <div className="evidence-filters" role="search" aria-label="筛选事件">
         <label>task ID<input aria-label="按 task 筛选" data-testid="filter-task" value={query.filters.task} onChange={(event) => filtersChanged("task", event.target.value)} placeholder="精确 task_id" /></label>
         <label>ticket ID<input aria-label="按 ticket 筛选" data-testid="filter-ticket" value={query.filters.ticket} onChange={(event) => filtersChanged("ticket", event.target.value)} placeholder="精确 ticket" /></label>

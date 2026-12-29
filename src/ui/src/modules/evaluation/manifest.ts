@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createElement, lazy } from "react";
 import type { ModuleManifest } from "../../core/registry";
+import { Glyph } from "../../shell/icons";
 
 /** Read-only evaluation dossier. Selection stays in the URL so every round can be cited. */
 export const evaluationModule = {
@@ -17,5 +18,5 @@ export const evaluationModule = {
       component: lazy(() => import("./EvaluationView")),
     },
   ],
-  nav: { viewId: "evaluation.dossier", group: "run", label: "评价档案" },
+  nav: { viewId: "evaluation.dossier", group: "run", label: "评价档案", icon: createElement(Glyph, { name: "evaluation" }) },
 } satisfies ModuleManifest;

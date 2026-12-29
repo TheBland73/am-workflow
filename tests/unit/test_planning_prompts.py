@@ -105,6 +105,10 @@ def test_task_prompt_is_project_agnostic_and_parseable(tmp_path: Path) -> None:
     assert "恰好匹配一个 `## ` 标题" in system
     assert "`## Phase <名称>` 形状" in system
     assert "`## Phase 1 说明`" in system
+    assert "不设固定阶段数、不设固定任务数上限" in system
+    assert "阶段数量、阶段名称和每阶段任务数量都由本次内容决定" in system
+    assert "T 后的数字必须与所属阶段编号一致" in system
+    assert "1–5 个" not in system
 
 
 def test_p_task_verify_rejects_malformed_phase_heading(tmp_path: Path) -> None:
@@ -127,6 +131,44 @@ def test_p_task_verify_rejects_malformed_phase_heading(tmp_path: Path) -> None:
         task.replace("## Phase 1 说明", "## Phase 1"), encoding="utf-8"
     )
     assert PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path) == 0
+
+
+def test_p_task_verify_phase_ids_follow_content_driven_phases(tmp_path: Path) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "design.md").write_text("## 1. 入口\n", encoding="utf-8")
+    head = (
+        "---\ndoc_id: task\ntype: task\ndoc_status: draft\nversion: 00000000\n"
+        "depends_on: [design@00000000, test@00000000]\nauthor_role: planner\n"
+        "created_at: 2026-12-26T00:00:00Z\n---\n\n"
+    )
+    line = (
+        "- [ ] {id} 实现入口 <!-- id: {id}; kind: coding; deps: -; "
+        "design-section: 1; test-cases: TC-01; allowed-files: src/app.py; "
+        "retry-limit: 3; scope: app -->\n"
+    )
+
+    def verified(phase: str, task_id: str) -> int:
+        body = f"## Phase {phase}\n\n" + line.format(id=task_id)
+        (artifacts / "task.md").write_text(head + body, encoding="utf-8")
+        return PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path)
+
+    assert verified("2", "T1.2") == 1
+    assert verified("2", "T2.1") == 0
+    assert verified("1", "T2.1") == 1
+    assert verified("基础层", "core.1") == 0
+    assert verified("2", "impl.1") == 0
+
+    def verified_phases(phases: list[str]) -> int:
+        blocks = []
+        for index, phase in enumerate(phases, start=1):
+            task_id = f"T{phase}.1" if phase.isdigit() else f"step{index}.1"
+            blocks.append(f"## Phase {phase}\n\n" + line.format(id=task_id))
+        (artifacts / "task.md").write_text(head + "\n\n".join(blocks), encoding="utf-8")
+        return PlanningExecutor.verify({"task_id": "P-TASK"}, tmp_path)
+
+    assert verified_phases(["1", "2", "3", "4", "5", "6"]) == 0
+    assert verified_phases(["入口", "存储", "交付"]) == 0
 
 
 def test_test_prompt_requires_real_spec_acceptance_probes(tmp_path: Path) -> None:
@@ -211,7 +253,7 @@ def test_task_verify_rejects_subsection_anchor(tmp_path: Path) -> None:
         "---\ndoc_id: task\ntype: task\ndoc_status: draft\nversion: 00000000\n"
         "depends_on: [design@00000000, test@00000000]\nauthor_role: planner\n"
         "created_at: 2026-12-20T00:00:00Z\n---\n\n## Phase 1\n\n"
-        "- [ ] T2.1 实现模块 <!-- id: T2.1; kind: coding; deps: -; "
+        "- [ ] T1.1 实现模块 <!-- id: T1.1; kind: coding; deps: -; "
         "design-section: 3.1; test-cases: TC-01; allowed-files: app.py; "
         "retry-limit: 3; scope: core -->\n"
     )

@@ -185,6 +185,7 @@ class _CyclicPlanner(_TaskMdPlanner):
     body = (
         "## Phase 1\n\n"
         + TASK_LINE.format(id="T1.1", deps="T2.1")
+        + "\n## Phase 2\n\n"
         + TASK_LINE.format(id="T2.1", deps="T1.1")
     )
 
@@ -202,7 +203,7 @@ class _ConflictIdPlanner(_TaskMdPlanner):
 class _DependentFirstPlanner(_TaskMdPlanner):
     body = (
         "## Phase 1\n\n"
-        + TASK_LINE.format(id="T2.1", deps="T1.1")
+        + TASK_LINE.format(id="T1.2", deps="T1.1")
         + TASK_LINE.format(id="T1.1", deps="-")
     )
 
@@ -211,7 +212,9 @@ class _ThreeIndependentPlanner(_TaskMdPlanner):
     body = (
         "## Phase 1\n\n"
         + TASK_LINE.format(id="T1.1", deps="-")
+        + "\n## Phase 2\n\n"
         + TASK_LINE.format(id="T2.1", deps="-")
+        + "\n## Phase 3\n\n"
         + TASK_LINE.format(id="T3.1", deps="-")
     )
 
@@ -426,7 +429,7 @@ def test_planning_id_conflict_is_an_explicit_config_error(tmp_path: Path) -> Non
 
 
 def test_failed_dependency_blocks_only_its_downstream(tmp_path: Path) -> None:
-    """D-053 local blocking: T1.1 fails; T2.1 is BLOCKED, never dispatched."""
+    """D-053 local blocking: T1.1 fails; T1.2 is BLOCKED, never dispatched."""
     orchestrator = _orchestrator(
         tmp_path, planner=_DependentFirstPlanner(), executor=_LeakExecutor()
     )
@@ -437,9 +440,9 @@ def test_failed_dependency_blocks_only_its_downstream(tmp_path: Path) -> None:
     tasks = {task["id"]: task for task in state["tasks"]}
     assert tasks["T1.1"]["status"] == "NEEDS_HUMAN"
     assert tasks["T1.1"]["attempt"] == 3
-    assert tasks["T2.1"]["status"] == "BLOCKED"
-    assert tasks["T2.1"]["attempt"] == 0
-    assert all(ticket["task_id"] != "T2.1" for ticket in state["tickets"])
+    assert tasks["T1.2"]["status"] == "BLOCKED"
+    assert tasks["T1.2"]["attempt"] == 0
+    assert all(ticket["task_id"] != "T1.2" for ticket in state["tickets"])
     assert state["status"] == "needs_human"
 
 

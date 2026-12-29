@@ -623,11 +623,8 @@ async function caseDegradedFiles(state) {
 
   await clickTab(page2, 'evidence');
   await waitForText(page2, (text) => text.includes('事件时间线') && text.includes('已确认事件'), 20000, 'timeline with damaged line');
-  const counts = await until(async () => {
-    const text = (await page2.locator('[data-testid="timeline-counts"]').innerText()).replace(/\s+/g, ' ');
-    return /坏行\s*1\b/.test(text) ? text : null;
-  }, 15000, 'malformed line counted as 1');
   const evidenceText = await flat(app);
+  assert(await page2.locator('[data-testid="timeline-counts"]').count() === 0, 'timeline counts strip is omitted');
   assert(evidenceText.includes('运行开始') || evidenceText.includes('run_started'), 'confirmed events still listed beside the damaged line');
   await app.screenshot('01-damaged-timeline-counted');
 
@@ -643,7 +640,7 @@ async function caseDegradedFiles(state) {
   await waitForText(page2, (text) => text.includes('运行流程') && text.includes('运行图'), 15000, 'other views stay usable');
   await app.screenshot('03-damaged-other-view-usable');
   assert(app.pageErrors.length === 0, `no uncaught renderer exceptions with damaged files: ${JSON.stringify(app.pageErrors)}`);
-  log(`degraded files verified: timeline counts="${counts.slice(0, 60)}", evaluation localized notice, flow still usable, pageErrors=0`);
+  log('degraded files verified: timeline confirmed events listed without counts strip, evaluation localized notice, flow still usable, pageErrors=0');
 
   // Restore the review JSON and reopen: the archive reads normally again without any state mutation.
   await app.close();

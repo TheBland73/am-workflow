@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createElement, lazy } from "react";
 import type { ModuleManifest } from "../../core/registry";
+import { Glyph } from "../../shell/icons";
 
 /** Read-only evidence module mounted inside every run workbench. */
 export const evidenceModule = {
@@ -23,5 +24,5 @@ export const evidenceModule = {
       component: lazy(() => import("./EvidenceView")),
     },
   ],
-  nav: { viewId: "evidence.timeline", group: "run", label: "证据" },
+  nav: { viewId: "evidence.timeline", group: "run", label: "证据", icon: createElement(Glyph, { name: "evidence" }) },
 } satisfies ModuleManifest;

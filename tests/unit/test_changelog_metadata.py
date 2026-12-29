@@ -110,6 +110,7 @@ def test_explicit_type_and_legacy_task_survive_state(tmp_path: Path) -> None:
     body = (
         "## Phase 1\n\n"
         + _line("T1.1", "修复登录超时问题", suffix="; change-type: fix")
+        + "\n## Phase 2\n\n"
         + _line("T2.1", "展示历史记录", deps="T1.1")
     )
 

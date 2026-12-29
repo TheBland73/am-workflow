@@ -1,6 +1,7 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { useCallback, useState } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModuleContext } from "../core/registry";
+import type { ModuleContext, NavigationLocation } from "../core/registry";
 import { requestRunLocate } from "../core/run";
 import EvidenceView from "../modules/evidence/EvidenceView";
 
@@ -115,5 +116,68 @@ describe("#99 evidence contribution locator", () => {
     expect(query.get("focusKind")).toBe("ticket");
     expect(query.get("focusId")).toBe("TCK-002");
     for (const stale of ["task", "q", "file", "dir"]) expect(query.has(stale)).toBe(false);
+  });
+
+  it("stays on the timeline after a ticket log locate opened the files view", () => {
+    at("?tab=evidence&keep=1");
+    const notify = vi.fn();
+    const calls: NavigationLocation[] = [];
+    function Harness(): JSX.Element {
+      const [location, setLocation] = useState<NavigationLocation>({ moduleId: "evidence", viewId: "evidence.timeline", runId: RUN });
+      const navigate = useCallback((next: NavigationLocation) => {
+        calls.push(next);
+        setLocation(next);
+      }, []);
+      const context = {
+        capabilities: { active: ["run:read"], has: (capability: string) => capability === "run:read" },
+        location, navigate, notify,
+      } as ModuleContext;
+      return <EvidenceView context={context} />;
+    }
+    const { container } = render(<Harness />);
+    expect(container.querySelector(".evidence-page")?.getAttribute("data-view")).toBe("timeline");
+    act(() => { expect(requestRunLocate({ runId: RUN, origin: "evidence.timeline", target: { kind: "log", ticketId: "TCK-001" } })).toBe(true); });
+    expect(calls).toEqual([{ moduleId: "evidence", viewId: "evidence.files", runId: RUN }]);
+    expect(container.querySelector(".evidence-page")?.getAttribute("data-view")).toBe("files");
+    let query = new URLSearchParams(window.location.search);
+    expect(query.get("focusKind")).toBe("log");
+    expect(query.get("focusId")).toBe("TCK-001");
+    expect(query.get("dir")).toBe("logs/TCK-001");
+    expect(query.get("keep")).toBe("1");
+
+    fireEvent.click(screen.getByTestId("evidence-tab-timeline"));
+
+    expect(calls).toEqual([
+      { moduleId: "evidence", viewId: "evidence.files", runId: RUN },
+      { moduleId: "evidence", viewId: "evidence.timeline", runId: RUN },
+    ]);
+    expect(container.querySelector(".evidence-page")?.getAttribute("data-view")).toBe("timeline");
+    expect(screen.getByRole("heading", { name: "事件时间线" })).toBeTruthy();
+    expect(screen.getByTestId("evidence-tab-timeline")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("evidence-tab-files")).toHaveAttribute("aria-selected", "false");
+    query = new URLSearchParams(window.location.search);
+    for (const stale of ["focusKind", "focusId", "focusFile"]) expect(query.has(stale)).toBe(false);
+    expect(query.get("dir")).toBe("logs/TCK-001");
+    expect(query.get("keep")).toBe("1");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("clears only the log focus when the timeline tab is clicked from a focused log file", () => {
+    at("?tab=evidence.files&keep=1&focusKind=log&focusId=TCK-001&focusFile=logs/TCK-001/result.json&file=logs/TCK-001/result.json&dir=logs/TCK-001");
+    const notify = vi.fn();
+    const navigate = vi.fn();
+    const value = {
+      capabilities: { active: ["run:read"], has: (capability: string) => capability === "run:read" },
+      location: { moduleId: "evidence", viewId: "evidence.files", runId: RUN },
+      navigate, notify,
+    } as ModuleContext;
+    render(<EvidenceView context={value} />);
+    fireEvent.click(screen.getByTestId("evidence-tab-timeline"));
+    expect(navigate).toHaveBeenCalledWith({ moduleId: "evidence", viewId: "evidence.timeline", runId: RUN });
+    const query = new URLSearchParams(window.location.search);
+    for (const stale of ["focusKind", "focusId", "focusFile"]) expect(query.has(stale)).toBe(false);
+    expect(query.get("file")).toBe("logs/TCK-001/result.json");
+    expect(query.get("dir")).toBe("logs/TCK-001");
+    expect(query.get("keep")).toBe("1");
   });
 });

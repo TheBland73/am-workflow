@@ -7,7 +7,7 @@ import {
 import { runIdFromPath } from "../../workbench/run-route.ts";
 import { FilesView } from "./FilesView.tsx";
 import { TimelineView } from "./TimelineView.tsx";
-import { EMPTY_FILTERS, evidenceSearch, isEvidenceDirectory, isEvidencePath, joinEvidencePath, type EvidenceQueryPatch } from "./model.ts";
+import { EMPTY_FILTERS, evidenceSearch, isEvidenceDirectory, isEvidencePath, joinEvidencePath, parseEvidenceQuery, type EvidenceQueryPatch } from "./model.ts";
 import "./evidence.css";
 
 const ID = /^[A-Za-z][A-Za-z0-9._-]*$/;
@@ -153,6 +153,12 @@ export default function EvidenceView({ context }: { readonly context: ModuleCont
 
   const files = context.location.viewId.endsWith(".files");
   const switchView = (viewId: string): void => {
+    // `focusKind=log` is a files-only locator. Left in the address when switching to the
+    // timeline, TimelineView reads it on mount and immediately redirects back to files.
+    if (viewId === "evidence.timeline" && parseEvidenceQuery(window.location.search).focus?.kind === "log") {
+      const search = evidenceSearch(window.location.search, { focus: null });
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${search}${window.location.hash}`);
+    }
     context.navigate({ moduleId: "evidence", viewId, runId });
   };
   return (

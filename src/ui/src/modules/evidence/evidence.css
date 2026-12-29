@@ -18,9 +18,6 @@ html:has(.evidence-page), body:has(.evidence-page) { background: var(--se-color-
 .evidence-head h2 { margin: 0.15rem 0 0; font-family: var(--se-font-display); font-size: clamp(1.35rem, 2.2vw, 1.85rem); font-weight: 680; letter-spacing: -0.022em; line-height: 1.3; }
 .eyebrow { margin: 0; color: var(--se-color-text-tertiary); font-family: var(--se-font-mono); font-size: 0.66rem; font-weight: 650; letter-spacing: 0.12em; line-height: 1.45; }
 .evidence-head__meta { margin: 0; color: var(--se-color-text-secondary); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
-.evidence-diagnostics { display: flex; flex-wrap: wrap; gap: 0.3rem 0.45rem; margin: 0 0 0.7rem; color: var(--se-color-text-secondary); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
-.evidence-diagnostics span { display: inline-flex; align-items: baseline; gap: 0.28rem; padding: 0.16rem 0.46rem; border: 1px solid var(--ev-line); border-radius: var(--se-radius-full); background: var(--ev-card); }
-.evidence-diagnostics b { color: var(--se-color-text); font-family: var(--se-font-mono); font-size: 0.69rem; font-weight: 650; }
 .evidence-link { padding: 0; border: 0; background: none; color: var(--se-color-accent); font: inherit; font-size: 0.76rem; font-weight: 650; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 42%, transparent); text-underline-offset: 0.18em; cursor: pointer; }
 .evidence-link:hover { color: var(--se-color-accent-hover); text-decoration-color: currentColor; }
 .evidence-button { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.15rem; padding: 0.42rem 0.8rem; border: 1px solid var(--se-color-accent-solid); border-radius: var(--se-radius-md); background: var(--se-color-accent-solid); color: #fff; font: inherit; font-size: 0.76rem; font-weight: 650; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, transform 140ms ease; }

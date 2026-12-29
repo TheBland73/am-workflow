@@ -45,8 +45,11 @@ class _DependentPlanner(PlanningExecutor):
     """Two coding tasks: T2.1 depends on T1.1 and must not be dispatched."""
 
     def __init__(self, retry_limit: int = 3) -> None:
-        self.body = "## Phase 1\n\n" + (
-            TASK_LINE.format(id="T2.1", deps="T1.1") + TASK_LINE.format(id="T1.1", deps="-")
+        self.body = (
+            "## Phase 1\n\n"
+            + TASK_LINE.format(id="T1.1", deps="-")
+            + "\n## Phase 2\n\n"
+            + TASK_LINE.format(id="T2.1", deps="T1.1")
         ).replace("retry-limit: 3", f"retry-limit: {retry_limit}")
 
     def run(

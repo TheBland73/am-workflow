@@ -489,6 +489,7 @@ class _TwoTaskPlanner(PlanningExecutor):
                 "- [ ] T1.1 创建 app <!-- id: T1.1; kind: coding; deps: -; "
                 "design-section: 1; test-cases: TC-01; allowed-files: src/app.py; "
                 "retry-limit: 1; scope: app -->\n"
+                "\n## Phase 2\n\n"
                 "- [ ] T2.1 创建 lib <!-- id: T2.1; kind: coding; deps: T1.1; "
                 "design-section: 2; test-cases: TC-02; allowed-files: src/lib.py; "
                 "retry-limit: 3; scope: lib -->"

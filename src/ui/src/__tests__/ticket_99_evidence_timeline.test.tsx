@@ -65,7 +65,7 @@ describe("#99 confirmed-only evidence timeline", () => {
     expect(screen.queryByTestId("timeline-event")).not.toBeInTheDocument();
   });
 
-  it("aligns only authoritative confirmed rows and keeps explicit counts, unknown raw JSON, and a missing timestamp", async () => {
+  it("aligns only authoritative confirmed rows, keeps unknown raw JSON and a missing timestamp, and omits the counts strip", async () => {
     const first = event(1, "task_created", { task_id: "T-1" });
     delete (first.raw as Record<string, unknown>).ts;
     const unknown = rawEvent(2, "future_event", { note: "<img src=x onerror=window.__evidenceXss=1>" });
@@ -91,12 +91,10 @@ describe("#99 confirmed-only evidence timeline", () => {
     expect(rows[1]!.querySelector("pre")?.textContent).toContain("<img src=x");
     expect(document.querySelector(".timeline-list img, .timeline-list script")).toBeNull();
     expect((window as unknown as { __evidenceXss?: number }).__evidenceXss).toBeUndefined();
-    expect(screen.getByTestId("timeline-counts")).toHaveTextContent("未确认2");
-    expect(screen.getByTestId("timeline-counts")).toHaveTextContent("坏行2");
-    expect(screen.getByTestId("timeline-counts")).toHaveTextContent("重复1");
-    expect(screen.getByTestId("timeline-counts")).toHaveTextContent("未识别类型2");
-    expect(screen.getByTestId("timeline-counts")).toHaveTextContent("其他运行1");
-    expect(screen.getByTestId("timeline-counts")).toHaveTextContent("乱序到达1");
+    expect(screen.queryByTestId("timeline-counts")).not.toBeInTheDocument();
+    expect(screen.queryByText("坏行")).not.toBeInTheDocument();
+    expect(screen.queryByText("重复")).not.toBeInTheDocument();
+    expect(screen.queryByText("未识别类型")).not.toBeInTheDocument();
     expect(screen.getByTestId("timeline-confirmation-status")).toHaveTextContent("有 2 条未确认事件");
     expect(screen.queryByText("hidden-pending")).not.toBeInTheDocument();
     expect(screen.getByText(/已载入 2 条已确认事件 · 当前显示 2 条/)).toBeInTheDocument();
