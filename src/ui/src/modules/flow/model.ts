@@ -17,6 +17,8 @@ export interface FlowTask {
   readonly deps: readonly string[];
   readonly allowedFiles: readonly string[];
   readonly anchors: readonly string[];
+  /** Authority task status from state.tasks (absent when the task has no state entry). */
+  readonly status?: EnumResult;
   readonly raw: unknown;
 }
 
@@ -317,7 +319,14 @@ export function buildFlowModel(graph: GraphView | null, state: StateView | null)
       if (!taskMap.has(stateTask.id)) taskMap.set(stateTask.id, taskFromState(stateTask, stateTask.id));
     }
   }
-  const tasks = [...taskMap.values()];
+  const stateTaskById = new Map<string, StateTaskView>();
+  for (const stateTask of state?.tasks ?? []) {
+    if (stateTask.id !== null && !stateTaskById.has(stateTask.id)) stateTaskById.set(stateTask.id, stateTask);
+  }
+  const tasks: FlowTask[] = [...taskMap.values()].map((task) => {
+    const status = stateTaskById.get(task.id)?.status;
+    return status === undefined ? task : { ...task, status };
+  });
   const tickets: FlowTicket[] = [];
   const seenTickets = new Set<string>();
   for (const ticket of state?.tickets ?? []) {
