@@ -2578,5 +2578,39 @@
       "七类真实错误注入边界在 Chromium/生产组件夹具中渲染稳定回退与重新加载动作，页面文本和 DOM 不包含路径、URL、凭据样式文本、栈帧或超长错误片段；相关既有回归与大夹具/错误展示测试通过。"
     ],
     "note": "步骤 17 / 106d；src Python 0 个；ErrorBoundary、AppShell、EvaluationView、TimelineView、shell-main、workbench/mount、app/index 等入口与脱敏接线，新增 legacy-entry/scale/UI 回归；独立 ticket_106.py 对 path/url/token/stack/oversized 五类输入和七边界断言无泄漏。"
+  },
+  {
+    "no": "275",
+    "slug": "start-launcher-single-instance",
+    "title": "start.exe 重复点击激活已有 Electron 窗口而非重复启动",
+    "deps": [],
+    "estimate": 120,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "$env:SE_TEST_LAUNCHER_EXE='D:\\Project\\SE\\start.exe'; .venv\\Scripts\\python.exe -m pytest tests/unit/test_start_launcher.py -q",
+    "acceptance": [
+      "应用已启动时再次点击 start.exe，只恢复并置前已有 Electron 主窗口，第二个 launcher 以 0 退出，不新增 dev server/Electron，不改写 .se/start.log 或新增运行归档。",
+      "首次启动尚未产出主窗口时再次点击，不提前把锁让给第二个 launcher，也不写失败归档；首次启动失败时仍弹错，原日志不丢且该次运行归档独立可查。",
+      "日志写入容忍读取方共享访问，运行归档有保留上限；源码构建、重新编译的 start.exe 回归和真实 Electron 窗口冒烟均通过。"
+    ],
+    "note": "直接点击 start.exe 的偶发失败：原 launcher 无单实例仲裁，重复点击并行进入、互写同一日志，并误判首次启动尚未完成的窗口等待。修复为按项目路径命名 mutex + 等待启动完成 + 仅激活同项目且非 DevTools 的 Chrome_WidgetWin_1 Electron 主窗口；并发安全日志、独立运行归档与保留策略。改 tools/start-launcher.cs、新增 tests/unit/test_start_launcher.py，重建 start.exe；本票无独立 verify 脚本，由随修复新增的定向回归与真实 start.exe 冒烟覆盖。"
+  },
+  {
+    "no": "276",
+    "slug": "sidebar-drag-resize",
+    "title": "侧边栏右缘可拖动自由收缩并自动折叠",
+    "deps": [],
+    "estimate": 434,
+    "src_files": 0,
+    "status": "done",
+    "verify_placeholder": false,
+    "verify": "npm --prefix src/ui test -- --run src/__tests__/ticket_276_sidebar_resize.test.tsx --reporter=verbose",
+    "acceptance": [
+      "按住侧边栏右缘左右拖动时宽度与指针位移 1:1 跟随，主工作区同步重排；展开宽度受最小宽度、最大宽度与剩余工作区/检查器约束，窄屏保持固定图标栏且页面无横向溢出。",
+      "松手时低于 8rem 折叠为 4.75rem 图标栏，回到展开区间吸附到不小于 12rem；折叠后重开或点击底部按钮恢复上次提交的展开宽度；pointercancel 恢复拖动前布局。",
+      "右缘分隔条可键盘聚焦并具备 separator/ARIA 数值、hover/focus/drag 可见反馈；ArrowLeft/Right、Shift 加速、Home 折叠、End 最大宽度、Enter/Space 切换均生效，并保留底部折叠按钮。"
+    ],
+    "note": "用户反馈侧栏无法自由调宽。新增 useSidebarResize 组合式控制器与右缘分隔条；拖拽阶段只写 CSS 自定义属性不逐帧渲染，松手统一提交；沿用并泛化 data-sidebar-compact 规则，移动端固定窄栏。未改后端或数据存储，宽度为当前页面会话状态。由定向 jsdom 交互测试、全量 UI/Python 回归与 Playwright + 真实 Chrome 拖拽/键盘/窄屏探针覆盖。"
   }
 ]
