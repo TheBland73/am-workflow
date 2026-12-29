@@ -23,6 +23,7 @@ import { HarnessRail } from "./HarnessRail";
 import { Glyph } from "./icons";
 import type { GlyphName } from "./icons";
 import type { AppShellProps, ConnectedHarness } from "./types";
+import { useSidebarResize } from "./useSidebarResize";
 import { safeErrorText } from "../app/ErrorBoundary";
 import "../styles/tokens.css";
 import "./shell.css";
@@ -59,7 +60,14 @@ export function AppShell({
   subtitle = "模块工作台",
   defaultInspectorOpen = true,
 }: AppShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const {
+    shellRef,
+    resizerRef,
+    sidebarOpen,
+    shellStyle,
+    resizerProps,
+    toggleSidebar,
+  } = useSidebarResize();
   const [inspectorOpen, setInspectorOpen] = useState(defaultInspectorOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifications, setNotifications] = useState<ShellNotification[]>([]);
@@ -163,7 +171,15 @@ export function AppShell({
   );
 
   return (
-    <div className="se-shell" data-testid="app" data-sidebar-open={sidebarOpen} data-inspector-open={inspectorOpen}>
+    <div
+      ref={shellRef}
+      className="se-shell"
+      style={shellStyle}
+      data-testid="app"
+      data-sidebar-open={sidebarOpen}
+      data-sidebar-compact={!sidebarOpen}
+      data-inspector-open={inspectorOpen}
+    >
       <aside id="se-shell-sidebar" className="se-shell__sidebar" aria-label="侧栏">
         <div className="se-shell__brand">
           <BrandMark className="se-shell__brand-mark" />
@@ -251,10 +267,13 @@ export function AppShell({
             aria-expanded={sidebarOpen}
             aria-controls="se-shell-sidebar"
             title={sidebarOpen ? "折叠侧栏" : "展开侧栏"}
-            onClick={() => setSidebarOpen((open) => !open)}
+            onClick={toggleSidebar}
           >
             <Glyph name={sidebarOpen ? "chevronLeft" : "chevronRight"} size={17} />
           </button>
+        </div>
+        <div ref={resizerRef} className="se-shell__sidebar-resizer" {...resizerProps}>
+          <span className="se-shell__sidebar-resizer-grip" aria-hidden="true" />
         </div>
       </aside>
 
