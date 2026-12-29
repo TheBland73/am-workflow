@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createElement, lazy } from "react";
 import type { ModuleManifest } from "../../core/registry";
+import { Glyph } from "../../shell/icons";
 
 /** Run-scoped flow inspection: graph, structured tree, and read-only inspector. */
 export const flowModule = {
@@ -17,5 +18,5 @@ export const flowModule = {
       component: lazy(() => import("./FlowView")),
     },
   ],
-  nav: { viewId: "flow.flow", group: "run", label: "流程" },
+  nav: { viewId: "flow.flow", group: "run", label: "流程", icon: createElement(Glyph, { name: "flow" }) },
 } satisfies ModuleManifest;

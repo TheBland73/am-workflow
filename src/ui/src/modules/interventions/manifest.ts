@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createElement, lazy } from "react";
 import type { ModuleManifest } from "../../core/registry";
+import { Glyph } from "../../shell/icons";
 
 /** Human intervention center. Read projections come from RunStore; writes use the control queue only. */
 export const interventionsModule = {
@@ -17,5 +18,5 @@ export const interventionsModule = {
       component: lazy(() => import("./InterventionsView")),
     },
   ],
-  nav: { viewId: "interventions.center", group: "run", label: "待处理" },
+  nav: { viewId: "interventions.center", group: "run", label: "待处理", icon: createElement(Glyph, { name: "pending" }) },
 } satisfies ModuleManifest;

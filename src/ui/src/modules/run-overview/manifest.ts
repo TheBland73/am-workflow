@@ -1,5 +1,6 @@
-import { lazy } from "react";
+import { createElement, lazy } from "react";
 import type { ModuleManifest } from "../../core/registry";
+import { Glyph } from "../../shell/icons";
 
 /**
  * Run-scoped workbench home. The host mounts this manifest under /runs/:runId;
@@ -20,5 +21,5 @@ export const runOverviewModule = {
       component: lazy(() => import("./RunOverviewView")),
     },
   ],
-  nav: { viewId: "run-overview.overview", group: "run", label: "概览" },
+  nav: { viewId: "run-overview.overview", group: "run", label: "概览", icon: createElement(Glyph, { name: "overview" }) },
 } satisfies ModuleManifest;
