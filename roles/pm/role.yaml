@@ -1,6 +1,6 @@
 executor: direct
 model:
-  direct: claude-sonnet-5-5
+  direct: deepseek-chat
 capabilities: []
 inputs:
   - name: ticket
@@ -8,6 +8,7 @@ inputs:
   - name: discussion_transcript
     only_for: discussion
 outputs:
+  - goal
   - proposal
   - requirement
   - spec

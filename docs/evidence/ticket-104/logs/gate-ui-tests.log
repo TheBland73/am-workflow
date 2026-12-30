@@ -1,0 +1,1992 @@
+COMMAND: ['npm.cmd', 'test']
+CWD: D:\Project\SE\.se\worktrees\s14-final\src\ui
+EXIT: 0
+--- STDOUT ---
+
+> se-ui@0.1.0 test
+> vitest run
+
+
+ RUN  v2.1.9 D:/Project/SE/.se/worktrees/s14-final/src/ui
+
+ ✓ src/__tests__/ticket_94_run_store.test.ts (14 tests) 208ms
+stdout | src/__tests__/ticket_48a.test.tsx > App shell and degraded data states > renders running banner from real page server and healthy graph
+page server listening on http://127.0.0.1:13890
+
+stdout | src/__tests__/ticket_53.test.tsx > intervention forms DOM contract (PLAN §4, spec-ui §5) > renders all five forms with required fields, select options and buttons
+page server listening on http://127.0.0.1:13888
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > shows evaluation-unavailable when state.evaluation is missing while other App panels render
+page server listening on http://127.0.0.1:13887
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph shell, viewport and deterministic auto layout > renders graph-svg inside graph-panel with default viewport, 4-column grid and graph order
+page server listening on http://127.0.0.1:13885
+
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > uses automatic layout and saves nothing when layout.json is missing
+page server listening on http://127.0.0.1:13886
+
+stdout | src/__tests__/ticket_51b.test.tsx > changelog.ndjson panel (spec-ui §2.2, spec-doc-contracts §3.9) > shows changelog-empty with not produced when changelog.ndjson is missing
+page server listening on http://127.0.0.1:13891
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > renders confirmed events by seq then file order, keeps same-seq events, dash ts and offset
+page server listening on http://127.0.0.1:13892
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders the ordered evaluation cycle, selects frozen previews, and leaves the run tree untouched
+page server listening on http://127.0.0.1:13893
+
+stdout | src/__tests__/ticket_53.test.tsx > intervention submissions against real page server > pause sends kill_running false/true/false to POST /control with fresh UUIDv4 keys and writes files
+page server listening on http://127.0.0.1:13903
+
+stdout | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > renders core views, timeline counters, panels, and the five forms without writes or off-whitelist requests
+page server listening on http://127.0.0.1:13899
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph shell, viewport and deterministic auto layout > keeps graph-unavailable and does not crash when graph.json is missing
+page server listening on http://127.0.0.1:13927
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > maps all six known evaluation statuses and degrades an unknown status to dash with warning
+page server listening on http://127.0.0.1:13929
+
+stdout | src/__tests__/ticket_51b.test.tsx > changelog.ndjson panel (spec-ui §2.2, spec-doc-contracts §3.9) > shows changelog-empty with not produced when changelog.ndjson is empty
+page server listening on http://127.0.0.1:13933
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > counts bad lines, unknown events, run mismatches and exact duplicates out of the timeline
+page server listening on http://127.0.0.1:13932
+
+stdout | src/__tests__/ticket_53.test.tsx > intervention submissions against real page server > resume, rerun-ticket and adjudicate send exact bodies and write control files
+page server listening on http://127.0.0.1:13938
+
+stdout | src/__tests__/ticket_48a.test.tsx > App shell and degraded data states > shows state unavailable and graph unavailable when files are missing
+page server listening on http://127.0.0.1:13935
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph shell, viewport and deterministic auto layout > renders empty nodes and edges without crashing
+page server listening on http://127.0.0.1:13965
+
+stdout | src/__tests__/ticket_48a.test.tsx > App shell and degraded data states > shows unknown run status with dash warning while keeping run_id
+page server listening on http://127.0.0.1:13977
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > shows unconfirmed count for seq > state.seq and promotes events after state catches up
+page server listening on http://127.0.0.1:13978
+
+stdout | src/__tests__/ticket_53.test.tsx > intervention submissions against real page server > evaluation-decision splits required_changes by line, trims/filters blanks and accepts []
+page server listening on http://127.0.0.1:13984
+
+stdout | src/__tests__/ticket_51b.test.tsx > changelog.ndjson panel (spec-ui §2.2, spec-doc-contracts §3.9) > renders changelog rows by seq/file order with key field values and no edit controls
+page server listening on http://127.0.0.1:13986
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph nodes: types, labels, roles and status badges > renders all 12 legal node types, marks unknown types and distinguishes fills
+page server listening on http://127.0.0.1:13992
+
+stdout | src/__tests__/ticket_48a.test.tsx > api client against real page server > reads data, lists directories, fetches layout and surfaces HTTP/parse errors
+page server listening on http://127.0.0.1:13999
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > disables each submit button in flight, blocks duplicate clicks, then re-enables
+page server listening on http://127.0.0.1:14001
+
+stdout | src/__tests__/ticket_51b.test.tsx > artifacts panel (spec-ui §2.2, spec-doc-contracts §1-§3) > renders nine fixed artifacts, review files, doc_status badges, unknown-status warnings and ignores unknown files
+page server listening on http://127.0.0.1:14005
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph nodes: types, labels, roles and status badges > falls back label to type then id and only shows valid RoleCode badges
+page server listening on http://127.0.0.1:14009
+
+stdout | src/__tests__/ticket_48a.test.tsx > api client against real page server > putLayout saves normalized layout, rejects invalid bodies and sealed runs
+page server listening on http://127.0.0.1:14017
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > folds conflicting ticket_finished events without rendering them in the main list
+page server listening on http://127.0.0.1:14015
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph nodes: types, labels, roles and status badges > maps node status from state.tasks with all mapping rules, priority and unknown fallbacks
+page server listening on http://127.0.0.1:14125
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows the waiting_human decision package with automatic decision, HumanDecision fields, waivers and downstream constraints
+page server listening on http://127.0.0.1:14131
+
+stdout | src/__tests__/ticket_48a.test.tsx > postControl against real page server > submits pause, reports duplicate pending then processed after done
+page server listening on http://127.0.0.1:14137
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > shows events-waiting when state.seq is ahead of the accepted events
+page server listening on http://127.0.0.1:14138
+
+stdout | src/__tests__/ticket_51b.test.tsx > artifacts panel (spec-ui §2.2, spec-doc-contracts §1-§3) > marks an unreadable artifact when its fetch fails with 500 and still renders the rest
+page server listening on http://127.0.0.1:14142
+
+stdout | src/__tests__/ticket_48a.test.tsx > postControl against real page server > maps invalid rerun-ticket body to rejected INVALID_BODY
+page server listening on http://127.0.0.1:14154
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph nodes: types, labels, roles and status badges > selects a node on click and keeps graph.json read-only
+page server listening on http://127.0.0.1:14156
+
+stdout | src/__tests__/ticket_48a.test.tsx > postControl against real page server > maps sealed manifest to sealed RUN_SEALED
+page server listening on http://127.0.0.1:14158
+
+ ✓ src/__tests__/ticket_48a.test.tsx (14 tests) 877ms
+   ✓ App shell and degraded data states > renders running banner from real page server and healthy graph 340ms
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > maps real server 200 already processed to processed with effect wording
+page server listening on http://127.0.0.1:14162
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > shows timeline-empty with no events
+page server listening on http://127.0.0.1:14165
+
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+page server listening on http://127.0.0.1:14166
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > refreshes overview and detail when state.evaluation advances on poll
+page server listening on http://127.0.0.1:14168
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > maps real server 409 DUPLICATE_PENDING to duplicate_pending
+page server listening on http://127.0.0.1:14174
+
+stdout | src/__tests__/ticket_51b.test.tsx > manifest panel (spec-ui §2.2, §2.3) > renders whitelisted roles, versions and evaluation fields while skipping unknown roles
+page server listening on http://127.0.0.1:14179
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > maps real 409 RUN_SEALED from sealed manifest to rejected with sealed wording
+page server listening on http://127.0.0.1:14185
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > maps 400 INVALID_BODY and INVALID_IDEMPOTENCY_KEY to rejected
+page server listening on http://127.0.0.1:14192
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > disables the timeline with state unavailable when state.json is missing
+page server listening on http://127.0.0.1:14193
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows only the automatic decision in decision-package when no HumanDecision exists
+page server listening on http://127.0.0.1:14194
+
+stdout | src/__tests__/ticket_51b.test.tsx > manifest panel (spec-ui §2.2, §2.3) > shows dashes for missing role model/executor, missing versions and missing evaluation fields
+page server listening on http://127.0.0.1:14212
+
+stdout | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > renders evaluation overview, reviews, decision, retrospective, cycle previews, package, reports and acceptances
+page server listening on http://127.0.0.1:14195
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > maps 500 WRITE_FAILED to failed
+page server listening on http://127.0.0.1:14216
+
+stdout | src/__tests__/ticket_50a.test.tsx > graph nodes: types, labels, roles and status badges > updates node status from state.json polling and ignores events
+page server listening on http://127.0.0.1:14218
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > maps network failure on POST /control to error without blocking GETs
+page server listening on http://127.0.0.1:14223
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > submission does not imply effect: state.json and run banner only change after state refresh
+page server listening on http://127.0.0.1:14236
+
+stdout | src/__tests__/ticket_51a.test.tsx > event timeline (spec-ui §2.2, §4.2) > disables the timeline with seq unavailable when state.seq is missing
+page server listening on http://127.0.0.1:14230
+
+stdout | src/__tests__/ticket_51a.test.tsx > selected ticket logs (spec-ui §2.2, §3.1) > renders parsed result.json, raw .log/.txt files and ignores other files for the selected ticket
+page server listening on http://127.0.0.1:14258
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows 尚无接受记录 when the acceptances directory is missing or empty
+page server listening on http://127.0.0.1:14261
+
+stdout | src/__tests__/ticket_51b.test.tsx > manifest panel (spec-ui §2.2, §2.3) > keeps all evaluation fields with dashes when evaluation is missing entirely
+page server listening on http://127.0.0.1:14265
+
+stdout | src/__tests__/ticket_49.test.tsx > polling, directories and default interval > polls state before events each round and refreshes rejected/quarantine directories
+page server listening on http://127.0.0.1:14262
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > overview shows revision, round, budget progress, Chinese outcome with reason, and no percentages
+page server listening on http://127.0.0.1:14267
+
+stdout | src/__tests__/ticket_50a.test.tsx > multi-in-edge geometry (spec §7) > folds three left incoming edges at the median y into the left port and staggers labels
+page server listening on http://127.0.0.1:14277
+
+stdout | src/__tests__/ticket_51b.test.tsx > manifest panel (spec-ui §2.2, §2.3) > shows manifest-unavailable when manifest.json is missing
+page server listening on http://127.0.0.1:14289
+
+stdout | src/__tests__/ticket_51a.test.tsx > selected ticket logs (spec-ui §2.2, §3.1) > shows log files without result-json when result.json is missing
+page server listening on http://127.0.0.1:14301
+
+stdout | src/__tests__/ticket_51b.test.tsx > manifest panel (spec-ui §2.2, §2.3) > shows manifest-unavailable when manifest.json is invalid JSON
+page server listening on http://127.0.0.1:14307
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > shows execution_failed reason, never defaults a missing decision to pass, and uses effective budget
+page server listening on http://127.0.0.1:14309
+
+ ✓ src/__tests__/ticket_97_settings.test.tsx (12 tests) 87ms
+ ✓ src/__tests__/ticket_103_home.test.tsx (26 tests) 1595ms
+   ✓ #103 home view > never presents a stale checked result as ready and re-checks through polling until settled 787ms
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows 尚无接受记录 when the acceptances directory is missing or empty
+page server listening on http://127.0.0.1:14315
+
+stdout | src/__tests__/ticket_50a.test.tsx > multi-in-edge geometry (spec §7) > folds both sides independently with even-count medians
+page server listening on http://127.0.0.1:14316
+
+stdout | src/__tests__/ticket_51a.test.tsx > selected ticket logs (spec-ui §2.2, §3.1) > renders invalid result.json verbatim with logs-unparsed
+page server listening on http://127.0.0.1:14323
+
+ ✓ src/__tests__/ticket_102_start_wizard.test.tsx (16 tests) 1788ms
+stdout | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > lists quarantine task directories and file names without parsing file contents
+page server listening on http://127.0.0.1:14335
+
+stdout | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > refreshes rejected-panel promptly after submit even with a 1000ms poll interval
+page server listening on http://127.0.0.1:14337
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > shows frozen evaluation facts in evaluation-detail
+page server listening on http://127.0.0.1:14351
+
+ ✓ src/__tests__/ticket_89_shell_registry.test.tsx (11 tests) 1630ms
+   ✓ #89 shell integration > lists only enabled commands, filters by title, runs with host context and catches command failures 708ms
+stdout | src/__tests__/ticket_50a.test.tsx > multi-in-edge geometry (spec §7) > uses dashed single edges for equal-x left defaults and single right edges without folding
+page server listening on http://127.0.0.1:14361
+
+stdout | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > shows NEEDS_HUMAN tasks even when quarantine directory is missing or empty
+page server listening on http://127.0.0.1:14363
+
+stdout | src/__tests__/ticket_49.test.tsx > polling, directories and default interval > consumes events by byte offset and resets when the file shrinks
+page server listening on http://127.0.0.1:14360
+
+stdout | src/__tests__/ticket_51a.test.tsx > selected ticket logs (spec-ui §2.2, §3.1) > hides ticket-logs without selection, on task selection, and for missing/empty/no-usable dirs; switching hides old logs
+page server listening on http://127.0.0.1:14364
+
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+page server listening on http://127.0.0.1:14369
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks a valid auto AcceptanceRecord and a valid human_waiver record with waiver details as consumable
+page server listening on http://127.0.0.1:14382
+
+stdout | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > shows selected ticket logs and hides the log panel for tickets without logs
+page server listening on http://127.0.0.1:14383
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > renders three seat review cards in fixed order with counts and full finding fields
+page server listening on http://127.0.0.1:14394
+
+stdout | src/__tests__/ticket_50a.test.tsx > multi-in-edge geometry (spec §7) > renders self-loops separately outside folding and without ports
+page server listening on http://127.0.0.1:14395
+
+ ✓ src/__tests__/ticket_50a.test.tsx (12 tests) 1796ms
+stdout | src/__tests__/ticket_53.test.tsx > read-only boundaries for interventions > only uses whitelisted requests, keeps state untouched, and hides unknown chain-of-thought fields
+page server listening on http://127.0.0.1:14429
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks a valid auto AcceptanceRecord and a valid human_waiver record with waiver details as consumable
+page server listening on http://127.0.0.1:14433
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > marks missing review files missing and malformed or non-object reviews unreadable
+page server listening on http://127.0.0.1:14436
+
+ ✓ src/__tests__/ticket_53.test.tsx (14 tests) 1915ms
+   ✓ in-flight protection, responses and idempotency > disables each submit button in flight, blocks duplicate clicks, then re-enables 323ms
+   ✓ in-flight protection, responses and idempotency > submission does not imply effect: state.json and run banner only change after state refresh 408ms
+   ✓ in-flight protection, responses and idempotency > refreshes rejected-panel promptly after submit even with a 1000ms poll interval 301ms
+stdout | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > hides quarantine-panel when quarantine is missing or empty and no task is NEEDS_HUMAN
+page server listening on http://127.0.0.1:14463
+
+stdout | src/__tests__/ticket_49.test.tsx > events parsing, counters and ordering > accepts all 28 event names and shows a dash when ts is missing
+page server listening on http://127.0.0.1:14464
+
+ ✓ src/modules/run-overview/health.test.ts (8 tests) 17ms
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > decision card shows Chinese outcome, rule id, reason codes, open blocking ids and per-seat counts
+page server listening on http://127.0.0.1:14469
+
+stdout | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > loads layout.json, drags a node and zooms, then debounces one full PUT while graph.json stays unchanged
+page server listening on http://127.0.0.1:14471
+
+stdout | src/__tests__/ticket_49.test.tsx > events parsing, counters and ordering > counts bad lines, unknown events, run mismatches and exact duplicates; keeps same-seq different events
+page server listening on http://127.0.0.1:14477
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > decision card maps needs_human outcome to 等待人工决定
+page server listening on http://127.0.0.1:14497
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords with missing fields or an illegal acceptance_kind as invalid
+page server listening on http://127.0.0.1:14499
+
+stdout | src/__tests__/ticket_49.test.tsx > torn-read alignment (§4.2) > shows unconfirmed events for event.seq > state.seq and promotes them when state catches up
+page server listening on http://127.0.0.1:14505
+
+ ✓ src/__tests__/ticket_51a.test.tsx (12 tests) 2235ms
+   ✓ event timeline (spec-ui §2.2, §4.2) > renders confirmed events by seq then file order, keeps same-seq events, dash ts and offset 320ms
+   ✓ selected ticket logs (spec-ui §2.2, §3.1) > hides ticket-logs without selection, on task selection, and for missing/empty/no-usable dirs; switching hides old logs 639ms
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > marks malformed decision JSON unreadable and unknown outcome as unknown with dash warning
+page server listening on http://127.0.0.1:14524
+
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+page server listening on http://127.0.0.1:14527
+
+stdout | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > renders quarantine unavailable when the quarantine path cannot be listed as a directory
+page server listening on http://127.0.0.1:14529
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords with missing fields or an illegal acceptance_kind as invalid
+page server listening on http://127.0.0.1:14531
+
+stdout | src/__tests__/ticket_49.test.tsx > torn-read alignment (§4.2) > disables the timeline with seq unavailable when state.seq is missing
+page server listening on http://127.0.0.1:14547
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > marks malformed decision JSON unreadable and unknown outcome as unknown with dash warning
+page server listening on http://127.0.0.1:14548
+
+stdout | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > keeps NEEDS_HUMAN entries rendered alongside quarantine unavailable when quarantine is unreadable
+page server listening on http://127.0.0.1:14562
+
+stdout | src/__tests__/ticket_49.test.tsx > torn-read alignment (§4.2) > folds conflicting ticket events while keeping ticket status from state
+page server listening on http://127.0.0.1:14573
+
+stdout | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > refreshes quarantine entries and NEEDS_HUMAN tasks through polling
+page server listening on http://127.0.0.1:14577
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > shows not evaluated for pending evaluation without evaluation files and no decision card
+page server listening on http://127.0.0.1:14578
+
+ ✓ src/__tests__/ticket_97_settings_ui.test.tsx (13 tests) 2699ms
+   ✓ #97 appearance previews on the root, persists only explicitly and reports truthful save states > previews theme, zoom and reduced motion live without saving, then persists once on request 402ms
+   ✓ #97 environment panel drives real check state and refreshes capabilities on every terminal path > starts unchecked, deduplicates an in-flight check, polls to completion and emits a capability refresh once 745ms
+   ✓ #97 environment panel drives real check state and refreshes capabilities on every terminal path > degrades a lost poll to checked/unknown, stops polling, shows the error and still refreshes capabilities 813ms
+stdout | src/__tests__/ticket_49.test.tsx > torn-read alignment (§4.2) > shows waiting-for-events when state.seq is ahead of the accepted events
+page server listening on http://127.0.0.1:14586
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks an AcceptanceRecord invalid when proposal_hash does not match the targets snapshot
+page server listening on http://127.0.0.1:14585
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > does not recompute rules: pass/R4 stays 通过 despite a blocking review finding
+page server listening on http://127.0.0.1:14593
+
+stdout | src/__tests__/ticket_49.test.tsx > torn-read alignment (§4.2) > shows timeline-empty with no events
+page server listening on http://127.0.0.1:14605
+
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows all five legal run statuses from state and keeps run_id in the banner
+page server listening on http://127.0.0.1:14621
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > shows retrospective results, new findings and budget with manual adjustments
+page server listening on http://127.0.0.1:14623
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks an AcceptanceRecord for an old revision invalid when state or a later request shows a newer revision
+page server listening on http://127.0.0.1:14628
+
+ ✓ src/__tests__/ticket_93_run_truth_views.test.ts (24 tests) 19ms
+stdout | src/__tests__/ticket_51b.test.tsx > rejected commands panel (spec-ui §2.2, §5.4) > groups rejected commands into ok, missing and unparsed reasons with verbatim commands and no edit controls
+page server listening on http://127.0.0.1:14650
+
+stdout | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > only reads whitelisted fixed evaluation files and leaves the run tree unchanged
+page server listening on http://127.0.0.1:14653
+
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+page server listening on http://127.0.0.1:14654
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks an AcceptanceRecord for an old revision invalid when state or a later request shows a newer revision
+page server listening on http://127.0.0.1:14660
+
+stdout | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > submits pause and evaluation-decision control forms as fresh UUIDv4 files without applying state
+page server listening on http://127.0.0.1:14659
+
+ ✓ src/__tests__/ticket_101_evaluation_model.test.ts (6 tests) 13ms
+stdout | src/__tests__/ticket_51b.test.tsx > rejected commands panel (spec-ui §2.2, §5.4) > hides rejected-panel when control/rejected is missing or empty and refreshes after add/remove
+page server listening on http://127.0.0.1:14708
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders evaluation.md verbatim with data-state ok when report_version matches the frozen template version
+page server listening on http://127.0.0.1:14711
+
+ ✓ src/__tests__/ticket_52a.test.tsx (15 tests) 3204ms
+   ✓ evaluation panel core (spec-ui §3.3, PLAN §4) > maps all six known evaluation statuses and degrades an unknown status to dash with warning 593ms
+   ✓ evaluation panel core (spec-ui §3.3, PLAN §4) > refreshes overview and detail when state.evaluation advances on poll 346ms
+   ✓ evaluation panel core (spec-ui §3.3, PLAN §4) > only reads whitelisted fixed evaluation files and leaves the run tree unchanged 309ms
+ ✓ src/__tests__/night_s14_interventions_view.test.tsx (6 tests) 595ms
+ ✓ src/__tests__/ticket_101_evaluation_screen.test.tsx (3 tests) 461ms
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows unknown run status as a dash plus warning
+page server listening on http://127.0.0.1:14723
+
+stdout | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > polls state.json into banner, tree, and graph badges across all run statuses and an unknown value
+page server listening on http://127.0.0.1:14728
+
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows banner-sealed from a sealed manifest
+page server listening on http://127.0.0.1:14732
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows report-version-error for mismatched or missing report_version while still rendering the raw report
+page server listening on http://127.0.0.1:14733
+
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows banner-sealed from a run_completed sealed=true event
+page server listening on http://127.0.0.1:14762
+
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows banner-reconciled from a startup_reconciled event
+page server listening on http://127.0.0.1:14781
+
+ ✓ src/__tests__/design-foundation.test.tsx (16 tests) 1082ms
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+page server listening on http://127.0.0.1:14793
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows report-version-error for mismatched or missing report_version while still rendering the raw report
+page server listening on http://127.0.0.1:14792
+
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows banner-error for config_error, run_failed and failed state
+page server listening on http://127.0.0.1:14800
+
+stdout | src/__tests__/ticket_51b.test.tsx > read-only panels > only issues GET requests inside the read whitelist and never writes run files
+page server listening on http://127.0.0.1:14811
+
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows banner-error for config_error, run_failed and failed state
+page server listening on http://127.0.0.1:14816
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > degrades evaluation-report to missing when the file is absent and unreadable when the fetch fails
+page server listening on http://127.0.0.1:14824
+
+ ✓ src/__tests__/ticket_99_evidence_timeline.test.tsx (6 tests) 435ms
+stdout | src/__tests__/ticket_49.test.tsx > top run banners > shows banner-error for config_error, run_failed and failed state
+page server listening on http://127.0.0.1:14834
+
+stdout | src/__tests__/ticket_49.test.tsx > left tree > renders graph phases, task statuses and DONE progress from state
+page server listening on http://127.0.0.1:14859
+
+ ✓ src/__tests__/night_s14_form.test.tsx (6 tests) 320ms
+ ✓ src/__tests__/ticket_51b.test.tsx (19 tests) 4025ms
+   ✓ changelog.ndjson panel (spec-ui §2.2, spec-doc-contracts §3.9) > shows changelog-empty with not produced when changelog.ndjson is missing 321ms
+   ✓ quarantine panel (spec-ui §2.2, §3.1) > shows NEEDS_HUMAN tasks even when quarantine directory is missing or empty 352ms
+   ✓ quarantine panel (spec-ui §2.2, §3.1) > hides quarantine-panel when quarantine is missing or empty and no task is NEEDS_HUMAN 356ms
+   ✓ quarantine panel (spec-ui §2.2, §3.1) > refreshes quarantine entries and NEEDS_HUMAN tasks through polling 393ms
+   ✓ rejected commands panel (spec-ui §2.2, §5.4) > hides rejected-panel when control/rejected is missing or empty and refreshes after add/remove 571ms
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > degrades evaluation-report to missing when the file is absent and unreadable when the fetch fails
+page server listening on http://127.0.0.1:14863
+
+ ✓ src/__tests__/ticket_54.test.tsx (6 tests) 4014ms
+   ✓ stage 4 end-to-end integration on one rich run fixture > renders core views, timeline counters, panels, and the five forms without writes or off-whitelist requests 909ms
+   ✓ stage 4 end-to-end integration on one rich run fixture > renders evaluation overview, reviews, decision, retrospective, cycle previews, package, reports and acceptances 662ms
+   ✓ stage 4 end-to-end integration on one rich run fixture > shows selected ticket logs and hides the log panel for tickets without logs 347ms
+   ✓ stage 4 end-to-end integration on one rich run fixture > loads layout.json, drags a node and zooms, then debounces one full PUT while graph.json stays unchanged 956ms
+   ✓ stage 4 end-to-end integration on one rich run fixture > submits pause and evaluation-decision control forms as fresh UUIDv4 files without applying state 414ms
+   ✓ stage 4 end-to-end integration on one rich run fixture > polls state.json into banner, tree, and graph badges across all run statuses and an unknown value 725ms
+ ✓ src/__tests__/night_s14_model.test.ts (6 tests) 13ms
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders a valid hd-NNNN.md verbatim and flags missing title or sections with hd-report-error
+page server listening on http://127.0.0.1:14875
+
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > applies a valid viewport and known node coordinates without auto-saving
+page server listening on http://127.0.0.1:14878
+
+stdout | src/__tests__/ticket_49.test.tsx > left tree > shows latest attempt tickets by max attempt_no and expands history on toggle
+page server listening on http://127.0.0.1:14881
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders a valid hd-NNNN.md verbatim and flags missing title or sections with hd-report-error
+page server listening on http://127.0.0.1:14895
+
+stdout | src/__tests__/ticket_49.test.tsx > left tree > marks selected task and ticket after click
+page server listening on http://127.0.0.1:14896
+
+ ✓ src/__tests__/ticket_99_evidence_files.test.tsx (6 tests) 315ms
+stdout | src/__tests__/ticket_49.test.tsx > left tree > updates task and ticket badges from state.json polling only
+page server listening on http://127.0.0.1:14929
+
+ ✓ src/__tests__/ticket_99_evidence_navigation.test.tsx (5 tests) 141ms
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders a valid hd-NNNN.md verbatim and flags missing title or sections with hd-report-error
+page server listening on http://127.0.0.1:14937
+
+ ✓ src/__tests__/ticket_103_home_service.test.ts (2 tests) 96ms
+ ✓ src/__tests__/ticket_92_run_data_port.test.ts (28 tests) 8ms
+ ✓ src/__tests__/ticket_98_overview_screen.test.tsx (4 tests) 372ms
+stdout | src/__tests__/ticket_49.test.tsx > left tree > falls back to flat state tasks with a dash phase when graph.json is missing
+page server listening on http://127.0.0.1:14958
+
+stdout | src/__tests__/ticket_49.test.tsx > left tree > still renders graph task structure with dash statuses when state.json is missing
+page server listening on http://127.0.0.1:14969
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > degrades gracefully when hd-NNNN.md is missing or unreadable without crashing the evaluation panel
+page server listening on http://127.0.0.1:14968
+
+ ✓ src/__tests__/night_s14_control_store.test.ts (7 tests) 307ms
+stdout | src/__tests__/ticket_50b.test.tsx > layout.json reading > auto-lays out nodes missing coordinates, ignores unknown IDs and drops them on save
+page server listening on http://127.0.0.1:14992
+
+ ✓ src/__tests__/ticket_101_evaluation_loader_http.test.ts (1 test) 159ms
+stdout | src/__tests__/ticket_49.test.tsx > degraded data > disables timeline with state unavailable when state.json is missing
+page server listening on http://127.0.0.1:1029
+
+ ✓ src/__tests__/ticket_97_run_workbench.test.tsx (7 tests) 532ms
+ ✓ src/__tests__/ticket_95_http_port.test.ts (4 tests) 296ms
+stdout | src/__tests__/ticket_49.test.tsx > degraded data > does not crash when both state.json and graph.json are missing
+page server listening on http://127.0.0.1:1035
+
+ ✓ src/__tests__/ticket_91_module_demo.test.tsx (5 tests) 1407ms
+   ✓ #91 visible extension path > switches lazy views in one live shell, keeps local state isolated and executes both commands from the palette 1103ms
+ ✓ src/__tests__/ticket_49.test.tsx (24 tests) 5087ms
+   ✓ polling, directories and default interval > defaults pollIntervalMs to 1000ms when the prop is omitted 1183ms
+   ✓ polling, directories and default interval > polls state before events each round and refreshes rejected/quarantine directories 380ms
+   ✓ polling, directories and default interval > consumes events by byte offset and resets when the file shrinks 363ms
+   ✓ top run banners > shows all five legal run statuses from state and keeps run_id in the banner 541ms
+   ✓ left tree > renders graph phases, task statuses and DONE progress from state 347ms
+ ✓ src/__tests__/ticket_100_flow_workbench.test.tsx (12 tests) 2322ms
+   ✓ #100 flow UI with the real local service > renders authoritative graph data, honors a node deep link, and focuses the inspector 377ms
+   ✓ #100 flow UI with the real local service > saves only the presentation layout after a node drag and retries a failed write explicitly 664ms
+   ✓ #100 flow UI with the real local service > a sealed run is visibly read-only and a drag never writes layout.json 639ms
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > degrades gracefully when hd-NNNN.md is missing or unreadable without crashing the evaluation panel
+page server listening on http://127.0.0.1:1048
+
+ ✓ src/__tests__/ticket_99_evidence_http.test.ts (3 tests) 184ms
+stdout | src/__tests__/ticket_50b.test.tsx > drag, zoom and geometry updates > moves a dragged node by the client delta at zoom 1 and saves a 204 snapshot
+page server listening on http://127.0.0.1:1062
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > keeps the automatic decision alongside human waiver and acceptance, with no percentages or hidden reasoning
+page server listening on http://127.0.0.1:1066
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > only requests whitelisted GET data paths and leaves the run tree byte-identical
+page server listening on http://127.0.0.1:1079
+
+stdout | src/__tests__/ticket_50b.test.tsx > drag, zoom and geometry updates > divides the drag delta by viewport zoom (zoom 2 moves 100px client by 50)
+page server listening on http://127.0.0.1:1094
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > includes cross-round HumanDecisions and their reports in the cycle, decision package and downstream constraints
+page server listening on http://127.0.0.1:1307
+
+stdout | src/__tests__/ticket_50b.test.tsx > drag, zoom and geometry updates > recomputes ports, convergences and edges after dragging nodes
+page server listening on http://127.0.0.1:1310
+
+stdout | src/__tests__/ticket_50b.test.tsx > drag, zoom and geometry updates > zooms monotonically within 0.1..4, resets view and saves both zoom and reset
+page server listening on http://127.0.0.1:1323
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > refreshes evaluation report, acceptance and cycle preview when evaluation pointers advance on poll
+page server listening on http://127.0.0.1:1328
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref
+page server listening on http://127.0.0.1:1540
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref
+page server listening on http://127.0.0.1:1618
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref
+page server listening on http://127.0.0.1:1634
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref
+page server listening on http://127.0.0.1:1645
+
+stdout | src/__tests__/ticket_50b.test.tsx > drag, zoom and geometry updates > debounces 300ms into a single full PUT whose body has only viewport and graph nodes
+page server listening on http://127.0.0.1:1656
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref
+page server listening on http://127.0.0.1:1660
+
+stdout | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > never requests traversal paths from request proposal_id or human_decision_ids
+page server listening on http://127.0.0.1:1673
+
+ ✓ src/__tests__/ticket_52b.test.tsx (19 tests) 7933ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders the ordered evaluation cycle, selects frozen previews, and leaves the run tree untouched 715ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows 尚无接受记录 when the acceptances directory is missing or empty 427ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks a valid auto AcceptanceRecord and a valid human_waiver record with waiver details as consumable 480ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords with missing fields or an illegal acceptance_kind as invalid 453ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks an AcceptanceRecord for an old revision invalid when state or a later request shows a newer revision 400ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > shows report-version-error for mismatched or missing report_version while still rendering the raw report 439ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > degrades evaluation-report to missing when the file is absent and unreadable when the fetch fails 417ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > renders a valid hd-NNNN.md verbatim and flags missing title or sections with hd-report-error 663ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > degrades gracefully when hd-NNNN.md is missing or unreadable without crashing the evaluation panel 556ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > only requests whitelisted GET data paths and leaves the run tree byte-identical 432ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > includes cross-round HumanDecisions and their reports in the cycle, decision package and downstream constraints 317ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > refreshes evaluation report, acceptance and cycle preview when evaluation pointers advance on poll 413ms
+   ✓ evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > marks AcceptanceRecords invalid for mismatched proposal_path, decision_id, waiver item shape and goal_ref 856ms
+stdout | src/__tests__/ticket_50b.test.tsx > save failure handling and isolation > reports 布局未保存 and keeps memory coordinates for 400, real 409 and real 500
+page server listening on http://127.0.0.1:1685
+
+stdout | src/__tests__/ticket_50b.test.tsx > save failure handling and isolation > reports 布局未保存 and keeps memory coordinates for 400, real 409 and real 500
+page server listening on http://127.0.0.1:1690
+
+stdout | src/__tests__/ticket_50b.test.tsx > save failure handling and isolation > reports 布局未保存 and keeps memory coordinates for 400, real 409 and real 500
+page server listening on http://127.0.0.1:1699
+
+stdout | src/__tests__/ticket_50b.test.tsx > save failure handling and isolation > never writes localStorage and keeps graph.json byte-identical across drag, zoom, reset and saves
+page server listening on http://127.0.0.1:1704
+
+ ✓ src/__tests__/ticket_50b.test.tsx (11 tests) 10796ms
+   ✓ layout.json reading > uses automatic layout and saves nothing when layout.json is missing 891ms
+   ✓ layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them 3383ms
+   ✓ layout.json reading > applies a valid viewport and known node coordinates without auto-saving 679ms
+   ✓ layout.json reading > auto-lays out nodes missing coordinates, ignores unknown IDs and drops them on save 460ms
+   ✓ drag, zoom and geometry updates > moves a dragged node by the client delta at zoom 1 and saves a 204 snapshot 391ms
+   ✓ drag, zoom and geometry updates > divides the drag delta by viewport zoom (zoom 2 moves 100px client by 50) 401ms
+   ✓ drag, zoom and geometry updates > zooms monotonically within 0.1..4, resets view and saves both zoom and reset 1160ms
+   ✓ drag, zoom and geometry updates > debounces 300ms into a single full PUT whose body has only viewport and graph nodes 826ms
+   ✓ save failure handling and isolation > reports 布局未保存 and keeps memory coordinates for 400, real 409 and real 500 1177ms
+   ✓ save failure handling and isolation > never writes localStorage and keeps graph.json byte-identical across drag, zoom, reset and saves 1249ms
+ ✓ src/__tests__/ticket_102_preflight_start.test.ts (3 tests) 8989ms
+   ✓ #102 real project preflight > loads real Python config, warns without config, rejects bad config and conflicts, and finds only genuinely resumable runs 8792ms
+
+ Test Files  38 passed (38)
+      Tests  406 passed (406)
+   Start at  15:33:08
+   Duration  15.56s (transform 4.60s, setup 8.78s, collect 13.57s, tests 67.97s, environment 19.57s, prepare 3.58s)
+
+
+--- STDERR ---
+stderr | src/__tests__/ticket_48a.test.tsx > App shell and degraded data states > renders running banner from real page server and healthy graph
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to ChangelogPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ChangelogPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:17:41)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_48a.test.tsx > App shell and degraded data states > renders running banner from real page server and healthy graph
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_48a.test.tsx > api client against real page server > reads data, lists directories, fetches layout and surfaces HTTP/parse errors
+page server: GET /data/missing.json: path outside read whitelist
+
+stderr | src/__tests__/ticket_48a.test.tsx > api client against real page server > putLayout saves normalized layout, rejects invalid bodies and sealed runs
+page server: PUT /layout: invalid layout
+
+stderr | src/__tests__/ticket_48a.test.tsx > api client against real page server > putLayout saves normalized layout, rejects invalid bodies and sealed runs
+page server: PUT /layout: invalid layout
+
+stderr | src/__tests__/ticket_48a.test.tsx > postControl against real page server > maps invalid rerun-ticket body to rejected INVALID_BODY
+page server: POST /control: INVALID_BODY
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_53.test.tsx > in-flight protection, responses and idempotency > submission does not imply effect: state.json and run banner only change after state refresh
+Warning: An update to RunView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > shows NEEDS_HUMAN tasks even when quarantine directory is missing or empty
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to ChangelogPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ChangelogPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:17:41)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51a.test.tsx > selected ticket logs (spec-ui §2.2, §3.1) > hides ticket-logs without selection, on task selection, and for missing/empty/no-usable dirs; switching hides old logs
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to ChangelogPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ChangelogPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:17:41)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > shows NEEDS_HUMAN tasks even when quarantine directory is missing or empty
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51a.test.tsx > selected ticket logs (spec-ui §2.2, §3.1) > hides ticket-logs without selection, on task selection, and for missing/empty/no-usable dirs; switching hides old logs
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > shows NEEDS_HUMAN tasks even when quarantine directory is missing or empty
+Warning: An update to RunView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > hides quarantine-panel when quarantine is missing or empty and no task is NEEDS_HUMAN
+Warning: An update to RunView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > refreshes quarantine entries and NEEDS_HUMAN tasks through polling
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > refreshes quarantine entries and NEEDS_HUMAN tasks through polling
+Warning: An update to ChangelogPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ChangelogPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:17:41)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > quarantine panel (spec-ui §2.2, §3.1) > refreshes quarantine entries and NEEDS_HUMAN tasks through polling
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_52a.test.tsx > evaluation panel core (spec-ui §3.3, PLAN §4) > only reads whitelisted fixed evaluation files and leaves the run tree unchanged
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > submits pause and evaluation-decision control forms as fresh UUIDv4 files without applying state
+Warning: An update to RunView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_54.test.tsx > stage 4 end-to-end integration on one rich run fixture > submits pause and evaluation-decision control forms as fresh UUIDv4 files without applying state
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > rejected commands panel (spec-ui §2.2, §5.4) > hides rejected-panel when control/rejected is missing or empty and refreshes after add/remove
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to ChangelogPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ChangelogPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:17:41)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > rejected commands panel (spec-ui §2.2, §5.4) > hides rejected-panel when control/rejected is missing or empty and refreshes after add/remove
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > layout.json reading > falls back to automatic layout for invalid layout.json variants and never rewrites them
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_51b.test.tsx > read-only panels > only issues GET requests inside the read whitelist and never writes run files
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/night_s14_form.test.tsx > step14 accessible draft form > validates before submit, focuses the summary, confirms with target and consequence using the same key
+Warning: An update to Harness inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Harness (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\__tests__\night_s14_form.test.tsx:19:20)
+
+stderr | src/__tests__/night_s14_form.test.tsx > step14 accessible draft form > requires risk conditions for accept and includes each condition in the plain-language confirmation
+Warning: An update to Harness inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Harness (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\__tests__\night_s14_form.test.tsx:19:20)
+
+stderr | src/__tests__/night_s14_form.test.tsx > step14 accessible draft form > explains kill_running is off by default and sends pause without confirmation when unchecked
+Warning: An update to Harness inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at Harness (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\__tests__\night_s14_form.test.tsx:19:20)
+
+stderr | src/__tests__/ticket_99_evidence_files.test.tsx > #99 readonly evidence files > shows directory and preview failures with retry without treating an error as evidence
+Warning: An update to FilesView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at FilesView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\evidence\FilesView.tsx:26:22)
+
+stderr | src/__tests__/ticket_100_flow_workbench.test.tsx > #100 flow UI with the real local service > a sealed run is visibly read-only and a drag never writes layout.json
+Warning: An update to FlowView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at FlowView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\flow\FlowView.tsx:62:21)
+
+stderr | src/__tests__/ticket_99_evidence_navigation.test.tsx > #99 evidence contribution locator > accepts an evaluation intent and hands the run workbench to the real evaluation view with normalized round URL
+Warning: An update to EvidenceView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvidenceView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\evidence\EvidenceView.tsx:22:25)
+
+stderr | src/__tests__/ticket_99_evidence_navigation.test.tsx > #99 evidence contribution locator > rejects malformed evaluation identifiers without navigating or changing the address
+Warning: An update to EvidenceView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvidenceView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\evidence\EvidenceView.tsx:22:25)
+
+stderr | src/__tests__/ticket_99_evidence_navigation.test.tsx > #99 evidence contribution locator > ignores another run and hands its own task, ticket and node locates to the mounted flow view
+Warning: An update to EvidenceView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvidenceView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\evidence\EvidenceView.tsx:22:25)
+
+stderr | src/__tests__/ticket_99_evidence_navigation.test.tsx > #99 evidence contribution locator > takes its own log locate to evidence files and clears flow locator state
+Warning: An update to EvidenceView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvidenceView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\evidence\EvidenceView.tsx:22:25)
+
+stderr | src/__tests__/ticket_99_evidence_navigation.test.tsx > #99 evidence contribution locator > accepts an external ticket receiver and clears stale evidence query state
+Warning: An update to EvidenceView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvidenceView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\evidence\EvidenceView.tsx:22:25)
+
+stderr | src/__tests__/ticket_100_flow_workbench.test.tsx > #100 flow UI with the real local service > a sealed run is visibly read-only and a drag never writes layout.json
+Warning: An update to FlowView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at FlowView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\flow\FlowView.tsx:62:21)
+Warning: An update to FlowView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at FlowView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\modules\flow\FlowView.tsx:62:21)
+
+stderr | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > never requests traversal paths from request proposal_id or human_decision_ids
+Warning: An update to RunView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to QuarantinePanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at QuarantinePanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:132:3)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to RejectedPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at RejectedPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:199:26)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to EvaluationPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > never requests traversal paths from request proposal_id or human_decision_ids
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to GraphView inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at GraphView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\graph\GraphView.tsx:12:22)
+    at section
+    at main
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to ChangelogPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ChangelogPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:17:41)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to ArtifactsPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at ArtifactsPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ArtifactsPanel.tsx:11:27)
+    at div
+    at ReadonlyPanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\panels\ReadonlyPanels.tsx:282:27)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > never requests traversal paths from request proposal_id or human_decision_ids
+Warning: An update to EvaluationPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_52b.test.tsx > evaluation cycle, decision package, reports and acceptance records (spec-ui §3.3, PLAN §4) > never requests traversal paths from request proposal_id or human_decision_ids
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+Warning: An update to CyclePanels inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at CyclePanels (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\CyclePanels.tsx:36:24)
+    at section
+    at EvaluationPanel (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\features\evaluation\EvaluationPanel.tsx:236:28)
+    at div
+    at RunView (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:25:20)
+    at ApiProvider (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\state\index.tsx:161:24)
+    at App (D:\Project\SE\.se\worktrees\s14-final\src\ui\src\app\App.tsx:138:16)
+
+stderr | src/__tests__/ticket_50b.test.tsx > save failure handling and isolation > reports 布局未保存 and keeps memory coordinates for 400, real 409 and real 500
+page server: PUT /layout: manifest.json is not a valid JSON object
+
+

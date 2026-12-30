@@ -19,6 +19,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ...contracts._internal import common as c
+
 _TASK_KEYS = frozenset(
     {
         "id",
@@ -30,13 +32,14 @@ _TASK_KEYS = frozenset(
         "retry-limit",
         "scope",
         "playbook",
+        "change-type",
     }
 )
 _REQUIRED = ("id", "kind", "deps", "design-section", "test-cases", "allowed-files")
 _DEFAULT_PLAYBOOK = {"coding": "coding.v1", "test-code": "test-code.v1"}
 #: Closed dependency order (spec-doc-contracts §8), so upstream versions exist first.
 _DOC_ORDER = ("discussion", "proposal", "requirement", "spec", "design", "test", "task")
-_TASK_LINE = re.compile(r"^\s*-\s*\[[ x]\]\s+(\S+)\s+.*?<!--(.*?)-->\s*$")
+_TASK_LINE = c.TASK_ITEM_RE
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -80,11 +83,19 @@ def _parse_metadata(raw: str) -> dict[str, str]:
     return metadata
 
 
-def _build_task(metadata: Mapping[str, str], phase: str, line_id: str) -> dict[str, Any]:
+def _build_task(
+    metadata: Mapping[str, str], phase: str, line_id: str, title: str
+) -> dict[str, Any]:
     """Build the graph-task shape from one parsed line (W1 / W2)."""
     missing = [key for key in _REQUIRED if key not in metadata]
     if missing:
         raise ValueError(f"task.md line is missing required metadata: {missing!r}")
+    title = title.strip()
+    if not title:
+        raise ValueError("task.md task title must not be empty")
+    change_type = metadata.get("change-type")
+    if change_type is not None and change_type not in c.CHANGE_TYPES:
+        raise ValueError(f"task.md has an unknown change-type: {change_type!r}")
     kind = metadata["kind"]
     if kind not in _DEFAULT_PLAYBOOK:
         raise ValueError(f"task.md has an unknown kind: {kind!r}")
@@ -98,11 +109,12 @@ def _build_task(metadata: Mapping[str, str], phase: str, line_id: str) -> dict[s
     if not 1 <= retry_limit <= 10:
         raise ValueError(f"task.md retry-limit out of range: {retry_limit}")
     deps = [] if metadata["deps"] in {"", "-"} else _split_list(metadata["deps"])
-    return {
+    task: dict[str, Any] = {
         "id": metadata["id"] or line_id,
         "phase": phase,
         "kind": kind,
         "playbook": playbook,
+        "title": title,
         "deps": deps,
         "allowed_files": allowed_files,
         "anchors": {
@@ -111,6 +123,9 @@ def _build_task(metadata: Mapping[str, str], phase: str, line_id: str) -> dict[s
         },
         "retry_limit": retry_limit,
     }
+    if change_type is not None:
+        task["change_type"] = change_type
+    return task
 
 
 def parse_task_items(text: str) -> list[dict[str, Any]]:
@@ -141,7 +156,14 @@ def parse_task_items(text: str) -> list[dict[str, Any]]:
             continue
         if phase is None:
             raise ValueError("task.md task line appears before any '## Phase' heading")
-        items.append(_build_task(_parse_metadata(match.group(2)), phase, match.group(1)))
+        items.append(
+            _build_task(
+                _parse_metadata(match.group("meta")),
+                phase,
+                match.group("id"),
+                match.group("title"),
+            )
+        )
     if not items:
         raise ValueError("task.md contains no task items")
     identifiers = [item["id"] for item in items]
@@ -260,6 +282,37 @@ def freeze_documents(
                 "to": target,
             }
         )
+    review_dir = artifacts / "review"
+    if target == "frozen" and review_dir.is_dir():
+        for path in sorted(review_dir.glob("*.md")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if not any(line.startswith("doc_status: approved") for line in lines):
+                continue
+            version_at = next(
+                (i for i, line in enumerate(lines) if line.startswith("version:")), None
+            )
+            if version_at is None:
+                raise ValueError(f"{path.name} has no version line")
+            content = []
+            for index, line in enumerate(lines):
+                if index == version_at:
+                    continue
+                if line.startswith("depends_on:"):
+                    updated = []
+                    for ref in _dependency_refs(line):
+                        name, _, _ = ref.partition("@")
+                        if name not in versions:
+                            raise ValueError(
+                                f"{path.name} depends on unprocessed artifact {name!r}"
+                            )
+                        updated.append(f"{name}@{versions[name]}")
+                    line = f"depends_on: [{', '.join(updated)}]"
+                content.append(line)
+            digest = hashlib.sha256(
+                "\n".join(line.rstrip() for line in content).encode("utf-8")
+            ).hexdigest()[:8]
+            content.insert(version_at, f"version: {digest}")
+            pending.append((path, "\n".join(content)))
     for path, text in pending:
         _atomic_write(path, text)
     return versions, events

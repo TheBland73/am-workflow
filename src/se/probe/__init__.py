@@ -10,8 +10,8 @@ process tree so a pipe-holding grandchild cannot wedge the caller.
 from __future__ import annotations
 
 import os
-import re
-import shlex
+import json
+import shutil
 import signal
 import subprocess
 import sys
@@ -21,6 +21,10 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+
+from ._internal import command_error as _command_error
+from ._internal import parse_blocks as _parse_blocks
+from ._internal import split_command as _split_command
 
 __all__ = ["ProbeRunner"]
 
@@ -42,9 +46,11 @@ _CREATE_SUSPENDED = 0x00000004
 #: ``create_time`` is re-read from the OS, so allow for float representation
 #: noise while still distinguishing two different processes on one pid.
 _IDENTITY_TOLERANCE_S = 0.01
-
-_TC_HEADING = re.compile(r"^###\s+(TC-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\s*$")
-_FIELD = re.compile(r"^(requirement|preconditions|input|expected|deploy_cmd|probe_cmd)\s*:\s?(.*)$")
+#: 未启动/启动前错误：与自然非0及超时分离，且不冒充通过。
+_START_ERROR_EXIT_CODE = 125
+#: 截止时间到达时命令树仍存活；只有这个 124 才由运行器合成。
+_TIMEOUT_EXIT_CODE = 124
+_RESULT_VERSION = 1
 
 
 def _read_test_md(run_dir: Path) -> str | None:
@@ -52,27 +58,6 @@ def _read_test_md(run_dir: Path) -> str | None:
         return (run_dir / "artifacts" / "test.md").read_text(encoding="utf-8")
     except OSError:
         return None
-
-
-def _parse_blocks(text: str) -> dict[str, dict[str, str]]:
-    """Map ``TC-<id>`` to its field lines; a field value is the whole rest of the line."""
-    blocks: dict[str, dict[str, str]] = {}
-    current: dict[str, str] | None = None
-    for raw in text.splitlines():
-        line = raw.rstrip("\r")
-        heading = _TC_HEADING.match(line)
-        if heading is not None:
-            current = blocks.setdefault(heading.group(1), {})
-            continue
-        if line.startswith("### "):
-            current = None
-            continue
-        if current is None:
-            continue
-        field = _FIELD.match(line)
-        if field is not None:
-            current[field.group(1)] = field.group(2).strip()
-    return blocks
 
 
 def _requested_ids(ticket: Mapping[str, Any]) -> list[str]:
@@ -85,31 +70,6 @@ def _requested_ids(ticket: Mapping[str, Any]) -> list[str]:
     if isinstance(raw, (list, tuple)):
         return [str(item) for item in raw if str(item)]
     return []
-
-
-def _strip_windows_quotes(token: str) -> str:
-    """Drop one matched pair of quotes that non-POSIX ``shlex`` keeps in the token."""
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
-        return token[1:-1]
-    return token
-
-
-def _split_command(command: str) -> list[str] | None:
-    """Split one command line into argv without a shell (quotes and spaces kept).
-
-    POSIX ``shlex`` treats ``\\`` as an escape, which silently mangles unquoted
-    Windows paths (``C:\\Python313\\python.exe`` -> ``C:Python313python.exe``).
-    On Windows split in non-POSIX mode so separators survive, then remove the
-    surrounding quotes that mode leaves on quoted arguments.
-    """
-    windows = sys.platform == "win32"
-    try:
-        argv = shlex.split(command, posix=not windows)
-    except ValueError:
-        return None
-    if windows:
-        argv = [_strip_windows_quotes(token) for token in argv]
-    return argv or None
 
 
 def _popen_kwargs(suspend: bool) -> dict[str, Any]:
@@ -572,8 +532,95 @@ def _terminate_tree(
             pass
 
 
-def _run_command(argv: list[str], cwd: Path, timeout_s: float, log_dir: Path) -> int:
-    """Run one command; return its exit code, or 124 when the tree outlived it.
+def _locate_executable(name: str, cwd: Path) -> str | None:
+    """Resolve the executable that argv[0] names, or return None when absent."""
+    found: str | None
+    if os.path.dirname(name):
+        candidate = Path(name)
+        if not candidate.is_absolute():
+            candidate = cwd / candidate
+        if candidate.is_file():
+            return str(candidate.resolve())
+        found = shutil.which(str(candidate))
+    else:
+        found = shutil.which(name)
+    if not found:
+        return None
+    try:
+        return str(Path(found).resolve())
+    except OSError:
+        return found
+
+
+def _write_diagnostic(
+    log_dir: Path,
+    ticket_id: str,
+    status: str,
+    exit_code: int,
+    commands: list[dict[str, Any]],
+    error: str | None,
+) -> None:
+    """Persist G-112 without touching the orchestrator's result contract."""
+    payload = {
+        "version": _RESULT_VERSION,
+        "ticket_id": ticket_id,
+        "status": status,
+        "exit_code": exit_code,
+        "error": error,
+        "commands": commands,
+    }
+    log_dir.mkdir(parents=True, exist_ok=True)
+    (log_dir / "probe-result.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _preflight_failure(
+    log_dir: Path,
+    ticket_id: str,
+    reason: str,
+    *,
+    commands: list[dict[str, Any]] | None = None,
+    context: dict[str, str] | None = None,
+) -> int:
+    """Record a command that never started and return the distinct 125 code."""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stdout_path = (log_dir / "stdout.log").resolve()
+    stderr_path = (log_dir / "stderr.log").resolve()
+    stdout_path.touch(exist_ok=True)
+    label = " ".join(
+        item
+        for item in (
+            context.get("test_case", "") if context else "",
+            context.get("field", "") if context else "",
+        )
+        if item
+    )
+    with stderr_path.open("a", encoding="utf-8") as err:
+        err.write(f"[probe] {label + ': ' if label else ''}{reason}\n")
+    entries = list(commands or [])
+    if context is not None:
+        entries.append(
+            {
+                **context,
+                "status": "start_error",
+                "runner_code": _START_ERROR_EXIT_CODE,
+                "raw_exit_code": None,
+                "timed_out": False,
+                "executable": None,
+                "stdout_log": str(stdout_path),
+                "stderr_log": str(stderr_path),
+                "reason": reason,
+            }
+        )
+    _write_diagnostic(log_dir, ticket_id, "start_error", _START_ERROR_EXIT_CODE, entries, reason)
+    return _START_ERROR_EXIT_CODE
+
+
+def _run_command(
+    argv: list[str], cwd: Path, timeout_s: float, log_dir: Path
+) -> tuple[int, dict[str, Any]]:
+    """Run one command and return its runner code plus argument-free diagnostics.
 
     stdout/stderr go straight to ``logs/<ticket-id>/stdout.log`` and
     ``stderr.log`` (the #12 pattern) instead of an anonymous temporary file, so
@@ -582,36 +629,72 @@ def _run_command(argv: list[str], cwd: Path, timeout_s: float, log_dir: Path) ->
     A leader that exits by itself does not finish the command: a grandchild may
     still hold the inherited log handles (or keep working). The command only
     counts as finished once the whole tree is empty; otherwise the deadline
-    terminates the tree and the result is 124.
+    terminates the tree and the result is 124. A natural exit 124 is ``nonzero``.
     """
     log_dir.mkdir(parents=True, exist_ok=True)
-    stdout_path = log_dir / "stdout.log"
-    stderr_path = log_dir / "stderr.log"
+    stdout_path = (log_dir / "stdout.log").resolve()
+    stderr_path = (log_dir / "stderr.log").resolve()
+    executable = _locate_executable(argv[0], cwd)
     job = _windows_job() if sys.platform == "win32" else None
     with (
         stdout_path.open("a", encoding="utf-8", errors="replace") as out,
         stderr_path.open("a", encoding="utf-8", errors="replace") as err,
     ):
-        # One file accumulates every command of the ticket; mark which command
-        # produced the lines that follow.
-        header = "### " + " ".join(argv) + "\n"
+        # One file accumulates every command of the ticket. The header names
+        # only the executable: arguments can contain credentials and a failed
+        # launch must not echo them into diagnostics.
+        header = "### " + argv[0] + "\n"
         out.write(header)
         err.write(header)
         out.flush()
         err.flush()
         try:
+            probe_env = os.environ.copy()
+            # Probe commands are verification, not build artifacts.  Without
+            # this, ``python probe.py`` inside a fresh ticket worktree creates
+            # ``__pycache__`` after the drift check and the reviewer sees an
+            # out-of-scope file in the final diff.  Keep the override local to
+            # this child so the orchestrator's own Python process is unchanged.
+            probe_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            # Probes are generated and run on the same Windows host.  Its
+            # legacy code page (cp936 here) makes Python's default text-mode
+            # ``open()`` emit bytes that Flutter's UTF-8 reader rejects.  The
+            # orchestrator may be launched with ``-X utf8``, but that flag is
+            # not an environment variable and is not inherited by this child.
+            # Pin UTF-8 for every probe process (and any Python it spawns).
+            probe_env["PYTHONUTF8"] = "1"
+            probe_env["PYTHONIOENCODING"] = "utf-8"
             process = subprocess.Popen(
                 argv,
                 cwd=cwd,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
+                env=probe_env,
                 **_popen_kwargs(job is not None),
             )
-        except OSError:
+        except OSError as exc:
             if job is not None:
                 _job_close(job)
-            return 1
+            missing = isinstance(exc, FileNotFoundError)
+            reason = (
+                f"executable not found: {argv[0]}"
+                if missing
+                else f"could not start executable {argv[0]} ({type(exc).__name__})"
+            )
+            err.write(f"[probe] {reason}\n")
+            return _START_ERROR_EXIT_CODE, {
+                "status": "start_error",
+                "runner_code": _START_ERROR_EXIT_CODE,
+                "raw_exit_code": None,
+                "timed_out": False,
+                "executable": executable,
+                "stdout_log": str(stdout_path),
+                "stderr_log": str(stderr_path),
+                "reason": reason,
+            }
+        if executable is None:
+            executable = argv[0]
         # Every attributed pid keeps its ``create_time``; a pid alone is not an
         # identity, because the OS may recycle it once the process exits.
         identities: dict[int, float | None] = {process.pid: _process_identity(process.pid)}
@@ -637,12 +720,23 @@ def _run_command(argv: list[str], cwd: Path, timeout_s: float, log_dir: Path) ->
             # Tight polling is only needed until the short-lived launcher has
             # been mapped; a grace period covers a slow one.
             tight_until = time.monotonic() + 1.0
+            runner_code = 1
+            raw_exit_code: int | None = None
+            timed_out = False
+            status = "nonzero"
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
+                    # The leader may already have exited naturally while a
+                    # descendant held the tree open. Preserve that raw code;
+                    # a leader still running has no natural exit code.
+                    raw_exit_code = process.poll()
                     _terminate_tree(process, job, identities)
                     tree_done = True
-                    return 124
+                    runner_code = _TIMEOUT_EXIT_CODE
+                    timed_out = True
+                    status = "timeout"
+                    break
                 if process.poll() is None:
                     if sys.platform == "win32" and job is None:
                         _refresh_tree(identities)
@@ -658,6 +752,11 @@ def _run_command(argv: list[str], cwd: Path, timeout_s: float, log_dir: Path) ->
                     continue
                 if not _tree_alive(process, job, identities):
                     tree_done = True
+                    raw_exit_code = process.returncode
+                    if raw_exit_code is None:
+                        raw_exit_code = 1
+                    runner_code = raw_exit_code
+                    status = "passed" if raw_exit_code == 0 else "nonzero"
                     break
                 time.sleep(min(remaining, poll_s))
         finally:
@@ -670,8 +769,17 @@ def _run_command(argv: list[str], cwd: Path, timeout_s: float, log_dir: Path) ->
                 _terminate_tree(process, job, identities)
             if job is not None:
                 _job_close(job)
-    code = process.returncode
-    return code if code is not None else 1
+    detail = {
+        "status": status,
+        "runner_code": runner_code,
+        "raw_exit_code": raw_exit_code,
+        "timed_out": timed_out,
+        "executable": executable,
+        "stdout_log": str(stdout_path),
+        "stderr_log": str(stderr_path),
+        "reason": None,
+    }
+    return runner_code, detail
 
 
 class ProbeRunner:
@@ -694,32 +802,63 @@ class ProbeRunner:
 
     def run(self, ticket: Mapping[str, Any], run_dir: Path) -> int:
         """Return 0 only when every selected ``deploy_cmd`` and ``probe_cmd`` exits 0."""
+        log_id = str(ticket.get("id") or ticket.get("task_id") or "probe")
+        log_dir = (Path(run_dir) / "logs" / log_id).resolve()
         text = _read_test_md(run_dir)
         if text is None:
-            return 1
+            return _preflight_failure(log_dir, log_id, "artifacts/test.md is missing or unreadable")
         blocks = _parse_blocks(text)
         ids = _requested_ids(ticket)
         if not ids:
-            return 1
+            return _preflight_failure(
+                log_dir, log_id, "ticket anchors.test_cases is missing or empty"
+            )
         cwd = self._cwd if self._cwd is not None else Path(run_dir)
         # D-064 layout: ``logs/<ticket-id>/``; shared with the #12 executor so
         # every command's output stays with the ticket that produced it.
-        log_id = ticket.get("id") or ticket.get("task_id") or "probe"
-        log_dir = Path(run_dir) / "logs" / str(log_id)
+        # Validate the complete selected test-case set before launching any
+        # child.  A malformed later test case or field is a preflight error,
+        # not a reason to leave earlier side effects behind.
+        planned: list[tuple[dict[str, str], list[str]]] = []
         for tc_id in ids:
             block = blocks.get(tc_id)
             if block is None:
-                return 1
+                return _preflight_failure(
+                    log_dir,
+                    log_id,
+                    f"test case {tc_id} is missing from artifacts/test.md",
+                )
             for field in ("deploy_cmd", "probe_cmd"):
+                stage = "deploy" if field == "deploy_cmd" else "probe"
+                context = {"test_case": tc_id, "stage": stage, "field": field}
                 command = block.get(field, "")
                 if not command:
-                    return 1
+                    return _preflight_failure(
+                        log_dir,
+                        log_id,
+                        f"{field} is missing for {tc_id}",
+                        context=context,
+                    )
+                parse_error = _command_error(command)
                 argv = _split_command(command)
-                if argv is None:
-                    return 1
-                code = _run_command(argv, cwd, self._timeout, log_dir)
-                if code != 0:
-                    return code
+                if parse_error is not None or argv is None:
+                    return _preflight_failure(
+                        log_dir,
+                        log_id,
+                        f"{field} cannot be executed: {parse_error or 'command could not be parsed safely'}",
+                        context=context,
+                    )
+                planned.append((context, argv))
+        executed: list[dict[str, Any]] = []
+        for context, argv in planned:
+            code, detail = _run_command(argv, cwd, self._timeout, log_dir)
+            entry = {**context, **detail}
+            executed.append(entry)
+            if code != 0:
+                top_error = detail["reason"] if detail["status"] == "start_error" else None
+                _write_diagnostic(log_dir, log_id, str(entry["status"]), code, executed, top_error)
+                return code
+        _write_diagnostic(log_dir, log_id, "passed", 0, executed, None)
         return 0
 
     def __call__(self, ticket: Mapping[str, Any], run_dir: Path) -> int:

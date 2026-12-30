@@ -29,10 +29,10 @@ SCHEMA = {
 }
 
 
-def _reply(text: str | None) -> Any:
+def _reply(text: str | None, finish_reason: str | None = None) -> Any:
     """A minimal stand-in for ``openai.types.chat.ChatCompletion``."""
     message = SimpleNamespace(content=text)
-    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish_reason)])
 
 
 def _request() -> httpx2.Request:
@@ -153,6 +153,34 @@ class TestFailureClassification:
         assert caught.value.attempts == 1
         assert len(client.calls) == 1
 
+    def test_length_finish_reason_is_truncation_contract_even_for_valid_json(self) -> None:
+        client = _FakeClient([_reply('{"ok": true}', finish_reason="length")])
+        provider = _provider(client)
+
+        with pytest.raises(ProviderError) as caught:
+            provider.complete(system="s", prompt="p", schema=SCHEMA)
+        exc = caught.value
+        assert exc.kind == "contract"
+        assert exc.attempts == 1
+        assert exc.finish_reason == "length"
+        assert "truncated" in str(exc).lower() or "截断" in str(exc)
+        assert len(client.calls) == 1
+
+    def test_stop_finish_reason_still_succeeds(self) -> None:
+        client = _FakeClient([_reply('{"ok": true}', finish_reason="stop")])
+        provider = _provider(client)
+
+        assert provider.complete(system="s", prompt="p", schema=SCHEMA) == {"ok": True}
+
+    def test_contract_error_preserves_finish_reason(self) -> None:
+        client = _FakeClient([_reply('{"ok": "yes"}', finish_reason="stop")])
+        provider = _provider(client)
+
+        with pytest.raises(ProviderError) as caught:
+            provider.complete(system="s", prompt="p", schema=SCHEMA)
+        assert caught.value.kind == "contract"
+        assert caught.value.finish_reason == "stop"
+
     def test_missing_content_is_contract_and_not_retried(self) -> None:
         client = _FakeClient([_reply(None)])
         provider = _provider(client)
@@ -253,7 +281,15 @@ class TestFailureClassification:
         assert json.dumps(SCHEMA, ensure_ascii=False, sort_keys=True) in system["content"]
         assert request["messages"][1] == {"role": "user", "content": "p"}
         assert request["model"] == "gpt-4o-mini"
-        assert request["max_tokens"] == 4096
+        assert request["max_tokens"] == 8192
+
+    def test_request_uses_configured_max_tokens(self) -> None:
+        client = _FakeClient([_reply('{"ok": true}')])
+        provider = _provider(client, max_tokens=16384)
+
+        provider.complete(system="s", prompt="p", schema=SCHEMA)
+
+        assert client.calls[0]["max_tokens"] == 16384
 
     @pytest.mark.parametrize(
         "kwargs",
@@ -310,6 +346,34 @@ class TestPorts:
         assert outcome["result"] is None
         assert outcome["error"]["kind"] == "fatal"
         assert outcome["error"]["attempts"] == 1
+
+    def test_run_failure_error_includes_finish_reason(self, tmp_path: Any) -> None:
+        client = _FakeClient([_reply('{"ok": true}', finish_reason="length")])
+        provider = _provider(client)
+
+        outcome = provider.run(self.TICKET, tmp_path)
+
+        assert outcome["returncode"] == 1
+        assert outcome["result"] is None
+        error = outcome["error"]
+        assert error["kind"] == "contract"
+        assert error["attempts"] == 1
+        assert error["status_code"] is None
+        assert error["finish_reason"] == "length"
+        assert error["message"]
+
+    def test_run_fatal_error_has_no_finish_reason(self, tmp_path: Any) -> None:
+        client = _FakeClient([_status_error(401)])
+        provider = _provider(client)
+
+        outcome = provider.run(self.TICKET, tmp_path)
+
+        error = outcome["error"]
+        assert error["kind"] == "fatal"
+        assert error["attempts"] == 1
+        assert error["status_code"] == 401
+        assert error["finish_reason"] is None
+        assert error["message"]
 
     def test_run_timeout_is_marked_for_the_orchestrator(self, tmp_path: Any) -> None:
         client = _FakeClient([_timeout()])

@@ -1,0 +1,43 @@
+
+> se-ui@0.1.0 build
+> vite build
+
+vite v5.4.11 building for production...
+transforming...
+✓ 165 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                 0.41 kB │ gzip:  0.28 kB
+dist/assets/index-DpOjF5x1.css                  0.37 kB │ gzip:  0.22 kB
+dist/assets/mount-Cyx6k4G7.css                  4.00 kB │ gzip:  1.01 kB
+dist/assets/HomeView-DuCWk98N.css               8.52 kB │ gzip:  1.63 kB
+dist/assets/StartView-CCYX4KCB.css             16.81 kB │ gzip:  2.93 kB
+dist/assets/InterventionsView-Co-Bmdfn.css     17.97 kB │ gzip:  4.20 kB
+dist/assets/FlowView-BbdP2tgT.css              19.10 kB │ gzip:  3.75 kB
+dist/assets/SettingsView-TsmmaiYD.css          20.91 kB │ gzip:  3.31 kB
+dist/assets/RunOverviewView-bYDOi_83.css       21.21 kB │ gzip:  4.17 kB
+dist/assets/EvidenceView-D4E42IEm.css          21.55 kB │ gzip:  3.93 kB
+dist/assets/evaluation-D1REDKXq.css            41.03 kB │ gzip:  6.06 kB
+dist/assets/AppShell-g06iDTRE.css              54.95 kB │ gzip:  8.71 kB
+dist/assets/run-route-CvrSy4m2.js               0.27 kB │ gzip:  0.22 kB
+dist/assets/environment-contract-CIWzg_CY.js    0.34 kB │ gzip:  0.22 kB
+dist/assets/api-DEpkWxj5.js                     0.36 kB │ gzip:  0.24 kB
+dist/assets/BetaView-M5PrR1GE.js                1.58 kB │ gzip:  1.07 kB
+dist/assets/AlphaView-uB3Ss1Gj.js               1.67 kB │ gzip:  1.14 kB
+dist/assets/shell-main-Be4TgUil.js              2.24 kB │ gzip:  1.42 kB
+dist/assets/index-BVZD1hri.js                   2.31 kB │ gzip:  1.18 kB
+dist/assets/app-contract-mKF4l-Y9.js            3.52 kB │ gzip:  1.25 kB
+dist/assets/preferences-C4u5nLbd.js             4.69 kB │ gzip:  2.44 kB
+dist/assets/mount-D_MWRqfl.js                   5.69 kB │ gzip:  2.70 kB
+dist/assets/evaluation-BWEZ7801.js              8.96 kB │ gzip:  4.04 kB
+dist/assets/StartView-CUNaEhdv.js              17.46 kB │ gzip:  6.84 kB
+dist/assets/SettingsView-DPwGiFxt.js           19.75 kB │ gzip:  7.53 kB
+dist/assets/HomeView-KP1AGFFZ.js               23.47 kB │ gzip:  8.14 kB
+dist/assets/RunOverviewView-CrS_ns5J.js        31.06 kB │ gzip: 10.90 kB
+dist/assets/http-port-93Z8wn-R.js              32.41 kB │ gzip: 10.35 kB
+dist/assets/FlowView-ClC89ZUJ.js               41.16 kB │ gzip: 14.77 kB
+dist/assets/EvidenceView-cfdVN_bi.js           45.46 kB │ gzip: 15.31 kB
+dist/assets/InterventionsView-Dr7tBhKp.js      54.98 kB │ gzip: 22.15 kB
+dist/assets/EvaluationView-lZ3dSL9u.js         56.81 kB │ gzip: 18.43 kB
+dist/assets/AppShell-CLp1HjwY.js              177.58 kB │ gzip: 57.74 kB
+✓ built in 830ms

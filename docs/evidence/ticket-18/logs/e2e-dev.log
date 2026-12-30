@@ -1,0 +1,47 @@
+
+> se-desktop@0.1.0 test:e2e
+> node e2e/run.mjs
+
+[e2e 14:01:13] CASE accept START
+[e2e 14:01:25] environment check finished: freshness=结果有效 readiness=blocked (truthful snapshot; wizard preflight still decides start)
+[e2e 14:01:38] run 20261223T140137351394Z-ec628080 created via wizard (http://127.0.0.1:2981/runs/20261223T140137351394Z-ec628080)
+[e2e 14:01:38] waiting_human reached: seq=22 artifacts=discussion.md,proposal.md targetsEntries=2
+[e2e 14:01:40] accept effective: status=running evaluation=accepted seq=33 done=d759f28e-7526-474c-8732-04226532116f.json receipt=d759f28e
+[e2e 14:01:42] accept chain rendered: evaluation dossier + evidence preview; pageErrors=0
+[e2e 14:01:42] CASE accept PASS (29095ms)
+[e2e 14:01:44] CASE sealed START
+[e2e 14:02:06] run 20261223T140205732182Z-2e9a9764 created via wizard (http://127.0.0.1:12098/runs/20261223T140205732182Z-2e9a9764)
+[e2e 14:02:08] sealed: status=failed evaluation=terminated seq=23 failed_at=2026-12-23T14:02:07.960213Z manifest.sealed_at=2026-12-23T14:02:07.960213Z
+[e2e 14:02:11] control/done: 8818edff-0f8b-494a-b14c-46399c6c45c0.json
+[e2e 14:02:11] control/rejected: (empty)
+[e2e 14:02:11] sealed rejections: control=409 layout=409 code=RUN_SEALED state_sha=53ac1f0d64e3
+[e2e 14:02:22] restart verified: home row status=failed, dossier=terminated, flow=sealed-readonly, local receipts=2, formal history kept, protected files byte-identical
+[e2e 14:02:22] CASE sealed PASS (38745ms)
+[e2e 14:02:24] CASE stale START
+[e2e 14:02:46] run 20261223T140245599951Z-029ebf84 created via wizard (http://127.0.0.1:2272/runs/20261223T140245599951Z-029ebf84)
+[e2e 14:02:48] stale draft rejected: ui contains RUN_SEALED, key=2845f1b8-5aad-40fb-ba38-5cd51e429ea8 != a76c2e8e-7c21-405d-80c7-49f0fab85abc, seq stayed 23, formal decisions=hd-0001.json,hd-0001.md
+[e2e 14:02:48] CASE stale PASS (24929ms)
+[e2e 14:03:05] CASE offline START
+[e2e 14:03:28] run 20261223T140327506809Z-50d2b7ce created via wizard (http://127.0.0.1:13805/runs/20261223T140327506809Z-50d2b7ce)
+[e2e 14:03:29] offline degraded verified: banner shown, inputs retained, submit locked; retry restored todo; consoleErrors=15 (expected transport failures)
+[e2e 14:03:29] CASE offline PASS (24371ms)
+[e2e 14:03:46] CASE degraded START
+[e2e 14:04:08] run 20261223T140407499142Z-2ef20ebf created via wizard (http://127.0.0.1:9289/runs/20261223T140407499142Z-2ef20ebf)
+[e2e 14:04:19] degraded files verified: timeline counts="未确认 0 坏行 1 重复 31 未识别类型 0", evaluation localized notice, flow still usable, pageErrors=0
+[e2e 14:04:29] restored review JSON: evaluation dossier renders normally again; waiting_human preserved
+[e2e 14:04:29] CASE degraded PASS (43005ms)
+[e2e 14:04:30] CASE isolation START
+[e2e 14:04:53] run 20261223T140452758325Z-edfe0d82 created via wizard (http://127.0.0.1:4677/runs/20261223T140452758325Z-edfe0d82)
+[e2e 14:04:55] run B sealed first: status=failed evaluation=terminated seq=23 manifest.sealed_at=2026-12-23T14:04:54.961080Z
+[e2e 14:05:31] run 20261223T140530166136Z-3fa47fc6 created via wizard (http://127.0.0.1:13874/runs/20261223T140530166136Z-3fa47fc6)
+[e2e 14:05:31] run A created second and is waiting_human: 20261223T140530166136Z-3fa47fc6; seq=22
+[e2e 14:05:33] isolation verified: sealed runB=20261223T140452758325Z-edfe0d82 failed/terminated read-only with 229e76997b52; runA=20261223T140530166136Z-3fa47fc6 waiting_human seq=22 with 25e9fa3c6179; both states byte-identical across both switches
+[e2e 14:05:33] CASE isolation PASS (62992ms)
+[e2e 14:05:34] REPORT D:\Project\SE\.se\worktrees\18\src\desktop\artifacts\e2e\report-dev-20261223140113-13144.json
+[e2e 14:05:34] SUMMARY total=6 passed=6 failed=0
+[e2e 14:05:34] RESULT accept: PASS
+[e2e 14:05:34] RESULT sealed: PASS
+[e2e 14:05:34] RESULT stale: PASS
+[e2e 14:05:34] RESULT offline: PASS
+[e2e 14:05:34] RESULT degraded: PASS
+[e2e 14:05:34] RESULT isolation: PASS

@@ -224,6 +224,7 @@ def test_model_defaults_keep_anthropic_and_unset_overrides(tmp_path: Path) -> No
     assert model.base_url is None
     assert model.name is None
     assert model.api_key_env is None
+    assert model.max_tokens == 8192
 
 
 def test_load_config_accepts_openai_model_block(tmp_path: Path) -> None:
@@ -250,6 +251,31 @@ def test_load_config_accepts_openai_model_block(tmp_path: Path) -> None:
     assert model.api_key_env == "DEEPSEEK_API_KEY"
 
 
+def test_load_config_accepts_model_max_tokens_override(tmp_path: Path) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text("[model]\nmax_tokens = 16384\n", encoding="utf-8")
+
+    assert load_config(config_path).model.max_tokens == 16384
+
+
+@pytest.mark.parametrize("literal", ["0", "-1"])
+def test_load_config_rejects_non_positive_model_max_tokens(tmp_path: Path, literal: str) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(f"[model]\nmax_tokens = {literal}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="model.max_tokens"):
+        load_config(config_path)
+
+
+@pytest.mark.parametrize("literal", ['"8192"', "true"])
+def test_load_config_rejects_non_integer_model_max_tokens(tmp_path: Path, literal: str) -> None:
+    config_path = tmp_path / "se.toml"
+    config_path.write_text(f"[model]\nmax_tokens = {literal}\n", encoding="utf-8")
+
+    with pytest.raises(TypeError, match="model.max_tokens"):
+        load_config(config_path)
+
+
 def test_load_config_rejects_unknown_model_provider(tmp_path: Path) -> None:
     config_path = tmp_path / "se.toml"
     config_path.write_text('[model]\nprovider = "gemini"\n', encoding="utf-8")
@@ -274,3 +300,13 @@ def test_load_config_rejects_empty_model_override(tmp_path: Path, key: str) -> N
 
     with pytest.raises(ValueError, match=f"model.{key}"):
         load_config(config_path)
+
+
+def test_repo_se_toml_configures_max_tokens_for_long_revisions() -> None:
+    root = Path(__file__).resolve().parents[2]
+    model = load_config(root / "se.toml").model
+
+    assert model.provider == "openai"
+    assert model.name == "deepseek-chat"
+    assert model.max_tokens == 16384
+    assert model.max_tokens > 8192

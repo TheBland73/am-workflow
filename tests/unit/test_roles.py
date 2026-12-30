@@ -19,9 +19,17 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLES = ROOT / "roles"
-ROLE_CODES = {"architect", "coder", "fixer", "planner", "pm", "reviewer", "tester"}
+ROLE_CODES = {
+    "architect",
+    "coder",
+    "evaluator",
+    "fixer",
+    "planner",
+    "pm",
+    "reviewer",
+    "tester",
+}
 PROMPT_ROLE = {
-    "P-DISCUSSION": "pm",
     "P-PROPOSAL": "pm",
     "P-REQUIREMENT": "pm",
     "P-SPEC": "pm",
@@ -37,7 +45,7 @@ def _copy_roles(tmp_path: Path) -> Path:
     return target
 
 
-def test_loads_exactly_the_seven_roles() -> None:
+def test_loads_exactly_the_eight_roles() -> None:
     roles = load_roles()
     assert set(roles) == ROLE_CODES
     for role in roles.values():
@@ -55,6 +63,11 @@ def test_executor_harness_and_capabilities_follow_d041() -> None:
     assert roles["coder"].harness == "claude"
     assert "fs:write" in roles["coder"].capabilities
     assert "shell" in roles["fixer"].capabilities
+    assert roles["evaluator"].executor == "direct"
+    assert roles["evaluator"].harness is None
+    assert roles["evaluator"].capabilities == ()
+    assert set(roles["evaluator"].outputs) == {"evaluation_review"}
+    assert set(roles["pm"].outputs) == {"goal", "proposal", "requirement", "spec"}
 
 
 def test_planning_system_prompt_is_the_role_file_text() -> None:
@@ -63,6 +76,23 @@ def test_planning_system_prompt_is_the_role_file_text() -> None:
     for task_id, role_code in PROMPT_ROLE.items():
         system = planning_request(task_id)["system"]
         assert system in prompts[role_code], (task_id, role_code)
+
+
+def test_evaluator_system_prompts_require_explicit_output_binding() -> None:
+    from se.evaluation import EVALUATION_SEATS, evaluator_system_prompt
+
+    for seat in EVALUATION_SEATS:
+        system = evaluator_system_prompt(seat)
+        assert "review_id=<evaluation_id>/<seat>/R<round_no>" in system
+        assert "prior_finding_reviews" in system
+        assert "不得漏写、多写或复核其他席位" in system
+
+
+def test_pm_author_revision_prompt_requires_output_binding() -> None:
+    prompt = load_roles()["pm"].prompt
+    assert "输出绑定" in prompt
+    assert "human_decision_id 无人工决定时为 null" in prompt
+    assert "不得照抄示例占位符或沿用旧轮次/旧评价编号" in prompt
 
 
 def test_unknown_top_level_field_is_rejected(tmp_path: Path) -> None:

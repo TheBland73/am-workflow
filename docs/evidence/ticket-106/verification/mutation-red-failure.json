@@ -1,0 +1,156 @@
+{
+  "error": "AssertionError: timed out waiting for FlowView is editable with real layout:write active; last=False; url=http://127.0.0.1:3203/runs/run-106-editable?tab=flow.flow; probe={'text': 'SE\\nSoftware Engine\\nRUN · RUN-106-EDITABLE\\n运行\\nRUN / 05\\n概览\\n待处理\\n评价档案\\n流程\\n证据\\n壳已就绪\\n5 个模块可用 · 2 项能力声明\\n运行\\n/\\n流程\\n切换运行\\n前往\\n浅色\\n深色\\n跟随系统\\n搜索或运行命令\\nCtrl K\\n检查器\\n运行概览\\nRUN / run-overview\\n待处理\\nRUN / interventions\\n评价档案\\nRUN / evaluation\\n流程\\nRUN / flow\\n证据\\nRUN / evidence\\n只读工作区 · run-106-editable\\nFLOW / READ-ONLY INSPECTION\\n运行流程\\n\\n沿节点、任务项、票和尝试检查运行证据。图与树共享同一份投影；检查器只读取当前运行。\\n\\n权威运行图\\n2 节点 · 1 边 · 0 任务项 · 0 票 · 0 尝试\\n01\\n运行图\\n节点与边\\n02\\n结构化树\\n任务 / 票 / 尝试 / 依赖\\n布局：默认位置（尚未修改）\\n布局写入未开启（保存运行布局（run:layout:write）：本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。）；节点拖动与布局保存已停用。\\n−\\n100%\\n+\\n适应视图\\n重置视图\\n滚轮缩放 · 拖动空白平移 · 封存只读\\n合成节点 One\\nexecute · 无角色\\n状态：未记录\\n合成节点 Two\\ngate · 无角色\\n状态：未记录\\nINSPECTOR\\n选择一个流程对象\\n\\n在图或树中选择节点、任务项、票或尝试，查看它的状态、依赖、尝试、审查合并信息与证据入口。', 'unavailable': None, 'unavailableHtml': None, 'appError': None}",
+  "checks_so_far": [
+    {
+      "name": "isolated production Vite build created index.html and JS bundle",
+      "detail": "D:\\Project\\SE\\.se\\ctx\\106-verify\\dist"
+    },
+    {
+      "name": "production build emitted shell assets",
+      "detail": {
+        "js_files": 19
+      }
+    },
+    {
+      "name": "real component harness bundle built: harness-error.js",
+      "detail": null
+    },
+    {
+      "name": "real component harness bundle built: harness-interventions.js",
+      "detail": null
+    },
+    {
+      "name": "real app-service bootstrap issues same-origin session cookie",
+      "detail": 303
+    },
+    {
+      "name": "real HTTP GET /api/capabilities returns 200",
+      "detail": 200
+    },
+    {
+      "name": "real HTTP /api/capabilities envelope ok=true",
+      "detail": null
+    },
+    {
+      "name": "real HTTP capability run:read is active",
+      "detail": {
+        "id": "run:read",
+        "label": "查看运行记录",
+        "active": true,
+        "detail": "本机只读运行快照接口可用。"
+      }
+    },
+    {
+      "name": "real HTTP capability run:read carries its detail",
+      "detail": "本机只读运行快照接口可用。"
+    },
+    {
+      "name": "real HTTP capability run:control is active",
+      "detail": {
+        "id": "run:control",
+        "label": "提交运行控制",
+        "active": true,
+        "detail": "本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。"
+      }
+    },
+    {
+      "name": "real HTTP capability run:control carries its detail",
+      "detail": "本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。"
+    },
+    {
+      "name": "real HTTP capability run:layout:write is active",
+      "detail": {
+        "id": "run:layout:write",
+        "label": "保存运行布局",
+        "active": true,
+        "detail": "本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。"
+      }
+    },
+    {
+      "name": "real HTTP capability run:layout:write carries its detail",
+      "detail": "本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。"
+    },
+    {
+      "name": "real HTTP capability run:start is inactive without a supervisor",
+      "detail": {
+        "id": "run:start",
+        "label": "启动新运行",
+        "active": false,
+        "detail": "尚未通过环境检查或宿主监督器未接入。"
+      }
+    },
+    {
+      "name": "real HTTP inactive capability run:start explains the missing supervisor",
+      "detail": "尚未通过环境检查或宿主监督器未接入。"
+    },
+    {
+      "name": "real HTTP capability run:resume is inactive without a supervisor",
+      "detail": {
+        "id": "run:resume",
+        "label": "恢复运行",
+        "active": false,
+        "detail": "未接入运行监督器，不能恢复已有运行。"
+      }
+    },
+    {
+      "name": "real HTTP inactive capability run:resume explains the missing supervisor",
+      "detail": "未接入运行监督器，不能恢复已有运行。"
+    },
+    {
+      "name": "real Chromium exposes a local page target over CDP",
+      "detail": "ws://127.0.0.1:3206/devtools/page/8099D10206B631B7F0CA2B14E8C19FCC"
+    },
+    {
+      "name": "real Chromium receives the app-service HttpOnly session cookie",
+      "detail": {
+        "success": true
+      }
+    },
+    {
+      "name": "CDP Fetch interception armed for capability withdrawal/restore scenarios",
+      "detail": null
+    },
+    {
+      "name": "real Chromium shell fetched real /api/capabilities over loopback HTTP",
+      "detail": {
+        "requests": 1,
+        "fulfilled_overrides": 0
+      }
+    },
+    {
+      "name": "baseline shell requests were not intercepted or overridden",
+      "detail": {
+        "fulfilled": 0
+      }
+    },
+    {
+      "name": "unavailable-modules section is visibly rendered in the real shell",
+      "detail": {
+        "visible": true,
+        "itemText": "设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。",
+        "missingText": "settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。",
+        "navCount": 3
+      }
+    },
+    {
+      "name": "disabled settings entry displays capability marker and live reason",
+      "detail": "settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。"
+    },
+    {
+      "name": "unavailable explanation names the hidden module",
+      "detail": "设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。"
+    },
+    {
+      "name": "live restore via real HTTP brings back settings entry and clears unavailable notice",
+      "detail": null
+    },
+    {
+      "name": "synthetic scale fixture keeps required shell entries enabled without spurious unavailable modules",
+      "detail": {
+        "nav": 4,
+        "unavailable": 0,
+        "text": "设置与诊断"
+      }
+    }
+  ]
+}

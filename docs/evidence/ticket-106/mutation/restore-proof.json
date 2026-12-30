@@ -1,0 +1,12 @@
+{
+  "restored_from_backup": "D:\\Project\\SE\\.se\\ctx\\106-verify\\mutation-final\\RunWorkbench.tsx.orig",
+  "source": "D:\\Project\\SE\\src\\ui\\src\\workbench\\RunWorkbench.tsx",
+  "bytes": 9623,
+  "sha256": "99f0a1ed6047722adc86dfa64ad1856d040e391a3d2833546e5a71f1bd3f15a1",
+  "byte_identical_to_backup": true,
+  "line64": "() => createCapabilityContext(activeCapabilities ?? registry.capabilities, capabilityFacts),",
+  "capability_call_lines": [
+    "() => createCapabilityContext(activeCapabilities ?? registry.capabilities, capabilityFacts),"
+  ],
+  "restored_at": "2026-12-23T18:29:30+08:00"
+}

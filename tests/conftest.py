@@ -51,6 +51,8 @@ def fake_harness_toml():
         script.write_text(_FAKE_HARNESS, encoding="utf-8")
         return "\n".join(
             [
+                "[model]",
+                'name = "claude-haiku-5-5"',
                 "[harness]",
                 'default = "claude"',
                 f"claude_bin = {json.dumps(sys.executable)}",

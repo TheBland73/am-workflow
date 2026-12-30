@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,9 @@ PLANNING_ARTIFACTS = (
 )
 ALL_TASK_IDS = (
     "P-DISCUSSION",
+    "P-GOAL",
     "P-PROPOSAL",
+    "P-EVALUATION",
     "P-REQUIREMENT",
     "P-SPEC",
     "P-DESIGN",
@@ -164,6 +167,10 @@ class FakeProvider:
         self._planning_index = 0
         self.planning_requests: list[dict[str, Any]] = []
         self.review_requests: list[dict[str, Any]] = []
+        self.goal_requests: list[dict[str, Any]] = []
+        self.evaluator_requests: list[dict[str, Any]] = []
+        self.author_requests: list[dict[str, Any]] = []
+        ticket_15e.PROPOSAL_HASHES.clear()
 
     def _is_review(self, system: str, user: str) -> bool:
         combined = f"{system}\n{user}"
@@ -191,15 +198,42 @@ class FakeProvider:
                 if self._review_responses:
                     return self._review_responses.pop(0)
             return _review_content("PASSED")
+        schema = ticket_15e._extract_schema(system)
+        if ticket_15e._is_goal_schema(schema):
+            with self._lock:
+                self.goal_requests.append(record)
+            idea_match = re.search(r"一句话想法[：:]\s*(.+)", user)
+            return json.dumps(
+                ticket_15e._goal_payload(
+                    idea_match.group(1).strip() if idea_match else "32 closed loop"
+                ),
+                ensure_ascii=False,
+            )
+        if ticket_15e._is_evaluation_schema(schema):
+            with self._lock:
+                payload_eval = ticket_15e.review_payload(system, user)
+                self.evaluator_requests.append({**record, "response": payload_eval})
+            return json.dumps(payload_eval, ensure_ascii=False)
+        if ticket_15e._is_author_schema(schema):
+            with self._lock:
+                payload_author = ticket_15e.author_payload(system, user)
+                self.author_requests.append(record)
+            return json.dumps(payload_author, ensure_ascii=False)
+        if ticket_15e._is_discussion_request(system, user):
+            with self._lock:
+                self.planning_requests.append({**record, "artifact": "discussion.md"})
+            return json.dumps(ticket_15e.DISCUSSION_PAYLOAD, ensure_ascii=False)
         with self._lock:
             index = self._planning_index
             self._planning_index += 1
             artifact = ticket_15e._infer_artifact(f"{system}\n{user}", index)
             self.planning_requests.append({**record, "artifact": artifact})
         entry = next(item for item in ticket_15e.PLANNING if item[1] == artifact)
+        content = ticket_15e._document(artifact, entry[2], entry[3], list(entry[4]))
+        ticket_15e.remember_proposal(artifact, content)
         payload = {
             "artifact": artifact,
-            "content": ticket_15e._document(artifact, entry[2], entry[3], list(entry[4])),
+            "content": content,
         }
         return json.dumps(payload, ensure_ascii=False)
 
@@ -382,7 +416,7 @@ def _check_run_state(result: RunResult) -> None:
     )
     _assert(
         len(tasks) == len(ALL_TASK_IDS),
-        f"#32 state.tasks 期望 8 个任务，实际 {len(tasks)}：{sorted(tasks)!r}",
+        f"#32 state.tasks 期望 {len(ALL_TASK_IDS)} 个任务，实际 {len(tasks)}：{sorted(tasks)!r}",
     )
     for task_id in ALL_TASK_IDS:
         task = tasks[task_id]
@@ -402,6 +436,25 @@ def _check_run_state(result: RunResult) -> None:
     _assert(
         outcomes == ["FAIL_REVIEW", "PASS"],
         f"#32 T1.1 outcomes={outcomes!r}，期望 ['FAIL_REVIEW', 'PASS']",
+    )
+    evaluation_state = state.get("evaluation") or {}
+    _assert(
+        evaluation_state.get("status") == "accepted"
+        and evaluation_state.get("current_acceptance_id") == "acceptance-0001",
+        f"#32 state.evaluation={evaluation_state!r}",
+    )
+    _assert(
+        tasks["P-EVALUATION"].get("status") == "DONE"
+        and tasks["P-EVALUATION"].get("evaluation_acceptance_id") == "acceptance-0001",
+        f"#32 P-EVALUATION task={tasks['P-EVALUATION']!r}",
+    )
+    _assert(
+        (run_dir / "targets" / "goal.json").is_file()
+        and (run_dir / "targets" / "proposal-0001-r1.md").is_file()
+        and (run_dir / "evaluations" / "eval-0001" / "decision.json").is_file()
+        and (run_dir / "evaluations" / "eval-0001" / "evaluation.md").is_file()
+        and (run_dir / "acceptances" / "acceptance-0001.json").is_file(),
+        "#32 缺少 #45 评价目标/记录/接受文件",
     )
 
     names = _event_names(result.events)

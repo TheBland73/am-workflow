@@ -1,0 +1,11 @@
+COMMAND: ['npm.cmd', 'run', 'typecheck']
+CWD: D:\Project\SE\.se\worktrees\s14-final\src\desktop
+EXIT: 0
+--- STDOUT ---
+
+> se-desktop@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json
+
+
+--- STDERR ---
+

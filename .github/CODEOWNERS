@@ -1,0 +1,4 @@
+# 仓库所有路径的 code owner：仓库所有者 TheBland73。
+# 配合 main-protection 规则集的 "Require review from Code Owners"：
+# 其他协作者的 PR 必须经 @TheBland73 批准后才能合并。
+* @TheBland73

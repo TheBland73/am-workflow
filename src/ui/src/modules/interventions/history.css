@@ -1,0 +1,81 @@
+/* History and receipts share the interventions cool-neutral cards, compact type and semantic status colors. */
+.iv-tabs { display: flex; gap: 0.25rem; margin: 0.75rem 0 0; border-bottom: 1px solid var(--iv-line); }
+.iv-tab { position: relative; padding: 0.55rem 0.82rem; border: 0; border-radius: var(--se-radius-sm) var(--se-radius-sm) 0 0; background: transparent; color: var(--iv-soft); font-size: 0.78rem; font-weight: 620; }
+.iv-tab:hover { background: var(--iv-paper); color: var(--iv-ink); }
+.iv-tab-on { background: var(--iv-paper); color: var(--iv-ink); }
+.iv-tab-on::after { content: ""; position: absolute; right: 0.6rem; bottom: -1px; left: 0.6rem; height: 2px; border-radius: 2px 2px 0 0; background: var(--se-color-accent); }
+.iv-receipt-notice { margin-top: 0.6rem; }
+.hv-page { display: flex; flex-direction: column; gap: 0.8rem; margin-top: 0.8rem; }
+
+.hv-intro { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.78rem 0.9rem; border: 1px solid var(--iv-line-strong); border-radius: var(--se-radius-lg); background: var(--iv-card); box-shadow: var(--se-shadow-xs); }
+.hv-intro h2 { max-width: 46rem; margin: 0.12rem 0 0.24rem; font-family: var(--se-font-display); font-size: 1.04rem; font-weight: 640; letter-spacing: -0.012em; line-height: 1.4; }
+.hv-intro p { max-width: 45rem; margin: 0; color: var(--iv-soft); font-size: 0.76rem; line-height: 1.65; }
+.hv-intro-actions { display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 0.25rem; }
+.hv-notice { margin: 0; padding: 0.56rem 0.7rem; border-left: 3px solid var(--se-color-success); border-radius: 0 var(--se-radius-sm) var(--se-radius-sm) 0; background: var(--se-color-success-soft); color: var(--iv-soft); font-size: 0.75rem; line-height: 1.65; }
+.hv-error { margin: 0; padding: 0.58rem 0.7rem; border-left: 3px solid var(--se-color-danger); border-radius: 0 var(--se-radius-sm) var(--se-radius-sm) 0; background: var(--se-color-danger-soft); color: var(--se-color-danger); font-size: 0.75rem; line-height: 1.65; }
+.hv-loading { margin: 0; padding: 1rem 0; color: var(--iv-soft); font-size: 0.78rem; }
+.hv-issues { padding: 0.6rem 0.75rem; border: 1px dashed var(--se-color-warning-border); border-radius: var(--se-radius-sm); background: var(--se-color-warning-soft); color: var(--iv-ink); font-size: 0.72rem; line-height: 1.65; }
+.hv-issues ul { margin: 0.25rem 0 0; padding-left: 1.05rem; }
+
+.hv-section { display: flex; flex-direction: column; gap: 0.6rem; }
+.hv-section > header { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(14rem, 0.75fr); align-items: end; gap: 0.5rem 1.5rem; padding-bottom: 0.45rem; border-bottom: 1px solid var(--iv-line); }
+.hv-section > header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
+.hv-number { color: var(--iv-muted); font-family: var(--se-font-mono); font-size: 0.65rem; font-weight: 600; letter-spacing: 0.04em; }
+.hv-section h3 { margin: 0; font-family: var(--se-font-display); font-size: 0.94rem; font-weight: 640; letter-spacing: -0.008em; line-height: 1.4; }
+.hv-section > header p { margin: 0; color: var(--iv-muted); font-size: 0.69rem; line-height: 1.62; }
+.hv-tag { padding: 0.14rem 0.45rem; border: 1px solid currentColor; border-radius: var(--se-radius-full); font-size: 0.62rem; font-weight: 650; letter-spacing: 0.02em; white-space: nowrap; }
+.hv-tag-local { color: var(--iv-amber); }
+.hv-tag-rejected { color: var(--iv-danger); }
+.hv-tag-formal { color: var(--iv-teal); }
+
+.hv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.6rem; align-items: start; }
+.hv-card { min-width: 0; padding: 0.75rem 0.82rem; border: 1px solid var(--iv-line-strong); border-top: 3px solid var(--se-color-border-strong); border-radius: var(--se-radius-lg); background: var(--iv-card); box-shadow: var(--se-shadow-xs); }
+.hv-card-local { border-top-style: dashed; border-top-color: var(--iv-amber); }
+.hv-card-rejected { border-top-color: var(--iv-danger); }
+.hv-card-formal, .hv-card-acceptance { border-top-color: var(--se-color-success); }
+.hv-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.35rem 0.65rem; margin-bottom: 0.48rem; }
+.hv-card-head > div { display: flex; flex-wrap: wrap; gap: 0.28rem; }
+.hv-source { padding: 0.13rem 0.4rem; border: 1px solid var(--iv-line-strong); border-radius: var(--se-radius-xs); background: var(--iv-paper); color: var(--iv-soft); font-size: 0.64rem; font-weight: 650; letter-spacing: 0.02em; }
+.hv-authority { padding: 0.14rem 0.1rem; color: var(--iv-soft); font-size: 0.64rem; font-weight: 620; }
+.hv-card-local .hv-authority { color: var(--iv-amber); }
+.hv-card-rejected .hv-authority { color: var(--iv-danger); }
+.hv-card-formal .hv-authority { color: var(--iv-teal); }
+.hv-card time, .hv-card-head code { color: var(--iv-muted); font-family: var(--se-font-mono); font-size: 0.64rem; line-height: 1.6; overflow-wrap: anywhere; }
+.hv-card h3 { margin: 0 0 0.3rem; font-family: var(--se-font-display); font-size: 0.88rem; font-weight: 630; line-height: 1.45; overflow-wrap: anywhere; }
+.hv-card-status { margin: 0 0 0.42rem; font-size: 0.75rem; line-height: 1.65; overflow-wrap: anywhere; }
+.hv-relation { margin: 0.38rem 0 0; padding: 0.44rem 0.55rem; border-left: 2px solid var(--se-color-accent-border); border-radius: 0 var(--se-radius-xs) var(--se-radius-xs) 0; background: var(--iv-paper); color: var(--iv-soft); font-size: 0.7rem; line-height: 1.65; overflow-wrap: anywhere; }
+.hv-relation strong { display: block; margin-bottom: 0.1rem; color: var(--iv-ink); font-size: 0.65rem; font-weight: 630; letter-spacing: 0.03em; }
+.hv-card dl { display: grid; gap: 0; margin: 0.5rem 0 0; }
+.hv-card dl div { display: grid; grid-template-columns: 5.8rem minmax(0, 1fr); gap: 0.55rem; padding: 0.38rem 0; border-top: 1px solid var(--iv-line); }
+.hv-card dt { color: var(--iv-muted); font-size: 0.69rem; line-height: 1.65; overflow-wrap: anywhere; }
+.hv-card dd { margin: 0; font-size: 0.73rem; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
+.hv-card details { margin-top: 0.52rem; padding-top: 0.44rem; border-top: 1px solid var(--iv-line); }
+.hv-card summary { color: var(--iv-soft); font-size: 0.7rem; font-weight: 620; cursor: pointer; }
+.hv-card summary:focus-visible { outline: 2px solid var(--se-color-focus-ring); outline-offset: 2px; }
+.hv-card pre, .hv-card > div > pre { max-height: 17.5rem; margin: 0.48rem 0 0; padding: 0.55rem; overflow: auto; border: 1px solid var(--iv-line); border-radius: var(--se-radius-sm); background: var(--iv-paper); color: var(--iv-ink); font-family: var(--se-font-mono); font-size: 0.68rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hv-empty { margin: 0; padding: 0.85rem; border: 1px dashed var(--iv-line-strong); border-radius: var(--se-radius-lg); background: color-mix(in srgb, var(--iv-card) 82%, var(--iv-paper)); color: var(--iv-soft); font-size: 0.75rem; line-height: 1.7; }
+
+.hv-timeline-list { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0 0 0 1.1rem; border-left: 1px solid var(--iv-line-strong); }
+.hv-timeline-list .hv-card { position: relative; margin: 0 0 0.65rem; }
+.hv-timeline-list .hv-card::before { content: ""; position: absolute; left: -1.43rem; top: 1.05rem; width: 0.44rem; height: 0.44rem; border-radius: 50%; background: var(--se-color-success); box-shadow: 0 0 0 3px var(--se-color-surface); }
+.hv-timeline-list .hv-card-local { border-style: dashed; border-top-color: var(--iv-amber); }
+.hv-timeline-list .hv-card-local::before { background: var(--se-color-warning); }
+.hv-timeline-list .hv-card-rejected::before { background: var(--se-color-danger); }
+.hv-footnote, .hv-page > .iv-footnote { margin: 0; color: var(--iv-muted); font-size: 0.68rem; line-height: 1.65; }
+.hv-page code { font-family: var(--se-font-mono); font-size: 0.9em; }
+
+@media (max-width: 800px) {
+  .hv-page { margin-top: 0.75rem; gap: 0.75rem; }
+  .hv-intro { flex-direction: column; align-items: flex-start; }
+  .hv-intro-actions { flex-direction: row; width: 100%; }
+  .hv-intro-actions > button { flex: 1 1 auto; }
+  .hv-section > header { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .iv-tab { flex: 1 1 0; padding: 0.5rem 0.4rem; font-size: 0.75rem; }
+  .hv-intro-actions { flex-direction: column; }
+  .hv-card { padding: 0.7rem 0.65rem; }
+  .hv-card dl div { grid-template-columns: 4.6rem minmax(0, 1fr); gap: 0.42rem; }
+  .hv-timeline-list { padding-left: 0.8rem; }
+  .hv-timeline-list .hv-card::before { left: -1.14rem; }
+}

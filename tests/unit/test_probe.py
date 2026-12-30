@@ -402,3 +402,77 @@ def test_runner_is_callable_as_probe_port(tmp_path: Path) -> None:
     runner = ProbeRunner(timeout_s=10.0)
     ticket = {"id": "T1.1-a1-N_gate", "anchors": {"test_cases": ["TC-01"]}}
     assert runner(ticket, tmp_path) == 0
+
+
+def test_multiline_probe_command_continuation_executes(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    (run_dir / "artifacts").mkdir(parents=True)
+    ok_probe = (
+        f'probe_cmd: "{sys.executable}" -c "\n'
+        "value = 2 + 2\n"
+        "if value != 4:\n"
+        "    raise SystemExit(1)\n"
+        '"\n'
+    )
+    (run_dir / "artifacts" / "test.md").write_text(
+        "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+        "expected: ok\ndeploy_cmd: " + OK + "\n" + ok_probe + "\n",
+        encoding="utf-8",
+    )
+    ticket = {"id": "T1.1-a1-N_code", "anchors": {"test_cases": ["TC-01"]}}
+    assert ProbeRunner(timeout_s=30.0).run(ticket, run_dir) == 0
+
+    failing = ok_probe.replace("value = 2 + 2", "value = 2 + 1")
+    (run_dir / "artifacts" / "test.md").write_text(
+        "### TC-01\n\nrequirement: REQ-01\npreconditions: none\ninput: none\n"
+        "expected: ok\ndeploy_cmd: " + OK + "\n" + failing + "\n",
+        encoding="utf-8",
+    )
+    assert ProbeRunner(timeout_s=30.0).run(ticket, run_dir) != 0
+
+
+def test_single_line_semicolon_probe_executes(tmp_path: Path) -> None:
+    probe = f'"{sys.executable}" -c "x=1; assert x==1, \'ok\'; raise SystemExit(0)"'
+    assert _gate(tmp_path, _block("TC-01", probe), ["TC-01"]) == 0
+
+
+def test_probe_python_command_does_not_leave_bytecode_in_worktree(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    worktree = tmp_path / "worktree"
+    (run_dir / "artifacts").mkdir(parents=True)
+    worktree.mkdir()
+    (worktree / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
+    probe = f'"{sys.executable}" -c "import sample; assert sample.VALUE == 1"'
+    (run_dir / "artifacts" / "test.md").write_text(_block("TC-01", probe), encoding="utf-8")
+    ticket = {"id": "T1.1-a1-N_code", "anchors": {"test_cases": ["TC-01"]}}
+
+    assert ProbeRunner(timeout_s=30.0, cwd=worktree).run(ticket, run_dir) == 0
+    assert not list(worktree.rglob("__pycache__"))
+    assert not list(worktree.rglob("*.pyc"))
+
+
+def test_probe_python_commands_are_pinned_to_utf8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A probe's default text-mode writes must be UTF-8, even on Windows cp936."""
+    monkeypatch.delenv("PYTHONUTF8", raising=False)
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    run_dir = tmp_path / "run"
+    worktree = tmp_path / "worktree"
+    (run_dir / "artifacts").mkdir(parents=True)
+    worktree.mkdir()
+    (worktree / "write_probe.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "assert sys.flags.utf8_mode == 1, sys.flags\n"
+        "with open('generated_test.dart', 'w') as handle:\n"
+        "    handle.write(\"const word = '贝贝单词';\\n\")\n"
+        "assert Path('generated_test.dart').read_text(encoding='utf-8') == "
+        "\"const word = '贝贝单词';\\n\"\n",
+        encoding="utf-8",
+    )
+    probe = f'"{sys.executable}" write_probe.py'
+    (run_dir / "artifacts" / "test.md").write_text(_block("TC-01", probe), encoding="utf-8")
+    ticket = {"id": "T1.3-a1-N_code", "anchors": {"test_cases": ["TC-01"]}}
+
+    assert ProbeRunner(timeout_s=30.0, cwd=worktree).run(ticket, run_dir) == 0

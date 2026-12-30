@@ -212,3 +212,17 @@
 **判断的原因**：verify 只比较 retry×2 与 quarantine 三者的相对次序，未绑定各自失败尝试的 `ticket_finished`；「第 1/2 次失败后」发 retry、「第 3 次失败后」隔离是 acceptance 与 spec-ui §1.2 #8 的核心触发时机，纯相对次序无法区分「失败后立即发」与「耗尽后补发」。脚本已定稿且按 D-098 实现方只读，需 verify 作者补相邻锚定断言，故记 BLOCKED。
 
 **后续（同日，已解）**：审查修复轮曾直接改写定稿脚本（`b814042` +281/−25、`e3f6086` +17），违反本轮「verify 脚本定稿，实现迁就它」。已 `git reset --hard f2d74db` 恢复定稿版本；`git show f2d74db:tools/verify/ticket_14d.py` 的 md5 `494efe5…` 与主工作区副本一致（工作树仅 CRLF 差异，`diff --strip-trailing-cr` 无输出）。恢复后 verify `OK 20261214T040529928930Z-a1a65342` / `VERIFY_EXIT=0`，单测 `1 passed`，四条门禁全绿（`179 passed, 1 deselected in 37.52s`）。实现侧 `attempts.py:132-142` 保证 `on_retry` 在每次非末次失败后、下一次派发前立即调用，`on_exhausted` 在末次失败后调用；「相邻锚定」缺口属定稿脚本未覆盖，转 verify 作者，不阻塞本票。终态 DONE（分支待合并）。
+
+
+## 2026-12-25 · 链式加固 T09 · 三个真实项目统一停在人工裁决门
+
+**现象**：同一冻结候选 `b234bea33d1f609c14b34f67d3e229ad182db6ff` 的教务管理、Godot 游戏、局域网聊天三次真实运行都在首轮评价自动进入 `needs_human`，`project/` 均为 0 文件，C1–C6 全 FAIL。
+
+**三次真实观察**：
+- 教务 `20261224T222032799902Z-b0115ba0`：自动 `needs_human`（seq34，9 blocking、1 advisory，owner_decision 存在）；仅观察者按总控指示人工停止空等进程。
+- 游戏 `20261224T222139659542Z-5bdebbcf`：自动 `needs_human`（seq34，7 blocking、1 advisory）；之后才人工停止空等 CLI，raw exit uint32 `4294967295`。
+- 聊天 `20261224T222133204166Z-521908d8`：自动 `needs_human`（seq34，6 blocking、2 advisory）；之后才人工停止空等 CLI，exit `4294967295`。
+
+**判断的原因**：三份真实评价都产出 `kind=owner_decision` 的阻断项；`src/se/evaluation/_internal/rules.py:316-317` 对任一 open owner_decision 直接采用 `R2 / HUMAN_OWNER_DECISION`，产出 `needs_human`、`retryable=false`、`will_retry=false`。三实例的 `revisions_used=0`；没有可自动执行的下一动作，也没有成品可跑 C1–C6。重跑同 SHA、无权改评审或伪造成品均不会改变结论。
+
+**交接**：需要业务所有者裁决三份评审中的开放问题、确认如何在无人值守策略中处理 owner_decision，并在需改产品时走正式候选变更与回归。T09 记 BLOCKED，T10 保持 TODO。汇总 `.se/ctx/chain-hardening/T09/acceptance.json`。

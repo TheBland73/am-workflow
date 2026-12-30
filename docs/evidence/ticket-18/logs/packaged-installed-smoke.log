@@ -1,0 +1,42 @@
+[e2e 14:21:03] packaged exe ready: C:\Users\PL-um\AppData\Local\Temp\se-installer-20261223-221923\installed\SE.exe (250923008 bytes), cwd=C:\Users\PL-um\AppData\Local\Temp\se-e2e-packaged-WfhkYF\outside
+[e2e 14:21:18] check ok: packaged executable launched with isolated userData · http://127.0.0.1:11863/
+[e2e 14:21:18] check ok: renderer served from local loopback · http://127.0.0.1:11863/
+[e2e 14:21:21] check ok: bundled runtime environment check produced a valid result
+[e2e 14:21:21] check ok: bundled runtime environment check is ready with no blocking items · 就绪 · 阻断项 0 · 提醒 0 · 待确认 0
+[e2e 14:21:21] check ok: home reports unavailable continuation honestly
+[e2e 14:21:43] check ok: real run created by packaged backend · 20261223T142143290371Z-add990fc
+[e2e 14:21:45] check ok: renderer has no exception after run creation · []
+[e2e 14:21:45] check ok: control POST carries UUID v4 idempotency key · 694d79c1-4458-4210-b66e-8e9e01aed9ed
+[e2e 14:21:45] check ok: control POST is the operator terminate decision · /api/runs/20261223T142143290371Z-add990fc/control
+[e2e 14:21:46] check ok: sealed run outcome is failed / terminated / manifest sealed · seq=23 sealed_at=2026-12-23T14:21:46.262873Z
+[e2e 14:21:46] check ok: local receipt recorded submitted HTTP 202 for the same key · C:\Users\PL-um\AppData\Local\Temp\se-e2e-packaged-WfhkYF\userdata\local-receipts\20261223T142143290371Z-add990fc.json
+[e2e 14:21:46] check ok: UI refreshed from authority to sealed read-only
+[e2e 14:21:49] check ok: history shows local receipt key in packaged UI · 9c1-4458-4210-b66e-8e9e01aed9ed
+HTTP 状态
+202
+代码
+null
+服务消息
+null
+工单
+null
+评价
+eval-0001
+决定
+terminate
+同时终止运行
+null
+理由
+打包版冒烟：操作者决定终止这次评价并封存，保留只读记录。
+要求修改
+[]
+查看完整记录（原始字段）
+[e2e 14:21:49] check ok: formal history records terminate separately
+[e2e 14:21:49] check ok: only the expected unsaved-draft leave confirmation appeared · [{"type":"confirm","message":"当前有尚未安全提交的草稿。离开会清除本页草稿，仍要离开吗？"}]
+[e2e 14:21:49] check ok: renderer has no exception before restart · []
+[e2e 14:22:05] check ok: restarted home lists recent run with failed status
+[e2e 14:22:07] check ok: home 查看详情 reopens the sealed run read-only after restart · http://127.0.0.1:5778/runs/20261223T142143290371Z-add990fc?tab=interventions
+[e2e 14:22:07] check ok: restarted renderer has no exception · []
+[e2e 14:22:07] check ok: sealed formal state unchanged across restart · seq=23
+[e2e 14:22:07] check ok: restarted history still shows the local receipt
+[e2e 14:22:08] packaged smoke PASS in 68101ms · report=D:\Project\SE\.se\worktrees\18\src\desktop\artifacts\e2e\packaged-installed-report.json

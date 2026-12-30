@@ -1,0 +1,31 @@
+{
+  "name": "se-desktop",
+  "productName": "SE",
+  "version": "0.1.0",
+  "private": true,
+  "author": "SE",
+  "description": "SE Electron 桌面壳：最小可运行窗口与安全基线",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "npm run build:ui && node scripts/launch-dev.mjs",
+    "build:ui": "npm --prefix ../ui run build",
+    "build": "npm run build:ui && electron-vite build",
+    "start": "node scripts/launch-start.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "smoke": "node scripts/smoke.mjs",
+    "test:e2e": "node e2e/run.mjs",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "package:win": "npm run build && node scripts/prepare-runtime.mjs && electron-builder --win --x64 --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "6.0.0",
+    "playwright-core": "1.66.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

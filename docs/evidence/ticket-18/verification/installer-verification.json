@@ -1,0 +1,44 @@
+{
+  "before": {
+    "stamp": "20261223-222300",
+    "installDir": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-installer-20261223-221923\\installed",
+    "installedExe": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-installer-20261223-221923\\installed\\SE.exe",
+    "installedExeBytes": 250923008,
+    "installedExeSha256": "2B86131B2E4294AC6046FA346D5BA2413645E67342FB9BB2F2739800496D3F97",
+    "uninstaller": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-installer-20261223-221923\\installed\\Uninstall SE.exe",
+    "uninstallerSha256": "2B64264F87C8FF4C9D4233051BB001950D37EAFC318298732851A6554CADB90C",
+    "desktopShortcutBefore": true,
+    "startMenuShortcutBefore": true,
+    "registryBefore": [
+      {
+        "displayName": "SE 0.1.0",
+        "displayVersion": "0.1.0",
+        "uninstallString": "\"C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-installer-20261223-221923\\installed\\Uninstall SE.exe\" /currentuser"
+      }
+    ],
+    "runtimeFiles": {
+      "python": true,
+      "pythonw": true,
+      "roles": true,
+      "backend": true,
+      "uiDist": true,
+      "backendInitStagedRuntime": true,
+      "layoutNote": "backend package is bundled at resources/runtime/backend/se; resources/runtime/src/se is not a runtime path"
+    },
+    "projectSentinel": "C:\\Users\\PL-um\\AppData\\Local\\Temp\\se-installer-20261223-221923\\user-project\\keep-project.txt",
+    "appDataSentinel": "C:\\Users\\PL-um\\AppData\\Roaming\\SE\\se-step18-uninstall-sentinel-20261223-222300.txt"
+  },
+  "after": {
+    "uninstallerExitCode": 0,
+    "installDirExistsAfter": false,
+    "exeExistsAfter": false,
+    "uninstallerExistsAfter": false,
+    "desktopShortcutAfter": false,
+    "startMenuShortcutAfter": false,
+    "registryAfter": [],
+    "projectSentinelExistsAfter": true,
+    "projectSentinelContent": "step18 user project sentinel",
+    "appDataSentinelExistsAfter": true,
+    "appDataSentinelContent": "step18 user data sentinel"
+  }
+}

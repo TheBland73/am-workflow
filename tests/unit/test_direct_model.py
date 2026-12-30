@@ -28,9 +28,11 @@ SCHEMA = {
 }
 
 
-def _reply(text: str) -> Any:
+def _reply(text: str, stop_reason: str | None = None) -> Any:
     """A minimal stand-in for ``anthropic.types.Message`` (content blocks)."""
-    return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=text)], stop_reason=stop_reason
+    )
 
 
 def _request() -> httpx2.Request:
@@ -156,6 +158,34 @@ class TestFailureClassification:
         assert caught.value.attempts == 1
         assert len(client.calls) == 1
 
+    def test_max_tokens_is_normalized_to_length_and_truncation_contract(self) -> None:
+        client = _FakeClient([_reply('{"ok": true}', stop_reason="max_tokens")])
+        provider = _provider(client)
+
+        with pytest.raises(ProviderError) as caught:
+            provider.complete(system="s", prompt="p", schema=SCHEMA)
+        exc = caught.value
+        assert exc.kind == "contract"
+        assert exc.attempts == 1
+        assert exc.finish_reason == "length"
+        assert "truncated" in str(exc).lower() or "截断" in str(exc)
+        assert len(client.calls) == 1
+
+    def test_end_turn_stop_reason_still_succeeds(self) -> None:
+        client = _FakeClient([_reply('{"ok": true}', stop_reason="end_turn")])
+        provider = _provider(client)
+
+        assert provider.complete(system="s", prompt="p", schema=SCHEMA) == {"ok": True}
+
+    def test_contract_error_preserves_finish_reason(self) -> None:
+        client = _FakeClient([_reply('{"ok": "yes"}', stop_reason="end_turn")])
+        provider = _provider(client)
+
+        with pytest.raises(ProviderError) as caught:
+            provider.complete(system="s", prompt="p", schema=SCHEMA)
+        assert caught.value.kind == "contract"
+        assert caught.value.finish_reason == "end_turn"
+
     def test_missing_content_is_contract_and_not_retried(self) -> None:
         client = _FakeClient([SimpleNamespace(content=None)])
         provider = _provider(client)
@@ -232,6 +262,16 @@ class TestFailureClassification:
         with pytest.raises(ProviderError) as caught:
             provider.complete(system="s", prompt="p", schema=SCHEMA)
         assert caught.value.kind == "contract"
+
+    def test_request_uses_default_and_configured_max_tokens(self) -> None:
+        default_client = _FakeClient([_reply('{"ok": true}')])
+        _provider(default_client).complete(system="s", prompt="p", schema=SCHEMA)
+        assert default_client.calls[0]["max_tokens"] == 8192
+
+        custom_client = _FakeClient([_reply('{"ok": true}')])
+        provider = _provider(custom_client, max_tokens=16384)
+        provider.complete(system="s", prompt="p", schema=SCHEMA)
+        assert custom_client.calls[0]["max_tokens"] == 16384
 
     def test_sdk_retries_are_disabled_and_timeout_is_passed(self) -> None:
         captured: dict[str, Any] = {}
@@ -332,6 +372,33 @@ class TestPorts:
         assert outcome["result"] is None
         assert outcome["error"]["kind"] == "fatal"
         assert outcome["error"]["attempts"] == 1
+
+    def test_run_fatal_error_has_no_finish_reason(self, tmp_path: Any) -> None:
+        client = _FakeClient([_status_error(401)])
+        provider = _provider(client)
+
+        outcome = provider.run(self.TICKET, tmp_path)
+
+        error = outcome["error"]
+        assert error["kind"] == "fatal"
+        assert error["attempts"] == 1
+        assert error["status_code"] == 401
+        assert error["finish_reason"] is None
+        assert error["message"]
+
+    def test_run_truncated_error_includes_finish_reason(self, tmp_path: Any) -> None:
+        client = _FakeClient([_reply('{"ok": true}', stop_reason="max_tokens")])
+        provider = _provider(client)
+
+        outcome = provider.run(self.TICKET, tmp_path)
+
+        assert outcome["returncode"] == 1
+        assert outcome["result"] is None
+        error = outcome["error"]
+        assert error["kind"] == "contract"
+        assert error["attempts"] == 1
+        assert error["finish_reason"] == "length"
+        assert "truncated" in error["message"].lower() or "截断" in error["message"]
 
     def test_run_timeout_is_marked_for_the_orchestrator(self, tmp_path: Any) -> None:
         client = _FakeClient([_timeout()])
