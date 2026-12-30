@@ -138,6 +138,12 @@
 
 | G-112 | 探针结果 | `probe-result.json` | `ProbeRunner` 写入 `logs/<ticket-id>/probe-result.json` 的本次执行诊断：顶层与每个命令项含状态（封闭四值 `passed` / `nonzero` / `timeout` / `start_error`；顶层取未通过项，全部通过为 `passed`）、`runner_code`、自然退出的 `raw_exit_code`（未自然退出为 null）、`timed_out`、`stage`（`deploy` / `probe`）、`field`、`test_case`、解析到的可执行文件绝对路径 `executable`、原样 stdout/stderr 日志绝对路径与启动前错误原因；不含命令参数或环境变量，非0与超时永不判通过。 | 门禁报告、退出码快照（不完整）、只写 stderr 的提示（无结构） | D-118、T05、`src/se/probe/__init__.py` | 已定 |
 | G-113 | 变更类型 | `change-type` / `change_type` | 可选的人读变更分类：`task.md` 元数据写作 `change-type`，运行状态与 `changelog.ndjson` 写作 `change_type`；封闭四值 `feature` / `improvement` / `fix` / `removal`，分别对应 Added / Changed / Fixed / Removed；缺省不猜测，旧记录由展示层按兼容规则归类 | 文件级 change（`created` / `modified` / `deleted`）、票状态、重试次数（均不等于变更类型） | D-119、#273 | 待确认 |
+| G-114 | 自动化总开关 | `cd_automation_enabled` | 开发层控制 CI 自动合并与自动发布的总布尔开关；默认 `false`，关闭时 100% 退回 v1 人工 squash 流程（D-082）与本地工单验证 | 自动合并开关（太窄）、CI 开关（≠，门禁检查始终开启） | D-120、Issue #159 | 已定 |
+| G-115 | 准入策略 | `merge_policy` | 判定开发层 PR 是否可进入只读评估或受控自动合并的纯规则集合（非草稿、无冲突、必需检查双平台全绿、审查阈值、CODEOWNERS、保护分支、无强制推送） | 合并规则（口语）、分支保护（子集，≠） | D-121、Issue #159 | 已定 |
+| G-116 | 只读状态评估 | `read_only_gate_report` | 阶段 1 开发层流水线动作：仅汇总门禁结果、`merge_policy` 命中项与阻塞原因并发表/更新幂等 PR 评论，对分支零写操作 | 自动合并（≠，无写动作）、门（G-05 属运行层） | D-122、Issue #159 | 已定 |
+| G-117 | 受控自动合并 | `controlled_auto_merge` | 阶段 2 开发层流水线动作：仅在 `cd_automation_enabled` 与阶段开关同为 `true`、满足 `merge_policy` 且取得人工批准后，按 `squash` 策略无 `--admin`/`--force` 合入 PR；失败或冲突立即中止并给回滚指引 | 无条件自动合入（≠）、跳过人工批准（≠）、运行层 `--no-ff`（D-020 属运行层） | D-123、Issue #159 | 已定 |
+| G-118 | 发布流水线 | `release_pipeline` | 阶段 3 开发层持续交付动作：发布前必须经 GitHub 受保护环境指定 Reviewer 人工批准，再由批准后的任务校验开发层版本号与发布说明并附带校验/溯源证明；无免审批通道，失败可回滚且绝不改写已封存 run | 免审批 tag 发布（≠）、运行层 `ChangelogWriter`（G-63 属运行层） | D-124、Issue #159 | 已定 |
+| G-119 | 短时凭据与溯源 | `oidc_provenance` | 仅经人工批准后的发布任务采用 OIDC 短时联邦凭据、最小权限 `GITHUB_TOKEN` 与产物 SHA-256 / SLSA provenance 证明；审批前不签发，禁止静态长效 PAT 进入常规 PR CI | secrets 管理（太泛）、静态 API key（≠） | D-125、Issue #159 | 已定 |
 
 ## 状态索引（全部封闭集合，不得互相借用）
 

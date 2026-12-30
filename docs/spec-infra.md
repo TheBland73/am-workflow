@@ -398,7 +398,7 @@ jobs:
 - `python` job 的 Windows 矩阵是硬要求：D-013 / D-022 的 job object、进程树、路径长度只能在这里验证。
 - `ui` job 在 `npm run build` 之后跑 `test:e2e`，页面服务对 `tests/fixtures/runs/minimal/` 起临时端口，不访问网络。
 - `e2e` job 不安装 Node、不读 secrets；`FakeProvider` 命中失败即测试失败，不做默认回退。
-- 三个 job 全绿才算 PR 可合并；任一失败阻断。CI 不做自动 merge（D-082）。
+- 三个 job 全绿才算 PR 可合并；任一失败阻断。默认由人工执行 squash merge（D-082），CI 不做自动 merge；仅当 D-120 总开关与 D-122 阶段开关同时开启并满足 D-121 策略时，才开放 D-123 的受控自动合并。
 
 ### 4.1 本地等价命令
 

@@ -26,6 +26,8 @@
 
 **G 域**：[G-infra.md](G-infra.md) 已定稿 → [spec-infra.md](spec-infra.md)。
 
+**Future / Issue #159 扩展设计（2026-12-30 集成重编号）**：[ci-cd-auto-merge-design.md](ci-cd-auto-merge-design.md)（ADR：`D-120`–`D-126`，术语：`G-114`–`G-119`，6 个待立项工作包使用稳定 slug；原提案中已与主线冲突的编号全部退役，不再引用）。
+
 ## 每个会话怎么开
 
 1. 先读 [glossary.md](glossary.md) 和 [DECISIONS.md](DECISIONS.md)。这两个必读，别的按需。
