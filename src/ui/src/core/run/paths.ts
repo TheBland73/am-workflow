@@ -8,6 +8,8 @@ export const RUN_DATA_TOP_FILES: ReadonlySet<string> = Object.freeze(new Set([
   "events.jsonl",
   "layout.json",
   "manifest.json",
+  "usage.json",
+  "usage.jsonl",
 ]));
 
 export const RUN_DATA_DIRECTORIES: readonly string[] = Object.freeze([

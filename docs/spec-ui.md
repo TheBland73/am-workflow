@@ -1,8 +1,8 @@
 # spec · UI（F 域）
 
-> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；**v1 不改 UI，阶段 4 才接页面/表单**）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109
-> 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1 §4.2 §4.7 §4.9、[spec-runtime.md](spec-runtime.md) §4.2 §4.4 §4.7、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-evaluation.md](spec-evaluation.md)、[glossary.md](glossary.md) G-56 ~ G-98
-> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约；**v1 不改 UI/页面，也不修改 `src/ui`**（包括页面服务），页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验留到阶段 4。阶段 3.2/#46 的人工决定由操作员/测试/人直接写 `control/<uuid>.json` 文件通道，由编排器消费。
+> 状态：定稿（2026-12-12）；阶段 3.2 评价数据展示契约扩展（2026-12-19，D-105 ~ D-109；该阶段未改 UI，阶段 4 才接评价页面/表单）；2026-12-30 集成 #157 用量模块（D-127 ~ D-132，现行 UI 为 run 工作台模块）｜ 依据：D-001 / D-003 / D-013 / D-015 / D-019 / D-022 / D-043 / D-046 / D-057 / D-061 / D-064 / D-070 / D-072 / D-073 / D-074 / D-075 / D-105 ~ D-109 / D-127 ~ D-132
+> 上游：[spec-orchestrator.md](spec-orchestrator.md) §4.1 §4.2 §4.7 §4.9、[spec-runtime.md](spec-runtime.md) §4.2 §4.4 §4.7、[spec-doc-contracts.md](spec-doc-contracts.md)、[spec-evaluation.md](spec-evaluation.md)、[glossary.md](glossary.md) G-56 ~ G-127
+> 硬边界：界面不写 `state.json`、不改 `graph.json`、不改流程、不在前端重算任何状态、不做可视化编程。阶段 3.2 只规定评价记录与事件的只读数据契约，当时未改 UI；评价页面展示、决策包表单与 `POST /control` 的 `evaluation-decision` 形状校验仍不由本规格提前实现。现行工作台已有独立 run 模块（含 #157 只读 usage 面板，§8 / D-132），但不改变评价人工决定的文件通道与只读边界。
 
 ## 1. 事件表
 
@@ -65,6 +65,8 @@
 
 - 阶段 3.2 只新增事件行与字段，v1 不改 UI；阶段 4 页面才渲染上述评价事件与评价面板。
 
+> **usage 观测不新增事件（#157 / D-127）**：tool / token / 成本 / 延迟记在旁路账本 `runs/<run-id>/usage.jsonl` 与 `usage.json`（`usage-record/1` / `usage-summary/1`），**不进 `events.jsonl`、`state.json` 或 `manifest.json`**，既有事件表（main 现 28 条）不变。UI 用量与成本面板只读 `usage.json`（见 §8）；契约全文见 [usage-observability.md](usage-observability.md)。
+
 ## 2. 读取契约
 
 ### 2.1 允许读取的路径
@@ -77,6 +79,8 @@ runs/<run-id>/graph.json
 runs/<run-id>/events.jsonl
 runs/<run-id>/layout.json
 runs/<run-id>/manifest.json
+runs/<run-id>/usage.json
+runs/<run-id>/usage.jsonl
 runs/<run-id>/artifacts/
 runs/<run-id>/logs/
 runs/<run-id>/quarantine/
@@ -98,6 +102,8 @@ runs/<run-id>/acceptances/      # 阶段 3.2 起：只读接受记录（acceptan
 | `events.jsonl` | 每行 JSON；按 §1 解析 | 时间线显示 `no events`；不影响状态 | 行解析失败 / 缺 `seq` / 缺 `event` / `run_id` 不匹配 → 跳过并计数；缺 `ts` → 时间显示 `—` |
 | `layout.json` | `viewport`、`nodes`（节点 ID → `{x, y}`） | 全部节点自动布局；不自动写盘，直到用户拖动 / 缩放 | 缺 `viewport` → 默认 fit view；缺某节点坐标 → 该节点自动布局；坐标非数字 / JSON 非法 → 该文件视为缺失并提示；未知节点 ID 忽略渲染 |
 | `manifest.json` | `roles[]` 每项 `role`、`model`、`executor`；`versions.*`；`evaluation`（策略/模板/检查表版本与 `max_revisions`，阶段 3.2） | 角色 / 版本面板显示 `manifest unavailable`；不影响图与状态 | 缺 `roles` → 角色表空；缺 `model` / `executor` → `—`；未知 `role` 代码 → 跳过该行；`versions` 缺失 → 版本表空；`evaluation` 缺失 → 评价面板版本信息显示 `—`（不回读 `se.toml`）。字段名固定，见 §2.3 |
+| `usage.json` | `usage-summary/1`：`totals`、`by_executor`、`by_ticket`、`degraded`、`retention`（D-129） | 用量面板显示「无 usage 记录」（旧 run / `usage.enabled=false` / 尚未执行）；不影响 run 状态展示 | JSON 非法 / envelope 形状错误 / 字段缺失 → 仅用量面板降级并可重试，其余视图照常；`cost.usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」 |
+| `usage.jsonl` | `usage-record/1` 逐行（只读导出 / 查询；usage run 模块不直接读取或自行聚合） | 不影响 usage 面板；面板仍只读 `usage.json` | 坏行由后端 `load_usage` 跳过；不经前端重算合计（合计只取 `usage.json`） |
 | `artifacts/` | 九类产物 + `review/<task-id>.md`；frontmatter 的 `doc_status` / `version` / `type` / `doc_id` / `created_at` / `depends_on`。`proposal.md` 仅当前可读副本 | 对应产物显示 `not produced`；不创建占位文件 | 缺 `doc_status` → `—`；`doc_status` 不在 `draft/approved/frozen` → `—` + 警告，**不发明第四态**；未知文件 / 未知子目录不读取；不得把 `proposal.md` 当冻结方案真源 |
 | `targets/` | `goal.json`（`GoalSnapshot`）；`proposal-<id>-r<N>.md` 冻结快照及其哈希 | 对应目标/方案显示 `not produced`；不创建占位文件 | 缺文件 → `—`；JSON/哈希非法 → 显示 `unreadable`，不推测内容；未知文件不读取；只读 |
 | `evaluations/` | `evaluations/<eval-id>/` 下 `plan.json`、`request.json`、`input-snapshot.json`、`reviews/<seat>.json`、`decision.json`、`evaluation.md`、`revision-request.json`、`author-response.json`、`human-decisions/hd-NNNN.json|md` | 评价节点显示 `not evaluated`；不创建占位文件 | 缺某文件 → 对应卡片显示 `—`，不补造结论；`decision.json` 缺失不解释为通过；未知文件 / 未知子目录（含临时 `author-draft.json`）不读取；报告模板版本不符 → 显示错误提示，不改写报告 |
@@ -415,3 +421,13 @@ C ─ ─ ─ ┘  汇入点   实线段
 - 如果一条边两侧都不满足（例如同一坐标），默认按左侧处理；不新增第三种进入方向。
 - 自环 / 异常边不折叠，画在端口外侧虚线回路；不修改数据。
 - 所有折叠只发生在渲染层；`edges` 数组、节点顺序、状态字段均不变。
+
+
+## 8. 用量与成本面板（#157 / D-127 ~ D-132）
+
+- 装配：独立 run 作用域模块 `src/ui/src/modules/usage/`（manifest `id=usage`、view `usage.cost`、`order=40`、`requires=["run:read"]`）注册到 `src/ui/src/modules/index.ts` 的 `workbenchRunModules`；`runModules` 保持三模块契约，当前 `RunWorkbench` / `AppShell` 懒加载它，`src/ui/src/main.tsx` 仅保持 main 壳入口，不再有旧单文件 usage 页路由。
+- 数据源：由 `HttpRunDataPort` 只读 `GET /api/runs/<runId>/data/usage.json`，先验证 `{ok:true,data}` 且 `data.kind=="file"`，再读其中的 `usage-summary/1` 内容；它是唯一聚合来源，前端不读取 `usage.jsonl`、不自行聚合、不重算合计（D-129 / G-122）。服务端 `run-access.ts` 的 `DATA_FILES` 与前端 `core/run/paths.ts` 的 `RUN_DATA_TOP_FILES` 都包含 `usage.json` / `usage.jsonl`；旧只读 `/data/usage.json`、`/data/usage.jsonl` 保留兼容，但新面板走 run-data 端口。
+- 展示：总 tokens（`input` / `output` / `cache_read` / `cache_write` / `total`）、成本 USD 与完整性（`cost.usd=null` →「未上报」；`cost_complete=false` →「不完整」，**不得把未上报显示为 0**）、`requests`、`tool_calls.total/errors`、`duration_ms`、`records` / `reported_records` / `unavailable_records`、`degraded` 票、`retention.days/expires_at`、`by_executor` 与 `by_ticket` 简表。
+- 降级：`usage.json` 缺失（旧 run / `usage.enabled=false` / 未执行）→ 显示「无 usage 记录」，**不影响** run 状态 / 图 / 左树 / 日志显示；JSON 损坏、envelope 形状错误、**合法 JSON 但字段缺失 / 类型错误**、读取失败或非法 run ID → 面板内降级提示与重试（形状守卫 / 装载状态 `src/ui/src/usage.js`；渲染由模块内 `UsageBoundary` 隔离），其余视图照常；前端不因 usage 数据抛错卸载 root。
+- 边界：只读；不写 `state.json`、不新增事件 / 时间线条目、不参与调度或判定；`usage.json` 不是状态真源（状态仍只认 `state.json`）。页面服务 / app-service 的其余路径白名单、穿越、点文件、封存门规则不变。
+- 契约、来源、脱敏、保留与最终接线详情：[usage-observability.md](usage-observability.md) §6。

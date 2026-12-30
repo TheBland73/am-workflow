@@ -14,10 +14,11 @@ const iconByLabel = [
   ["评价档案", "evaluation"],
   ["流程", "flow"],
   ["证据", "evidence"],
+  ["用量与成本", "layers"],
 ] as const;
 
 describe("run navigation icons", () => {
-  it("declares a distinct semantic icon for each of the five run entries", () => {
+  it("declares a distinct semantic icon for each of the six run entries", () => {
     const checked = validateRegistry({
       modules: [...workbenchRunModules, interventionsModule],
       capabilities: ["run:read", "run:control"],
@@ -33,6 +34,7 @@ describe("run navigation icons", () => {
       ["evaluation", "评价档案"],
       ["flow", "流程"],
       ["evidence", "证据"],
+      ["usage", "用量与成本"],
     ]);
     const glyphNames = entries.map((entry) => {
       expect(isValidElement(entry.icon)).toBe(true);
@@ -41,7 +43,7 @@ describe("run navigation icons", () => {
     expect(glyphNames).toEqual(iconByLabel.map(([, glyph]) => glyph));
   });
 
-  it("renders five different SVG drawings in the shell instead of the shared play fallback", () => {
+  it("renders six different SVG drawings in the shell instead of the shared play fallback", () => {
     const checked = validateRegistry({
       modules: [...workbenchRunModules, interventionsModule],
       capabilities: ["run:read", "run:control"],
@@ -68,7 +70,7 @@ describe("run navigation icons", () => {
       expect(svg?.getAttribute("data-glyph")).toBe(glyph);
       return svg?.innerHTML ?? "";
     });
-    expect(new Set(drawings).size).toBe(5);
+    expect(new Set(drawings).size).toBe(6);
     expect(drawings.every((drawing) => !drawing.includes('r="9"'))).toBe(true);
   });
 });

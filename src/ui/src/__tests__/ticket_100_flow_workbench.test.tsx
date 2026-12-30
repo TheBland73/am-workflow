@@ -92,6 +92,7 @@ describe("flow registration and pure URL/selection contract", () => {
       ["evaluation", "run", "run"],
       ["evidence", "run", "run"],
       ["flow", "run", "run"],
+      ["usage", "run", "run"],
     ]);
   });
 

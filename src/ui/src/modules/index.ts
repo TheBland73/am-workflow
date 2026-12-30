@@ -3,6 +3,7 @@ import { runOverviewModule } from "./run-overview/manifest";
 import { evidenceModule } from "./evidence/manifest";
 import { flowModule } from "./flow/manifest";
 import { evaluationModule } from "./evaluation/manifest";
+import { usageModule } from "./usage/manifest";
 import { settingsModule } from "./settings/manifest";
 import { startModule } from "./start/manifest";
 import { homeModule } from "./home/manifest";
@@ -14,7 +15,7 @@ import { homeModule } from "./home/manifest";
 export const runModules: readonly ModuleManifest[] = [runOverviewModule, evaluationModule, evidenceModule];
 
 /** Run workbench contributions mounted by the browser entry; keeps #97's base aggregate contract intact. */
-export const workbenchRunModules: readonly ModuleManifest[] = [...runModules, flowModule];
+export const workbenchRunModules: readonly ModuleManifest[] = [...runModules, flowModule, usageModule];
 
 /**
  * Production module aggregation entry.

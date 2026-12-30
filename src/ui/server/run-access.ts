@@ -8,7 +8,16 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { isPlainObject } from '../../shared/app-contract.ts';
 
 export const HOST = '127.0.0.1';
-export const DATA_FILES = new Set(['state.json', 'graph.json', 'events.jsonl', 'layout.json', 'manifest.json']);
+// #157: usage sidecars are read-only observability data; scheduling and verdicts never depend on them.
+export const DATA_FILES = new Set([
+  'state.json',
+  'graph.json',
+  'events.jsonl',
+  'layout.json',
+  'manifest.json',
+  'usage.json',
+  'usage.jsonl',
+]);
 export const DATA_DIRS = [
   'artifacts',
   'logs',

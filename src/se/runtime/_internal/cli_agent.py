@@ -43,6 +43,7 @@ from typing import Any
 import psutil
 
 from .capabilities import capabilities_to_claude_args
+from .usage import cli_usage_report
 
 #: v1 harness registry (G-75 / D-010): only Claude Code headless is registered.
 #: ``pi`` has no agreed headless flags yet, so an unknown name is rejected at
@@ -1062,4 +1063,11 @@ class CliAgentExecutor:
         outcome["elapsed_s"] = round(max(0.0, time.monotonic() - run_started), 3)
         if interrupted:
             outcome["interrupted"] = True
+        usage_report = cli_usage_report(stdout)
+        if usage_report is not None:
+            # #157: a side-channel report only; existing outcome keys and the
+            # result/verdict derivation are untouched. Formats are recognised by
+            # content (claude JSON / pi JSONL / DSH JSONL); anything else leaves
+            # ``usage`` absent so the ledger records the execution as unavailable.
+            outcome["usage"] = usage_report
         return outcome
