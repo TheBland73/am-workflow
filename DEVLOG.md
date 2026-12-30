@@ -4198,3 +4198,15 @@ pytest 的 `2 deselected` 为默认配置真实输出，不表述为无跳过；
 - **根因**：`_TwoTaskPlanner`（`tests/unit/test_kill_running.py:466`）在确定性 P-TASK 的 `## Phase 1` 内直接追加 `T2.1`，未新增 `## Phase 2`。新校验 `planning.py::_task_phase_ids_consistent` 判定数字阶段 1 下的 `T2.1` 不一致返回 1，P-TASK 被拒后编排未进入编码，`executor.calls` 为 0。
 - **修复**：夹具的替换文本在 `T1.1` 与 `T2.1` 之间插入 `\n## Phase 2\n\n`，使文档符合「T 后数字与所属数字阶段一致」；测试断言未改。
 - **验证**：`PYTHONPATH=<worktree>\src .venv\Scripts\python.exe -m pytest tests/unit/test_kill_running.py tests/unit/test_planning_prompts.py -q --tb=short` → `27 passed in 4.43s`，exit 0；`ruff check tests/unit/test_kill_running.py` → `All checks passed!`；`ruff format --check tests/unit/test_kill_running.py` → `1 file already formatted`。
+
+## 2026-12-30 · PR-160-INTEGRATION：CI/CD ADR 按主线基线整合并重编号
+
+- **整合提交**：`629d65b`（保留原作者 `yangon2333 <2844362441@qq.com>`；父提交为 PR 原头 `de68e8a` 与主线 `1dd9b9b`），已推送至原 PR 分支 `feat/159-ci-cd-adr-plan`。分支名保留历史，当前整合工作树为 `feat/160-cicd-adr-integration`。
+- **改动**：未将旧 PR 整分支硬合入。以主线 `main` 的文档账本为底，重建 `docs/ci-cd-auto-merge-design.md`，在 `docs/DECISIONS.md` 落 D-120～D-126、在 `docs/glossary.md` 落 G-114～G-119、在 `docs/README.md` 加入口；消除主线既有编号占用，移除已过时的“尚无 CI”与旧工单号/本机路径前提。ADR/设计/术语统一：Phase 3 必须经 GitHub 受保护 `release` Environment 人工批准，批准后才签发 OIDC，不提供免审批 tag/开关通道；Phase 2 必须 opt-in 且至少一名维护者批准；默认 `cd_automation_enabled=false` 保持 D-082 人工 squash merge。`docs/ci-cd-auto-merge-design.md` 明确当前 CI 尚未运行 `tools/verify/`，由 Phase 0 审定离线、只读、无密钥子集并接入。`docs/DECISIONS.md` 的 D-082 与 `docs/spec-infra.md` §4 增加与 D-120～D-123 的显式衔接；D-122 标题改为四阶段。修复 doc_check 两处基线误报：D-105 与 `docs/spec-evaluation.md` 的措辞不再把 `spec-first` 当作文档文件名，技术语义不变。
+- **独立复核**：PR 复核子智能体两轮只读审查；六项意见（合并状态待收尾、旧规范衔接、doc_check 已知红、verify CI 现状/承接、人工审批矛盾、D-122 标题）逐项修复后复跑 doc_check；复核回复“无剩余内容阻断项”。
+- **验证证据**：
+  - `uv run --no-sync ruff check .` → `All checks passed!`，exit 0；`uv run --no-sync ruff format --check .` → `289 files already formatted`，exit 0；`uv run --no-sync mypy src/se` → `Success: no issues found in 57 source files`，exit 0。
+  - `npm --prefix src/ui run build` → `156 modules transformed`、`✓ built in 880ms`，exit 0。
+  - `uv run --no-sync pytest -q` → `733 passed, 2 deselected in 533.00s (0:08:52)`，exit 0。并行跑 UI 时曾有 `ticket_51b.test.tsx` 一条 7s 等待超时；Python 结束后无并发负载原样重跑 `npm --prefix src/ui test -- --reporter=dot --silent` → `Test Files 58 passed (58)`、`Tests 484 passed (484)`、`Duration 16.83s`，exit 0；测试断言和实现均未改动。
+  - `python tools/doc_check.py` → `结论：0 个 ERROR，1 个 WARN`（既有 61 条术语待确认），exit 0；`git diff --cached --check main` → 无输出，exit 0。
+- **边界**：仅 6 个文档文件（+236/-3），无生产代码、依赖、CI workflow 或运行数据改动；未引入后续六工作包中的任何实现或 `.github/workflows` 写权限。
