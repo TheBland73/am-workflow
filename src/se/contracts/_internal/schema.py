@@ -7,7 +7,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ...probe._internal import inline_python_code, parse_blocks, python_syntax_error
+from ...probe._internal import (
+    command_error,
+    inline_python_code,
+    parse_blocks,
+    python_syntax_error,
+)
 from . import common as c
 from .eval_schema import check_evaluation
 
@@ -242,6 +247,10 @@ def _syntax_findings(rel: str, tc_id: str, fields: dict[str, str]) -> list[dict[
         if not command:
             continue
         path = f"tc.{tc_id}.{field}"
+        command_issue = command_error(command)
+        if command_issue is not None:
+            findings.append(c.issue(rel, "W2", path, command_issue))
+            continue
         syntax_error = python_syntax_error(command)
         if syntax_error is not None:
             findings.append(c.issue(rel, "W2", path, syntax_error))
@@ -299,6 +308,15 @@ def check_test_syntax(text: str) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     for tc_id, fields in parse_blocks(body).items():
         findings.extend(_syntax_findings("artifacts/test.md", tc_id, fields))
+    findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
+    return findings
+
+
+def check_test_document(text: str) -> list[dict[str, Any]]:
+    """Run the full C-domain ``test.md`` contract check for the P-TEST gate."""
+    _, body = c.split_frontmatter(text)
+    findings: list[dict[str, Any]] = []
+    _check_test("artifacts/test.md", body, findings)
     findings.sort(key=lambda item: (item["file"], item["rule"], item["path"], item["message"]))
     return findings
 

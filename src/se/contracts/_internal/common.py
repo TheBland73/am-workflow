@@ -11,10 +11,14 @@ PLAYBOOKS = frozenset(("coding.v1", "test-code.v1"))
 AGENT_ROLES = frozenset("coder fixer reviewer orchestrator".split())
 CHANGELOG_STATUSES = frozenset("SUCCESS FAILED FIXED ROLLBACK HUMAN_ACCEPT".split())
 CHANGELOG_CHANGES = frozenset("created modified deleted".split())
+CHANGE_TYPES = frozenset("feature improvement fix removal".split())
 BASE_FM = tuple("doc_id type doc_status version depends_on author_role created_at".split())
 REVIEW_FM = ("task_id", "attempt")
 TASK_KEYS = frozenset(
-    "id kind deps design-section test-cases allowed-files retry-limit scope playbook".split()
+    (
+        "id kind deps design-section test-cases allowed-files retry-limit scope playbook "
+        "change-type"
+    ).split()
 )
 TASK_REQUIRED = tuple("id kind deps design-section test-cases allowed-files".split())
 TC_REQUIRED = tuple("requirement preconditions input expected deploy_cmd probe_cmd".split())
@@ -22,7 +26,9 @@ TC_FIELDS = frozenset(TC_REQUIRED)
 CHANGELOG_REQUIRED = tuple(
     "seq ts task_id ticket_id attempt agent_role status files_modified reason commit source".split()
 )
-CHANGELOG_ALLOWED = frozenset((*CHANGELOG_REQUIRED, "review_evidence", "human_accept"))
+CHANGELOG_ALLOWED = frozenset(
+    (*CHANGELOG_REQUIRED, "review_evidence", "human_accept", "title", "change_type")
+)
 REPORT_VERSION = "se.evaluation.report.v1"
 ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 VERSION_RE = re.compile(r"^[0-9a-f]{8}$")
@@ -32,6 +38,11 @@ TC_ID_RE = re.compile(r"^TC-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$")
 SPEECH_RE = re.compile(r"^([a-z][a-z0-9-]*)-R(\d+)$")
 ROUND_RE = re.compile(r"^##\s+R(\d+)\s*$")
 TASK_LINE_RE = re.compile(r"^\s*-\s*\[([ xX])\]\s+(\S+)\s+.*?<!--(.*?)-->\s*$")
+# Unlike the legacy checker regex, this capture keeps the human title separate
+# from the machine metadata.  It is deliberately narrower: title is mandatory.
+TASK_ITEM_RE = re.compile(
+    r"^\s*-\s*\[(?P<box>[ xX])\]\s+(?P<id>\S+)\s+(?P<title>.+?)\s*<!--(?P<meta>.*?)-->\s*$"
+)
 DOC_SECTIONS = {
     "proposal": ("## Context", "## Proposed Solution", "## ROI", "## 决策依据"),
     "requirement": ("## 背景与目标", "## 核心用户故事", "## Out of Scope", "## 验收标准"),

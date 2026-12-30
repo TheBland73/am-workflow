@@ -116,6 +116,30 @@ class _Coder:
         }
 
 
+class _DirtyBuildCoder(_Coder):
+    """Write the allowed source plus the caches a real Flutter run leaves."""
+
+    def run(
+        self,
+        ticket: Mapping[str, Any],
+        run_dir: Path,
+        *,
+        on_start: Callable[[int], None] | None = None,
+    ) -> Mapping[str, Any]:
+        result = super().run(ticket, run_dir, on_start=on_start)
+        worktree = Path(str(ticket["worktree"]))
+        for relative in (
+            ".dart_tool/flutter_build/cache.bin",
+            "build/test_cache/large.cache.dill",
+            "android/.kotlin/sessions/session.bin",
+            "android/app/build/intermediates/huge.flat",
+        ):
+            path = worktree / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"generated-cache")
+        return result
+
+
 def test_successful_attempt_merges_no_ff_and_logs_merge_commit(tmp_path: Path) -> None:
     executor = _Coder()
 
@@ -155,6 +179,29 @@ def test_successful_attempt_merges_no_ff_and_logs_merge_commit(tmp_path: Path) -
 
     worktree = tmp_path / ".se" / "worktrees" / run_dir.name / "T1.1-a1-N_code"
     assert not worktree.exists()
+
+
+def test_merge_commits_only_ticket_paths_and_ignores_generated_flutter_caches(
+    tmp_path: Path,
+) -> None:
+    executor = _DirtyBuildCoder()
+
+    run_dir = _orchestrator(tmp_path, executor).run_to_completion("scoped merge")
+
+    state = _read_json(run_dir / "state.json")
+    task = next(item for item in state["tasks"] if item["id"] == "T1.1")
+    assert task["status"] == "DONE"
+    assert state["status"] == "completed"
+    project = run_dir / "project"
+    tracked = _git(project, "ls-files").stdout.splitlines()
+    assert "src/app.py" in tracked
+    assert not any(
+        path.startswith((".dart_tool/", "build/", "android/.kotlin/", "android/app/build/"))
+        for path in tracked
+    )
+    assert _git(project, "status", "--porcelain").stdout == ""
+    entry = json.loads(_changelog_lines(run_dir)[0])
+    assert entry["files_modified"] == [{"path": "src/app.py", "change": "created"}]
 
 
 def test_main_advance_is_rebased_before_no_ff_merge(tmp_path: Path) -> None:

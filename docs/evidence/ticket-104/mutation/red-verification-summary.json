@@ -1,0 +1,135 @@
+{
+  "ok": false,
+  "error": "AssertionError: resume: command file must be one compact JSON document + newline",
+  "checks": 74,
+  "browserChecks": [],
+  "seconds": 179.7,
+  "report": [
+    {
+      "scenario": "start",
+      "worktree": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "evidence": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1",
+      "quick": false,
+      "skipped_gates": false
+    },
+    {
+      "scenario": "gate",
+      "label": "ui-build",
+      "command": [
+        "npm.cmd",
+        "run",
+        "build"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\ui",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-ui-build.log",
+      "seconds": 1.62
+    },
+    {
+      "scenario": "gate",
+      "label": "ui-tests",
+      "command": [
+        "npm.cmd",
+        "test"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\ui",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-ui-tests.log",
+      "seconds": 16.45
+    },
+    {
+      "scenario": "gate",
+      "label": "ui-typecheck",
+      "command": [
+        "npx.cmd",
+        "tsc",
+        "--noEmit"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\ui",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-ui-typecheck.log",
+      "seconds": 4.74
+    },
+    {
+      "scenario": "gate",
+      "label": "desktop-build",
+      "command": [
+        "npm.cmd",
+        "run",
+        "build"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\desktop",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-desktop-build.log",
+      "seconds": 2.19
+    },
+    {
+      "scenario": "gate",
+      "label": "desktop-tests",
+      "command": [
+        "npm.cmd",
+        "test"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\desktop",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-desktop-tests.log",
+      "seconds": 6.2
+    },
+    {
+      "scenario": "gate",
+      "label": "desktop-typecheck",
+      "command": [
+        "npm.cmd",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\desktop",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-desktop-typecheck.log",
+      "seconds": 1.78
+    },
+    {
+      "scenario": "gate",
+      "label": "py-ruff",
+      "command": [
+        "uv",
+        "run",
+        "ruff",
+        "check",
+        "."
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-py-ruff.log",
+      "seconds": 0.06
+    },
+    {
+      "scenario": "gate",
+      "label": "py-mypy",
+      "command": [
+        "uv",
+        "run",
+        "mypy",
+        "src/se"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-py-mypy.log",
+      "seconds": 1.28
+    },
+    {
+      "scenario": "gate",
+      "label": "pytest-full",
+      "command": [
+        "uv",
+        "run",
+        "pytest",
+        "-q"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\mutation-1\\gate-pytest-full.log",
+      "seconds": 144.79
+    }
+  ]
+}

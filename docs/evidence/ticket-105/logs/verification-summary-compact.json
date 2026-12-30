@@ -1,0 +1,1529 @@
+{
+  "ok": true,
+  "error": "",
+  "seconds": 65.02,
+  "passed": 304,
+  "total": 304,
+  "checks": [
+    {
+      "index": 0,
+      "ok": true,
+      "label": "fresh built UI assets exist before browser/service verification"
+    },
+    {
+      "index": 1,
+      "ok": true,
+      "label": "initial: bootstrap ticket issues a redirect and local session cookie"
+    },
+    {
+      "index": 2,
+      "ok": true,
+      "label": "HTTP: first valid control command is queued with 202"
+    },
+    {
+      "index": 3,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 4,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 5,
+      "ok": true,
+      "label": "HTTP: a 202 attempt is persisted application-locally"
+    },
+    {
+      "index": 6,
+      "ok": true,
+      "label": "HTTP: unauthenticated GET receipts is refused"
+    },
+    {
+      "index": 7,
+      "ok": true,
+      "label": "HTTP: unauthenticated DELETE receipts is refused"
+    },
+    {
+      "index": 8,
+      "ok": true,
+      "label": "HTTP: unauthenticated POST receipts is refused"
+    },
+    {
+      "index": 9,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 10,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 11,
+      "ok": true,
+      "label": "HTTP: unauthorised calls neither append nor clear receipts"
+    },
+    {
+      "index": 12,
+      "ok": true,
+      "label": "HTTP: pause command accepted and queued under its idempotency key"
+    },
+    {
+      "index": 13,
+      "ok": true,
+      "label": "HTTP: pause command file exists in the run control queue"
+    },
+    {
+      "index": 14,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 15,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 16,
+      "ok": true,
+      "label": "HTTP: receipt ledger labels pause as local non-authoritative evidence"
+    },
+    {
+      "index": 17,
+      "ok": true,
+      "label": "HTTP: pause receipt records submitted/202 and exact action key"
+    },
+    {
+      "index": 18,
+      "ok": true,
+      "label": "HTTP: pause command summary is projected without inventing fields"
+    },
+    {
+      "index": 19,
+      "ok": true,
+      "label": "HTTP: pause_kill command accepted and queued under its idempotency key"
+    },
+    {
+      "index": 20,
+      "ok": true,
+      "label": "HTTP: pause_kill command file exists in the run control queue"
+    },
+    {
+      "index": 21,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 22,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 23,
+      "ok": true,
+      "label": "HTTP: receipt ledger labels pause_kill as local non-authoritative evidence"
+    },
+    {
+      "index": 24,
+      "ok": true,
+      "label": "HTTP: pause_kill receipt records submitted/202 and exact action key"
+    },
+    {
+      "index": 25,
+      "ok": true,
+      "label": "HTTP: pause_kill command summary is projected without inventing fields"
+    },
+    {
+      "index": 26,
+      "ok": true,
+      "label": "HTTP: pause receipt preserves kill_running=true"
+    },
+    {
+      "index": 27,
+      "ok": true,
+      "label": "HTTP: resume command accepted and queued under its idempotency key"
+    },
+    {
+      "index": 28,
+      "ok": true,
+      "label": "HTTP: resume command file exists in the run control queue"
+    },
+    {
+      "index": 29,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 30,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 31,
+      "ok": true,
+      "label": "HTTP: receipt ledger labels resume as local non-authoritative evidence"
+    },
+    {
+      "index": 32,
+      "ok": true,
+      "label": "HTTP: resume receipt records submitted/202 and exact action key"
+    },
+    {
+      "index": 33,
+      "ok": true,
+      "label": "HTTP: resume command summary is projected without inventing fields"
+    },
+    {
+      "index": 34,
+      "ok": true,
+      "label": "HTTP: rerun command accepted and queued under its idempotency key"
+    },
+    {
+      "index": 35,
+      "ok": true,
+      "label": "HTTP: rerun command file exists in the run control queue"
+    },
+    {
+      "index": 36,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 37,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 38,
+      "ok": true,
+      "label": "HTTP: receipt ledger labels rerun as local non-authoritative evidence"
+    },
+    {
+      "index": 39,
+      "ok": true,
+      "label": "HTTP: rerun receipt records submitted/202 and exact action key"
+    },
+    {
+      "index": 40,
+      "ok": true,
+      "label": "HTTP: rerun command summary is projected without inventing fields"
+    },
+    {
+      "index": 41,
+      "ok": true,
+      "label": "HTTP: adjudicate command accepted and queued under its idempotency key"
+    },
+    {
+      "index": 42,
+      "ok": true,
+      "label": "HTTP: adjudicate command file exists in the run control queue"
+    },
+    {
+      "index": 43,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 44,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 45,
+      "ok": true,
+      "label": "HTTP: receipt ledger labels adjudicate as local non-authoritative evidence"
+    },
+    {
+      "index": 46,
+      "ok": true,
+      "label": "HTTP: adjudicate receipt records submitted/202 and exact action key"
+    },
+    {
+      "index": 47,
+      "ok": true,
+      "label": "HTTP: adjudicate command summary is projected without inventing fields"
+    },
+    {
+      "index": 48,
+      "ok": true,
+      "label": "HTTP: adjudication receipt preserves its reason"
+    },
+    {
+      "index": 49,
+      "ok": true,
+      "label": "HTTP: evaluation command accepted and queued under its idempotency key"
+    },
+    {
+      "index": 50,
+      "ok": true,
+      "label": "HTTP: evaluation command file exists in the run control queue"
+    },
+    {
+      "index": 51,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 52,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 53,
+      "ok": true,
+      "label": "HTTP: receipt ledger labels evaluation as local non-authoritative evidence"
+    },
+    {
+      "index": 54,
+      "ok": true,
+      "label": "HTTP: evaluation receipt records submitted/202 and exact action key"
+    },
+    {
+      "index": 55,
+      "ok": true,
+      "label": "HTTP: evaluation command summary is projected without inventing fields"
+    },
+    {
+      "index": 56,
+      "ok": true,
+      "label": "HTTP: evaluation receipt preserves bounded required_changes"
+    },
+    {
+      "index": 57,
+      "ok": true,
+      "label": "HTTP: receipts are stored under the supplied application userDataDir"
+    },
+    {
+      "index": 58,
+      "ok": true,
+      "label": "HTTP: local persistence excludes session, authorization header and arbitrary raw body secrets"
+    },
+    {
+      "index": 59,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 60,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 61,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 62,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 63,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 64,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 65,
+      "ok": true,
+      "label": "HTTP: persisted receipt contains only the closed receipt schema"
+    },
+    {
+      "index": 66,
+      "ok": true,
+      "label": "HTTP: no receipt artifact is written inside the run directory"
+    },
+    {
+      "index": 67,
+      "ok": true,
+      "label": "HTTP: retry after orchestrator consumed the key returns 200 already_processed"
+    },
+    {
+      "index": 68,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 69,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 70,
+      "ok": true,
+      "label": "HTTP: processed retry is recorded distinctly from submitted"
+    },
+    {
+      "index": 71,
+      "ok": true,
+      "label": "HTTP: duplicate scenario first queues a pending key"
+    },
+    {
+      "index": 72,
+      "ok": true,
+      "label": "HTTP: same pending key returns 409 DUPLICATE_PENDING"
+    },
+    {
+      "index": 73,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 74,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 75,
+      "ok": true,
+      "label": "HTTP: pending duplicate is recorded as duplicate_pending, not processed"
+    },
+    {
+      "index": 76,
+      "ok": true,
+      "label": "HTTP: duplicate attempt leaves original queued command bytes/semantics intact"
+    },
+    {
+      "index": 77,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 78,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 79,
+      "ok": true,
+      "label": "HTTP: missing idempotency key is a service 400"
+    },
+    {
+      "index": 80,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 81,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 82,
+      "ok": true,
+      "label": "HTTP: service 400 is stored as rejected_by_service and does not invent a key"
+    },
+    {
+      "index": 83,
+      "ok": true,
+      "label": "HTTP: semantically unknown command shape is rejected with 400"
+    },
+    {
+      "index": 84,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 85,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 86,
+      "ok": true,
+      "label": "HTTP: malformed command rejection records bounded unknown action and service code"
+    },
+    {
+      "index": 87,
+      "ok": true,
+      "label": "HTTP: rejected malformed command does not enter control queue"
+    },
+    {
+      "index": 88,
+      "ok": true,
+      "label": "HTTP: cross-origin control write is rejected 403 before queue access"
+    },
+    {
+      "index": 89,
+      "ok": true,
+      "label": "HTTP: cross-origin local clear is rejected 403"
+    },
+    {
+      "index": 90,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 91,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 92,
+      "ok": true,
+      "label": "HTTP: rejected cross-origin attempts do not trash or append receipts"
+    },
+    {
+      "index": 93,
+      "ok": true,
+      "label": "boundary: valid layout PUT on an open run succeeds with 204"
+    },
+    {
+      "index": 94,
+      "ok": true,
+      "label": "boundary: server-validated layout preserves viewport and discards unknown graph nodes"
+    },
+    {
+      "index": 95,
+      "ok": true,
+      "label": "boundary: layout write changes only layout.json and leaves evidence/state/graph untouched"
+    },
+    {
+      "index": 96,
+      "ok": true,
+      "label": "boundary: unauthenticated layout PUT is refused"
+    },
+    {
+      "index": 97,
+      "ok": true,
+      "label": "boundary: cross-origin layout PUT is refused"
+    },
+    {
+      "index": 98,
+      "ok": true,
+      "label": "boundary: non-JSON layout write is refused with 415"
+    },
+    {
+      "index": 99,
+      "ok": true,
+      "label": "boundary: malformed layout JSON is refused with 400"
+    },
+    {
+      "index": 100,
+      "ok": true,
+      "label": "boundary: invalid layout payload is refused with 400"
+    },
+    {
+      "index": 101,
+      "ok": true,
+      "label": "boundary: unknown top-level layout write fields are refused"
+    },
+    {
+      "index": 102,
+      "ok": true,
+      "label": "boundary: non-PUT layout write method is refused"
+    },
+    {
+      "index": 103,
+      "ok": true,
+      "label": "boundary: no API write channel exists for immutable state.json"
+    },
+    {
+      "index": 104,
+      "ok": true,
+      "label": "boundary: no API write channel exists for manifest/formal evidence"
+    },
+    {
+      "index": 105,
+      "ok": true,
+      "label": "boundary: every refused layout/formal write leaves all run bytes unchanged"
+    },
+    {
+      "index": 106,
+      "ok": true,
+      "label": "boundary: sealed run layout PUT is refused by the service with RUN_SEALED"
+    },
+    {
+      "index": 107,
+      "ok": true,
+      "label": "boundary: sealed run rejects layout POST before method handling"
+    },
+    {
+      "index": 108,
+      "ok": true,
+      "label": "boundary: sealed layout attempts leave sealed run byte-identical"
+    },
+    {
+      "index": 109,
+      "ok": true,
+      "label": "boundary: whitelist refuses raw dot-dot without disclosure"
+    },
+    {
+      "index": 110,
+      "ok": true,
+      "label": "boundary: whitelist refuses encoded slash traversal without disclosure"
+    },
+    {
+      "index": 111,
+      "ok": true,
+      "label": "boundary: whitelist refuses encoded backslash traversal without disclosure"
+    },
+    {
+      "index": 112,
+      "ok": true,
+      "label": "boundary: whitelist refuses control done without disclosure"
+    },
+    {
+      "index": 113,
+      "ok": true,
+      "label": "boundary: whitelist refuses control root without disclosure"
+    },
+    {
+      "index": 114,
+      "ok": true,
+      "label": "boundary: whitelist refuses non-uuid rejected without disclosure"
+    },
+    {
+      "index": 115,
+      "ok": true,
+      "label": "boundary: whitelist refuses unpublished adjacent file without disclosure"
+    },
+    {
+      "index": 116,
+      "ok": true,
+      "label": "boundary: whitelist refuses encoded dot-dot direct without disclosure"
+    },
+    {
+      "index": 117,
+      "ok": true,
+      "label": "boundary: published rejected command.json remains readable"
+    },
+    {
+      "index": 118,
+      "ok": true,
+      "label": "boundary: published rejected command.reason.json remains readable"
+    },
+    {
+      "index": 119,
+      "ok": true,
+      "label": "HTTP: sealed control attempt 1 returns 409 RUN_SEALED"
+    },
+    {
+      "index": 120,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-sealed"
+    },
+    {
+      "index": 121,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-sealed"
+    },
+    {
+      "index": 122,
+      "ok": true,
+      "label": "HTTP: sealed refusal is recorded as sealed/409"
+    },
+    {
+      "index": 123,
+      "ok": true,
+      "label": "HTTP: sealed control attempt 2 returns 409 RUN_SEALED"
+    },
+    {
+      "index": 124,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-sealed"
+    },
+    {
+      "index": 125,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-sealed"
+    },
+    {
+      "index": 126,
+      "ok": true,
+      "label": "HTTP: sealed refusal is recorded as sealed/409"
+    },
+    {
+      "index": 127,
+      "ok": true,
+      "label": "HTTP: refused sealed writes leave every run file unchanged"
+    },
+    {
+      "index": 128,
+      "ok": true,
+      "label": "HTTP: sealed refusal creates no control directory or command"
+    },
+    {
+      "index": 129,
+      "ok": true,
+      "label": "HTTP: real service failure returns a 5xx envelope"
+    },
+    {
+      "index": 130,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-fault"
+    },
+    {
+      "index": 131,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-fault"
+    },
+    {
+      "index": 132,
+      "ok": true,
+      "label": "HTTP: 5xx submission failure is stored as failed with HTTP status and service code"
+    },
+    {
+      "index": 133,
+      "ok": true,
+      "label": "HTTP: forced service failure creates no partial command or evidence file"
+    },
+    {
+      "index": 134,
+      "ok": true,
+      "label": "HTTP: browser-observed network failure is accepted for local persistence"
+    },
+    {
+      "index": 135,
+      "ok": true,
+      "label": "HTTP: local network-failure endpoint cannot fabricate submitted/processed outcomes"
+    },
+    {
+      "index": 136,
+      "ok": true,
+      "label": "HTTP: invalid run id in /api/runs/..%2Fescape/receipts cannot select another local store"
+    },
+    {
+      "index": 137,
+      "ok": true,
+      "label": "HTTP: invalid run id in /api/runs/bad%2Fid/receipts cannot select another local store"
+    },
+    {
+      "index": 138,
+      "ok": true,
+      "label": "HTTP: unsupported PUT on local receipts is refused"
+    },
+    {
+      "index": 139,
+      "ok": true,
+      "label": "HTTP: unsupported PATCH on local receipts is refused"
+    },
+    {
+      "index": 140,
+      "ok": true,
+      "label": "HTTP: a second run has its own queued command and receipts"
+    },
+    {
+      "index": 141,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 142,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 143,
+      "ok": true,
+      "label": "HTTP: explicit local clear removes the selected run's receipts"
+    },
+    {
+      "index": 144,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 145,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 146,
+      "ok": true,
+      "label": "HTTP: cleared run's local ledger is empty"
+    },
+    {
+      "index": 147,
+      "ok": true,
+      "label": "HTTP: clearing one run leaves another run's local receipt bytes untouched"
+    },
+    {
+      "index": 148,
+      "ok": true,
+      "label": "HTTP: clearing local receipts leaves formal run files, queued command and other run untouched"
+    },
+    {
+      "index": 149,
+      "ok": true,
+      "label": "HTTP: command still queues for run with later damaged local store"
+    },
+    {
+      "index": 150,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-other"
+    },
+    {
+      "index": 151,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-other"
+    },
+    {
+      "index": 152,
+      "ok": true,
+      "label": "HTTP: malformed local ledger reports unreadable and empty rather than throwing"
+    },
+    {
+      "index": 153,
+      "ok": true,
+      "label": "HTTP: reading damaged receipts preserves corrupt bytes"
+    },
+    {
+      "index": 154,
+      "ok": true,
+      "label": "HTTP: damaged local receipts do not block new control queueing"
+    },
+    {
+      "index": 155,
+      "ok": true,
+      "label": "HTTP: new attempts do not silently overwrite a damaged local ledger"
+    },
+    {
+      "index": 156,
+      "ok": true,
+      "label": "HTTP: damaged app-local store has no effect on formal run files"
+    },
+    {
+      "index": 157,
+      "ok": true,
+      "label": "HTTP: explicit clear is the only operation that removes a damaged local ledger"
+    },
+    {
+      "index": 158,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-other"
+    },
+    {
+      "index": 159,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-other"
+    },
+    {
+      "index": 160,
+      "ok": true,
+      "label": "HTTP: damaged ledger clears to an empty readable state"
+    },
+    {
+      "index": 161,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-absent"
+    },
+    {
+      "index": 162,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-absent"
+    },
+    {
+      "index": 163,
+      "ok": true,
+      "label": "HTTP: missing run with no receipts returns empty ledger"
+    },
+    {
+      "index": 164,
+      "ok": true,
+      "label": "HTTP: reading receipts never recreates a missing run directory"
+    },
+    {
+      "index": 165,
+      "ok": true,
+      "label": "HTTP: eight racing submissions of one key produce one 202 and seven 409s"
+    },
+    {
+      "index": 166,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-concurrent"
+    },
+    {
+      "index": 167,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-concurrent"
+    },
+    {
+      "index": 168,
+      "ok": true,
+      "label": "HTTP: every racing submission is represented in the serialized local ledger"
+    },
+    {
+      "index": 169,
+      "ok": true,
+      "label": "HTTP: racing same-key submissions leave exactly one queued command"
+    },
+    {
+      "index": 170,
+      "ok": true,
+      "label": "HTTP: nine concurrent distinct commands are all accepted"
+    },
+    {
+      "index": 171,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-concurrent"
+    },
+    {
+      "index": 172,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-concurrent"
+    },
+    {
+      "index": 173,
+      "ok": true,
+      "label": "HTTP: concurrent distinct appends are not lost"
+    },
+    {
+      "index": 174,
+      "ok": true,
+      "label": "HTTP: every accepted concurrent command has its own queued file"
+    },
+    {
+      "index": 175,
+      "ok": true,
+      "label": "UI: local Chromium exposes a real page target over CDP"
+    },
+    {
+      "index": 176,
+      "ok": true,
+      "label": "UI: real Chromium receives the app-service session cookie"
+    },
+    {
+      "index": 177,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-browser"
+    },
+    {
+      "index": 178,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-browser"
+    },
+    {
+      "index": 179,
+      "ok": true,
+      "label": "UI: browser submission created a persisted local receipt with HTTP 202"
+    },
+    {
+      "index": 180,
+      "ok": true,
+      "label": "UI: browser submission queued exactly the action key stored in the local receipt"
+    },
+    {
+      "index": 181,
+      "ok": true,
+      "label": "UI: waiting state distinguishes local observation from authoritative result"
+    },
+    {
+      "index": 182,
+      "ok": true,
+      "label": "UI: real Chromium screenshot written for 01-waiting-local-receipt.png"
+    },
+    {
+      "index": 183,
+      "ok": true,
+      "label": "UI: reducer rejection reason and non-effective authority shown"
+    },
+    {
+      "index": 184,
+      "ok": true,
+      "label": "UI: real Chromium screenshot written for 02-queued-rejected.png"
+    },
+    {
+      "index": 185,
+      "ok": true,
+      "label": "UI: missing reason renders exact rejected (no reason) wording"
+    },
+    {
+      "index": 186,
+      "ok": true,
+      "label": "UI: malformed reason is preserved verbatim and not presented as valid reason"
+    },
+    {
+      "index": 187,
+      "ok": true,
+      "label": "UI: formal human decision, earlier automatic conclusion and acceptance are separate authoritative records"
+    },
+    {
+      "index": 188,
+      "ok": true,
+      "label": "UI: formal run history is isolated from another run's local receipts and rejected originals"
+    },
+    {
+      "index": 189,
+      "ok": true,
+      "label": "UI: formal human record exposes decision, reason-related conditions, identity and authoritative label"
+    },
+    {
+      "index": 190,
+      "ok": true,
+      "label": "UI: timeline keeps earlier automatic decision before the later human decision"
+    },
+    {
+      "index": 191,
+      "ok": true,
+      "label": "UI: native details disclosure expands formal human decision raw fields"
+    },
+    {
+      "index": 192,
+      "ok": true,
+      "label": "UI: real Chromium screenshot written for 03-formal-human.png"
+    },
+    {
+      "index": 193,
+      "ok": true,
+      "label": "UI: live task draft offers controlled task choices through radios before sealing"
+    },
+    {
+      "index": 194,
+      "ok": true,
+      "label": "UI: live sealing removes stale actionable options, retains dirty draft content, and disables every remaining form control and submit with explicit reason"
+    },
+    {
+      "index": 195,
+      "ok": true,
+      "label": "UI: real Chromium screenshot written for 04-sealed-readonly.png"
+    },
+    {
+      "index": 196,
+      "ok": true,
+      "label": "UI: fresh sealed run communicates sealed non-actionability and has no actionable draft/options or editable controls"
+    },
+    {
+      "index": 197,
+      "ok": true,
+      "label": "UI: real Chromium screenshot written for 04b-sealed-no-draft.png"
+    },
+    {
+      "index": 198,
+      "ok": true,
+      "label": "UI: page-context direct POST bypassing disabled controls is refused with RUN_SEALED and changes no sealed bytes"
+    },
+    {
+      "index": 199,
+      "ok": true,
+      "label": "UI: run-scoped timeline includes the non-authoritative local receipt without another run's formal decisions"
+    },
+    {
+      "index": 200,
+      "ok": true,
+      "label": "UI: another run's persisted local ledger is available to check cross-run isolation"
+    },
+    {
+      "index": 201,
+      "ok": true,
+      "label": "UI: native browser confirm explicitly limits clearing to local receipts"
+    },
+    {
+      "index": 202,
+      "ok": true,
+      "label": "UI: clear operation reports its local-only result"
+    },
+    {
+      "index": 203,
+      "ok": true,
+      "label": "UI: cleared readable local section is empty rather than damaged/unreadable"
+    },
+    {
+      "index": 204,
+      "ok": true,
+      "label": "UI: clearing local receipts leaves rejected originals visible and still keeps other runs' formal records isolated"
+    },
+    {
+      "index": 205,
+      "ok": true,
+      "label": "UI: clear leaves rejected bytes, formal archive and queued commands untouched"
+    },
+    {
+      "index": 206,
+      "ok": true,
+      "label": "UI: clearing current run leaves every other run's local ledger byte-identical"
+    },
+    {
+      "index": 207,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-browser"
+    },
+    {
+      "index": 208,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-browser"
+    },
+    {
+      "index": 209,
+      "ok": true,
+      "label": "UI: service confirms cleared run ledger is empty and readable"
+    },
+    {
+      "index": 210,
+      "ok": true,
+      "label": "UI: real Chromium screenshot written for 05-cleared-local-only.png"
+    },
+    {
+      "index": 211,
+      "ok": true,
+      "label": "UI: real browser session records no uncaught JS exceptions, missing assets or unexpected control failures"
+    },
+    {
+      "index": 212,
+      "ok": true,
+      "label": "service is available before restart persistence checks"
+    },
+    {
+      "index": 213,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-sealed"
+    },
+    {
+      "index": 214,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-sealed"
+    },
+    {
+      "index": 215,
+      "ok": true,
+      "label": "restarted: bootstrap ticket issues a redirect and local session cookie"
+    },
+    {
+      "index": 216,
+      "ok": true,
+      "label": "restart: a pre-restart session cannot read local receipts"
+    },
+    {
+      "index": 217,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-sealed"
+    },
+    {
+      "index": 218,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-sealed"
+    },
+    {
+      "index": 219,
+      "ok": true,
+      "label": "restart: sealed-run local receipts survive with identities and outcomes"
+    },
+    {
+      "index": 220,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-network"
+    },
+    {
+      "index": 221,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-network"
+    },
+    {
+      "index": 222,
+      "ok": true,
+      "label": "restart: browser network-failure receipt survives with unknown HTTP status"
+    },
+    {
+      "index": 223,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-fault"
+    },
+    {
+      "index": 224,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-fault"
+    },
+    {
+      "index": 225,
+      "ok": true,
+      "label": "restart: 500-failure receipt survives"
+    },
+    {
+      "index": 226,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-api"
+    },
+    {
+      "index": 227,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-api"
+    },
+    {
+      "index": 228,
+      "ok": true,
+      "label": "restart: explicitly cleared receipts stay cleared"
+    },
+    {
+      "index": 229,
+      "ok": true,
+      "label": "restart: persisted receipts retain UTC recordedAt timestamps"
+    },
+    {
+      "index": 230,
+      "ok": true,
+      "label": "limits: bootstrap ticket issues a redirect and local session cookie"
+    },
+    {
+      "index": 231,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bound"
+    },
+    {
+      "index": 232,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bound"
+    },
+    {
+      "index": 233,
+      "ok": true,
+      "label": "limits: exactly 200 receipts are retained for one run without reported drops"
+    },
+    {
+      "index": 234,
+      "ok": true,
+      "label": "limits: retained per-run receipts and action keys are unique"
+    },
+    {
+      "index": 235,
+      "ok": true,
+      "label": "limits: write 201 past per-run cap is still queued"
+    },
+    {
+      "index": 236,
+      "ok": true,
+      "label": "limits: write 202 past per-run cap is still queued"
+    },
+    {
+      "index": 237,
+      "ok": true,
+      "label": "limits: write 203 past per-run cap is still queued"
+    },
+    {
+      "index": 238,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bound"
+    },
+    {
+      "index": 239,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bound"
+    },
+    {
+      "index": 240,
+      "ok": true,
+      "label": "limits: per-run ledger stays at 200 entries after overflow"
+    },
+    {
+      "index": 241,
+      "ok": true,
+      "label": "limits: every per-run overflow increments droppedCount"
+    },
+    {
+      "index": 242,
+      "ok": true,
+      "label": "limits: oldest receipts are evicted, newest 197 of the first 200 remain"
+    },
+    {
+      "index": 243,
+      "ok": true,
+      "label": "limits: newest three overflow receipts are retained in append order"
+    },
+    {
+      "index": 244,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bound"
+    },
+    {
+      "index": 245,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bound"
+    },
+    {
+      "index": 246,
+      "ok": true,
+      "label": "limits: reading a bounded ledger doesn't rewrite or churn it"
+    },
+    {
+      "index": 247,
+      "ok": true,
+      "label": "limits: bulk run 01 accepts all 200 real control writes"
+    },
+    {
+      "index": 248,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-01"
+    },
+    {
+      "index": 249,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-01"
+    },
+    {
+      "index": 250,
+      "ok": true,
+      "label": "limits: bulk run 01 respects its per-run bound"
+    },
+    {
+      "index": 251,
+      "ok": true,
+      "label": "limits: bulk run 02 accepts all 200 real control writes"
+    },
+    {
+      "index": 252,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-02"
+    },
+    {
+      "index": 253,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-02"
+    },
+    {
+      "index": 254,
+      "ok": true,
+      "label": "limits: bulk run 02 respects its per-run bound"
+    },
+    {
+      "index": 255,
+      "ok": true,
+      "label": "limits: bulk run 03 accepts all 200 real control writes"
+    },
+    {
+      "index": 256,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-03"
+    },
+    {
+      "index": 257,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-03"
+    },
+    {
+      "index": 258,
+      "ok": true,
+      "label": "limits: bulk run 03 respects its per-run bound"
+    },
+    {
+      "index": 259,
+      "ok": true,
+      "label": "limits: bulk run 04 accepts all 200 real control writes"
+    },
+    {
+      "index": 260,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-04"
+    },
+    {
+      "index": 261,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-04"
+    },
+    {
+      "index": 262,
+      "ok": true,
+      "label": "limits: bulk run 04 respects its per-run bound"
+    },
+    {
+      "index": 263,
+      "ok": true,
+      "label": "limits: bulk run 05 accepts all 200 real control writes"
+    },
+    {
+      "index": 264,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-05"
+    },
+    {
+      "index": 265,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-05"
+    },
+    {
+      "index": 266,
+      "ok": true,
+      "label": "limits: bulk run 05 respects its per-run bound"
+    },
+    {
+      "index": 267,
+      "ok": true,
+      "label": "limits: bulk run 06 accepts all 200 real control writes"
+    },
+    {
+      "index": 268,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-06"
+    },
+    {
+      "index": 269,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-06"
+    },
+    {
+      "index": 270,
+      "ok": true,
+      "label": "limits: bulk run 06 respects its per-run bound"
+    },
+    {
+      "index": 271,
+      "ok": true,
+      "label": "limits: bulk run 07 accepts all 200 real control writes"
+    },
+    {
+      "index": 272,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-07"
+    },
+    {
+      "index": 273,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-07"
+    },
+    {
+      "index": 274,
+      "ok": true,
+      "label": "limits: bulk run 07 respects its per-run bound"
+    },
+    {
+      "index": 275,
+      "ok": true,
+      "label": "limits: bulk run 08 accepts all 200 real control writes"
+    },
+    {
+      "index": 276,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-08"
+    },
+    {
+      "index": 277,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-08"
+    },
+    {
+      "index": 278,
+      "ok": true,
+      "label": "limits: bulk run 08 respects its per-run bound"
+    },
+    {
+      "index": 279,
+      "ok": true,
+      "label": "limits: bulk run 09 accepts all 200 real control writes"
+    },
+    {
+      "index": 280,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-09"
+    },
+    {
+      "index": 281,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-09"
+    },
+    {
+      "index": 282,
+      "ok": true,
+      "label": "limits: bulk run 09 respects its per-run bound"
+    },
+    {
+      "index": 283,
+      "ok": true,
+      "label": "limits: every persisted run-105-bound ledger is within per-run bound"
+    },
+    {
+      "index": 284,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-01 ledger is within per-run bound"
+    },
+    {
+      "index": 285,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-02 ledger is within per-run bound"
+    },
+    {
+      "index": 286,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-03 ledger is within per-run bound"
+    },
+    {
+      "index": 287,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-04 ledger is within per-run bound"
+    },
+    {
+      "index": 288,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-05 ledger is within per-run bound"
+    },
+    {
+      "index": 289,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-06 ledger is within per-run bound"
+    },
+    {
+      "index": 290,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-07 ledger is within per-run bound"
+    },
+    {
+      "index": 291,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-08 ledger is within per-run bound"
+    },
+    {
+      "index": 292,
+      "ok": true,
+      "label": "limits: every persisted run-105-bulk-09 ledger is within per-run bound"
+    },
+    {
+      "index": 293,
+      "ok": true,
+      "label": "limits: every persisted run-105-concurrent ledger is within per-run bound"
+    },
+    {
+      "index": 294,
+      "ok": true,
+      "label": "limits: every persisted run-105-fault ledger is within per-run bound"
+    },
+    {
+      "index": 295,
+      "ok": true,
+      "label": "limits: every persisted run-105-network ledger is within per-run bound"
+    },
+    {
+      "index": 296,
+      "ok": true,
+      "label": "limits: every persisted run-105-sealed ledger is within per-run bound"
+    },
+    {
+      "index": 297,
+      "ok": true,
+      "label": "limits: the real application-local store retains at most and exactly 2000 receipts"
+    },
+    {
+      "index": 298,
+      "ok": true,
+      "label": "limits: global overflow is accounted for in droppedCount rather than silently lost"
+    },
+    {
+      "index": 299,
+      "ok": true,
+      "label": "limits: a new command is still accepted after reaching the total cap"
+    },
+    {
+      "index": 300,
+      "ok": true,
+      "label": "local receipt ledger GET succeeds for run-105-bulk-09"
+    },
+    {
+      "index": 301,
+      "ok": true,
+      "label": "receipt ledger is scoped to run-105-bulk-09"
+    },
+    {
+      "index": 302,
+      "ok": true,
+      "label": "limits: newest command's receipt survives total-cap eviction"
+    },
+    {
+      "index": 303,
+      "ok": true,
+      "label": "limits: each post-cap append evicts exactly one oldest receipt globally"
+    }
+  ]
+}

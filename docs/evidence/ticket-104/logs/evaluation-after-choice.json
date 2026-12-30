@@ -1,0 +1,182 @@
+{
+  "title": "SE run view",
+  "theme": "light",
+  "themePreference": "system",
+  "width": 1440,
+  "height": 1020,
+  "scrollWidth": 1440,
+  "status": "等待人工",
+  "empty": "",
+  "todos": [
+    {
+      "index": 0,
+      "text": "01当前评价 · eval-0104评价等你作出取舍3 个受控选项",
+      "title": "评价等你作出取舍",
+      "source": "当前评价 · eval-0104",
+      "tag": "3 个受控选项",
+      "current": true,
+      "dot": true
+    },
+    {
+      "index": 1,
+      "text": "02任务状态 · T-RISK任务 T-RISK 等待人工裁决3 个受控选项",
+      "title": "任务 T-RISK 等待人工裁决",
+      "source": "任务状态 · T-RISK",
+      "tag": "3 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 2,
+      "text": "03票状态 · T-RISK任务 T-RISK 可重跑1 个受控选项",
+      "title": "任务 T-RISK 可重跑",
+      "source": "票状态 · T-RISK",
+      "tag": "1 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 3,
+      "text": "04任务状态 · T-DRIFT任务 T-DRIFT 等待人工裁决2 个受控选项",
+      "title": "任务 T-DRIFT 等待人工裁决",
+      "source": "任务状态 · T-DRIFT",
+      "tag": "2 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 4,
+      "text": "05票状态 · T-DRIFT任务 T-DRIFT 可重跑1 个受控选项",
+      "title": "任务 T-DRIFT 可重跑",
+      "source": "票状态 · T-DRIFT",
+      "tag": "1 个受控选项",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 5,
+      "text": "06任务状态 · T-FAIL任务 T-FAIL 执行失败只读线索 · 暂无直接操作",
+      "title": "任务 T-FAIL 执行失败",
+      "source": "任务状态 · T-FAIL",
+      "tag": "只读线索 · 暂无直接操作",
+      "current": false,
+      "dot": false
+    },
+    {
+      "index": 6,
+      "text": "07票状态 · T-ORPH票 TCK-ORPH 等待人工处理只读线索 · 暂无直接操作",
+      "title": "票 TCK-ORPH 等待人工处理",
+      "source": "票状态 · T-ORPH",
+      "tag": "只读线索 · 暂无直接操作",
+      "current": false,
+      "dot": false
+    }
+  ],
+  "context": {
+    "className": "iv-context",
+    "title": "评价等你作出取舍",
+    "text": "当前评价评价等你作出取舍eval-0104为什么在这里needs_human决定前，先看这些事实评价：eval-0104；等待原因：需负责人判断质量取舍规则结论：needs_human（rule-0104）未解决阻断项（2）：F-104、F-202修订预算：上限 2，已用 1，记录余量 1当前没有接受指针；提交回执不等于接受记录。回上下文核对工作流时间线评价档案证据文件运行概览",
+    "reason": "为什么在这里needs_human",
+    "facts": "决定前，先看这些事实评价：eval-0104；等待原因：需负责人判断质量取舍规则结论：needs_human（rule-0104）未解决阻断项（2）：F-104、F-202修订预算：上限 2，已用 1，记录余量 1当前没有接受指针；提交回执不等于接受记录。",
+    "links": [
+      "工作流",
+      "时间线",
+      "评价档案",
+      "证据文件",
+      "运行概览"
+    ]
+  },
+  "info": "当前有尚未安全提交的草稿；切换页签或刷新前会先向你确认。",
+  "orphan": "",
+  "footnote": "",
+  "form": true,
+  "fieldsetDisabled": false,
+  "key": "664fd935-9588-4e7b-9675-75d0b6a5ff23",
+  "keyShort": "幂等键 664fd935…",
+  "badges": [
+    "草稿暂存在本页 · 尚未提交"
+  ],
+  "choices": [
+    {
+      "value": "accept",
+      "checked": true,
+      "disabled": false
+    },
+    {
+      "value": "request_revision",
+      "checked": false,
+      "disabled": false
+    },
+    {
+      "value": "terminate",
+      "checked": false,
+      "disabled": false
+    }
+  ],
+  "optionLabels": [
+    "接受当前方案需二次确认 · 接受仍有未解决阻断项或未知风险的方案，并留下必须坚持的下游条件；之后方案可进入下游。",
+    "要求修订把具体修改要求交给作者，并追加相应的修订预算；不会自动通过方案。",
+    "终止评价需二次确认 · 让本次评价流程结束，不会继续自动修订；这不是普通取消。"
+  ],
+  "reason": "",
+  "reasonPresent": true,
+  "reasonDisabled": false,
+  "changes": "",
+  "changesPresent": true,
+  "changesDisabled": false,
+  "changesLabel": "必须坚持的下游条件（每行一条） 每行一条，非空",
+  "killPresent": false,
+  "killChecked": false,
+  "killDisabled": false,
+  "primary": {
+    "text": "核对并提交",
+    "disabled": false,
+    "hidden": false
+  },
+  "primaryStyle": {
+    "transitionDuration": "0.15s, 0.15s",
+    "transitionProperty": "background, transform",
+    "animationDuration": "0s",
+    "backgroundColor": "rgb(162, 70, 44)",
+    "color": "rgb(255, 250, 240)",
+    "outlineStyle": "none",
+    "outlineWidth": "3px"
+  },
+  "secondary": [
+    {
+      "text": "刷新权威状态",
+      "disabled": false
+    }
+  ],
+  "quiet": [
+    {
+      "text": "丢弃草稿",
+      "disabled": false
+    }
+  ],
+  "errorSummary": "",
+  "errorRole": null,
+  "receipt": null,
+  "rejection": "",
+  "dialog": null,
+  "active": {
+    "tag": "INPUT",
+    "cls": "",
+    "id": "",
+    "role": null,
+    "text": "",
+    "outlineStyle": "none",
+    "outlineWidth": "3px",
+    "boxShadow": "none"
+  },
+  "pageStyle": {
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "color": "rgb(36, 35, 31)"
+  },
+  "bodyStyle": {
+    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "color": "rgb(24, 34, 44)"
+  },
+  "buttonsWithoutNames": 0,
+  "radiosWithoutLabels": 0
+}

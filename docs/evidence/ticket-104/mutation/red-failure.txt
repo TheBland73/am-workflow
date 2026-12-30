@@ -1,0 +1,18 @@
+AssertionError: resume: command file must be one compact JSON document + newline
+Traceback (most recent call last):
+  File "D:\Project\SE\.se\worktrees\s14-final\tools\verify\ticket_104.py", line 1265, in main
+    api_results = api_checks(
+        address, gateway_state, runs, evidence_dir, f"{cookie_name}={cookie_value}"
+    )
+  File "D:\Project\SE\.se\worktrees\s14-final\tools\verify\ticket_104.py", line 1049, in api_checks
+    check(
+    ~~~~~^
+        target.read_text(encoding="utf-8").count("\n") == 1,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        f"{name}: command file must be one compact JSON document + newline",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "D:\Project\SE\.se\worktrees\s14-final\tools\verify\ticket_104.py", line 45, in check
+    raise AssertionError(message)
+AssertionError: resume: command file must be one compact JSON document + newline

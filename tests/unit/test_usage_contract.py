@@ -371,6 +371,116 @@ def test_validator_enforces_cross_field_invariants() -> None:
     assert summary["totals"]["cost_usd"] == 0.0125
 
 
+@pytest.mark.parametrize(
+    "recorded_at",
+    ["2026-12-18T00:00:00Z", "2026-12-18T00:00:00.123456Z", "2026-12-18T00:00:00+00:00"],
+)
+def test_recorded_at_accepts_real_iso_utc(recorded_at: str) -> None:
+    validate_usage_record(_record(recorded_at=recorded_at))
+
+
+@pytest.mark.parametrize(
+    "recorded_at",
+    [
+        "",
+        "not-a-time",
+        "2026-12-18",
+        "2026-12-18T00:00:00",
+        "2026-12-18T00:00:00+08:00",
+        "2026-12-18 00:00:00Z",
+        "2026-02-30T00:00:00Z",
+        "2026-12-18T25:00:00Z",
+        "2026-12-18T00:00:00.1234567Z",
+        "2026-12-18T00:00:00z",
+        "2026-12-18T00:00:00Zextra",
+    ],
+)
+def test_recorded_at_rejects_non_utc_or_unparseable_stamps(recorded_at: str) -> None:
+    with pytest.raises(ValueError, match="recorded_at"):
+        validate_usage_record(_record(recorded_at=recorded_at))
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["bad model", " leading", "trailing ", "x" * 81, "bad\tmodel", "模型"],
+)
+def test_model_allowlist_is_enforced_by_the_record_validator(model: str) -> None:
+    with pytest.raises(ValueError, match="model"):
+        validate_usage_record(_record(model=model))
+
+
+def test_tool_name_allowlist_and_bucket_limit_are_enforced_by_the_record_validator() -> None:
+    validate_usage_record(
+        _record(tool_calls={"total": 1, "errors": 0, "by_name": {"mcp__srv.tool:v1-2": 1}})
+    )
+    with pytest.raises(ValueError, match="by_name"):
+        validate_usage_record(
+            _record(tool_calls={"total": 1, "errors": 0, "by_name": {"bad name!": 1}})
+        )
+    with pytest.raises(ValueError, match="by_name"):
+        validate_usage_record(_record(tool_calls={"total": 1, "errors": 0, "by_name": {7: 1}}))
+    many = {f"tool-{index:02d}": 1 for index in range(33)}
+    with pytest.raises(ValueError, match="最多允许 32"):
+        validate_usage_record(_record(tool_calls={"total": 33, "errors": 0, "by_name": many}))
+
+
+def test_summary_validator_enforces_derived_invariants() -> None:
+    records = [
+        _record(seq=1),
+        _record(
+            seq=2,
+            status="unavailable",
+            reporter="none",
+            tokens=_tokens(0, 0, 0, 0),
+            cost={"usd": None, "source": "none"},
+            requests=None,
+            tool_calls=None,
+        ),
+    ]
+    original = _summary(records)
+    validate_usage_summary(original)
+
+    bad_counts = _summary(records)
+    bad_counts["reported_records"] += 1
+    with pytest.raises(ValueError, match="reported_records"):
+        validate_usage_summary(bad_counts)
+
+    bad_totals = _summary(records)
+    bad_totals["totals"]["records"] = 99
+    with pytest.raises(ValueError, match="totals"):
+        validate_usage_summary(bad_totals)
+
+    bad_row_stamp = _summary(records)
+    bad_row_stamp["by_ticket"][0]["recorded_at"] = "not-a-time"
+    with pytest.raises(ValueError, match="recorded_at"):
+        validate_usage_summary(bad_row_stamp)
+
+    bad_complete = _summary(records)
+    bad_complete["totals"]["cost_complete"] = True
+    with pytest.raises(ValueError, match="cost_complete"):
+        validate_usage_summary(bad_complete)
+
+    bad_group_tokens = _summary(records)
+    bad_group_tokens["by_executor"]["cli"]["tokens"]["total"] += 1
+    with pytest.raises(ValueError, match="tokens.total"):
+        validate_usage_summary(bad_group_tokens)
+
+    bad_group_counts = _summary(records)
+    next(iter(bad_group_counts["by_executor"].values()))["unavailable"] += 1
+    with pytest.raises(ValueError, match="reported \\+ unavailable"):
+        validate_usage_summary(bad_group_counts)
+
+    bad_degraded = _summary(records)
+    bad_degraded["degraded"] = []
+    with pytest.raises(ValueError, match="degraded"):
+        validate_usage_summary(bad_degraded)
+
+    bad_expiry = _summary(records)
+    bad_expiry["retention"]["expires_at"] = "2027-01-18T00:00:00Z"
+    with pytest.raises(ValueError, match="expires_at"):
+        validate_usage_summary(bad_expiry)
+
+
 def test_summarize_rejects_retention_above_max() -> None:
     with pytest.raises(ValueError, match="retention_days"):
         _summary([_record()], retention_days=10**9)

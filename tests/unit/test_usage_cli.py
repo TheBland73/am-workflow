@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -363,6 +365,66 @@ def test_prune_usage_direct_api_respects_now_and_retention_days(tmp_path: Path) 
         usage.prune_usage(runs, retention_days=0)
     with pytest.raises(FileNotFoundError):
         usage.prune_usage(tmp_path / "nope")
+
+
+def test_prune_expiry_boundary_requires_strictly_before_now(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    _build_run(runs, "boundary", recorded_at="2026-01-01T00:00:00Z", sealed=True, days=30)
+    # expires_at == now is not yet expired (contract wording: expires_at < now).
+    at_boundary = usage.prune_usage(runs, now="2026-01-31T00:00:00Z", apply=True)
+    assert at_boundary["eligible"] == []
+    assert at_boundary["removed"] == []
+    assert {item["run"]: item["reason"] for item in at_boundary["skipped"]} == {
+        "boundary": "not-expired"
+    }
+    assert (runs / "boundary" / "usage.jsonl").is_file()
+    assert (runs / "boundary" / "usage.json").is_file()
+    after_boundary = usage.prune_usage(runs, now="2026-01-31T00:00:01Z", apply=False)
+    assert after_boundary["eligible"] == ["boundary"]
+    assert after_boundary["removed"] == []
+
+
+def test_prune_skips_symlinked_run_directory(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    outside = tmp_path / "outside"
+    target = _build_run(outside, "target", recorded_at="2000-01-01T00:00:00Z", sealed=True)
+    link = runs / "linked"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlinks unavailable on this platform: {exc}")
+    report = usage.prune_usage(runs, now="2026-12-18T00:00:00Z", apply=True)
+    assert report["scanned"] == 0
+    assert report["eligible"] == []
+    assert report["removed"] == []
+    assert report["skipped"] == []
+    assert (target / "usage.jsonl").is_file()
+    assert (target / "usage.json").is_file()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="NTFS junction is Windows-only")
+def test_prune_skips_junction_run_directory(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    outside = tmp_path / "outside"
+    target = _build_run(outside, "target", recorded_at="2000-01-01T00:00:00Z", sealed=True)
+    link = runs / "junction"
+    completed = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0 or not link.is_junction():
+        pytest.skip(f"junction creation unavailable: {completed.stderr.strip()}")
+    report = usage.prune_usage(runs, now="2026-12-18T00:00:00Z", apply=True)
+    assert report["scanned"] == 0
+    assert report["eligible"] == []
+    assert report["removed"] == []
+    assert report["skipped"] == []
+    assert (target / "usage.jsonl").is_file()
+    assert (target / "usage.json").is_file()
 
 
 def test_show_json_without_usage_keeps_stdout_empty(

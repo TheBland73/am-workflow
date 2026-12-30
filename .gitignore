@@ -19,6 +19,12 @@ build/
 node_modules/
 src/ui/dist/
 src/ui/node_modules/
+src/ui/.preview-build/
+src/ui/.shell-preview-build/
+src/desktop/out/
+src/desktop/artifacts/
+src/desktop/build/
+src/desktop/dist/
 
 # 编辑器 / 系统
 .idea/

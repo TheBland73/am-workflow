@@ -4,14 +4,15 @@
 A. ``docs/usage-observability.md`` 存在（README 索引）且覆盖 8 大主题：
    契约字段/单位/封闭枚举/版本/示例；数据来源与解析；聚合与查询；脱敏策略；
    保留策略；性能与降级；OTLP 映射；已知限制；G-71 说明。
-B. ``docs/DECISIONS.md`` 新增连续 D 号 ADR（≥ D-111），内容覆盖 a–e 五方面；
-   ``docs/glossary.md`` 新增连续 G 号术语（≥ G-102），含用量账本/记录/摘要/上报/
-   降级/工具调用统计/保留/成本观测。
-C. ``tools/doc_check.py`` 0 ERROR；D/G 编号连续无缺号。
+B. 最终集成编号：主线 D-111..D-126 / G-102..G-119 保留，usage 提案重映射为
+   D-127..D-132 / G-120..G-127（定义号唯一且全局连续，无重复覆盖）。六个 ADR
+   分别覆盖旁路、提取、契约、脱敏/保留、降级、最终只读 UI 模块；八条术语分别
+   对应用量账本/记录/摘要/上报/降级/工具统计/保留/成本。
+C. ``tools/doc_check.py`` 0 ERROR；D/G 定义号本身连续无缺号（不拿正文引用代定义）。
 D. spec 同步：F-observability（F5 修订、读取清单、脱敏保留、§10 不做清单）、
    spec-runtime（§4.14 用量上报、Out of Scope 旧句修订）、spec-ui（§2.1 读取路径 +
-   §8 用量面板）、spec-infra（§1.3 [usage] 配置表 + §2.1 se.usage 符号 + 目录）、
-   README、CONTEXT。
+   §8 最终 run 模块/API）、spec-infra（§1.3 [usage] 配置表 + §2.1 se.usage 符号 +
+   目录）、README、CONTEXT；当前规范引用新号，旧号只允许历史记录/映射说明。
 E. BACKLOG 157a–157h 齐全；PROGRESS/DEVLOG 有 157 证据；文档字段/枚举/默认值/
    命令与 ``se.usage`` 实现一致（行为对照：load_config 默认值 + schema 字段）。
 """
@@ -209,28 +210,53 @@ def scenario_usage_doc_topics() -> None:
 
 def _d_blocks(text: str) -> dict[int, str]:
     blocks: dict[int, str] = {}
-    matches = list(re.finditer(r"(?m)^## D-(\d{3})\b", text))
+    # 文件开头的 ``` 模板区也写了占位标题 "## D-001 <一句话决策>"，它不是定义。
+    definition_text = re.sub(r"```.*?```", "", text, flags=re.S)
+    matches = list(re.finditer(r"(?m)^## D-(\d{3})\b", definition_text))
     for index, match in enumerate(matches):
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        blocks[int(match.group(1))] = text[match.start() : end]
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(definition_text)
+        blocks[int(match.group(1))] = definition_text[match.start() : end]
     return blocks
 
 
 def scenario_decisions_adr() -> None:
     text = _doc("DECISIONS.md")
-    numbers = sorted({int(value) for value in re.findall(r"D-(\d{3})", text)})
-    H.check(numbers, "DECISIONS.md 未解析到 D 编号")
+    definition_text = re.sub(r"```.*?```", "", text, flags=re.S)
+    heading_numbers = [int(value) for value in re.findall(r"(?m)^## D-(\d{3})\b", definition_text)]
+    H.check(heading_numbers, "DECISIONS.md 未解析到 D 定义标题")
+    duplicates = sorted({number for number in heading_numbers if heading_numbers.count(number) > 1})
+    H.check(not duplicates, f"D 决策定义号重复：{duplicates}")
+    numbers = sorted(set(heading_numbers))
     top = numbers[-1]
     missing = [number for number in range(1, top + 1) if number not in numbers]
-    H.check(not missing, f"D 编号不连续，缺号：{missing}")
-    H.check(top >= 105, f"未新增 ADR：D 最大编号仍为 {top}（应 ≥ D-111）")
-    H.check("## D-111" in text, "缺少 D-111 ADR（主线接续号）")
+    H.check(not missing, f"D 定义编号不连续，缺号：{missing}")
+    H.check(top == 132, f"最终 D 定义应连续到 132（主线到 126，usage 重映射 127..132），实际 {top}")
     blocks = _d_blocks(text)
-    new_numbers = sorted(number for number in blocks if number >= 105)
-    H.check(len(new_numbers) >= 1, "未解析到 D-111+ ADR 块")
+    new_numbers = list(range(127, 133))
+    H.check(
+        all(number in blocks for number in new_numbers),
+        f"缺少重映射后的 usage ADR 块：{new_numbers}",
+    )
     adr_text = "\n".join(blocks[number] for number in new_numbers)
     H.check(len(adr_text) >= 1000, f"新增 ADR 内容过短：{len(adr_text)} 字符")
     H.check("用法" in adr_text or "usage" in adr_text.lower(), "新增 ADR 未谈 usage 用量观测")
+    # 旧提案号已被主线占用，不能再作为 usage ADR 的落地标题。
+    H.check("## D-111 " not in text or "PASS" not in blocks[111], "D-111 不应是 usage 的通过哨兵")
+    expected_topics: dict[int, tuple[str, ...]] = {
+        127: ("旁路账本", "usage.jsonl", "usage.json", "判定真源"),
+        128: ("claude", "pi", "DSH", "direct", 'outcome["usage"]'),
+        129: ("usage-record/1", "usage-summary/1", "只计", "reported"),
+        130: ("脱敏", "allow-list", "retention_days", "se usage prune"),
+        131: ("[usage] enabled", "unavailable", "异常", "早退"),
+        132: ("usage.cost", "HttpRunDataPort", "workbenchRunModules", "只读"),
+    }
+    for number, needles in expected_topics.items():
+        block = blocks[number]
+        for needle in needles:
+            H.check(
+                needle in block,
+                f"D-{number} usage ADR 缺主题证据 {needle!r}（可能仍指向旧号/旧 UI）",
+            )
 
     # a) 旁路账本独立于 state/events/manifest 判定真源。
     _require_any(adr_text, ["state", "events", "manifest"], "ADR(a) state/events/manifest")
@@ -261,26 +287,42 @@ def scenario_decisions_adr() -> None:
 
 def scenario_glossary() -> None:
     text = _doc("glossary.md")
-    numbers = sorted({int(value) for value in re.findall(r"G-(\d{2,3})", text)})
-    H.check(numbers, "glossary.md 未解析到 G 编号")
-    top = numbers[-1]
-    missing = [number for number in range(1, top + 1) if number not in numbers]
-    H.check(not missing, f"G 编号不连续，缺号：{missing}")
-    H.check(top >= 83, f"未新增 glossary 术语：G 最大编号仍为 {top}（应 ≥ G-102）")
     rows: list[tuple[int, str]] = []
     for line in text.splitlines():
-        match = re.match(r"\|\s*G-(\d+)\s*\|", line)
+        match = re.match(r"^\|\s*G-(\d+)\s*\|", line)
         if match:
             rows.append((int(match.group(1)), line))
-    new_rows = [line for number, line in rows if number >= 83]
+    numbers = [number for number, _line in rows]
+    H.check(numbers, "glossary.md 未解析到 G 术语表行")
+    duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
+    H.check(not duplicates, f"G 术语定义号重复：{duplicates}")
+    top = max(numbers)
+    missing = [number for number in range(1, top + 1) if number not in numbers]
+    H.check(not missing, f"G 术语编号不连续，缺号：{missing}")
+    H.check(top == 127, f"最终 G 术语应连续到 127（主线到 119，usage 重映射 120..127），实际 {top}")
+    new_rows = [line for number, line in rows if 120 <= number <= 127]
     H.check(
-        len(new_rows) >= 6,
-        f"新增术语过少：仅 {len(new_rows)} 条（验收列出 8 个：用量账本/记录/摘要/上报/降级/工具调用统计/保留/成本观测）",
+        [number for number, _line in rows if 120 <= number <= 127] == list(range(120, 128)),
+        "缺少重映射后的 G-120..G-127 术语行",
+    )
+    H.check(
+        len(new_rows) == 8,
+        f"usage 术语应为 8 条（账本/记录/摘要/上报/降级/工具调用统计/保留/成本观测），实际 {len(new_rows)}",
     )
     joined = "\n".join(new_rows)
     for keyword in ("用量", "账本", "记录", "摘要", "上报", "降级", "工具", "保留", "成本"):
         H.check(keyword in joined, f"新增术语缺关键词：{keyword!r}")
-    H.check("D-10" in joined, "新增术语行未引用 D-111+ 决策号")
+    H.check(
+        re.search(r"D-127", joined) is not None and re.search(r"D-13[0-2]", joined) is not None,
+        "新增术语行未引用新 usage 决策号 D-127..D-132",
+    )
+    H.check(
+        "D-111" not in joined and "D-112" not in joined, "usage 术语行仍误引主线旧号 D-111/D-112"
+    )
+    H.check(
+        re.search(r"G-10[2-9]", joined) is None,
+        "usage 术语行不应把主线 G-102..G-109 当作 usage 引用",
+    )
     # Each new row looks like a real table row with at least name + definition.
     for line in new_rows:
         H.check(line.count("|") >= 6, f"新增术语行表格列数不足：{line[:120]}")
@@ -312,9 +354,14 @@ def scenario_spec_sync() -> None:
     # F-observability.md
     f_doc = _doc("F-observability.md")
     _require(
-        f_doc, ["usage.jsonl", "usage.json", "usage-observability.md", "D-111"], "F-observability"
+        f_doc, ["usage.jsonl", "usage.json", "usage-observability.md", "D-127"], "F-observability"
     )
     _require(f_doc, ["脱敏", "保留", "usage"], "F-observability 脱敏/保留")
+    _require(
+        f_doc,
+        ["usage.cost", "HttpRunDataPort", "/api/runs/<run-id>/data/usage.json"],
+        "F-observability 最终 usage UI 接线",
+    )
     H.check(
         "不做 tool / token 级观测契约" not in f_doc,
         "F-observability 仍保留旧的『不做 tool / token 级观测契约』句（§10 未修订）",
@@ -329,7 +376,7 @@ def scenario_spec_sync() -> None:
     H.check(
         "usage" in f10 or "旁路" in f10, "F-observability §10 不做清单未更新（未提 usage 旁路）"
     )
-    _require(f10, ["D-113", "D-116"], "F-observability §10 的 D 号")
+    _require(f10, ["D-129", "D-132"], "F-observability §10 的新 D 号")
 
     # spec-runtime.md
     r_doc = _doc("spec-runtime.md")
@@ -342,7 +389,7 @@ def scenario_spec_sync() -> None:
             "message_end",
             "step_end",
             "total_cost_usd",
-            "D-111",
+            "D-127",
         ],
         "spec-runtime",
     )
@@ -353,7 +400,7 @@ def scenario_spec_sync() -> None:
     )
     oos = _section(r_doc, "## 6. Out of Scope", "## 7.")
     H.check("usage" in oos.lower(), "spec-runtime Out of Scope 未提及 usage 修订")
-    _require(oos, ["D-111"], "spec-runtime Out of Scope 的 D 号")
+    _require(oos, ["D-127", "D-128"], "spec-runtime Out of Scope 的新 D 号")
     r_doc14 = (
         _section(r_doc, "### 4.14", "### 4.15")
         if "### 4.15" in r_doc
@@ -366,8 +413,8 @@ def scenario_spec_sync() -> None:
     )
     _require(
         r_doc,
-        ["D-111", "D-112", "D-113", "D-114", "D-115", "D-116"],
-        "spec-runtime 决策索引 D-111..D-116",
+        ["D-127", "D-128", "D-129", "D-130", "D-131", "D-132"],
+        "spec-runtime 决策索引 D-127..D-132",
     )
 
     # spec-ui.md
@@ -377,14 +424,19 @@ def scenario_spec_sync() -> None:
     _require(
         u_doc,
         [
+            "/api/runs/<runId>/data/usage.json",
             "/data/usage.json",
             "/data/usage.jsonl",
+            "HttpRunDataPort",
+            "workbenchRunModules",
+            "runModules",
+            "UsageBoundary",
             "用量与成本面板",
             "未上报",
             "不完整",
             "无 usage 记录",
         ],
-        "spec-ui 用量面板",
+        "spec-ui 用量面板与最终模块化接线",
     )
     H.check("## 8." in u_doc, "spec-ui 缺 §8 用量与成本面板小节")
     s8 = (
@@ -394,7 +446,20 @@ def scenario_spec_sync() -> None:
     )
     _require(
         s8,
-        ["/data/usage.json", "cost", "tokens", "retention", "by_executor", "by_ticket", "只读"],
+        [
+            "/api/runs/<runId>/data/usage.json",
+            "HttpRunDataPort",
+            "/data/usage.json",
+            "runModules",
+            "workbenchRunModules",
+            "usage.cost",
+            "cost",
+            "tokens",
+            "retention",
+            "by_executor",
+            "by_ticket",
+            "只读",
+        ],
         "spec-ui §8",
     )
     H.check(
@@ -402,7 +467,7 @@ def scenario_spec_sync() -> None:
         "spec-ui 事件表应为既有 28 条",
     )
     H.check("usage" in u_doc and "不新增" in u_doc, "spec-ui 未说明 usage 不新增事件")
-    _require(u_doc, ["D-111"], "spec-ui 的 D 号")
+    _require(u_doc, ["D-132"], "spec-ui 的最终 D-132 决策索引")
 
     # spec-infra.md
     i_doc = _doc("spec-infra.md")
@@ -425,19 +490,62 @@ def scenario_spec_sync() -> None:
     )
     _require(
         i_doc,
-        ["se usage show/export/prune", "usage.jsonl", "usage.json", "D-111"],
+        ["se usage show/export/prune", "usage.jsonl", "usage.json", "D-127", "D-130", "D-131"],
         "spec-infra CLI/目录",
     )
     H.check("usage/" in i_doc, "spec-infra 目录树缺 src/se/usage/")
 
     # README / CONTEXT
     readme = _doc("README.md")
-    _require(readme, ["usage-observability.md", "D-111"], "docs/README.md 索引")
+    _require(
+        readme,
+        ["usage-observability.md", "D-127", "D-132", "G-120", "G-127", "usage.cost"],
+        "docs/README.md 索引（新号 + 最终 UI）",
+    )
+    # usage-observability 是契约正文，必须与最终编号和当前接线一致；仅允许开头/结尾
+    # 的明确映射说明提到原号。
+    usage_doc = _doc("usage-observability.md")
+    _require(
+        usage_doc,
+        [
+            "D-127",
+            "D-128",
+            "D-129",
+            "D-130",
+            "D-131",
+            "D-132",
+            "G-120",
+            "G-121",
+            "G-122",
+            "G-123",
+            "G-124",
+            "G-125",
+            "G-126",
+            "G-127",
+        ],
+        "usage-observability 最终映射编号",
+    )
+    _require(
+        usage_doc,
+        ["modules/usage", "HttpRunDataPort", "workbenchRunModules", "UsageBoundary"],
+        "usage-observability 最终 UI 接线",
+    )
+    for line in usage_doc.splitlines():
+        if re.search(r"D-11[1-6]\b|G-10[2-9]\b", line):
+            H.check(
+                any(marker in line for marker in ("原", "映射", "重编号", "历史", "集成", "旧号")),
+                f"usage-observability 正文仍把旧号当现行引用（须改为 D-127..132 / G-120..127）：{line[:180]}",
+            )
     context = _doc("CONTEXT.md")
     _require(
         context, ["src/se/usage", "usage.jsonl", "usage.json", "prune_usage"], "docs/CONTEXT.md"
     )
     H.check("usage" in context, "CONTEXT 未新增 usage 模块行")
+    _require(
+        context,
+        ["src/ui/src/modules/usage", "usage.cost", "HttpRunDataPort", "workbenchRunModules"],
+        "CONTEXT 最终 UI usage 模块",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -579,10 +687,16 @@ def scenario_docs_match_implementation() -> None:
 
 SCENARIOS = [
     ("A1 usage-observability.md 存在、8 大主题/字段/枚举/示例", scenario_usage_doc_topics),
-    ("B1 DECISIONS 新 ADR（D-111+）编号连续且含 a–e 五方面", scenario_decisions_adr),
-    ("B2 glossary 新术语（G-102+）编号连续，含 8 类用量术语", scenario_glossary),
+    (
+        "B1 DECISIONS 主线不动，usage 重映射 D-127..132 定义唯一连续且覆盖六项主题",
+        scenario_decisions_adr,
+    ),
+    ("B2 glossary 主线不动，usage 重映射 G-120..127 定义唯一连续且恰为八条术语", scenario_glossary),
     ("C1 tools/doc_check.py 0 ERROR", scenario_doc_check),
-    ("D1 F-observability/spec-runtime/spec-ui/spec-infra/README/CONTEXT 同步", scenario_spec_sync),
+    (
+        "D1 现行 docs 同步新号并指向 modules/usage + HttpRunDataPort，不再把旧 UI/旧号当现行",
+        scenario_spec_sync,
+    ),
     ("E1 BACKLOG 157a–h 齐全 + PROGRESS/DEVLOG 证据", scenario_backlog_and_evidence),
     ("E2 文档字段/枚举/默认值/命令与实现一致（行为对照）", scenario_docs_match_implementation),
 ]

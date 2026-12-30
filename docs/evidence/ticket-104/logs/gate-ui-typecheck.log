@@ -1,0 +1,7 @@
+COMMAND: ['npx.cmd', 'tsc', '--noEmit']
+CWD: D:\Project\SE\.se\worktrees\s14-final\src\ui
+EXIT: 0
+--- STDOUT ---
+
+--- STDERR ---
+

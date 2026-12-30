@@ -96,6 +96,9 @@ def _check_task_metadata(rel: str, body: str, result: list[dict[str, Any]]) -> N
         playbook = metadata.get("playbook")
         if playbook is not None and playbook not in c.PLAYBOOKS:
             _add(result, rel, f"line{idx}.playbook", f"invalid playbook: {playbook!r}")
+        change_type = metadata.get("change-type")
+        if change_type is not None and change_type not in c.CHANGE_TYPES:
+            _add(result, rel, f"line{idx}.change-type", f"invalid change-type: {change_type!r}")
 
 
 def _check_changelog(rel: str, text: str, result: list[dict[str, Any]]) -> None:
@@ -119,6 +122,19 @@ def _check_changelog(rel: str, text: str, result: list[dict[str, Any]]) -> None:
                 _add(result, rel, f"line{expected}.{key}", f"invalid {key}: {value!r}")
         if "source" in entry and entry["source"] != "code":
             _add(result, rel, f"line{expected}.source", "source must be code")
+        if "title" in entry:
+            title = entry["title"]
+            if not isinstance(title, str) or not title.strip():
+                _add(result, rel, f"line{expected}.title", "title must be non-empty text")
+        if "change_type" in entry:
+            change_type = entry["change_type"]
+            if not isinstance(change_type, str) or change_type not in c.CHANGE_TYPES:
+                _add(
+                    result,
+                    rel,
+                    f"line{expected}.change_type",
+                    f"invalid change_type: {change_type!r}",
+                )
         files = entry.get("files_modified")
         if isinstance(files, list):
             for idx, item in enumerate(files):

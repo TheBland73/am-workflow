@@ -1,0 +1,620 @@
+{
+  "ticket": "106",
+  "started_at": 1798021772.5012412,
+  "elapsed_seconds": 7.03,
+  "checks": [
+    {
+      "name": "isolated production Vite build created index.html and JS bundle",
+      "detail": "D:\\Project\\SE\\.se\\ctx\\106-verify\\dist"
+    },
+    {
+      "name": "production build emitted shell assets",
+      "detail": {
+        "js_files": 19
+      }
+    },
+    {
+      "name": "real component harness bundle built: harness-error.js",
+      "detail": null
+    },
+    {
+      "name": "real component harness bundle built: harness-interventions.js",
+      "detail": null
+    },
+    {
+      "name": "real app-service bootstrap issues same-origin session cookie",
+      "detail": 303
+    },
+    {
+      "name": "real HTTP GET /api/capabilities returns 200",
+      "detail": 200
+    },
+    {
+      "name": "real HTTP /api/capabilities envelope ok=true",
+      "detail": null
+    },
+    {
+      "name": "real HTTP capability run:read is active",
+      "detail": {
+        "id": "run:read",
+        "label": "查看运行记录",
+        "active": true,
+        "detail": "本机只读运行快照接口可用。"
+      }
+    },
+    {
+      "name": "real HTTP capability run:read carries its detail",
+      "detail": "本机只读运行快照接口可用。"
+    },
+    {
+      "name": "real HTTP capability run:control is active",
+      "detail": {
+        "id": "run:control",
+        "label": "提交运行控制",
+        "active": true,
+        "detail": "本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。"
+      }
+    },
+    {
+      "name": "real HTTP capability run:control carries its detail",
+      "detail": "本机控制队列接口可用；只接收受控命令草稿，排队或受理不代表已执行，由运行编排器裁决。"
+    },
+    {
+      "name": "real HTTP capability run:layout:write is active",
+      "detail": {
+        "id": "run:layout:write",
+        "label": "保存运行布局",
+        "active": true,
+        "detail": "本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。"
+      }
+    },
+    {
+      "name": "real HTTP capability run:layout:write carries its detail",
+      "detail": "本机运行布局接口可用；仅未封存、清单可解析且结构合法的展示布局可保存。"
+    },
+    {
+      "name": "real HTTP capability run:start is inactive without a supervisor",
+      "detail": {
+        "id": "run:start",
+        "label": "启动新运行",
+        "active": false,
+        "detail": "尚未通过环境检查或宿主监督器未接入。"
+      }
+    },
+    {
+      "name": "real HTTP inactive capability run:start explains the missing supervisor",
+      "detail": "尚未通过环境检查或宿主监督器未接入。"
+    },
+    {
+      "name": "real HTTP capability run:resume is inactive without a supervisor",
+      "detail": {
+        "id": "run:resume",
+        "label": "恢复运行",
+        "active": false,
+        "detail": "未接入运行监督器，不能恢复已有运行。"
+      }
+    },
+    {
+      "name": "real HTTP inactive capability run:resume explains the missing supervisor",
+      "detail": "未接入运行监督器，不能恢复已有运行。"
+    },
+    {
+      "name": "real Chromium exposes a local page target over CDP",
+      "detail": "ws://127.0.0.1:6898/devtools/page/548475A755FEA8F615560373AF8E11E8"
+    },
+    {
+      "name": "real Chromium receives the app-service HttpOnly session cookie",
+      "detail": {
+        "success": true
+      }
+    },
+    {
+      "name": "CDP Fetch interception armed for capability withdrawal/restore scenarios",
+      "detail": null
+    },
+    {
+      "name": "real Chromium shell fetched real /api/capabilities over loopback HTTP",
+      "detail": {
+        "requests": 1,
+        "fulfilled_overrides": 0
+      }
+    },
+    {
+      "name": "baseline shell requests were not intercepted or overridden",
+      "detail": {
+        "fulfilled": 0
+      }
+    },
+    {
+      "name": "unavailable-modules section is visibly rendered in the real shell",
+      "detail": {
+        "visible": true,
+        "itemText": "设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。",
+        "missingText": "settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。",
+        "navCount": 3
+      }
+    },
+    {
+      "name": "disabled settings entry displays capability marker and live reason",
+      "detail": "settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。"
+    },
+    {
+      "name": "unavailable explanation names the hidden module",
+      "detail": "设置与诊断settings:read：设置与偏好（settings:read）：验收受控事实：设置存储已关闭。"
+    },
+    {
+      "name": "live restore via real HTTP brings back settings entry and clears unavailable notice",
+      "detail": null
+    },
+    {
+      "name": "synthetic scale fixture keeps required shell entries enabled without spurious unavailable modules",
+      "detail": {
+        "nav": 4,
+        "unavailable": 0,
+        "text": "设置与诊断"
+      }
+    },
+    {
+      "name": "editable flow node has a real on-page pointer target",
+      "detail": {
+        "x": 537,
+        "y": 570.9375,
+        "width": 184,
+        "height": 68,
+        "transform": "translate(140 160)"
+      }
+    },
+    {
+      "name": "editable run drag persisted new node coordinates",
+      "detail": {
+        "before": {
+          "x": 140,
+          "y": 160
+        },
+        "after": {
+          "x": 210,
+          "y": 196
+        }
+      }
+    },
+    {
+      "name": "editable run layout persistence used real PUT /api/runs/:id/layout",
+      "detail": [
+        {
+          "url": "http://127.0.0.1:6895/api/runs/run-106-editable/layout",
+          "postData": "{\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1},\"nodes\":{\"N_one\":{\"x\":210,\"y\":196},\"N_two\":{\"x\":460,\"y\":160}}}"
+        }
+      ]
+    },
+    {
+      "name": "PUT body matches the persisted editable layout",
+      "detail": "{\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1},\"nodes\":{\"N_one\":{\"x\":210,\"y\":196},\"N_two\":{\"x\":460,\"y\":160}}}"
+    },
+    {
+      "name": "FlowView read-only note explains missing run:layout:write with live detail",
+      "detail": "布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。"
+    },
+    {
+      "name": "FlowView exposes read-only state in its status marker",
+      "detail": {
+        "note": "布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。",
+        "readOnly": "true",
+        "saveStatus": "idle",
+        "retryLayout": 0
+      }
+    },
+    {
+      "name": "FlowView does not offer retry-save while layout write is withdrawn",
+      "detail": {
+        "note": "布局写入未开启（保存运行布局（run:layout:write）：验收受控事实：布局写能力已关闭。）；节点拖动与布局保存已停用。",
+        "readOnly": "true",
+        "saveStatus": "idle",
+        "retryLayout": 0
+      }
+    },
+    {
+      "name": "read-only flow node still rendered for drag attempt",
+      "detail": {
+        "x": 537,
+        "y": 570.9375,
+        "width": 184,
+        "height": 68
+      }
+    },
+    {
+      "name": "read-only FlowView does not move a node after real drag attempt",
+      "detail": {
+        "before": "translate(140 160)",
+        "after": "translate(140 160)"
+      }
+    },
+    {
+      "name": "read-only FlowView leaves layout.json byte-identical after drag attempt",
+      "detail": {
+        "sha_before": "a830b40412ba7914",
+        "sha_after": "a830b40412ba7914"
+      }
+    },
+    {
+      "name": "read-only FlowView issues zero PUT /layout requests",
+      "detail": {
+        "puts_before": 1,
+        "puts_after": 1
+      }
+    },
+    {
+      "name": "restoring run:layout:write does not itself rewrite layout or issue PUT",
+      "detail": {
+        "puts": 1
+      }
+    },
+    {
+      "name": "real run subnav hides interventions but retains flow when only run:control is withdrawn",
+      "detail": [
+        "run-overview",
+        "evaluation",
+        "flow",
+        "evidence"
+      ]
+    },
+    {
+      "name": "unavailable-modules visibly explains the withdrawn interventions entry",
+      "detail": "run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。"
+    },
+    {
+      "name": "flow remains available and editable when only run:control is withdrawn",
+      "detail": {
+        "tabs": [
+          "run-overview",
+          "evaluation",
+          "flow",
+          "evidence"
+        ],
+        "reason": "run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。",
+        "visible": true,
+        "flowStillVisible": true,
+        "readOnly": "false"
+      }
+    },
+    {
+      "name": "disabled interventions view is not mounted from a direct URL",
+      "detail": [
+        {
+          "id": "run-overview",
+          "current": "page"
+        },
+        {
+          "id": "evaluation",
+          "current": "run-subnav__tab"
+        },
+        {
+          "id": "flow",
+          "current": "run-subnav__tab"
+        },
+        {
+          "id": "evidence",
+          "current": "run-subnav__tab"
+        }
+      ]
+    },
+    {
+      "name": "fallback still explains missing run:control",
+      "detail": "run:control：提交运行控制（run:control）：验收受控事实：控制队列能力已关闭。"
+    },
+    {
+      "name": "InterventionsView without run:control shows read-only reason from real capability context",
+      "detail": "只读查看人工控制未开启（人工控制（run:control）：验收受控事实：控制队列能力已关闭。）；草稿修改与提交已停用。"
+    },
+    {
+      "name": "InterventionsView disables the submit button without run:control",
+      "detail": {
+        "submitText": "核对并提交",
+        "disabled": true
+      }
+    },
+    {
+      "name": "InterventionsView disables draft fieldset and every draft control without run:control",
+      "detail": {
+        "note": "只读查看人工控制未开启（人工控制（run:control）：验收受控事实：控制队列能力已关闭。）；草稿修改与提交已停用。",
+        "submitText": "核对并提交",
+        "submitDisabled": true,
+        "fieldsetDisabled": true,
+        "reasonDisabled": null,
+        "resumeExists": true,
+        "resumeDisabled": true,
+        "controls": [
+          {
+            "tag": "input",
+            "name": "intervention-choice",
+            "disabled": true
+          }
+        ],
+        "staleReadonly": false
+      }
+    },
+    {
+      "name": "InterventionsView keeps draft submission enabled with run:control active",
+      "detail": {
+        "submitDisabled": false,
+        "submitText": "核对并提交",
+        "readonlyNote": false,
+        "resumeExists": true,
+        "fieldsetDisabled": false
+      }
+    },
+    {
+      "name": "InterventionsView positive control drafts a real paused-run resume command",
+      "detail": {
+        "submitDisabled": false,
+        "submitText": "核对并提交",
+        "readonlyNote": false,
+        "resumeExists": true,
+        "fieldsetDisabled": false
+      }
+    },
+    {
+      "name": "command trigger has real click target",
+      "detail": {
+        "x": 1108.765625,
+        "y": 36.6875,
+        "width": 256,
+        "height": 40
+      }
+    },
+    {
+      "name": "palette input is first focusable; real options are focusable",
+      "detail": {
+        "count": 6,
+        "index": 0,
+        "inside": true,
+        "activeId": "se-command-input",
+        "activeRole": "combobox",
+        "activeClass": "",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "Shift+Tab wraps to the last command option without leaving dialog",
+      "detail": {
+        "count": 6,
+        "index": 5,
+        "inside": true,
+        "activeId": null,
+        "activeRole": "option",
+        "activeClass": "se-command__item",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "Tab wraps from last option back to first input",
+      "detail": {
+        "count": 6,
+        "index": 0,
+        "inside": true,
+        "activeId": "se-command-input",
+        "activeRole": "combobox",
+        "activeClass": "",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "focus remains inside command dialog on Tab step 1",
+      "detail": {
+        "count": 6,
+        "index": 1,
+        "inside": true,
+        "activeId": null,
+        "activeRole": "option",
+        "activeClass": "se-command__item",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "focus remains inside command dialog on Tab step 2",
+      "detail": {
+        "count": 6,
+        "index": 2,
+        "inside": true,
+        "activeId": null,
+        "activeRole": "option",
+        "activeClass": "se-command__item",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "focus remains inside command dialog on Tab step 3",
+      "detail": {
+        "count": 6,
+        "index": 3,
+        "inside": true,
+        "activeId": null,
+        "activeRole": "option",
+        "activeClass": "se-command__item",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "focus remains inside command dialog on Tab step 4",
+      "detail": {
+        "count": 6,
+        "index": 4,
+        "inside": true,
+        "activeId": null,
+        "activeRole": "option",
+        "activeClass": "se-command__item",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "focus remains inside command dialog on Tab step 5",
+      "detail": {
+        "count": 6,
+        "index": 5,
+        "inside": true,
+        "activeId": null,
+        "activeRole": "option",
+        "activeClass": "se-command__item",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "focus remains inside command dialog on Tab step 6",
+      "detail": {
+        "count": 6,
+        "index": 0,
+        "inside": true,
+        "activeId": "se-command-input",
+        "activeRole": "combobox",
+        "activeClass": "",
+        "optionCount": 5,
+        "triggerFocused": false,
+        "open": true
+      }
+    },
+    {
+      "name": "complete forward Tab cycle visits every focusable then returns to input",
+      "detail": {
+        "count": 6,
+        "sequence": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          0
+        ],
+        "expected": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          0
+        ]
+      }
+    },
+    {
+      "name": "Escape restores keyboard focus to the real command trigger",
+      "detail": null
+    },
+    {
+      "name": "trigger reports collapsed and focused after palette close",
+      "detail": {
+        "focused": true,
+        "expanded": "false"
+      }
+    },
+    {
+      "name": "ErrorBoundary withholds sensitive/oversized path message",
+      "detail": "页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。"
+    },
+    {
+      "name": "ErrorBoundary path renders stable fallback heading and reload action",
+      "detail": {
+        "heading": "页面遇到了一点问题",
+        "button": "重新加载页面"
+      }
+    },
+    {
+      "name": "ErrorBoundary withholds sensitive/oversized url message",
+      "detail": "页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。"
+    },
+    {
+      "name": "ErrorBoundary url renders stable fallback heading and reload action",
+      "detail": {
+        "heading": "页面遇到了一点问题",
+        "button": "重新加载页面"
+      }
+    },
+    {
+      "name": "ErrorBoundary withholds sensitive/oversized token message",
+      "detail": "页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。"
+    },
+    {
+      "name": "ErrorBoundary token renders stable fallback heading and reload action",
+      "detail": {
+        "heading": "页面遇到了一点问题",
+        "button": "重新加载页面"
+      }
+    },
+    {
+      "name": "ErrorBoundary withholds sensitive/oversized stack message",
+      "detail": "页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。"
+    },
+    {
+      "name": "ErrorBoundary stack renders stable fallback heading and reload action",
+      "detail": {
+        "heading": "页面遇到了一点问题",
+        "button": "重新加载页面"
+      }
+    },
+    {
+      "name": "ErrorBoundary withholds sensitive/oversized oversized message",
+      "detail": "页面遇到未预期的问题。请重新加载后继续；已保存的记录不受影响。"
+    },
+    {
+      "name": "ErrorBoundary oversized renders stable fallback heading and reload action",
+      "detail": {
+        "heading": "页面遇到了一点问题",
+        "button": "重新加载页面"
+      }
+    },
+    {
+      "name": "ErrorBoundary preserves short deliberate UI message",
+      "detail": "模块响应超时"
+    },
+    {
+      "name": "ErrorBoundary strips control characters from otherwise short message",
+      "detail": "坏消息 尾部"
+    },
+    {
+      "name": "ErrorBoundary DOM contains no path, URL, token, stack or oversized message fragments",
+      "detail": {
+        "leaked": []
+      }
+    },
+    {
+      "name": "all seven boundaries render the production app-error fallback",
+      "detail": 7
+    },
+    {
+      "name": "redacted error messages do not survive in the rendered page text",
+      "detail": {
+        "leaked": []
+      }
+    }
+  ],
+  "network": {
+    "capability_requests": 17,
+    "override_responses": 6,
+    "layout_puts": [
+      {
+        "url": "http://127.0.0.1:6895/api/runs/run-106-editable/layout",
+        "postData": "{\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1},\"nodes\":{\"N_one\":{\"x\":210,\"y\":196},\"N_two\":{\"x\":460,\"y\":160}}}"
+      }
+    ]
+  },
+  "screenshots": [
+    "01-shell-settings-withdrawn.png",
+    "02-flow-readonly-denied.png",
+    "03-workbench-control-withdrawn.png",
+    "04-interventions-no-control.png",
+    "05-error-boundary-redacted.png"
+  ]
+}

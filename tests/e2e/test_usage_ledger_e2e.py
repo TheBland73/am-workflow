@@ -242,8 +242,12 @@ def test_completed_run_writes_usage_ledger_consistent_with_state(tmp_path: Path)
         "evaluation_acceptance_recorded",
         "evaluation_human_decision_recorded",
         "evaluation_terminated",
+        # Main's acceptance-contract freeze emits one of these with
+        # ``task_graph_sealed``; they are existing main events, not usage events.
+        "acceptance_frozen",
+        "acceptance_skipped",
     }
-    assert names <= event_table  # closed event table (main now 28): no usage event was added
+    assert names <= event_table  # closed main event vocabulary: no usage event was added
     # The task verdicts are unchanged: the ledger never feeds state derivation.
     assert state["tasks"][-1]["id"] == "T1.1"
     assert state["tasks"][-1]["status"] == "DONE"

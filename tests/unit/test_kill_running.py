@@ -538,6 +538,55 @@ def test_control_consumption_failure_still_records_the_interrupted_execution(
     )
 
 
+def test_run_terminated_after_poll_records_interrupted_usage(tmp_path: Path) -> None:
+    """An on_poll terminal state still maps the returned outcome's error code."""
+
+    class _TerminalOnPoll(Orchestrator):
+        def _consume_control(
+            self,
+            run_dir: Path,
+            state: dict[str, Any],
+            *,
+            only_pause: bool = False,
+        ) -> None:
+            if only_pause:
+                state["status"] = "failed"
+                return
+            super()._consume_control(run_dir, state, only_pause=only_pause)
+
+    class _InterruptingExecutor:
+        def run(
+            self,
+            ticket: Mapping[str, Any],
+            run_dir: Path,
+            *,
+            on_start: Any = None,
+            on_poll: Any = None,
+        ) -> Mapping[str, Any]:
+            del ticket, run_dir
+            if on_start is not None:
+                on_start(os.getpid())
+            assert on_poll is not None and on_poll() is True
+            return {"interrupted": True, "returncode": 1, "result": None, "pid": os.getpid()}
+
+    orchestrator = _TerminalOnPoll(
+        tmp_path / "runs",
+        config=load_config(tmp_path / "missing.toml"),
+        executor=_InterruptingExecutor(),
+        probe=lambda ticket, run_dir: 0,
+    )
+    run_dir = orchestrator.start(
+        "terminal during poll", tickets=[dict(TICKET, kind="doc", role="pm")]
+    )
+    with pytest.raises(Exception) as excinfo:
+        orchestrator.run_once()
+    assert type(excinfo.value).__name__ == "_RunTerminated"
+    records = load_usage(run_dir)
+    assert len(records) == 1
+    assert records[0]["seq"] == 1
+    assert records[0]["error_code"] == "interrupted"
+
+
 class _TwoTaskPlanner(PlanningExecutor):
     """Inject a dependent T2.1 into the deterministic planning task.md."""
 
@@ -564,6 +613,7 @@ class _TwoTaskPlanner(PlanningExecutor):
                 "- [ ] T1.1 创建 app <!-- id: T1.1; kind: coding; deps: -; "
                 "design-section: 1; test-cases: TC-01; allowed-files: src/app.py; "
                 "retry-limit: 1; scope: app -->\n"
+                "\n## Phase 2\n\n"
                 "- [ ] T2.1 创建 lib <!-- id: T2.1; kind: coding; deps: T1.1; "
                 "design-section: 2; test-cases: TC-02; allowed-files: src/lib.py; "
                 "retry-limit: 3; scope: lib -->"

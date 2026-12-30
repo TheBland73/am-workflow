@@ -13,22 +13,40 @@ import pytest
 pytestmark = pytest.mark.e2e
 
 UI_DIR = Path(__file__).resolve().parents[2] / "src" / "ui"
-MAIN_TSX = UI_DIR / "src" / "main.tsx"
+USAGE_MODULE_DIR = UI_DIR / "src" / "modules" / "usage"
+USAGE_SOURCES = (
+    USAGE_MODULE_DIR / "manifest.ts",
+    USAGE_MODULE_DIR / "model.ts",
+    USAGE_MODULE_DIR / "UsageView.tsx",
+    USAGE_MODULE_DIR / "usage.css",
+)
 SERVER_TS = UI_DIR / "server" / "index.ts"
+RUN_ACCESS_TS = UI_DIR / "server" / "run-access.ts"
+RUN_PATHS_TS = UI_DIR / "src" / "core" / "run" / "paths.ts"
+MODULES_INDEX_TS = UI_DIR / "src" / "modules" / "index.ts"
 USAGE_JS = UI_DIR / "src" / "usage.js"
 
 
+def _usage_module_source() -> str:
+    """The live panel is a module in the current workbench, not the legacy main.tsx shell."""
+    missing = [str(path) for path in USAGE_SOURCES if not path.is_file()]
+    assert not missing, f"usage 模块文件缺失：{missing}"
+    return "\n".join(path.read_text(encoding="utf-8") for path in USAGE_SOURCES)
+
+
 def _built_assets() -> list[Path]:
-    assets = sorted((UI_DIR / "dist" / "assets").glob("index-*.js"))
+    """The modular workbench lazy-loads each tab, so scan every built JS chunk."""
+    assets = sorted((UI_DIR / "dist" / "assets").glob("*.js"))
     if not assets:
         pytest.fail("missing src/ui/dist; run `npm --prefix src/ui run build` first")
     return assets
 
 
 def test_ui_source_contains_the_usage_cost_panel_contract() -> None:
-    source = MAIN_TSX.read_text(encoding="utf-8")
+    source = _usage_module_source()
     for needle in (
-        "/data/usage.json",
+        "usage.json",
+        "readJson",
         "cache_read",
         "cache_write",
         "cost_usd",
@@ -47,33 +65,52 @@ def test_ui_source_contains_the_usage_cost_panel_contract() -> None:
         "不完整",
         "无 usage 记录",
     ):
-        assert needle in source, f"main.tsx 缺少 UI 用量面板关键字段：{needle}"
+        assert needle in source, f"usage 模块缺少 UI 用量面板关键字段：{needle}"
+    # The current React workbench is mounted through the module registry; main.tsx stays the shell entry.
+    modules_index = MODULES_INDEX_TS.read_text(encoding="utf-8")
+    assert 'from "./usage/manifest"' in modules_index
+    assert "usageModule" in modules_index[modules_index.index("workbenchRunModules") :]
+    assert "/data/usage.json" not in _usage_module_source(), (
+        "新模块应走 HttpRunDataPort 的已验证 API 信封，而不是旧单文件 /data 路由"
+    )
 
 
 def test_ui_server_allows_usage_sidecars() -> None:
+    """Both servers share one whitelist; usage sidecars are read-only published data."""
+    run_access = RUN_ACCESS_TS.read_text(encoding="utf-8")
+    start = run_access.index("const DATA_FILES")
+    block = run_access[start : start + 500]
+    assert "'usage.json'" in block
+    assert "'usage.jsonl'" in block
     server = SERVER_TS.read_text(encoding="utf-8")
-    start = server.index("const DATA_FILES")
-    block = server[start : start + 500]
-    assert '"usage.json"' in block
-    assert '"usage.jsonl"' in block
+    assert 'from "./run-access.ts"' in server
+    assert "DATA_FILES" in server
+    assert "const DATA_FILES" not in server, "页面服务不应保留私有白名单副本"
+    # The browser-side run data whitelist must accept the same two files.
+    paths = RUN_PATHS_TS.read_text(encoding="utf-8")
+    top_files = paths[paths.index("RUN_DATA_TOP_FILES") : paths.index("RUN_DATA_DIRECTORIES")]
+    assert '"usage.json"' in top_files
+    assert '"usage.jsonl"' in top_files
 
 
 def test_built_bundle_contains_the_usage_panel() -> None:
     assets = _built_assets()
     bundle = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in assets)
-    assert "/data/usage.json" in bundle
+    assert "usage.json" in bundle
     assert "用量与成本" in bundle
     assert "无 usage 记录" in bundle
     assert "cache_read" in bundle
     assert "cost_complete" in bundle
+    assert "未上报" in bundle
+    assert "不完整" in bundle
 
 
 def test_ui_guards_usage_shape_and_has_an_error_boundary() -> None:
     """QA B2: a valid-JSON-but-malformed usage.json must degrade, not throw."""
-    source = MAIN_TSX.read_text(encoding="utf-8")
+    source = _usage_module_source()
     assert USAGE_JS.is_file()
     for needle in ("isUsageSummary", "usageLoadState", "UsageBoundary", "已降级显示"):
-        assert needle in source, f"main.tsx 缺少 usage 形状守卫/ErrorBoundary 标记：{needle}"
+        assert needle in source, f"usage 模块缺少形状守卫/ErrorBoundary 标记：{needle}"
     guard = USAGE_JS.read_text(encoding="utf-8")
     assert "usageLoadState" in guard and "isUsageSummary" in guard
 
@@ -149,6 +186,38 @@ def test_usage_shape_guard_rejects_malformed_but_valid_json(tmp_path: Path) -> N
     bad_by_ticket["by_ticket"] = [{"ticket": 1}]
     bad_cost_type = json.loads(json.dumps(valid))
     bad_cost_type["totals"]["cost_usd"] = "0.01"
+
+    def mutated() -> dict[str, Any]:
+        return json.loads(json.dumps(valid))
+
+    future_version = mutated()
+    future_version["schema_version"] = "usage-summary/2"
+    missing_version = mutated()
+    missing_version.pop("schema_version")
+    bad_tokens_total = mutated()
+    bad_tokens_total["totals"]["tokens"]["total"] = 126
+    missing_cost_known = mutated()
+    missing_cost_known["totals"].pop("cost_known_records")
+    bad_cost_known = mutated()
+    bad_cost_known["totals"]["cost_known_records"] = 0
+    bad_complete_flag = mutated()
+    bad_complete_flag["totals"]["cost_complete"] = False
+    bad_record_counts = mutated()
+    bad_record_counts["totals"]["reported"] = 0
+    bad_requests_known = mutated()
+    bad_requests_known["totals"]["requests_known_records"] = 2
+    bad_tool_name_sum = mutated()
+    bad_tool_name_sum["totals"]["tool_calls"]["by_name"]["bash"] = 2
+    bad_group_partition = mutated()
+    bad_group_partition["by_executor"]["direct"] = json.loads(
+        json.dumps(bad_group_partition["by_executor"]["cli"])
+    )
+    bad_ticket_count = mutated()
+    bad_ticket_count["by_ticket"].append(json.loads(json.dumps(bad_ticket_count["by_ticket"][0])))
+    bad_degraded = mutated()
+    bad_degraded["degraded"] = ["ghost"]
+    bad_retention_days = mutated()
+    bad_retention_days["retention"]["days"] = 0
     cases = {
         "valid": valid,
         "empty": {},
@@ -160,6 +229,19 @@ def test_usage_shape_guard_rejects_malformed_but_valid_json(tmp_path: Path) -> N
         "missing_retention": bad_missing_retention,
         "bad_by_ticket": bad_by_ticket,
         "bad_cost_type": bad_cost_type,
+        "future_version": future_version,
+        "missing_version": missing_version,
+        "bad_tokens_total": bad_tokens_total,
+        "missing_cost_known": missing_cost_known,
+        "bad_cost_known": bad_cost_known,
+        "bad_complete_flag": bad_complete_flag,
+        "bad_record_counts": bad_record_counts,
+        "bad_requests_known": bad_requests_known,
+        "bad_tool_name_sum": bad_tool_name_sum,
+        "bad_group_partition": bad_group_partition,
+        "bad_ticket_count": bad_ticket_count,
+        "bad_degraded": bad_degraded,
+        "bad_retention_days": bad_retention_days,
     }
     payload = tmp_path / "cases.json"
     payload.write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
@@ -201,5 +283,18 @@ def test_usage_shape_guard_rejects_malformed_but_valid_json(tmp_path: Path) -> N
         "missing_retention",
         "bad_by_ticket",
         "bad_cost_type",
+        "future_version",
+        "missing_version",
+        "bad_tokens_total",
+        "missing_cost_known",
+        "bad_cost_known",
+        "bad_complete_flag",
+        "bad_record_counts",
+        "bad_requests_known",
+        "bad_tool_name_sum",
+        "bad_group_partition",
+        "bad_ticket_count",
+        "bad_degraded",
+        "bad_retention_days",
     ):
         assert results[name] == [False, "error"], f"{name}: {results[name]}"

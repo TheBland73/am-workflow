@@ -1,4 +1,4 @@
-"""Usage extraction from executor output (#157 / D-112, D-113).
+"""Usage extraction from executor output (#157 / D-128, D-129).
 
 The usage ledger is a side channel: this module only *reads* what an executor
 already reports and normalises it into one report shape; it never changes a

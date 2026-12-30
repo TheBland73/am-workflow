@@ -11,7 +11,7 @@ Public API (package root only):
   from a run directory without writing anything.
 
 Usage data is a side ledger: it never participates in ticket/run verdicts and
-never enters ``state.json`` or ``events.jsonl`` (D-111).
+never enters ``state.json`` or ``events.jsonl`` (D-127).
 """
 
 from ._internal.contract import (

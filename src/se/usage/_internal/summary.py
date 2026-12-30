@@ -1,4 +1,4 @@
-"""Aggregation and read-only loading for the usage ledger (#157 / D-113).
+"""Aggregation and read-only loading for the usage ledger (#157 / D-129).
 
 Only records with ``status == "reported"`` contribute to token, cost, request
 and tool-call totals.  ``unavailable`` records are still counted (and listed in
@@ -198,11 +198,15 @@ def load_usage(run_dir: str | Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     try:
-        text = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
     except OSError:
         return []
     records: list[dict[str, Any]] = []
-    for line in text.splitlines():
+    for raw_line in raw.splitlines():
+        try:
+            line = raw_line.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
         stripped = line.strip()
         if not stripped:
             continue

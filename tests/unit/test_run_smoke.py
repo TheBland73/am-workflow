@@ -409,7 +409,9 @@ def test_changelog_skips_unusable_lines(tmp_path: Path) -> None:
 
     assert writer.skipped_lines == 6
     text = out.read_text(encoding="utf-8")
-    assert "src/app.py" in text and "src/other.py" in text
+    assert "- T1.1（T1.1 · abc1234）" in text
+    assert "- T1.2（T1.2 · def5678）" in text
+    assert "src/app.py" not in text and "src/other.py" not in text
 
 
 class _BrokenTaskExecutor:

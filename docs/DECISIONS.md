@@ -811,6 +811,7 @@
 - 放弃方案：① trunk-based 直接 push——无 PR 门禁，回滚困难；② agent 在 CI 绿后自动 merge——缺少人工过目，违反开发层人验收；③ 保留 merge commit——开发层历史噪音大，squash 更易读；运行层的 `--no-ff` 语义不受影响。
 - 影响：PR 模板需含工单号与测试命令；CI 门禁；agent 只开 PR；`main` 保护规则。
 - 状态：accepted
+- 衔接：默认流程始终有效；`D-120`、`D-122`、`D-123` 仅在总开关与阶段开关同时开启、且满足 `D-121` 策略时扩展受控自动合并，不改变本条默认的人工 squash merge 路径。
 
 ## D-083 本地页面服务：实现归 F，运维契约归 G
 - 日期：2026-12-12
@@ -1015,7 +1016,7 @@
 ## D-105 多智能体评价 v1 契约、规格先行与第 8 个角色 `evaluator`
 - 日期：2026-12-19
 - 域：E 执行层 / C 文档契约 / D 编排器 / F 可观测与 UI（阶段 3.2 #42）
-- 决策：按 `docs/spec-evaluation.md`（**规格先行**，实现与 verify 的唯一权威）落地 proposal → requirement 评价门 v1。新增**第 8 个角色 `evaluator`**（8 个固定角色之一），三席固定为 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词；新增 `goal` / `evaluation_review` 输出类型。v1 只评价 proposal → requirement 这一道门，默认 `max_revisions = 2`，离线验证，不改 UI（阶段 4 才接页面），禁止为旧格式保留绕过真实评价链的兼容分支。
+- 决策：按 `docs/spec-evaluation.md`（**规格先行 / specification first**，实现与 verify 的唯一权威）落地 proposal → requirement 评价门 v1。新增**第 8 个角色 `evaluator`**（8 个固定角色之一），三席固定为 `requirement`（需求与范围）、`feasibility`（技术可行性与风险）、`delivery`（交付与验证），三席共用同一个 `evaluator` 角色模板下的三套独立视角提示词；新增 `goal` / `evaluation_review` 输出类型。v1 只评价 proposal → requirement 这一道门，默认 `max_revisions = 2`，离线验证，不改 UI（阶段 4 才接页面），禁止为旧格式保留绕过真实评价链的兼容分支。
 - 背景：阶段 3.2 需要独立的多智能体评价门，防止单一“建设方案”未经独立审查直接进入需求规格；规格先行可把 E01–E20、11 个记录模型、目录/哈希/不可变、规则与报告模板一次性锁定，避免实现各方自行发明协议。
 - 放弃方案：① 拆成三个评审角色——三席只是同一评审角色的不同视角，拆角色会复制模板并让角色集失控；② 复用编码 `reviewer`——其职责面向 diff/测试/合并门，会混入编码审查语义；③ 先写实现再补规格——目录、字段与状态机将无法统一，verify 也会失去独立契约依据。
 - 影响：`docs/spec-evaluation.md`（新）、`spec-execution.md`（7→8 角色、goal/evaluation_review 输出）、`roles/evaluator/*`、`roles/pm/*`、`src/se/roles/_internal/loader.py`、`docs/DECISIONS.md` / `glossary.md`（G-83 ~ G-98）；原七个角色行为不变；D-023 的七角色结论仅保留历史，角色集部分由本条取代。
@@ -1067,17 +1068,163 @@
 - 影响：`config`、`contracts` 草稿校验、`evaluation` prompts/runner、`orchestrator` 作者票校验、`spec-evaluation` / `spec-doc-contracts` / `spec-infra` / `spec-ui` / `glossary` 与离线测试。
 - 状态：accepted
 
-## D-111 用量观测账本是旁路账本：usage.jsonl + usage.json，不进入判定真源
+## D-111 无边框窗口采用隐藏标题栏与原生窗口控制浮层，不启用 frame: false
+- 日期：2026-12-24
+- 域：F 桌面壳 / UI（票 #107a）
+- 决策：桌面主窗口保留 `frame: true` 与既有隔离基线，以 `titleBarStyle: 'hidden'` 隐藏系统标题栏，并用 Electron 原生 `titleBarOverlay: { color: '#f3f1eb', symbolColor: '#1f1c16', height: 40 }` 在右上角绘制最小化 / 最大化 / 关闭控件；窗口行为由原生系统接管，渲染层不自绘按钮。渲染层把 `.se-shell__topbar`（高 `2.5rem` 与浮层 40px 对齐，声明 `-webkit-app-region: drag`）与 `.se-shell__brand` 声明为拖拽区；顶栏内 `button` / `a` / `input` / `.se-shell__toolbar-slot` 声明 `no-drag` 以保留点击；窄屏媒体查询不再覆盖顶栏最小高度。外观沿用中性、灰阶、收敛的配色（底色 `#f3f1eb`、图标色 `#1f1c16`）。
+- 背景：#107 无边框窗口拆票 107a 要求隐藏系统标题栏、保留原生窗口控制并让顶栏可拖动；Chromium 中 `-webkit-app-region: drag` 会吞掉区域内的点击，需要显式切出 `no-drag` 区。
+- 放弃方案：① `frame: false`——需在渲染层自绘窗口按钮并重实现最小化 / 最大化 / 关闭与拖拽行为，破坏既有 `frame: true` 隔离基线，且验收脚本明确禁止遗留 `frame: false`；② 保留默认系统标题栏——占用纵向空间，不满足 107a 的无边框目标；③ 渲染层自绘控制按钮——与原生浮层重复并增加窗口控制 IPC。
+- 影响：`src/desktop/src/main/window-options.ts`、`src/desktop/tests/window-options.test.ts`、`src/ui/src/shell/shell.css`、`docs/glossary.md`（G-102 窗口控制浮层、G-103 拖拽区）。仅影响桌面主窗口标题栏外观与顶栏拖拽，不改 `webPreferences` 隔离基线。
+- 状态：accepted
+
+## D-112 主题枚举收敛为显式 light / dark，设置 schema v1 → v2
+- 日期：2026-12-24
+- 域：F 桌面壳 / UI（票 #108b，依赖 #108a）
+- 决策：主题偏好只保留显式 `light` / `dark` 两个选项，`APP_THEMES = ['light', 'dark']`，默认值为 `light`；设置 `APP_SETTINGS_SCHEMA_VERSION = 2`。`parseAppSettings` 对 `schemaVersion === 1` 保留合法旧枚举 `system` / `light` / `dark`，其中旧 `system` 确定性地迁移为 `light`（不读取系统颜色偏好），旧显式 `light` / `dark` 原值保留，`uiScale` / `reduceMotion` 原样保留，结果统一输出 `schemaVersion: 2`。v2 是严格闭集：`theme: 'system'` 与其他非法值均报 theme 问题并拒绝，不静默改写；既有设置存储按损坏文件回退默认值、保留原文件并提示，且拒绝保存非法 v2 值。运行期主题模型只有显式偏好，`resolveTheme` 直接返回偏好，`applyTheme` 写入根属性及对应浅/深原生标题栏配色但不注册系统颜色偏好监听，也不读取 `matchMedia`；设置面板仅渲染“浅色 / 深色”两项并直接显示当前生效主题。`reduceMotion: 'system'` 及其独立监听不在本决策内，保持不变。证据：实现提交 `238c8f6`，`DEVLOG.md` #108b 与 `.se/ctx/108b/impl-final/`。
+- 背景：跟随系统在设置里形成第三态，实际外观随运行环境变化，迁移、文档与视觉验收难以复现；把旧设置确定映射到 `light` 可保留用户可识别的显式两态，用户可一键切换到 `dark`，同时保持契约纯净、可测试、跨平台一致。
+- 放弃方案：① 保留 `system` 隐藏第三态——继续引入运行期环境分支和不确定外观；② 迁移时读取当前系统颜色偏好——迁移结果依赖环境，破坏确定性；③ 对 v1 统一重置默认——丢失旧显式 `light` / `dark` 与缩放、动态偏好；④ 对 v2 的 `system` 宽容兼容——非法值会被静默覆盖，掩盖损坏配置。
+- 影响：`src/shared/settings-contract.ts`、`src/ui/src/shared/ui/theme.ts`、`src/ui/src/modules/settings/AppearancePanel.tsx`、`settings.css`、`src/ui/src/shell/preferences.tsx`、预览入口与相关测试/冒烟脚本；原生标题栏双色继续经既有桥同步，108a 中性色值不变。
+- 状态：accepted（已生效）
+
+## D-113 调色板改为中性灰阶与石墨强调色
+- 日期：2026-12-24
+- 域：F UI / 桌面壳（票 #108a）
+- 决策：视觉基座由暖纸底色与藏蓝强调收敛为中性灰阶加石墨强调色：浅色主画布 `#f5f5f7`、深色主画布 `#1c1c1e`，强调与焦点在浅色用 `#1d1d1f`、深色用 `#f5f5f7`，新增 `--se-color-canvas-raised`（浅 `#ffffff`、深 `#232325`）；`success` / `warning` / `danger` 保留色相语义但降低饱和度。既有 token 名、布局与组件结构不改，只替换颜色值与少量消费方硬编码为语义 token；原生窗口与标题栏配色同步为浅 `#f5f5f7` / 符号 `#1d1d1f`、深 `#1c1c1e` / 符号 `#f5f5f7`。证据：实现提交 `ed3e6e7`，`DEVLOG.md` #108a 与 `.se/ctx/108a/independent-restored-green-v2.log`（独立验收 70/70，另含变异红与逐字节还原绿记录）。
+- 背景：旧藏蓝交互色和大面积暖底造成明显蓝偏与暖纸观感，不符合中性、低干扰的工作台方向；只收敛颜色 token 能在不重构组件的前提下统一浅/深两态，并让原生标题栏与页面一致。
+- 放弃方案：① 只改亮色或仅替换单个强调色——侧栏活动区、焦点环、图表与原生标题栏仍出现旧蓝偏或暖色残留；② 重命名/重排 token 并重写组件——扩大回归面且越过单票边界；③ 保留高饱和语义色——在低色度中性底上形成新的视觉焦点。
+- 影响：`src/ui/src/styles/tokens.css`、`src/ui/src/features/graph/GraphView.tsx`、`src/desktop/src/main/window-options.ts`、`src/shared/desktop-contract.ts` 及对应主题测试；不改桥协议与窗口选项结构。
+- 状态：accepted（已生效）
+
+## D-114 CLI 模型统一来自中心配置，Claude 显式映射并路由到子进程
+- 日期：2026-12-24
+- 域：G 配置 / B 执行器（票 T01）
+- 决策：中心配置 `[model].name`（当前 `deepseek-chat`）是直调模型与 CLI 角色模型解析的同一权威来源；新增 `[harness.claude_models]` 显式映射 `"deepseek-chat" = "claude-haiku-5-5"`，目标 ID 经真实最小探活确认，不按名称猜测别名。`cli` 角色一律禁止声明 `model`（loader 抛 `ValueError`），`roles/coder/role.yaml` 与 `roles/fixer/role.yaml` 不再保存 `model.cli` 字面量；loader 通过 `se.config._resolve_cli_model(config, harness)` 解析。映射表缺失或完全为空且 `model.name` 已配置时同值回落 `[model].name`；非 `claude` harness 返回 `model.name`（Pi 等保留既有回退，不接入新 harness）；任意 harness 缺少 `model.name` 时 `_resolve_cli_model` 抛 `ValueError`。表非空时，强制解析路径（`_require_cli_model=True`）下 harness=`claude` 的 CLI 角色须以当前 `model.name` 精确命中，否则 `_resolve_cli_model` 抛 `ValueError`；显式非注册命令路径传 `_require_cli_model=False`，不消费 Claude 模型，解析 `ValueError` 时角色 `model` 回落为空字符串，不要求旧夹具提供 `model.name`/映射。`load_config` 校验映射整体类型、键/值非空字符串及模型标识合法性：整体非 mapping 由既有通用校验抛 `TypeError`，键/值非字符串或空白、非法模型标识抛 `ValueError`，但不要求表命中当前模型名。已注册 Claude 在创建 Orchestrator 或 `runs` 目录前以 `_require_cli_model=True` 完成角色校验，错误不落到派单；未支持 harness 仍由既有路径拒绝。`Orchestrator._roles()` 使用自身冻结的 `_config` 而非重读 cwd 的 `se.toml`，仅当执行器暴露非 `None` 的 `harness`（已注册 CLI）时设 `_require_cli_model=True`，显式非注册命令传 `False`，使派单与预检共用同一模型源并兼容旧夹具。直调与 OpenAI 适配器未改。`src/se/runtime/_internal/cli_agent.py` 的 `_SCRUBBED_ENV` 扩为六个路由变量：`ANTHROPIC_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_SMALL_FAST_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL`；复制子进程环境时先清除宿主值，再仅对已注册 Claude 且有效模型非空写入有效模型（操作员 `harness_args` 的 `--model <id>` / `--model=<id>` 优先，已给 `--model` 时不再重复注入）。子进程不污染父 `os.environ`，保留 `ANTHROPIC_BASE_URL`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN` 等地址凭据，并保留 `.cmd`/`.exe` 定位与参数安全约束；显式非注册命令不获得模型参数或六项环境重写。证据：T01 实现方自测最终七门禁全绿（`483 passed, 2 deselected` 等）、真实探活 `PROBE_RESULT=SUCCESS`；`red.log` 的 `6 failed, 4 passed` 为实现方旧 10 用例测试集基线产物（非最终 11 用例基线、非独立验收或变异验证）。账实更正与独立验收：非实现方 `t01-independent-verifier` 对 HEAD `a9c9362` 判定 PASS/APPROVE、阻断项 0，独立定向 `112 passed`、独立七门禁全 exit 0（pytest `483 passed, 2 deselected`，先 UI build 后 pytest），独立基线用最终 11 用例得 `8 failed, 3 passed` exit 1 并已清理临时 worktree，独立操作员探针 `INDEPENDENT_OPERATOR_ENV_PROBE=PASS`；见 `DEVLOG.md` T01 段、`PROGRESS.md` T01 行与 `.se/ctx/chain-hardening/T01/independent-acceptance.json:6-10,145-147,300`、`independent-acceptance.md:20-39,58-61,90-95`、`independent-acceptance/raw/`；原实现方 `full-gates.json`、`full-gates-raw/`、`red.log`、`real-probe.log` 保留不改。
+- 背景：coder 与 fixer 各自维护 `model.cli: deepseek-v4.1-flash`，与中心 `[model].name = "deepseek-chat"` 脱节，修改模型需多处同步且易漂移；Claude Code 的模型标识与直调接口不同，须由操作员显式给出可验证的映射；宿主环境中的 `ANTHROPIC_MODEL` 等变量可能覆盖命令行选择，因此路由必须同时清理并重写子进程环境；编排器角色加载若重读进程 cwd 而非本实例冻结配置，会使每次运行的预检与派单模型源不一致。
+- 放弃方案：① 继续在 `role.yaml` 保存 `model.cli`——两角色字面量重复、换模型易遗漏，无法形成单一权威来源；② 按 `model.name` 拼接或猜测 `claude-*` 目标，或在映射表非空时静默回退同值——供应商模型标识不可由名称推导，错误会延迟到外部调用；③ 仅传 `--model` 而清理宿主路由环境变量——子进程可能被宿主 `ANTHROPIC_MODEL` 等覆盖，真实路由失去确定性；④ 操作员已给模型仍强行再注入 `--model`——产生重复参数与语义歧义，显式操作员选择应保留最高优先级。空表同值回落只为兼容未配置映射的既有路径，其供应商支持不在离线可判定范围。
+- 影响：`se.toml`、`roles/coder/role.yaml`、`roles/fixer/role.yaml`、`src/se/config/__init__.py`、`src/se/orchestrator/_internal/orchestrator.py`、`src/se/roles/_internal/loader.py`、`src/se/runtime/_internal/cli_agent.py`、`src/se/__init__.py`、测试夹具及新增 `tests/unit/test_model_config_t01.py`；新增术语 G-104。`direct_model.py`、`openai_model.py` 与直调/OpenAI/显式非注册路径不变。T01 已完成实现方自测（11 个已跟踪适配文件 `+195/-39` 加已跟踪新增测试共 12 个非文档文件 `+521/-39`）及独立验收；新增测试 `tests/unit/test_model_config_t01.py`（326 行、11 个收集用例）已跟踪并包含在实现提交 `c862680`（不再表述为未跟踪）。非实现方 `t01-independent-verifier` 判定 PASS/APPROVE（阻断项 0）；主流程已本地合入 `feat/chain-hardening` @ `c06dc2d41f089046676228312eae300f886473cf`，未推送，工单 `DONE`。
+- 状态：accepted（T01 DONE：独立验收 PASS/APPROVE，阻断项 0；已本地合入 `feat/chain-hardening` @ `c06dc2d41f089046676228312eae300f886473cf`，未推送；非阻断残余：真实支持仅一次探活、空表同值回落不保证可用、操作员 override 六项 env 由独立探针覆盖、模型标识可选后续白名单，详见 `DEVLOG.md` 独立验收段与 `independent-acceptance.json:301-350`）
+
+## D-115 失败先分类，仅临时故障按预算退避；永久配置错误不耗尝试
+- 日期：2026-12-24
+- 域：B / D 执行器与编排器（票 T02）
+- 决策：新增内部模块 `src/se/orchestrator/_internal/failure.py`，以退出码、合法完整结果、结构化 `error.kind/code` 和执行器/契约错误为主生成 `FailureDecision`；`failure_class` 封闭取 `normal`/`config`/`transient`/`contract`/`gate`/`merge_conflict`/`interrupted`，并保留稳定 `failure_code`、`retryable`、`consumes_attempt`。正常退出 0 且有完整结果时为 `normal`，stderr 诊断仅脱敏保留，不参与失败判定；未完成/非零或缺少合法结果时，仅明确结构化配置类别，或在没有结构化供应商类别且结果缺失/不可读时由失败信封诊断命中配置正则，才归 `config`，编排器记为 `needs_human:config`、触发 `config_error`、不追加尝试、不调度重试；退出码非零但完整信封不因 stderr 配置警告截停，结构化临时类别优先于 stderr 诊断。provider 的结构化 `retryable`/`timeout` 及临时网络/服务类别归 `transient` 并在 `attempt_limit` 内指数退避重试（即使 stderr 含配置警告也不覆盖结构化类别）；provider `contract`/`fatal`（以及未知 provider 类别）归 `contract` 的 `provider_*`，沿用既有编码任务预算重试至耗尽（不等待；`retry_delay_s=0.0`），耗尽后 `NEEDS_HUMAN`/`exhausted` 且不启动下游。这是全量回归确认的既有行为：`test_author_revision_segmented.py` 的分片/元数据修订与 `test_evaluation_error_reporting.py` 的 provider `contract`/`fatal` 场景要求任务级再次派发，保持旧错误类别且不弱化旧断言。`MERGE_CONFLICT` 与中断不重试；无效 payload、其余 `FAIL_CONTRACT`/`FAILED`、门失败、漂移等沿用原尝试预算语义，非 `transient` 类别不等待，不新增无记录重试。仅 `transient` 执行指数退避，`retry_delay(round_no, retry_backoff_s, retry_backoff_max_s)` 封顶并支持配置 `[run]` 初值/上限（默认 0.5/30 秒，非负有限且上限不小于初值，尝试上限沿用 `attempt_limit` 默认 3），`Orchestrator` 支持注入时钟与休眠；每次派单结果/尝试记录/事件保留分类、原因、尝试号、是否重试、下次时间与最终归因，日志与结构化错误中的凭据模式脱敏且诊断截断；`run_attempts` 对已记录配置错误不重复回调，并在任务已被判定为 `NEEDS_HUMAN` 时停止继续轮询。评审轮次以最后实际派发的 reviewer 的结构化结果为主：reviewer 超时/限流（不把其 stderr 警告作为任务配置信号）归 `transient` 并按实际退避，`NOT_CONFIRMED` 归 `gate/gate_failed`，普通 reviewer 失败沿用预算与零等待；外层真正决定是否重试后，同一组最终归因同步写入实现票、评审票、两者的 `ticket_finished` 与 `retry_scheduled`，不得提前写 `success`/`exhausted`。评审路径的明确配置错误同属永久人工停点：仅在 reviewer 结构化结果/诊断进入 `classify_dispatch` 的 `config` 类时，编排器保留实现票的真实完成态，将评审票与任务置 `NEEDS_HUMAN`，任务 `attempt` 保持派发前值且不追加尝试、不休眠，两票/两 `ticket_finished`/`state.last_failure` 与单次 `config_error` 使用同一组 `config/model_config` 字段和评审尝试号；持久化后以 `DispatchConfigError(recorded=True)` 走既有去重收口。评审执行器抛异常（非结构化 outcome）改归 `contract/executor_error`，不误走配置零尝试；非法 verdict、契约错误与异常写入持久化评审票 `error` 及事件前统一经 `failure.redact` 并截断至 600 字符，外层 `review_event` 再次脱敏，原始凭据不得进入任务状态、票或任何事件。脱敏覆盖普通 JSON/Python repr、反斜杠转义引号、嵌套对象/数组值、`\uXXXX` 键转义及 Authorization 认证方案/Cookie 头；非字符串 verdict（dict/list/null/数值/布尔等）只记录类型名 `non-string <type>`，不序列化原值，统一走 `contract/invalid_result` 的既有任务预算与零等待重试，不因不可哈希对象逃逸。未改 `direct_model.py`/`openai_model.py`（已读并复用其既有 `ProviderError.kind` 语义；适配器内部仍只重试 `retryable`）。新增术语 G-105 / G-106。
+- 背景：旧 `run_attempts` 只按轮次上限决定是否重试，未区分明确模型配置错误与临时故障，导致 `unrecognized_model` 被当成可重试错误连续撞三次；同时只看 stderr 关键字会将带警告但退出 0 且产出合法结果的执行误判为失败。T02 需要可审计分类、有界且可证明的等待、配置错误零尝试消耗的人工停点，并保留旧 provider `contract`/`fatal`、payload、门禁等预算与回归行为。
+- 放弃方案：① 仅 grep stderr — 会误杀合法输出，也不能区分部分成功；② 把所有 `FAIL_CONTRACT` 或 provider `fatal`/`contract` 立即判人工停 — 全量门禁 9 个既有 author revision/evaluation 错误报告用例失败，破坏已有多轮修订与错误类别契约；③ 将所有非 `config` 失败统一套用指数退避 — 会改变非 `transient` 失败的原派发时序，等待只用于有界临时故障；④ 固定三次或真实 sleep — 预算不可配置、单测变慢且无法证明有界；⑤ 新公共错误类/入口 — 复用 `DispatchConfigError` 与既有结果字段即可，避免扩展公共 API。
+- 影响：`src/se/orchestrator/_internal/failure.py`（新增）、`outcome.py`、`attempts.py`、`orchestrator.py`、`src/se/config/__init__.py`；新增 `tests/unit/test_failure_policy.py` 及 `tests/unit/test_review_loop.py` 的事件字段回归；文档 glossary 与 DECISIONS。失败路径表、红绿日志、全量门禁与风险见 `.se/ctx/chain-hardening/T02/`；本记录仅表明实现方自测，独立验收前不得把工单标为 `DONE`。
+- 状态：proposed（实现方自测；待独立验收）
+
+## D-116 评审诊断按整头、键名规范化与全量转义脱敏，非法字符串 verdict 不回显
+- 日期：2026-12-24
+- 域：B / D 执行器与编排器（票 T02，第六、七轮整改）
+- 决策：`src/se/orchestrator/_internal/failure.py` 的 `redact` 在 600 字符截断前先规范化重复 Unicode 转义与逐字符反斜杠转义链，再用 `_AUTH_HEADER_RE` 将完整 `Authorization` / `Proxy-Authorization` 头值替换为 `[REDACTED]`，覆盖 RFC2617 Digest 多参数及未登记认证 scheme；保留既有 Bearer、查询参数、`sk-`、Cookie 头与结构化键值扫描。键值扫描按大小写、camelCase 与分隔符切词，敏感片段覆盖 token/secret/password/credential/cookie/authorization/signature/passphrase/passcode/apiKey/privateKey/accessKey/authKey/sessionId，敏感词覆盖 key/keys/pwd/auth/authentication/bearer/session/session(s)/sid/jwt/dsn 及以 `key` 结尾的别名；因此 `aws_secret_access_key`、`secretKey`、`accessToken`、`x-api-key`、`clientSecret` 等均作为整体键匹配。扫描到非敏感键时保留原始前缀并继续向后搜索，只有命中敏感键才替换其有界值；嵌套对象/数组、JSON/Python repr、转义引号、Unicode 键及逐字符转义键均解析为完整值，普通文本与 Windows 路径不被逐字符转义链规则改写。第七轮扩展值边界：Python 三/单/双引号及 r/b/f 前缀字符串、圆括号容器按完整字面量脱敏；YAML 带引号键的裸标量续行、冒号后换行的缩进映射/序列/标量块、标签(!)、锚点(&)与别名(*)行按完整缩进块脱敏。`src/se/orchestrator/_internal/orchestrator.py:2252-2259` 对非法字符串 verdict 不再使用 `!r` 回显原内容，固定写入 `reviewer verdict invalid: string '[REDACTED]'`；非字符串分支仍只写类型名 `non-string <type>`，两者都走 `contract/invalid_result` 的既有有界预算、零等待与耗尽语义。边界：针对已知敏感头、键名、查询参数、凭据模式和受限结构化表示（JSON/Python repr 与常见 YAML 块/缩进/标签/锚点形态）的有界规则脱敏，不是任意秘密污点追踪；无敏感键名标签或不符合这些结构形态的无结构/编码文本仍可能保留在诊断中，但非法 verdict 本身不再回显原文。
+- 背景：第五轮独立验收 R5-B1/R5-B2 证明旧正则的固定键名表漏掉 AWS/camelCase/未知 scheme，且 Digest 只替换首个 token；非法 verdict 经 `!r` 后对逐字符 `\uXXXX` 键产生 `\t\o\k\e\n` 形态，旧单层 Unicode 解码无法命中。评审路径的持久化 `error`、任务/票诊断与事件必须同源脱敏，不能因表示层绕过或选择性前缀丢失而泄漏或破坏诊断文本。
+- 放弃方案：① 只继续往固定键名正则里补几个别名 — 无法覆盖未知认证 scheme、camelCase 与多层转义；② 一律清空所有 reviewer 诊断 — 丢失非敏感错误原因且破坏既有契约错误文本；③ 对所有文本逐字符删除反斜杠 — 会把 Windows 路径改坏；改为只对反斜杠分隔且键名归一后命中敏感词的赋值键做收敛，普通文本与 Windows 路径保持原样。④ 对非法字符串 verdict 继续 `!r` 后加脱敏 — 任何新编码仍可能绕过，改为封闭枚举外值固定占位、不回显原文。
+- 影响：`src/se/orchestrator/_internal/failure.py`、`orchestrator.py`、`tests/unit/test_review_loop.py`；文档 `docs/DECISIONS.md`、`docs/glossary.md` G-105、`.se/ctx/chain-hardening/T02/taxonomy.md`、`PROGRESS.md`、`DEVLOG.md` 与 `summary.json`。不新增公共 API、依赖或术语；`src/` 改动仍限任务书允许的 5 个 `.py` 文件。
+- 状态：proposed（实现方自测；待第七轮独立验收）
+
+## D-117 心跳只作活动证据，执行期限与整树回收由执行器实际执行，恢复凭 PID 身份对账
+- 日期：2026-12-24
+- 域：B / D 执行器与编排器（票 T03 心跳与看门狗；分支 `feat/t03-heartbeat-watchdog`）
+- 决策：配置 `Config.run` 新增 `heartbeat_interval_s=1.0`（须 `>0`）与 `stall_timeout_s=0.0`（有限非负，`0` 关闭；执行器仅在 `>0` 启用）。`CliAgentExecutor` 在自身轮询中读取 stdout/stderr 字节增长与任务树 CPU 增长，按间隔节流发出只含运行观测字段的载荷；编排器在启动确认后限流更新内存 `running` 记录，并以同目录临时文件 + fsync + rename 原子替换单票 `logs/<ticket>/heartbeat.json`，记录票/任务、PID/`pid_create_time`、阶段、观测/最近活动/期限、超时配置与进展证据，不携带环境变量或秘密，也不为每次心跳重写 `state.json` 或追加 `events.jsonl`。运行权威仍是 `state.json` 与合法结果、探针和评审：心跳存在或 `progress=true` 永不产生 PASS；心跳落盘或观察回调失败只计为非致命观测错误，不杀健康子进程，终态写盘由 `RunStore` 有界重试并在崩溃后由对账收敛。取消/控制轮询与自然退出竞争时先复查退出并给予 0.5 秒宽限，退出已有合法自然结果即保留；超时 kill 边界已返回 `returncode=0` 且带结构化结果的完成同样保留自然结果，仍须经契约校验与门禁。`CliAgentExecutor` 的实际轮询强制执行绝对 `timeout_s`；可选 `stall_timeout_s` 仅在连续窗口内 stdout/stderr 字节数与任务树 CPU 时间均无增长时到期，短暂 stdout 静默本身不判失败。执行或 stall 到期时回收经核实的任务进程树与 leader、有界排空后代，返回 `timed_out=true`、`timeout_kind=execution|stall` 与触发期限；编排器将票记为 `FAILED`/`FAIL_TIMEOUT`、清 `running` 与心跳并持久化超时字段，再复用 T02 `classify_dispatch` 得到 `transient/timeout` 后按尝试预算重试或最终人工归因，不新增失败分类。`run_once` 在派发前对持久化旧 `RUNNING` 做孤儿对账：以 `(pid, pid_create_time)` 核实身份，进程消失记 `process_missing`，身份不同记 `pid_reused`，旧记录无可用身份而进程仍活记 `unverified_legacy_pid`（已消失仍为 `process_missing`），这些不可核实/已复用情况绝不发信号；仅身份匹配且仍存活才回收已核实的任务树。对账将票置 `FAILED`、所属任务置 `NEEDS_HUMAN`，归为 `FAIL_INTERRUPTED`/`orphaned_running`，`retryable=false`、`consumes_attempt=false`，清 `running`、重算 `queue`、删除心跳，并写含逐票 `reports`/`reason` 的 `run_reconciled` 及必要的 `run_status_changed`；无旧 `RUNNING`/`running` 的再次进入不写事件或状态。旧 state 缺少身份字段仍可读，但不凭 PID 直杀。编排器以函数签名探测 `on_heartbeat` 支持，只向支持者传回调，旧直接/假执行器保持原 `on_start`/`on_poll` 路径且不伪造主机 PID。
+- 背景：仅把 RUNNING 留在 `state.json` 无法区分慢模型健康工作、真实超期与编排器已死的孤儿；可观察心跳须有界且不放大状态写。原死亡/取消协议已有进程树身份、回收与 pause 竞态语义，T03 应复用轮询、Windows Job/POSIX 组及 T02 分类，同时让旧 state 与旧执行器可兼容并保持单写者权威。
+- 放弃方案：① 凭持久化 PID 直接杀旧 RUNNING 或仅以心跳超时判死 — OS 会复用 PID，慢模型短暂无 stdout 也可能仍健康；改为 create_time 身份核实且只由实际执行/无进展期限触发回收。② 每次心跳重写 `state.json`/`events.jsonl` 或让进展产生 PASS — 放大写盘并把活动误当成功权威；改为单票原子证据且明确非权威。③ 另起独立 watchdog 进程、再造失败分类或强制所有执行器实现心跳 — 重复执行与写状态权、破坏旧适配器；改为现有轮询执行、T02 分类与签名兼容。④ 恢复时把旧 RUNNING 自动重试或照旧规格计一次尝试 — 会把无法核实的中断混入普通失败预算；本票固定 `FAIL_INTERRUPTED`/`orphaned_running`、不耗尝试且人工收口。
+- 影响：生产改动限 `src/se/config/__init__.py`、`src/se/orchestrator/_internal/orchestrator.py`、`src/se/runtime/_internal/cli_agent.py` 三文件（+470/−30，恰 500 变更行）；新增 `tests/unit/test_heartbeat_watchdog.py`（510 行、10 条；含 `pause`/`kill_running:true` 与执行期限的明确时序竞争回归）。登记 G-107 ~ G-111；状态机、红绿与真实超时/恢复证据在 `.se/ctx/chain-hardening/T03/`。复用既有退出边界与 T02，不新增公共入口、依赖或独立失败类别。已知残留：身份核对与 suspend/kill 非原子的微小 PID-TOCTOU；崩溃后原 Windows Job 句柄不可取回、已脱离根树的后代无枚举保证；`RunStore` 为原子替换加写冲突重试，无 run 级互斥锁，假设同一 run 目录只有单写者串行进入。候选提交为本地 `ffe55ff8dafe02d8a41673039c534c82703fbd43`（未推送）；最终七门禁（ruff check、ruff format --check、mypy、UI build、全量 pytest、UI test、desktop test）七条均 `exit_code=0`、`timed_out=false`，全量 pytest 原始输出 `645 passed, 2 deselected in 462.34s (0:07:42)`（仓库默认配置的原始收集结果，未额外以 marker 排除，保留 2 deselected），UI test 44 files / 423 passed、desktop test 8 files / 45 passed。最终轮首跑因工作树中自建残缺 `.venv`（0 字节 `python.exe`）使 UI test 1/423、desktop test 1/45 失败，归档 `full-gates-attempt3-partial-venv.json` 及 raw；删除残缺目录并将 ignored worktree `.venv` junction 至根完整 `.venv` 后，仅以 `rerun_ui_desktop_gates.py` 在同一候选重跑两条成功，最终 JSON 保留原始 pytest 全绿记录，未改源码/配置/测试断言。最终 `residuals-final.log` 原始输出：`{"known_pids": [28008, 35356, 33448], "live_known": [], "live_markers": []}`。独立验收方 `t03-verifier` 于 2026-12-24 20:33–20:38 Asia/Shanghai 对同一候选 `ffe55ff` 判 `verdict:"approved"`、`blocking_findings:[]`，报告为 `.se/ctx/chain-hardening/T03/independent-acceptance.md`（103 行）及同名 `.json`；独立复跑新增测试 `10 passed in 7.09s`、7 个既有套件 `70 passed in 18.98s`、pause/timeout 竞争重复 5 轮均 `1 passed`、env 密钥探针 `secret_occurrences: 0` / `PROBE_EXIT=0`，ruff/format/mypy/UI build/UI 44 files 423 passed/desktop 8 files 45 passed 独立 exit 0。独立验收方未重跑 7 分多钟全量 pytest（`full_pytest_repeated_by_verifier=false`），审阅归档原始 `645 passed, 2 deselected in 462.34s (0:07:42)` 与 `full-gates.json` exit 0；此限制与残余风险均非阻断。文档状态落后等非阻断 hygiene 已由本轮四文档收口（提交与本地合入由实现方随后执行，历史证据与测试不改）。本记录状态 accepted（已采纳）：T03 DONE，独立验收 `approved`、阻断 0；本地合入 `feat/chain-hardening` 由实现方随后执行，未 push。
+- 状态：accepted（T03 DONE：独立验收 `approved` `ffe55ff`，`blocking_findings=[]`；本地合入 `feat/chain-hardening` 由实现方随后执行；未 push）
+
+## D-118 探针直接 argv 执行，启动前/业务非0/超时用结构化结果与退出码区分
+- 日期：2026-12-24
+- 域：G 探针 / T05
+- 决策：`test.md` 的 `deploy_cmd` / `probe_cmd` 保持纯文本旧格式，不引入结构化命令字段、不改角色提示与 schema 契约；`split_command` 继续不作为 shell，Windows 按反斜杠引号规则还原 argv 并兼容既有空格路径、单引号路径、Unicode 与多行续行，POSIX 用 `shlex`。引号外出现 `|`、`&`、`;`、`<`、`>` 时在启动前显式拒绝（操作符在引号内属于普通参数，不拒绝）。`ProbeRunner.run` 保留 `-> int` 探针端口：`0` 通过，`124` 超时且到期仍回收整树，`125` 为未启动或启动前错误，其余自然非0原样返回。每次运行写 `logs/<ticket-id>/probe-result.json`（G-112），逐 `test_case`/`stage`/`field` 记录状态、运行器码、自然退出原始码、解析到的可执行文件、stdout/stderr 绝对路径与无参数的原因；日志头只标明可执行文件，不写参数，避免启动前诊断回显秘密。`deploy` 失败不执行 `probe`；子进程自然退出 `124` 的报告状态为 `nonzero` 而非 `timeout`。`ProbeRunner` 不重写编排器分类，非0一律保持未通过。
+- 背景：真实审计发现 Windows `shlex(posix=False)` 会把内嵌转义双引号拆错；未转义的管道/重定向被当成普通参数，甚至 `python` 忽略额外参数后误报通过；现有缺失字段、缺文件、缺可执行文件都只返回裸 `1`，无法与业务断言非0和超时区分，也没有统一落盘诊断。T05 需如实执行并准确报告，不能掩盖上游脚本自身缺陷。
+- 放弃方案：① 新增结构化 argv 字段并同步 schema/角色/生成链路——会扩散到契约升级，本票明确要求旧格式向后兼容；② 在 `ProbeRunner` 内调用 shell 或 `shell=True`——扩大注入面且违背原直接 argv 边界；③ 解析失败时猜测拆词或把启动错误映射为通过/普通 `1`——不可判定或丢失归因；④ 改编排器错误文案为多行诊断——会破坏 T04 已验收的 `probe exit N` 兼容与现有分离，诊断进入既有日志目录的结构化报告即可；⑤ 只把错误打到 stderr 临时缓冲——长超时失败或调用方只读返回码时定位不足，且需要可用文件路径。
+- 影响：修改 `src/se/probe/_internal.py`、`src/se/probe/__init__.py`、`src/se/contracts/_internal/schema.py`；新增 `tests/unit/test_probe_reliability_t05.py`；登记 G-112。运行期无新依赖、无新公共类、无新命令格式。
+- 状态：accepted（T05 DONE：实现提交 `ecec979`；独立验收 `t05-verifier` 对最终源码判 approved、15/15 PASS；本地合入 `feat/chain-hardening`，未 push）
+
+## D-119 Changelog 按任务描述与显式变更类型展示，旧记录保守兼容
+- 日期：2026-12-27
+- 域：C 文档契约 / 运行记录
+- 决策：`task.md` 可在行内元数据中声明可选 `change-type`（`feature` / `improvement` / `fix` / `removal`），其左侧标题就是面向用户的任务描述；编排器将非空标题与可选类型写入任务状态和 `changelog.ndjson`（字段名 `change_type`），缺失时不写字段。`CHANGELOG.md` 每条只展示一行 `- <任务标题>（<task_id> · <commit 前 8 位>）`，保留 Added / Changed / Fixed / Removed 四栏，空栏显示 `- （无）`；显式类型优先映射。标题优先取同条 `ndjson` 记录；旧记录没有 `title` 时，只读同一 run 已封存的 `task.md` 补齐匹配 `task_id` 的标题，仍缺失才降级为任务 ID 或首个变更路径。旧记录无显式类型时，`status=FIXED` 归 Fixed；否则含创建文件归 Added、非空且全为删除归 Removed，其余归 Changed。`changelog.ndjson` 仍是只由代码追加的机器真源，重渲染不改源行。
+- 背景：旧 Markdown 仅逐文件列出路径与完整 hash，用户无法看出完成了什么功能，重试产生的修复尝试以及新增源码也容易被误读为“修复”。
+- 放弃方案：① 根据 fixer 角色或重试次数推断 Fixed——重试只是执行路径，不代表用户可见缺陷；② 要求所有任务必须显式分类——会阻断旧任务文档与旧记录；③ 让模型手写发布说明——破坏确定性生成与只追加真源。
+- 影响：`#273` 打通任务元数据、状态/图、changelog 源与契约校验；`#274` 调整 `ChangelogWriter` 展示与兼容测试，并仅对贝贝单词真实运行重新生成派生 Markdown。新增术语 G-113。
+- 状态：accepted
+
+## D-120 开发层 CI/CD 自动化默认关闭开关与 v1 兼容边界
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159 / 跨 D-079、D-082）
+- 决策：引入开发层自动化总开关 `cd_automation_enabled`（G-114），默认值恒为 `false`。开关为 `false` 时，所有自动合并与自动发布工作流直接以 no-op 退出，不执行任何合并、标签或发布写动作，100% 保持 v1 门禁 CI（D-079）与人工 squash merge（D-082）流程不变，且不影响本地 `se run`、`tools/verify/` 与封存 run（D-086）。只有显式把总开关与目标阶段开关同时设为 `true` 时，才允许启用对应阶段能力。
+- 背景：GitHub Issue #159 标有 `future` 与 `needs-adr` 标签，要求「可完全关闭自动化，保持 v1 手动合并与本地验证流程兼容」；当前 D-082 明确禁止 CI 自动 merge，必须在实现前确定开关语义与兼容边界。
+- 放弃方案：① 默认开启、靠单个 PR 加跳过标签关闭——新分支或误操作漏标即会触发自动合入，破坏最小意外原则与 v1 基线；② 修改或禁用 `.github/workflows/ci.yml` 本身来开关自动化——会把基础门禁与自动合并绑死，关闭自动化时连只读门禁一起失效；③ 为兼容 v1 维护第二套独立分支流程——制造双份规则与回滚歧义。
+- 影响：扩展 D-082（保留人工 squash merge 为默认路径，仅在总开关开启时开放受控自动合并；不改变运行层 D-020 `--no-ff` 语义）；`docs/ci-cd-auto-merge-design.md`；`docs/glossary.md`（G-114）；后续工作包见 D-126。
+- 状态：accepted
+
+## D-121 平台无关的 PR 准入策略（`merge_policy`）与多环境检查约束
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：`merge_policy`（G-115）的规则判定逻辑以纯 Python 模块实现，输入输出为中立 JSON 契约，不绑定 GitHub Actions 表达式或单一 CI 平台；工作流 YAML 只负责采集 PR/检查元数据并调用判定器。允许合入必须同时满足：① PR 非草稿（`is_draft == false`）且无合并冲突、分支未过期；② 全部必需检查（包含 `python` 的 `ubuntu-latest` 与 `windows-latest` 双平台矩阵、`ui`、`e2e-fake-llm` 与 `tools/doc_check.py`）均关联最新 head SHA 且全部通过，任一红灯或缺失立即阻断；③ 至少 1 个有效批准审查、无未解决的 `CHANGES_REQUESTED`，若改动命中 CODEOWNERS 路径则必须获得对应所有者批准；④ 满足目标保护分支规则；⑤ 禁止使用 `--admin` 绕过门禁，禁止向保护分支执行 `--force` 强推。
+- 背景：Issue #159 要求明确覆盖「草稿/可合并判定、必需检查、审查阈值、CODEOWNERS/保护分支、多运行环境与平台差异（暂不绑定单一平台）」与「禁止绕过门禁或强制推送」，且 D-079 强制要求 Windows 进程树/路径矩阵为必过门禁。
+- 放弃方案：① 把判定条件写死在 GitHub Actions YAML `if:` 与 shell 脚本里——强绑定单一平台且无法被 `pytest` 与 `tools/verify/` 离线验证；② 仅以 Ubuntu 门禁结果放行——会漏过 Windows 独占的 job object 与路径边界回归（D-013、D-022）；③ 允许缺失检查或超时后宽容放行——违背「门禁红灯或不完整时拒绝合并」的硬线。
+- 影响：未来在 `src/se/` 新增纯策略判定模块、离线契约单测与独立 `verify`；GitHub Actions 工作流作为薄适配器；工作包见 D-126。
+- 状态：accepted
+
+## D-122 CI 自动合并与持续交付分四阶段渐进实施
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：Issue #159 的工程实现严格按四个递增阶段交付、逐阶段验收，禁止在首轮直接启用无人值守自动合并与自动发布：① Phase 0 补齐 v1 基线 CI（`.github/workflows/ci.yml` 对齐 `spec-infra.md` §4 与 `tools/doc_check.py`）；② Phase 1 仅上线 `read_only_gate_report`（G-116），只输出/幂等更新 PR 门禁汇总评论与阻塞原因，对仓库分支零写操作；③ Phase 2 上线 `controlled_auto_merge`（G-117），在总开关与阶段开关同为 `true` 且通过 `merge_policy`（G-115）时试运行受控自动合并；④ Phase 3 才开放 `release_pipeline`（G-118），发布任务必须经 GitHub 受保护 `release` Environment 的人工批准；批准后执行可无人值守，但不存在免人工审批的 tag 或开关通道。
+- 背景：原设计时 `main` 在基线重构后尚未存在 `.github/workflows/ci.yml`，且 Issue #159 明确要求「按阶段拆分：先只读状态检查/PR 评论，再试运行受控合并，最后才开放自动发布」。集成时（2026-12-30）当前 `main` 已补入初版 `ci.yml`，因此 Phase 0 以该现状为起点补齐文档校验、门禁矩阵和供应链约束，不重复新建。
+- 放弃方案：① 跳过 Phase 0/1 直接开放自动合并与发布——在基础门禁尚未稳定运行前授予写权限，一旦规则误判会直接污染 `main` 与发布产物；② 在一个巨型 PR 里同时交付全部阶段——违背 D-094（一因果单元一票）与 D-096/D-102（≤500 行 / ≤5 文件）铁律，且无法独立回滚。
+- 影响：工作包 `ci-baseline-workflow`、`merge-policy-engine`、`pr-readonly-gate-report`、`controlled-auto-merge`、`release-pipeline-oidc`、`cd-security-audit-e2e`（见 D-126）；`docs/ci-cd-auto-merge-design.md`；每阶段对应独立配置开关与独立 `verify`。
+- 状态：accepted
+
+## D-123 受控自动合并策略、失败反馈与回滚路径
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：开发层 `controlled_auto_merge`（G-117）固定采用 `squash` 合并策略（沿用 D-082 保持 `main` 线性可读，不改变运行层 D-020 的 `--no-ff`）。CI 永不自动解决合并冲突，也永不自动强推或覆盖 PR 分支。当出现①合并冲突、②必需检查失败或过期、③权限不足（`403` / CODEOWNERS 缺失 / 分支保护拒收）时，流水线必须立即终止合并、撤回自动合并标签或队列状态、在 PR 发表结构化失败分类与人工修复指引评论并写审计日志。若已合并提交导致 `main` CI 转红，流水线必须触发告警并创建（或预备）新的 `git revert` 回滚 PR，禁止 `git reset` 或强推改写 `main`。
+- 背景：Issue #159 范围与验收标准要求覆盖「squash/merge 策略、冲突处理、失败回滚与告警」「冲突、失败检查、权限不足均有明确反馈和回滚路径」。
+- 放弃方案：① 由 CI 自动合并 `main` 到 PR 分支或调用模型自动解冲突——在未经人审的情况下修改待合代码，破坏审查可信度；② `main` 转红后自动 `git push --force` 回退历史——违背保护分支与不可篡改审计基线；③ 失败后仅打印日志不留 PR 反馈——贡献者无法区分冲突、红灯或权限问题。
+- 影响：工作包 `controlled-auto-merge`（受控合并执行器、失败反馈分类码与回滚 PR 路径）；`D-082`；`docs/ci-cd-auto-merge-design.md`。
+- 状态：accepted
+
+## D-124 持续交付版本、发布说明与本地运行层产物严格分层
+- 日期：2026-12-15
+- 域：G 工程基建 / C 文档契约（Issue #159）
+- 决策：`release_pipeline`（G-118）只服务开发层制品（校验并推进 `pyproject.toml` 与 `src/ui/package.json` 同步的 SemVer 版本号、基于开发层已合入 PR 与 `DEVLOG.md` 生成发布说明和 GitHub Release），与运行层 `runs/<run-id>/artifacts/CHANGELOG.md`（G-63、D-068）严格隔离、不得混用。CI/CD 对本地工单流、verify 与封存 run 只执行只读核验（`tools/doc_check.py`、离线 `tools/verify/` 脚本、核对封存门 G-69 不可写），严禁修改、重签或删除已封存 `runs/<run-id>/`（D-015、D-086）；Phase 3 的发布触发可由 `workflow_dispatch` 或规范 tag 发起，但进入构建与发布前都必须经 GitHub 受保护 `release` Environment 的人工批准，审批通过后的同一任务可无人值守执行，不提供免审批通道。
+- 背景：Issue #159 要求明确「版本号与 changelog 生成」「与本地工单流、verify、封存 run 的衔接；无人值守与人工审批开关」，而本仓库已严格拆分开发层（G-19）与运行层（G-20）。
+- 放弃方案：① 复用 `se.changelog.ChangelogWriter` 生成开发层发布说明——该模块面向运行层 `changelog.ndjson`，会把被试项目记录混入编排器本身版本发布；② 在 CI 中读写或重新封存 `runs/` 目录或运行真实模型 `live` 测试——违反 D-078（CI 无模型密钥）与 D-086（封存 run 只读不可解封）。
+- 影响：工作包 `release-pipeline-oidc`（开发层版本校验、发布 changelog 生成与审批门）；`src/se/changelog/` 保持运行层职责不变。
+- 状态：accepted
+
+## D-125 最小权限、OIDC 无静态凭据与供应链安全边界
+- 日期：2026-12-15
+- 域：G 工程基建（Issue #159）
+- 决策：所有 CI/CD 工作流必须遵守最小权限与供应链可审计约束：① PR 门禁工作流仅声明 `permissions: contents: read`，严禁在 `pull_request_target` 中检出或执行不可信 Fork PR 代码；跨 Fork PR 的评论与自动合并触发必须拆分为只读 `pull_request`（产出摘要 artifact）与受限 `workflow_run`（仅读 artifact 与 PR 元数据，不执行 PR 代码）两段隔离；② 常规 PR CI 严禁配置长期静态 PAT 或发布 Token，并继续遵守 D-078（CI 不含 LLM API Key）；③ Phase 3 发布阶段采用 OIDC 短时联邦凭据（`id-token: write`），且仅在 GitHub 受保护 `release` Environment 的人工批准完成后签发，用于生成 SHA-256 校验清单与构建溯源证明（`oidc_provenance`，G-119）；④ 第三方 GitHub Action 固定到完整 commit SHA，依赖安装强制锁定（`uv sync --locked` / `npm ci`），权限与安全规则均有离线单测、审计记录格式与文档。
+- 背景：Issue #159 明确要求「密钥管理（OIDC 等）、最小权限、供应链安全、依赖与产物签名」「密钥、权限与供应链安全有文档、测试和审计记录」。
+- 放弃方案：① 使用 `pull_request_target` 在单 job 中检出 PR 代码并持写权限发评论或合并——存在经典跨 Fork 凭据窃取风险；② 在仓库 Secrets 存放长期静态 PAT 供日常 PR 流水线调用——静态密钥泄露影响面过大且违背最小权限原则；③ Action 仅引用可变 tag（如 `@v4`）——无法防止上游 tag 被劫持导致的供应链投毒。
+- 影响：D-126 所列全部工作包的 workflow `permissions` 头、Action SHA 锁定与 `workflow_run` 隔离边界；`cd-security-audit-e2e` 安全审计验收。
+- 状态：accepted
+
+## D-126 Issue #159 后续实现拆分为 6 个独立工作包
+- 日期：2026-12-15（2026-12-30 集成时解除编号冲突）
+- 域：G 工程基建（Issue #159）
+- 决策：Issue #159 的后续代码与工作流实现拆分为 6 个顺序可独立验收、独立回滚的工作包：`ci-baseline-workflow`（Phase 0）、`merge-policy-engine`（Phase 1 纯代码核心）、`pr-readonly-gate-report`（Phase 1 只读报告与 `workflow_run`）、`controlled-auto-merge`（Phase 2 受控自动合并与回滚）、`release-pipeline-oidc`（Phase 3 发布与 OIDC/审批门）、`cd-security-audit-e2e`（安全/开关关闭兼容性审计闭环）。每张工单严格遵守 D-094、D-096/D-102（≤5 个 `src/` `.py` 文件、≤500 净生产行）与 D-098（独立 `verify` 与变异验证）。原设计使用的编号 `#33`–`#38` 已被后续不相关的运行层工单占用；本决策仅保留工作包 slug、依赖和验收边界，实际立项时重新分配编号，不将工作包提前加入当前 `BACKLOG.json`，本设计也不修改 `src/` 或新增 `.github/workflows/` 实现。
+- 背景：原设计时 `BACKLOG.json` 由本地自动构建流程消费至 `#32`，直接导入未审定的 `future` 需求会干扰活跃队列，且完整实现超出单票 500 行 / 5 文件上限。集成时仓库已完成多轮后续演进，`#33`–`#38` 已有其他实际语义，继续沿用会指向错误工单和验收脚本。
+- 放弃方案：① 直接把 6 个工作包写入当前 `BACKLOG.json` 为待执行状态——未审定的 `future` 需求会污染本地默认任务队列；② 合为 1–2 张大工单——单张超 500 行、混杂多个因果单元，违反 D-094 与 D-096；③ 沿用已占用的 `#33`–`#38`——会与现有控制面/裁决/发布等工单混淆。
+- 影响：`docs/ci-cd-auto-merge-design.md` 载明完整 6 个工作包的拆解规范；待立项时按依赖顺序分配新编号并各自独立验收。
+- 状态：accepted
+
+> **PR #178 集成（2026-12-30）**：以下 D-127～D-132 为原 #157 usage 提案在合入主线时的统一重编号（原 D-111～D-116；主线 D-111～D-126 各自有效，原提案号不再表示 usage）。术语同步 G-120～G-127（原 G-102～G-109）。`DEVLOG.md` / `PROGRESS.md` 历史 #157 行保留旧号作历史证据；当前规范、ADR、术语与交叉引用以新号为准。
+
+## D-127 用量观测账本是旁路账本：usage.jsonl + usage.json，不进入判定真源
 - 日期：2026-12-18
 - 域：B 运行时骨架 / E 执行层 / F 可观测
 - 决策：新增 `runs/<run-id>/usage.jsonl`（append-only，一条 `usage-record/1` / 每次执行，`seq` 单调）与 `usage.json`（`usage-summary/1` 聚合快照，随账本原子重写）。二者是**旁路账本**：不进 `state.json` 顶层键（main 现 13 键）、不新增 `events.jsonl` 事件（既有事件表 28 条不变）、不改 `manifest.json` 字段集、不参与 tickets / attempts / outcome / 门 / 审查 / 合并 / 封存判定。每次执行（`_dispatch` 各票型 + `_run_review`）完成后写一条；写入在对应 `_persist` 与 `manifest.sealed_at` 之前完成，封存后不再写。`[usage] enabled=false` 时不写、查询优雅降级。
 - 背景：#157 验收「与事件日志和封存一致性：…不改变 ticket 判定真源」；F5 原为节点/票粒度事件（F-observability §4），tool/token 数据原先只从 harness 日志旁路看。
 - 放弃方案：① 把 usage 塞进 `events.jsonl`（改既有事件表 + UI 契约 + 与 state.seq 对齐，并让旁观数据进入判定通道）；② 写进 `state.json.tasks[]`（破坏既有 state 顶层键与判定真源）；③ 继续只从 harness 日志旁路看（无版本化契约、不可查询、不可聚合）。
-- 影响：`src/se/usage/_internal/ledger.py`（写入）、`orchestrator.py`（`_dispatch` / `_run_review` 接线）、`RunStore` 骨架不变（usage 文件首次执行时创建）；F-observability / spec-runtime §4.14 / spec-ui §2.1 §8 同步；`state.json` 12 键、events 20 事件与既有测试不变。
+- 影响：`src/se/usage/_internal/ledger.py`（写入）、`orchestrator.py`（`_dispatch` / `_run_review` 接线）、`RunStore` 骨架不变（usage 文件首次执行时创建）；F-observability / spec-runtime §4.14 / spec-ui §2.1 §8 同步；`state.json` 13 键、events 28 条与既有测试不变。
 - 与旧决策关系：**部分取代 D-072** 的「tool / token 级不进观测契约」表述（D-072 的只读静态服务 / 轮询 / 无推送 / 无回放仍有效）；观测仍不进 events（D-013 不改）。
 - 状态：accepted
 
-## D-112 用量来源自动识别与统一上报形状（`outcome["usage"]`），token 口径固定
+## D-128 用量来源自动识别与统一上报形状（`outcome["usage"]`），token 口径固定
 - 日期：2026-12-18
 - 域：E 执行层 / B 运行时骨架
 - 决策：CLI 用量按 **stdout 内容/事件形状**自动识别，不依赖 harness 名或版本：claude `--output-format json`（整段 JSON 的 `usage`/`total_cost_usd`/`num_turns`）、pi `--mode json`（assistant `message_end` 的 `message.usage`、`tool_execution_start/end`）、DSH `--json`（`status` phase=`step_end` 的 `usage`、`tool_call`/`tool_result`）；direct 取 provider `response.usage`（Anthropic `input_tokens/output_tokens/cache_read_input_tokens/cache_creation_input_tokens`；OpenAI `prompt_tokens/completion_tokens/prompt_tokens_details.cached_tokens`，`input = prompt - cached`）。统一为 `outcome["usage"]` = `{reporter, harness, model, tokens{input,output,cache_read,cache_write,total}, cost{usd,source}, requests, tool_calls{total,errors,by_name}|null}`；**无报告不附键**，既有 outcome 键/退出码/超时/中断语义不变。token 口径：`input` 为非缓存输入、`total` 恒等于四桶之和；**不得重复计数**（pi 只读 assistant `message_end`，turn_end/agent_end 不叠加；DSH 只读 step_end，每请求一次）。
@@ -1086,17 +1233,17 @@
 - 影响：新 `src/se/runtime/_internal/usage.py`；`cli_agent.py`（outcome 附 `usage` + `harness` 只读属性）、`direct_model.py` / `openai_model.py`（捕获 response.usage，`requests`=实际尝试次数）；`tests/unit/test_usage_extraction.py`。
 - 状态：accepted
 
-## D-113 版本化指标契约 `usage-record/1` / `usage-summary/1`；成本只记报告值、聚合只计 reported
+## D-129 版本化指标契约 `usage-record/1` / `usage-summary/1`；成本只记报告值、聚合只计 reported
 - 日期：2026-12-18
 - 域：B 运行时骨架 / F 可观测
 - 决策：`se.usage` 包根导出 `USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`（JSON Schema，`$id` = `usage-record/1` / `usage-summary/1`）、`validate_usage_record`、`validate_usage_summary`、`summarize_usage(records, *, run_id, generated_at, retention_days=30)`、`load_usage`、`load_usage_summary`、`record_usage`、`summary_for_run`、`render_usage_summary`、`prune_usage`。记录字段/封闭枚举见 `docs/usage-observability.md` §2；`executor∈{cli,direct}`、`status∈{reported,unavailable}`、`reporter∈{claude,pi,dsh,anthropic,openai,none}`、`error_code` 封闭集（timeout/interrupted/exit_nonzero/executor_error/contract/provider_*）。**聚合只计 `status=="reported"`**；`cost.usd` 只取执行器/harness 报告值（不内置价目表、不估算）；`cost_complete` 仅在 records>0 且 unavailable==0 且 cost_known_records==reported 时为 true；`by_harness` 的 null→`none`、`by_model` 的 null→`unknown`；`retention={days, expires_at}`。G-71 的 `schemas/` 生成器尚未落地：本契约的 JSON Schema 作为 `se.usage` 包内常量单源，不在 `schemas/` 手写第二份。
 - 背景：#157 验收「定义 JSON Schema 或指标契约，至少覆盖 CLI 与 direct 两类执行器」「成本与执行器报告一致」。
 - 放弃方案：① 只写文档散文、无机器校验（契约会漂）；② 手写 `schemas/*.json` 双份（违反 G-71 单源，且生成器不存在）；③ 给 direct 内置价目估算成本（价格易变、无权威来源，且与“执行器报告一致”冲突）。
 - 影响：`src/se/usage/__init__.py`、`_internal/contract.py`、`_internal/summary.py`、`_internal/ledger.py`、`_internal/query.py`；`tests/unit/test_usage_contract.py`、`test_usage_ledger.py`、`test_usage_cli.py`；docs `usage-observability.md` §2。
-- 校验：`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量（`tokens.total` = 四桶和、`tool_calls.by_name` 之和 = `total`、`errors ≤ total`、拒绝 NaN/Inf）；`unavailable` 的残留字段与 `cost.source`/`usd` 一致性不拒（`record_usage` 归一化；聚合层只计 reported 的防御见 D-115）；`retention_days` 上限 36500；`model`/tool 名为字符级白名单（信任边界见 docs §7）。
+- 校验：`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量（`tokens.total` = 四桶和、`tool_calls.by_name` 之和 = `total`、`errors ≤ total`、拒绝 NaN/Inf）；`unavailable` 的残留字段与 `cost.source`/`usd` 一致性不拒（`record_usage` 归一化；聚合层只计 reported 的防御见 D-131）；`retention_days` 上限 36500；`model`/tool 名为字符级白名单（信任边界见 docs §7）。
 - 状态：accepted
 
-## D-114 脱敏（allow-list）与保留（retention_days + 只清理 usage 侧车的 prune）
+## D-130 脱敏（allow-list）与保留（retention_days + 只清理 usage 侧车的 prune）
 - 日期：2026-12-18
 - 域：B 运行时骨架 / G 工程基建
 - 决策：账本记录从白名单字段逐个构造并经 `validate_usage_record`（`additionalProperties:false`）校验；**绝不写入** prompt/system、stdout/stderr、result、self_report、tool 参数/结果、环境变量、凭据；tool 名只接受 `[A-Za-z0-9_.:-]{1,64}`（非法→`other`），`by_name` 最多 32 桶（溢出并 `other`，总和=total）；`model` 白名单字元 ≤80 否则 null；身份字段截断 200；`harness` 白名单 ≤32。保留：`[usage] retention_days`（正整数，默认 30）→ `usage.json.retention={days, expires_at=最后 recorded_at+days}`；`se usage prune --runs-dir … [--days N] [--apply] [--json]` 默认 dry-run，`--apply` **只删已封存且过期 run 的 `usage.jsonl` 与 `usage.json`**（绝不动 state/events/artifacts/logs/manifest/graph/project；未封存/未过期跳过；幂等）；通用 run/artifact 保留、自动清理与成本预算归 #158。
@@ -1106,7 +1253,7 @@
 - 例外与信任边界：① `se usage prune` 允许删除已封存 run 的 `usage.jsonl` / `usage.json` 两个侧车——这是 spec-infra 「不做按文件清理」的唯一例外（通用 run 产物仍只经 `se gc` 整 run 删除；#158 另议）；② `retention_days` 上限 36500；③ `model` / tool 名为字符级白名单（非内容语义脱敏），provider 自报标识符被信任，见 `docs/usage-observability.md` §7。
 - 状态：accepted
 
-## D-115 降级策略与开关：`[usage] enabled`、`unavailable` 记录、异常吞掉、只读回退
+## D-131 降级策略与开关：`[usage] enabled`、`unavailable` 记录、异常吞掉、只读回退
 - 日期：2026-12-18
 - 域：B 运行时骨架 / E 执行层
 - 决策：`[usage] enabled`（bool，默认 true）、`retention_days`（int，默认 30）入配置（非法值启动即报错）。`enabled=false` → 不写 usage 文件，run 照常完成/封存，`show/export` 提示「无 usage 记录」且 exit 0。无 usage 报告 → 写 `status="unavailable"` 记录（reporter=none、tokens 0、cost null、requests/tool_calls null）并在 `summary.degraded` 列出；`error_code` 由 outcome/异常映射（timeout/interrupted/exit_nonzero/executor_error/contract/provider_*）。`_record_usage` 吞掉 `record_usage` 的任何异常（best-effort）；采集/账本失败**绝不**改变 ticket 状态、outcome、attempts、run 状态或封存。读侧：`load_usage` 跳过坏行；`load_usage_summary` 缺失/损坏→None；`summary_for_run` 在快照缺失/损坏/落后于账本时只读地从 `usage.jsonl` 重算。
@@ -1116,13 +1263,13 @@
 - 早退落账：`_dispatch` 的 one-shot `flush_usage` 在 `drift_check` 的 git 基础设施异常、pending reject 的 `_consume_control`（其内部 `_seal` 之前先 flush）、`_consume_control` 抛异常（re-raise 前 flush）、on_poll 触发 `_RunTerminated` 等执行后早退路径上也先写记录再抛；git / 控制基础设施异常不属于执行层错误 → `error_code=null`（被中断的 outcome 仍按 `interrupted` 映射）；未进入执行则无记录。`--json` 无 usage 时提示走 stderr、stdout 为空。
 - 状态：accepted
 
-## D-116 只读 UI 用量面板与 #158 边界：`/data/usage.json`、不改判定、不新增事件
-- 日期：2026-12-18
+## D-132 只读 UI 用量模块与 #158 边界：独立 run 模块、当前 run-data 端口、不改判定、不新增事件
+- 日期：2026-12-18（2026-12-30 集成时同步最终 UI 接线，语义边界不变）
 - 域：F 可观测 / G 工程基建
-- 决策：页面服务 `DATA_FILES` 增加只读 `usage.json` / `usage.jsonl`（`/data/usage.json`、`/data/usage.jsonl`；缺失 404，不改变既有穿越/点文件/写端点规则）；`src/ui/src/main.tsx` 从 `/data/usage.json` 展示 tokens 五桶、成本（`usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」）、requests、tool_calls、records/reported/unavailable、degraded、retention 与 by_executor/by_ticket 简表；缺文件显示「无 usage 记录」且不影响 run 状态。面板只读、不写 state、不参与判定、不新增事件/时间线条目。与 #158 边界：本票只提供 usage 侧车的过期清理与元数据，run/artifact 保留/自动清理/成本预算阈值与告警归 #158。
-- 背景：#157 范围「UI 时间线和成本面板」「保留、采样与聚合」；当前 UI 为最小实现，只读展示 usage 摘要即可，不改流程/图/判定。
-- 放弃方案：① 把 usage 塞进事件时间线（改既有事件表）；② 让 UI 自己聚合 usage.jsonl（前端重算=第二份聚合逻辑，与 G-104 单源冲突）；③ 本票同时做预算/清理（与 #158 冲突）。
-- 影响：`src/ui/server/index.ts`（DATA_FILES）、`src/ui/src/main.tsx`（面板）、`tests/e2e/ui/test_page_server.py`、`tests/e2e/test_usage_ui.py`；`spec-ui.md` §2.1/§8、`F-observability.md`；docs §6。
+- 决策：新增独立 run 作用域模块 `src/ui/src/modules/usage/`（manifest `id=usage`、标题「用量与成本」、view `usage.cost`、`order=40`、`requires=["run:read"]`），注册到 `src/ui/src/modules/index.ts` 的 `workbenchRunModules`；`runModules` 保持 run-overview / evaluation / evidence 三模块契约，`workbenchModules` 保持 home / start / settings。当前 `RunWorkbench` / `AppShell` 懒加载 usage 模块，`src/ui/src/main.tsx` 只保持 main 壳入口，不再承载旧 `/data/usage.json` 单文件页路由。面板使用当前 `HttpRunDataPort` 只读 `GET /api/runs/<runId>/data/usage.json`，校验 `{ok:true,data}` 且 `data.kind=="file"` 后解析 `content` 中的 `usage-summary/1`；展示 tokens 五桶、成本（`usd=null` 显示「未上报」、`cost_complete=false` 显示「不完整」）、requests、tool_calls、duration_ms、records/reported/unavailable、degraded、retention 与 by_executor/by_ticket 简表。`usage.json` / `usage.jsonl` 同时加入 `src/ui/server/run-access.ts` 的 `DATA_FILES` 与 `src/ui/src/core/run/paths.ts` 的 `RUN_DATA_TOP_FILES`；旧 `/data/usage.json`、`/data/usage.jsonl` 继续作为页面服务只读兼容路由，既有穿越 / 点文件 / 未授权 / 封存门规则不变，缺失 404。面板缺文件显示「无 usage 记录」；读取/形状/渲染异常由 `src/ui/src/usage.js` 的形状守卫、装载状态与模块内 `UsageBoundary` 隔离并支持重试，不影响 run 状态。面板只读、不写 state、不参与调度或判定、不新增事件/时间线条目。与 #158 的边界不变：本票只提供 usage 侧车的过期清理与元数据，run/artifact 保留、自动清理、成本预算阈值与告警归 #158。
+- 背景：#157 范围要求只读 UI 用量与成本面板；原 PR 实现于旧单文件 `main.tsx`，集成主线后 UI 已是模块化 run 工作台，故按最终接线更新落点，保留只读、旁路与降级的原始边界。
+- 放弃方案：① 把 usage 塞进事件时间线（改既有事件表）；② 让 UI 自己聚合 `usage.jsonl`，或继续在 `main.tsx` 单文件页路由读取（前端重算 = 第二份聚合逻辑，与 G-122 单源冲突且不适用于当前工作台）；③ 本票同时做预算/清理（与 #158 冲突）；④ 删除旧 `/data/usage.*` 兼容读取（无必要地破坏旧客户端与外部导出）。
+- 影响：`src/ui/src/modules/usage/`（manifest / UsageView / model / styles）、`src/ui/src/modules/index.ts`（workbenchRunModules）、`src/ui/src/core/run/paths.ts`、`src/ui/server/run-access.ts`、`src/ui/src/main.tsx`（保持壳入口）；`tests/e2e/ui/test_page_server.py`、`tests/e2e/test_usage_ui.py` 及 UI 模块测试；`spec-ui.md` §2.1/§8、`F-observability.md`、`usage-observability.md` §6、`spec-infra.md` UI 模块图同步。
 - 状态：accepted
 
 ## 待定（按先决顺序排，前面的不定，后面的别碰）
@@ -1165,6 +1312,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-30 | 集成 Issue #159 的 CI/CD 自动化 ADR：原提案中已被评价/窗口/故障恢复等后续决策占用的决策号和术语号，分别顺序重编为 `D-120`–`D-126` 与 `G-114`–`G-119`；已与实际控制面/裁决/发布工单冲突的原提案编号退役，6 个工作包改用稳定 slug 并在未来立项时重新编号（D-126） |
 | 2026-12-11 | 建立账本；从 `design.md` 抽出 20 条待定；写入 6 条倾向 |
 | 2026-12-11 | 新增 D-001（v1 交付物与成功判据），Q-01 结案 |
 | 2026-12-11 | 新增 D-002（被试项目：教务管理系统，仅作验收样本，系统保持通用可定制） |
@@ -1202,4 +1350,13 @@
 | 2026-12-14 | 新增 D-102（文件数限制只计 `src/` 下的 `.py`；`roles/`、`skills/`、`schemas/`、`tests/fixtures/` 数据文件不计入）；CLAUDE.md 铁律 #2 追加说明；指令原称 D-101，因该号已被 15e 占用而改号 |
 | 2026-12-14 | 新增 D-104（验 harness 参数一律用假 claude，真跑只用于最终验收）；新增 #25/#26/#27 三张票与三个离线 verify |
 | 2026-12-19 | 阶段 3.2 #42：新增 D-105 ~ D-109（多智能体评价 v1 契约与规格先行、第 8 个角色 evaluator / 固定三席、`targets/`+`evaluations/`+`acceptances/` 不可变存储、确定性规则门与 AcceptanceRecord 门控、报告模板 `se.evaluation.report.v1`、`P-GOAL`/`P-EVALUATION` 集成与 `evaluation-decision` 命令）；产出 `docs/spec-evaluation.md`；同步 spec-execution / spec-doc-contracts / spec-orchestrator / spec-runtime / spec-ui / spec-infra / glossary / README / spec-scope；glossary 登记 G-83 ~ G-98；D-023 角色集部分标注 superseded by D-105 |
-| 2026-12-18 | 新增 D-111 ~ D-116（用量观测旁路账本 usage.jsonl/usage.json；来源自动识别与统一报告；usage-record/1 & usage-summary/1 契约与成本口径；脱敏与保留；降级/开关/错误码；只读 UI 面板与 #158 边界）；glossary 登记 G-102 ~ G-109；新增 `docs/usage-observability.md` 与 #157 八张票（157a–157h；157a 契约/校验、157h 聚合/读取） |
+| 2026-12-24 | 新增 D-111（无边框窗口采用隐藏标题栏 + 原生 `titleBarOverlay` 浮层，不启用 `frame: false`；顶栏 / 品牌区 drag、交互控件 no-drag）；glossary 登记 G-102 / G-103；完成 #107a |
+| 2026-12-24 | 新增 D-112（主题枚举收敛为显式 `light` / `dark`，设置 schema v1→v2，存量 v1 `system` 确定性迁移为 `light`，运行期不读取系统主题偏好）；完成 #108b |
+| 2026-12-24 | 补记 D-113（调色板改为中性灰阶 + 石墨强调色，语义色保留去饱和，仅改 token 值与原生标题栏配色，不改名）；#108a 已独立验收 |
+| 2026-12-24 | 新增 D-114（CLI 模型统一来自 `[model].name`，Claude 显式映射表非空时强制解析路径须命中、缺失/非法抛 `ValueError`，显式非注册命令不强制；编排器改用自身冻结配置；角色删除 `model.cli`；操作员 `--model` 优先，六个路由环境变量仅在已注册 Claude 子进程清理并写入）；glossary 登记 G-104；T01 实现方自测及非实现方 t01-independent-verifier 独立验收 PASS/APPROVE（阻断项 0），已本地合入 feat/chain-hardening @ c06dc2d41f089046676228312eae300f886473cf、未推送，工单 DONE；账实更正：tests/unit/test_model_config_t01.py 已跟踪并含于 c862680，旧 red.log 6 failed/4 passed 为旧 10 用例产物，最终 11 用例独立基线红为 8 failed/3 passed，独立 pytest 483 passed, 2 deselected、UI 423、desktop 45 |
+| 2026-12-24 | 新增 D-115（失败先分类：配置不耗尝试，仅 transient 有界退避，provider contract/fatal 及旧契约/门禁保留既有任务级预算至耗尽并记录每次 verdict；有效结果保留脱敏诊断）；glossary 登记 G-105 / G-106；T02 实现方自测记录与证据，待独立验收 |
+| 2026-12-24 | 新增 D-116（r6：整 Authorization/Proxy-Authorization 头值、camelCase/分隔键名、Unicode 与逐字符转义链、结构化值整体脱敏；非敏感前缀保真；非法字符串 verdict 固定占位且不回显原内容）；同步 glossary G-105；T02 第六轮实现方自测，待独立验收 |
+| 2026-12-24 | 扩展 D-116（r7：Python 三引号/前缀字符串与圆括号容器、YAML 引号键续行、冒号后缩进映射/序列、标签/锚点值按完整字面量或块脱敏；非敏感前缀与短 Windows 路径保真）；T02 第七轮实现方自测，待独立验收 |
+| 2026-12-24 | 补充 D-116（r7b：YAML 与键对齐的缩进序列按完整块脱敏，敏感键通过 `*alias` 引用的 `&anchor` 定义值同步按完整标量/容器/块脱敏）；T02 第七轮独立探针边界补漏，待独立复验 |
+| 2026-12-24 | 补充 D-116（r8：别名收集覆盖敏感键完整值块/flow 容器内嵌套映射或序列中的 `*alias`，清除间接引用的 `&anchor` 定义明文）；T02 第八轮独立探针边界补漏 |
+| 2026-12-24 | 新增 D-117（心跳仅作单票原子活动证据，执行器轮询强制绝对期限与可选无进展期限并回收整树，T02 超时分类复用；旧 RUNNING 凭 PID+create_time 孤儿对账，不安全身份绝不杀，FAILED/NEEDS_HUMAN 幂等收敛）；glossary 登记 G-107 ~ G-111；T03 实现与定向自测完成（新增 10 条，`targeted-after-race-coverage.log`：`10 passed in 7.04s`），候选 `ffe55ff` 最终七门禁七条全部 `exit_code=0`；全量 pytest 原始输出 `645 passed, 2 deselected in 462.34s (0:07:42)`（仓库默认配置原始收集、未额外以 marker 排除），UI test 44 files / 423 passed、desktop test 8 files / 45 passed；最终轮首跑残缺 `.venv` 环境影响已归档，删除残缺目录并 junction 根完整 `.venv` 后以 `rerun_ui_desktop_gates.py` 同候选重跑成功，未改源码/配置/测试断言；最终 `residuals-final.log` 原始输出 `{"known_pids": [28008, 35356, 33448], "live_known": [], "live_markers": []}`；独立验收 `t03-verifier` 对 `ffe55ff` 判 `approved`、`blocking_findings=[]`（`independent-acceptance.md` 103 行及同名 `.json`）：独立实测新增 `10 passed in 7.09s`、7 个既有套件 `70 passed in 18.98s`、pause/timeout 竞争重复 5 轮均 `1 passed`、env 密钥探针 `secret_occurrences=0` / `PROBE_EXIT=0`，ruff/format/mypy/UI build/UI 44 files 423 passed/desktop 8 files 45 passed 独立 exit 0；未重跑全量 pytest（`full_pytest_repeated_by_verifier=false`），审阅归档原始 `645 passed, 2 deselected in 462.34s (0:07:42)`、exit 0；非阻断文档 hygiene 已收口，本地合入 `feat/chain-hardening` 由实现方随后执行、未 push，T03 DONE，状态 accepted |

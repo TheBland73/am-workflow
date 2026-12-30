@@ -7,7 +7,7 @@ below enforces the JSON-Schema subset those constants use (``type`` /
 ``const`` / ``enum`` / ``required`` / ``properties`` / ``additionalProperties``
 / ``minimum`` / ``items`` / ``anyOf``).
 
-Design constraints (D-111 / D-113):
+Design constraints (D-127 / D-129):
 
 - Only aggregate, allow-listed scalars are part of a record: never prompts,
   stdout/stderr, tool arguments or tool results.  ``additionalProperties`` is
@@ -24,7 +24,9 @@ Design constraints (D-111 / D-113):
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 USAGE_RECORD_SCHEMA_VERSION = "usage-record/1"
@@ -33,6 +35,17 @@ USAGE_SUMMARY_SCHEMA_VERSION = "usage-summary/1"
 #: Upper bound for ``retention_days`` (100 years): keeps date arithmetic far
 #: from ``datetime`` overflow while accepting any realistic retention window.
 MAX_RETENTION_DAYS = 36500
+
+#: Writer-side allow-lists, shared with the ledger sanitiser so the contract
+#: and the writer cannot drift apart.
+MAX_TOOL_NAMES = 32
+MAX_MODEL_LEN = 80
+TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}$")
+_ISO_UTC_RE = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)$"
+)
 
 #: Closed vocabularies of the contract (also mirrored in the JSON Schemas).
 USAGE_EXECUTORS = ("cli", "direct")
@@ -391,17 +404,159 @@ def _record_semantics(record: Mapping[str, Any]) -> list[str]:
     summary unreadable (the aggregation layer has its own defence in depth).
     """
     errors: list[str] = []
+    if not _is_iso_utc(record["recorded_at"]):
+        errors.append(
+            "$.recorded_at: 必须是 ISO-8601 UTC 时间（YYYY-MM-DDTHH:MM:SS[.ffffff]Z 或 +00:00）"
+        )
+    model = record["model"]
+    if model is not None and not (
+        isinstance(model, str)
+        and len(model) <= MAX_MODEL_LEN
+        and MODEL_ID_RE.fullmatch(model) is not None
+    ):
+        errors.append(
+            f"$.model: 必须是白名单内的模型 id（[A-Za-z0-9._:/@+-]，≤{MAX_MODEL_LEN} 字符）或 null"
+        )
     tokens = record["tokens"]
     computed = tokens["input"] + tokens["output"] + tokens["cache_read"] + tokens["cache_write"]
     if tokens["total"] != computed:
         errors.append(f"$.tokens.total: 应等于四桶之和 {computed}，实际为 {tokens['total']}")
     calls = record["tool_calls"]
     if calls is not None:
-        counted = sum(calls["by_name"].values())
+        by_name = calls["by_name"]
+        for name in by_name:
+            if not isinstance(name, str) or TOOL_NAME_RE.fullmatch(name) is None:
+                errors.append(
+                    "$.tool_calls.by_name: 工具名必须在白名单内（[A-Za-z0-9_.:-]，≤64 字符）"
+                )
+                break
+        if len(by_name) > MAX_TOOL_NAMES:
+            errors.append(f"$.tool_calls.by_name: 最多允许 {MAX_TOOL_NAMES} 个工具名")
+        counted = sum(by_name.values())
         if counted != calls["total"]:
             errors.append(f"$.tool_calls.by_name: 总和 {counted} 应等于 total {calls['total']}")
         if calls["errors"] > calls["total"]:
             errors.append("$.tool_calls.errors: 不能大于 total")
+    return errors
+
+
+def _is_iso_utc(value: Any) -> bool:
+    """True only for real ``YYYY-MM-DDTHH:MM:SS[.ffffff]Z`` / ``+00:00`` stamps."""
+    if not isinstance(value, str) or _ISO_UTC_RE.fullmatch(value) is None:
+        return False
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return moment.tzinfo is not None and moment.utcoffset() == timedelta(0)
+
+
+def _bucket_semantics(bucket: Mapping[str, Any], path: str) -> list[str]:
+    """Derived invariants of one summary bucket (totals or a group bucket)."""
+    errors: list[str] = []
+    if bucket["reported"] + bucket["unavailable"] != bucket["records"]:
+        errors.append(f"{path}: reported + unavailable 应等于 records")
+    for field in ("cost_known_records", "requests_known_records", "tool_calls_known_records"):
+        if bucket[field] > bucket["reported"]:
+            errors.append(f"{path}.{field}: 不能超过 reported")
+    tokens = bucket["tokens"]
+    expected_total = (
+        tokens["input"] + tokens["output"] + tokens["cache_read"] + tokens["cache_write"]
+    )
+    if tokens["total"] != expected_total:
+        errors.append(f"{path}.tokens.total: 应等于四桶之和 {expected_total}")
+    calls = bucket["tool_calls"]
+    counted = sum(calls["by_name"].values())
+    if counted != calls["total"]:
+        errors.append(f"{path}.tool_calls.by_name: 总和 {counted} 应等于 total {calls['total']}")
+    if calls["errors"] > calls["total"]:
+        errors.append(f"{path}.tool_calls.errors: 不能大于 total")
+    expected_complete = (
+        bucket["records"] > 0
+        and bucket["unavailable"] == 0
+        and bucket["cost_known_records"] == bucket["reported"]
+    )
+    if bucket["cost_complete"] != expected_complete:
+        errors.append(f"{path}.cost_complete: 与 records/unavailable/cost_known_records 不一致")
+    if (bucket["cost_usd"] is None) != (bucket["cost_known_records"] == 0):
+        errors.append(f"{path}.cost_usd: 仅当 cost_known_records == 0 时应为 null")
+    if bucket["reported"] == 0:
+        if any(tokens[key] != 0 for key in ("input", "output", "cache_read", "cache_write")):
+            errors.append(f"{path}.tokens: 无 reported 记录时必须全为 0")
+        if bucket["requests"] != 0:
+            errors.append(f"{path}.requests: 无 reported 记录时必须为 0")
+        if calls["total"] != 0 or calls["errors"] != 0 or calls["by_name"]:
+            errors.append(f"{path}.tool_calls: 无 reported 记录时必须为空")
+    return errors
+
+
+def _parse_iso_utc(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def _summary_semantics(summary: Mapping[str, Any]) -> list[str]:
+    """Derived invariants of ``usage-summary/1`` (counts, buckets, retention)."""
+    errors: list[str] = []
+    records = summary["records"]
+    reported = summary["reported_records"]
+    unavailable = summary["unavailable_records"]
+    if reported + unavailable != records:
+        errors.append("$.reported_records + unavailable_records: 应等于 records")
+    totals = summary["totals"]
+    if (
+        totals["records"] != records
+        or totals["reported"] != reported
+        or totals["unavailable"] != unavailable
+    ):
+        errors.append("$.totals: records/reported/unavailable 应与摘要顶层计数一致")
+    errors.extend(_bucket_semantics(totals, "$.totals"))
+
+    rows = summary["by_ticket"]
+    if len(rows) != records:
+        errors.append("$.by_ticket: 行数应等于 records")
+    row_reported = sum(1 for row in rows if row["status"] == "reported")
+    row_unavailable = sum(1 for row in rows if row["status"] == "unavailable")
+    if row_reported != reported or row_unavailable != unavailable:
+        errors.append("$.by_ticket: reported/unavailable 行数应与摘要顶层计数一致")
+    latest: datetime | None = None
+    for index, row in enumerate(rows):
+        recorded_at = row["recorded_at"]
+        if not _is_iso_utc(recorded_at):
+            errors.append(f"$.by_ticket[{index}].recorded_at: 必须是 ISO-8601 UTC 时间")
+            continue
+        moment = _parse_iso_utc(recorded_at)
+        if latest is None or moment > latest:
+            latest = moment
+    if len(summary["degraded"]) != unavailable:
+        errors.append("$.degraded: 条目数应等于 unavailable_records")
+
+    for group_name in ("by_executor", "by_harness", "by_model"):
+        groups = summary[group_name]
+        for key, bucket in groups.items():
+            errors.extend(_bucket_semantics(bucket, f"$.{group_name}.{key}"))
+
+    retention = summary["retention"]
+    days = retention["days"]
+    if days > MAX_RETENTION_DAYS:
+        errors.append(f"$.retention.days: 不能超过 {MAX_RETENTION_DAYS}")
+    expires_at = retention["expires_at"]
+    expected_expiry: datetime | None = None
+    if latest is not None and days <= MAX_RETENTION_DAYS:
+        try:
+            expected_expiry = latest + timedelta(days=days)
+        except OverflowError:
+            errors.append("$.retention.expires_at: 最后 recorded_at + retention.days 溢出")
+    if expires_at is not None:
+        if not _is_iso_utc(expires_at):
+            errors.append("$.retention.expires_at: 必须是 ISO-8601 UTC 时间或 null")
+        elif expected_expiry is None or _parse_iso_utc(expires_at) != expected_expiry:
+            errors.append(
+                "$.retention.expires_at: 应等于最后 recorded_at + retention.days（无记录时为 null）"
+            )
+    elif expected_expiry is not None:
+        errors.append(
+            "$.retention.expires_at: 应等于最后 recorded_at + retention.days（无记录时为 null）"
+        )
     return errors
 
 
@@ -421,5 +576,7 @@ def validate_usage_record(record: Any) -> None:
 def validate_usage_summary(summary: Any) -> None:
     """Raise ``ValueError`` unless *summary* satisfies ``usage-summary/1``."""
     errors = _errors(summary, USAGE_SUMMARY_SCHEMA, "$")
+    if not errors and isinstance(summary, Mapping):
+        errors = _summary_semantics(summary)
     if errors:
         raise ValueError("usage-summary 不合契约：" + "; ".join(errors[:6]))

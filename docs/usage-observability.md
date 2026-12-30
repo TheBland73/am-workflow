@@ -1,15 +1,15 @@
 # 用量观测（Usage Observability）：tool / token 契约与账本
 
-> 状态：现行（2026-12-18，D-111 ~ D-116 / #157）
+> 状态：现行（2026-12-18，D-127 ~ D-132 / #157；2026-12-30 以 PR #178 集成，编号重映射并同步最终 run 模块）
 > 实现：`src/se/usage/`（契约 · 聚合 · 账本 · 查询 · 保留）、`src/se/runtime/_internal/usage.py`（提取）、`src/se/orchestrator/_internal/orchestrator.py`（接线）、`src/se/cli/`（`se usage`）、`src/ui/`（只读面板）
 > 上游：[F-observability.md](F-observability.md)（观测与 UI 边界）、[spec-runtime.md](spec-runtime.md) §4.14、[spec-ui.md](spec-ui.md) §8、[spec-infra.md](spec-infra.md) §1.3 / §2.1
-> 术语：G-102 用量账本 · G-103 用量记录 · G-104 用量摘要 · G-105 用量上报 · G-106 上报降级 · G-107 工具调用统计 · G-108 用量保留 · G-109 成本观测
+> 术语：G-120 用量账本 · G-121 用量记录 · G-122 用量摘要 · G-123 用量上报 · G-124 上报降级 · G-125 工具调用统计 · G-126 用量保留 · G-127 成本观测
 
 本文件回答：tool / token / 成本 / 延迟怎么**记**（契约与来源）、**写在哪**（账本与封存）、**怎么查**（CLI 与 UI）、**怎么脱敏与保留**、以及**失败时怎么降级**。
 
 ---
 
-## 1. 定位与边界（D-111）
+## 1. 定位与边界（D-127）
 
 用量观测是**旁路账本**，不是第二条状态真源：
 
@@ -19,17 +19,21 @@
 | 不改变什么 | 既有 `state.json` 顶层键（main 现 13 键）不新增；`events.jsonl` 仍是既有事件表（main 现 28 条，**不新增 `usage_*` 事件**）；`manifest.json` 字段集不变；tickets / attempts / outcome / 门 / 审查 / 合并 / 封存判定完全不引用 usage |
 | 生命周期 | 每次执行（`_dispatch` 覆盖 planning / discussion / doc / coding 等票；`_run_review` 覆盖 reviewer）完成后写一条；在对应 `_persist` 与 `manifest.sealed_at` **之前**写完；封存后不再写 usage |
 | 默认开关 | `[usage] enabled = true`（默认采集）；`false` 时完全不写 usage 文件，调度 / 封存照常，查询优雅提示“无 usage 记录” |
-| 失败时 | 采集、解析、写账本的任何异常都被吞掉（best-effort）：不改变票状态、outcome、attempt 计数、run 状态或封存（D-115） |
+| 失败时 | 采集、解析、写账本的任何异常都被吞掉（best-effort）：不改变票状态、outcome、attempt 计数、run 状态或封存（D-131） |
 | 与 #158 的边界 | 本票只提供 usage 侧车的过期清理能力（`se usage prune`，只动 `usage.jsonl` / `usage.json`）；run / artifact 的通用保留、自动清理、成本预算阈值与告警归 #158，不在本票实现 |
 | 数据规模 | 每**次执行**一条聚合记录（不是逐 token / 逐事件明细）；不含 prompt、stdout/stderr、result、tool 参数/结果、凭据；不联网、不新增子进程 |
 
 ---
 
-## 2. 指标契约（`usage-record/1` 与 `usage-summary/1`，D-113）
+## 2. 指标契约（`usage-record/1` 与 `usage-summary/1`，D-129）
 
 JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA`、`USAGE_SUMMARY_SCHEMA`，`$id` 分别为 `usage-record/1`、`usage-summary/1`；`validate_usage_record(value)` / `validate_usage_summary(value)` 对非法值抛 `ValueError`（消息含字段路径），合法值通过。校验器覆盖本契约用到的 JSON-Schema 子集（`type` / `const` / `enum` / `required` / `properties` / `additionalProperties` / `minimum` / `items` / `anyOf`）。
 
-`validate_usage_record` 在 JSON Schema 之上还校验可判定的跨字段不变量：`tokens.total` 等于四桶之和；`tool_calls.by_name` 之和等于 `total` 且 `errors ≤ total`；NaN / Infinity 被拒绝。`unavailable` 的残留字段与 `cost.source`/`usd` 的一致性**不在** validator 拒绝（`record_usage` 写入时已归一化为全 0 / null / none；聚合层只计 `reported`，注入的残留值不会进入任何合计）。`load_usage` 跳过不合契约的行。
+`validate_usage_record` 先按 JSON Schema 校验字段、枚举与数值类型，再校验可判定的跨字段不变量：`recorded_at` 必须是可解析的 ISO-8601 UTC 时间（`YYYY-MM-DDTHH:MM:SS[.ffffff]Z` 或 `+00:00`）；`model` 为 `null`，或首字元为字母数字、其余仅 `[A-Za-z0-9._:/@+-]` 且总长 ≤80 的字符串；`tokens.total` 等于四桶之和；`tool_calls` 非空时 `by_name` 的工具名必须匹配 `[A-Za-z0-9_.:-]{1,64}`、最多 32 个桶，桶值之和等于 `total` 且 `errors ≤ total`；NaN / Infinity 被拒绝。
+
+`validate_usage_summary` 同样在 JSON Schema 之上校验派生不变量：顶层 `reported_records + unavailable_records == records`，`totals` 及 `by_executor` / `by_harness` / `by_model` 各组记录数与此一致；每个统计桶满足 `reported + unavailable == records`、三项 `*_known_records ≤ reported`、`tokens.total == 四桶之和`、`tool_calls.by_name` 合计 `== total` 且 `errors ≤ total`、`cost_complete` 与 `records` / `unavailable` / `cost_known_records` 一致、`cost_usd` 仅在 `cost_known_records == 0` 时为 `null`，无 `reported` 记录时 token 四桶与 `requests` 为 0 且工具统计为空；`by_ticket` 行数及 `reported` / `unavailable` 行数与顶层计数一致，各行 `recorded_at` 是合法 ISO-8601 UTC，`degraded` 条数等于 `unavailable_records`，`retention.days ≤ 36500` 且 `expires_at` 等于最晚 `recorded_at + days`（无记录时为 `null`，溢出被拒绝）。
+
+`unavailable` 的残留字段与 `cost.source`/`usd` 的一致性**不在** record validator 拒绝（`record_usage` 写入时已归一化为全 0 / null / none；聚合层只计 `reported`，注入的残留值不会进入任何合计）。`load_usage` 跳过不合契约的行。
 
 > 关于 G-71（契约集 `schemas/` 由 pydantic 统一生成）：该生成器目前尚未落地（仓库根没有 `schemas/` 与生成脚本）。本契约因此把 JSON Schema 作为 `se.usage` 包内常量单源定义，**不**在 `schemas/` 手写第二份文件；将来生成器接管时以 `USAGE_RECORD_SCHEMA` / `USAGE_SUMMARY_SCHEMA` 为导出来源。
 
@@ -40,13 +44,13 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 | `schema_version` | `"usage-record/1"` | 契约版本（`const`） |
 | `run_id` | string | `= runs/<run-id>` 目录名 |
 | `seq` | int ≥ 1 | 该 run 账本的单调序号（1,2,3…），每次执行 +1 |
-| `recorded_at` | ISO-8601 UTC | 该次执行完成时刻（`…Z`） |
+| `recorded_at` | ISO-8601 UTC | 该次执行完成时刻（`…Z` 或 `+00:00`） |
 | `ticket` / `task_id` / `attempt` / `node` / `kind` / `role` | string / string / int≥1 / string / string / string | 身份字段（关联 ticket / attempt） |
 | `executor` | `"cli"` \| `"direct"` | 执行器类别 |
 | `harness` | string \| null | harness 归属：CLI 报告按格式识别（`claude` / `pi` / `dsh`）；已注册 harness 无报告时取注册名；显式 argv / direct / 未知 → `null` |
 | `status` | `"reported"` \| `"unavailable"` | 是否有可用的 usage 上报（见 §2.3） |
 | `reporter` | `"claude"` \| `"pi"` \| `"dsh"` \| `"anthropic"` \| `"openai"` \| `"none"` | 报告由哪个解析器/提供方产生；无可识别报告 → `"none"` |
-| `model` | string \| null | 主模型 id（白名单字元 `[A-Za-z0-9._:/@+-]`、≤80 字符；否则 `null`） |
+| `model` | string \| null | 主模型 id（首字元为字母数字，其后仅白名单字元 `[A-Za-z0-9._:/@+-]`、总长 ≤80；否则 `null`） |
 | `tokens` | object | `{input, output, cache_read, cache_write, total}`，全部 int ≥ 0；`total` 恒等于四项之和 |
 | `cost` | object | `{usd: number≥0 \| null, source: "reported" \| "none"}`；`usd=null` 表示未上报 |
 | `requests` | int ≥ 0 \| null | 模型请求数（pi：带 usage 的 assistant `message_end` 数；DSH：`step_end` 数；claude：`num_turns`；direct：实际尝试次数）；未知 → `null` |
@@ -116,12 +120,12 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 
 ### 2.3 `status` 的语义（reported vs unavailable）
 
-- `reported`：执行器/harness 确实给了可识别 usage 报告（`outcome["usage"]` 存在且 `reporter` 合法）。此时 `tokens` / `cost` / `requests` / `tool_calls` 各自可能仍为 null（如 claude 无工具清单 → `tool_calls=null`；DSH 无成本 → `cost.usd=null`）。
-- `unavailable`：没有可识别报告（旧式假 claude / 显式 argv 非已知格式 / 未知 harness / 执行失败无输出 / `PlanningExecutor` 等）。记录仍写：`tokens` 全 0、`cost={usd:null,source:"none"}`、`requests=null`、`tool_calls=null`、`reporter="none"`；**由 `status` 区分“0 消费”与“没观测到”**。
+- `reported`：最低证据是 `outcome["usage"]` 为 mapping、`reporter` 为合法非 `none` 上报者（`claude` / `pi` / `dsh` / `anthropic` / `openai`），且 `tokens` 为 mapping 并至少含一个已知 token 桶（`input` / `output` / `cache_read` / `cache_write` 之一；只有 `total` 或其他键不算）。缺失的四桶按 0 归一，`total` 按四桶重算；`cost` / `requests` / `tool_calls` 仍可各自未知（如 claude 无工具清单 → `tool_calls=null`；DSH 无成本 → `cost.usd=null`）。
+- `unavailable`：没有可识别报告（旧式假 claude / 显式 argv 非已知格式 / 未知 harness / 执行失败无输出 / `PlanningExecutor` 等），或报告证据不足（`outcome["usage"]` 缺失/非 mapping、`reporter` 不合法、`tokens` 为空/缺失/非 mapping/不含任何已知桶）。记录仍写：`tokens` 全 0、`cost={usd:null,source:"none"}`、`requests=null`、`tool_calls=null`、`reporter="none"`；**由 `status` 区分“0 消费”与“没观测到”，空/缺失/非 mapping 的 token 证据不伪装成 `reported` 零消耗**。
 
 ---
 
-## 3. 数据来源与提取（D-112）
+## 3. 数据来源与提取（D-128）
 
 提取只读执行器已经产生的东西并归一成 `outcome["usage"]` 报告；**不新增 outcome 的既有键，不改变 returncode / result / stdout / stderr / timed_out / interrupted 语义**。CLI 按 **stdout 内容/事件形状**识别，不依赖 harness 名或版本（因此显式 argv 的 pi/DSH 形态输出也能识别；#153 的 harness 注册表不是前置条件）。
 
@@ -152,7 +156,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 
 - **写入时机**：`Orchestrator._dispatch`（planning / discussion / doc / coding 等全部 ticket 类型）与 `Orchestrator._run_review`（reviewer）在每次执行结束后调用 `se.usage.record_usage(...)`；每次**实际执行**恰好一条记录（含失败 / 超时 / 中断 / executor 异常），由 `_dispatch` 内的 one-shot `flush_usage` 落账：正常路径在 `derive` 之后写；**执行已发生后的早退路径**（`drift_check` 抛 git 基础设施错误、`_consume_control` 或 on_poll 把 run 置 `failed` / `completed` 触发 `_RunTerminated`）也在抛异常 / 封存之前先写一条（前者 `error_code=null`，后者按 outcome 的 `interrupted` 等映射）。其中 pending `adjudicate reject` 会在 `_consume_control` 内部 `_seal` → **调用 `_consume_control` 之前**先 flush；`_consume_control` 自身抛异常也在 re-raise 前 flush。未进入执行的路径（如派发前配置错误）无记录。`duration_ms` = `finished_at − started_at` 的墙钟毫秒；`recorded_at` = `finished_at`；`error_code` 按 §2.4 映射。
 - **写入顺序**：`record_usage` 追加 `usage.jsonl`（`flush` + `os.fsync`）→ 原子重写 `usage.json`（同目录 temp + fsync + `os.replace`，Windows 短暂 `PermissionError` 有界重试）→ 编排器随后 `_persist`（事件 + state）→ … → 最后 `manifest.sealed_at`。**封存后不再写 usage**。
-- **并发/序号**：`seq` = 现有账本最大 `seq` + 1（`load_usage` 跳过坏行）；`record_usage` 缺 `usage.jsonl` 会自动创建；`usage.json` 缺失/损坏/落后于账本时，`summary_for_run` 只读地从 `usage.jsonl` 重算（不写回）。
+- **并发/序号**：运行前提为单编排器单写者。同进程内按 run（规范化并解析的目录）共享可重入 `RLock`，跨进程再以 `_interprocess_lock` 的 OS 级 advisory lock（Windows `msvcrt.locking` / POSIX `fcntl.flock`）按 run 串行化；两层锁覆盖同 run 的跨进程与线程写入。lock file 位于 OS 临时目录 `se-usage-locks/<hash>.lock`（零字节，不落 run 目录且有意保留）；非阻塞获取约每 5ms 重试，等待超过 10s 抛 `TimeoutError`，描述符关闭或进程退出时由 OS 释放锁。`record_usage` 在锁内完成“读取最大 `seq` → 追加账本 → 重建摘要”，保证同 run 并发写入的 `seq` 唯一且聚合不丢记录。`seq` = 现有账本最大 `seq` + 1（`load_usage` 跳过损坏行）；`record_usage` 缺 `usage.jsonl` 会自动创建。若末行没有换行符（崩溃或手工编辑留下的损坏残片），下一写入先补一个换行隔离，再追加新记录，避免新 JSON 粘连到残片；`usage.json` 缺失/损坏/落后于账本时，`summary_for_run` 只读地从 `usage.jsonl` 重算（不写回）。
 - **降级**：`[usage] enabled=false` 时 orchestrator 不调用 `record_usage`（不写任何 usage 文件）；`record_usage` 抛出的任何异常被 `_record_usage` 吞掉。`[usage] retention_days` 正整数（默认 30）写入 `usage.json.retention.days` 并决定 `expires_at`。
 - **公开写入入口**：`se.usage.record_usage(run_dir, *, ticket, outcome, duration_ms, error_code=None, recorded_at=None, retention_days=30, harness=None) -> dict`。
 
@@ -182,15 +186,16 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 
 ---
 
-## 6. UI 用量与成本面板（D-116）
+## 6. UI 用量与成本面板（D-132）
 
-- 页面服务白名单新增只读 `/data/usage.json` 与 `/data/usage.jsonl`（`src/ui/server/index.ts` 的 `DATA_FILES`）；既有穿越 / 点文件 / 未授权路径规则不变，缺失 → 404（逐文件降级）。
-- `src/ui/src/main.tsx` 从 `/data/usage.json` 读取并展示：总 tokens（input / output / cache_read / cache_write / total）、成本 USD（**`cost.usd=null` 显示「未上报」，`cost_complete=false` 显示「不完整」**，不得显示成 0）、模型请求数、工具调用 total/errors、records/reported/unavailable、degraded 票、retention 天数与 `expires_at`、by_executor 与 by_ticket 简表。
-- `usage.json` 缺失（旧 run / `enabled=false`）→ 显示「无 usage 记录」且不影响 run 状态显示；面板**只读**，不写 `state.json`、不参与任何判定；不新增事件 / 时间线条目。
+- **装配边界**：新增独立 run 作用域模块 `src/ui/src/modules/usage/`（manifest `id=usage`、标题「用量与成本」、view `usage.cost`、`order=40`、`requires=["run:read"]`），注册到 `src/ui/src/modules/index.ts` 的 `workbenchRunModules`；`runModules` 仍是 run-overview / evaluation / evidence 三模块契约。当前 `RunWorkbench` / `AppShell` 懒加载该模块，`src/ui/src/main.tsx` 只保持 main 壳入口，不再承载旧 `/data/usage.json` 单文件页路由。
+- **前端读取**：面板由当前 `HttpRunDataPort`（`src/ui/src/core/run/http-port.ts`）调用 `GET /api/runs/<runId>/data/usage.json`，校验 `{ok:true,data:{kind:"file",...}}` envelope 后解析文件内容；只把 `usage-summary/1` 作为唯一聚合来源，不在前端读取或聚合 `usage.jsonl`。`usage.json` / `usage.jsonl` 同步加入服务端 `src/ui/server/run-access.ts` 的 `DATA_FILES` 与前端 `src/ui/src/core/run/paths.ts` 的 `RUN_DATA_TOP_FILES`，两侧共享同一只读白名单语义。
+- **兼容读取**：页面服务原有只读 `/data/usage.json`、`/data/usage.jsonl` 路由继续保留供旧客户端 / 外部导出使用，新 run 模块不依赖它们；既有路径穿越、点文件、未授权与封存门规则不变，缺失 → 404（逐文件降级）。run-data 端点的普通文件响应是 `Content-Type` 对应的文件信封 `kind:"file"`，不是摘要对象本身。
+- **展示**：总 tokens（`input` / `output` / `cache_read` / `cache_write` / `total`）、成本 USD 与完整性（**`cost.usd=null` 显示「未上报」，`cost_complete=false` 显示「不完整」**，不得显示成 0）、`requests`、`tool_calls.total/errors`、`duration_ms`、`records` / `reported_records` / `unavailable_records`、`degraded` 票、`retention.days` / `expires_at`、`by_executor` 与 `by_ticket` 简表；不估算价格。
+- **降级**：`usage.json` 缺失（旧 run / `usage.enabled=false` / 未执行）→ 面板显示「无 usage 记录」，**不影响** run 状态 / 图 / 左树 / 日志显示；JSON 损坏、envelope 形状错误、字段缺失 / 类型错误、读取失败或非法 run ID → 面板内降级提示与重试，其余视图照常。形状守卫与装载状态来自 `src/ui/src/usage.js`（`isUsageSummary` / `usageLoadState`），渲染异常由 usage 模块内的 `UsageBoundary` 隔离，前端不会因 usage 数据抛错卸载 root。
+- **只读边界**：面板只读、不写 `state.json`、不参与调度或判定、不新增事件 / 时间线条目；`usage.json` 不是状态真源（状态仍只认 `state.json`）。模块装配与数据读取也都只是读取/展示，不改变运行层封存语义。
 
----
-
-## 7. 脱敏与保留策略（D-114）
+## 7. 脱敏与保留策略（D-130）
 
 **脱敏（allow-list，而不是黑名单）**：
 
@@ -210,7 +215,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 
 ---
 
-## 8. 性能开销与降级矩阵（D-115）
+## 8. 性能开销与降级矩阵（D-131）
 
 - 提取只对每次执行已读入内存的 stdout / 响应做一次线性解析（无额外子进程、无网络、无文件重读）；账本每执行一条聚合记录（无逐 token / 逐事件明细），`usage.json` 体积随执行次数线性、极小；`record_usage` 为追加 + 原子重写快照（每执行一次）。
 - `[usage] enabled=false`：不写账本（stdout / response 的 usage 提取仍做一次线性解析，但无账本 IO、无额外子进程 / 网络）；未知/旧格式：不附报告，仅写一条 unavailable 记录；写账本失败：吞掉。
@@ -237,7 +242,7 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 | 定义 JSON Schema 或指标契约，至少覆盖 CLI 与 direct 两类执行器 | §2 `usage-record/1`/`usage-summary/1`；`se.usage.USAGE_RECORD_SCHEMA`/`USAGE_SUMMARY_SCHEMA`；`executor ∈ {cli,direct}` | `tests/unit/test_usage_contract.py`（schema/validate）；`test_usage_extraction.py`（两类执行器上报）；verify `ticket_157a/157h/157b/157g` |
 | 一次真实或假 provider run 的 tool/token 聚合可查询，成本与执行器报告一致 | §3–§5：假 CLI harness run → `usage.jsonl`/`usage.json` → `se usage show/export`；假 provider（direct）经 `DirectModelExecutor`/`OpenAICompatibleExecutor` 的 fake `response.usage` 入账；cost 只取报告值 | `tests/e2e/test_usage_ledger_e2e.py`；verify `ticket_157g.py`（假 provider run 的 tokens/cost/tools 与报告逐项一致） |
 | 未启用或不支持上报的 harness 自动降级，不影响调度正确性 | §8 降级矩阵：`unavailable` 记录 + `degraded`；`enabled=false` 不写；异常吞掉；旧 run 提示 | `tests/e2e/test_usage_ledger_e2e.py`（enabled=false / 注入异常 / exit_nonzero 仍按既有语义）；verify `ticket_157c/157g` |
-| 脱敏与保留策略有文档和自动化测试；如涉及契约边界需产出 ADR | §7；D-111 ~ D-116（ADR）；`tests/unit/test_usage_ledger.py`（脱敏、retention）、`test_usage_cli.py`（prune） | verify `ticket_157f`（docs/doc_check/编号连续）、`ticket_157g`（哨兵扫描 / prune 行为） |
+| 脱敏与保留策略有文档和自动化测试；如涉及契约边界需产出 ADR | §7；D-127 ~ D-132（ADR）；`tests/unit/test_usage_ledger.py`（脱敏、retention）、`test_usage_cli.py`（prune） | verify `ticket_157f`（docs/doc_check/编号连续）、`ticket_157g`（哨兵扫描 / prune 行为） |
 
 ---
 
@@ -259,5 +264,12 @@ JSON Schema 常量由 `se.usage` 包根导出（单源）：`USAGE_RECORD_SCHEMA
 - [spec-runtime.md](spec-runtime.md) §4.14（用量上报）、§6 Out of Scope
 - [spec-ui.md](spec-ui.md) §8（用量与成本面板）、§2.1（允许读取路径）
 - [spec-infra.md](spec-infra.md) §1.3（`[usage]` 配置）、§2.1（`se.usage` 公开 API）
-- [DECISIONS.md](DECISIONS.md) D-111 ~ D-116；[glossary.md](glossary.md) G-102 ~ G-109
+- [DECISIONS.md](DECISIONS.md) D-127 ~ D-132；[glossary.md](glossary.md) G-120 ~ G-127
 - 验收脚本：`tools/verify/ticket_157a.py` ~ `ticket_157h.py`（157a 契约/校验；157h 聚合/读取；157b 提取；157c 账本；157d 查询/保留；157e UI；157f 文档；157g 端到端）
+
+---
+
+## 12. PR #178 集成与历史编号说明
+
+- 2026-12-30 集成保留主线最新规范；主线已占用 D-111 ~ D-126 与 G-102 ~ G-119，故原 usage 提案的 D-111 ~ D-116、G-102 ~ G-109 分别统一重编号为 **D-127 ~ D-132、G-120 ~ G-127**。映射只在当前规范、引用与术语表中生效；`DEVLOG.md` / `PROGRESS.md` 中 #157 历史验收行保留当时编号与证据，不回写历史。
+- #157 的契约、提取、降级、保留与端到端历史验收记录继续保留；最终 #178 代码构建、独立 verify 与全量回归门禁由集成 lead 收尾并补录实测结果。本节只确认文档整合、编号一致以及第 6 节的最终 UI 接线说明已同步。

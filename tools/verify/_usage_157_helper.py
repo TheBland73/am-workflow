@@ -89,7 +89,9 @@ MANIFEST_KEYS = frozenset(
 STATE_KEYS = frozenset(
     "run_id seq status project_path graph_ref config versions tasks tickets running queue quarantine evaluation".split()
 )
-#: The event names frozen by spec-ui §1.2 (main now 28 incl. evaluation events); #157 adds none.
+#: Mainline's closed event vocabulary: the original spec-ui §1.2 set plus the
+#: two acceptance-contract freeze outcomes emitted alongside task_graph_sealed.
+#: #157 adds none.
 KNOWN_EVENTS = frozenset(
     {
         "run_started",
@@ -120,6 +122,8 @@ KNOWN_EVENTS = frozenset(
         "evaluation_acceptance_recorded",
         "evaluation_human_decision_recorded",
         "evaluation_terminated",
+        "acceptance_frozen",
+        "acceptance_skipped",
     }
 )
 

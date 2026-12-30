@@ -1,0 +1,699 @@
+{
+  "ok": true,
+  "error": "",
+  "checks": 137,
+  "browserChecks": [
+    {
+      "ok": true,
+      "label": "hub status is needs_human"
+    },
+    {
+      "ok": true,
+      "label": "hub projects exactly seven intervention items"
+    },
+    {
+      "ok": true,
+      "label": "completed/evaluation-control/no-budget items are filtered"
+    },
+    {
+      "ok": true,
+      "label": "first actionable evaluation is selected"
+    },
+    {
+      "ok": true,
+      "label": "blocked evaluation presents accept/request_revision/terminate"
+    },
+    {
+      "ok": true,
+      "label": "evaluation facts expose rule and blocking findings"
+    },
+    {
+      "ok": true,
+      "label": "blocked accept is marked as risk confirmation"
+    },
+    {
+      "ok": true,
+      "label": "visible buttons and radio controls have accessible names/labels"
+    },
+    {
+      "ok": true,
+      "label": "light and dark produce distinct computed theme colors"
+    },
+    {
+      "ok": true,
+      "label": "primary action changes computed palette with theme"
+    },
+    {
+      "ok": true,
+      "label": "theme choices: explicit light, explicit dark, system live follow"
+    },
+    {
+      "ok": true,
+      "label": "prefers-reduced-motion reduces primary transition and animation durations to zero"
+    },
+    {
+      "ok": true,
+      "label": "narrow light viewport has no horizontal overflow: 390"
+    },
+    {
+      "ok": true,
+      "label": "narrow dark viewport has no horizontal overflow: 390"
+    },
+    {
+      "ok": true,
+      "label": "390px light/dark full-page screenshots captured"
+    },
+    {
+      "ok": true,
+      "label": "Tab traversal reaches the T-RISK intervention"
+    },
+    {
+      "ok": true,
+      "label": "keyboard focus has a visible outline/box-shadow"
+    },
+    {
+      "ok": true,
+      "label": "Enter on focused todo changes selection"
+    },
+    {
+      "ok": true,
+      "label": "keyboard Tab + Enter selection recorded"
+    },
+    {
+      "ok": true,
+      "label": "drift adjudication removes accept but keeps reject/retry"
+    },
+    {
+      "ok": true,
+      "label": "rerun card offers only non-risk rerun-ticket without reason/changes"
+    },
+    {
+      "ok": true,
+      "label": "任务 T-FAIL 执行失败 is read-only without executable command controls and explains why"
+    },
+    {
+      "ok": true,
+      "label": "票 TCK-ORPH 等待人工处理 is read-only without executable command controls and explains why"
+    },
+    {
+      "ok": true,
+      "label": "task risk uses modal alertdialog"
+    },
+    {
+      "ok": true,
+      "label": "task confirmation title is wired with aria-labelledby"
+    },
+    {
+      "ok": true,
+      "label": "task confirmation summarises chosen option"
+    },
+    {
+      "ok": true,
+      "label": "confirmation shows trimmed reason"
+    },
+    {
+      "ok": true,
+      "label": "confirmation moves focus to destructive action"
+    },
+    {
+      "ok": true,
+      "label": "opening confirmation does not enqueue"
+    },
+    {
+      "ok": true,
+      "label": "Escape cancels without losing choice/reason/key"
+    },
+    {
+      "ok": true,
+      "label": "Escape never submits"
+    },
+    {
+      "ok": true,
+      "label": "task accept confirmation, focus and Escape cancellation verified"
+    },
+    {
+      "ok": true,
+      "label": "switching with an unsaved draft presents a native leave confirmation"
+    },
+    {
+      "ok": true,
+      "label": "draft exposes a canonical lowercase UUIDv4 idempotency key"
+    },
+    {
+      "ok": true,
+      "label": "risk evaluation accept exposes required downstream conditions"
+    },
+    {
+      "ok": true,
+      "label": "missing required downstream conditions blocks confirmation"
+    },
+    {
+      "ok": true,
+      "label": "validation error is announced through role=alert"
+    },
+    {
+      "ok": true,
+      "label": "validation summary receives focus"
+    },
+    {
+      "ok": true,
+      "label": "validation failure sends no control POST"
+    },
+    {
+      "ok": true,
+      "label": "editing draft rotates idempotency key"
+    },
+    {
+      "ok": true,
+      "label": "risk evaluation accept uses alertdialog"
+    },
+    {
+      "ok": true,
+      "label": "evaluation dialog names target title"
+    },
+    {
+      "ok": true,
+      "label": "dialog includes exact evaluation target"
+    },
+    {
+      "ok": true,
+      "label": "dialog includes selected option label"
+    },
+    {
+      "ok": true,
+      "label": "dialog includes condition-summary label"
+    },
+    {
+      "ok": true,
+      "label": "dialog includes parsed line conditions"
+    },
+    {
+      "ok": true,
+      "label": "dialog includes trimmed reason"
+    },
+    {
+      "ok": true,
+      "label": "evaluation dialog focuses confirm danger button"
+    },
+    {
+      "ok": true,
+      "label": "evaluation dialog does not enqueue before confirm"
+    },
+    {
+      "ok": true,
+      "label": "in-flight draft locks fields and marks 提交中"
+    },
+    {
+      "ok": true,
+      "label": "confirmation closes into pending receipt"
+    },
+    {
+      "ok": true,
+      "label": "pending receipt exact title/role"
+    },
+    {
+      "ok": true,
+      "label": "receipt names actual queue file"
+    },
+    {
+      "ok": true,
+      "label": "submitted draft remains locked on original key"
+    },
+    {
+      "ok": true,
+      "label": "submitted form keeps selected option and entered values visible"
+    },
+    {
+      "ok": true,
+      "label": "locked pending receipt offers only refresh/check action"
+    },
+    {
+      "ok": true,
+      "label": "real app-service persisted direct child queue file"
+    },
+    {
+      "ok": true,
+      "label": "persisted evaluation-decision has exact canonical semantic body"
+    },
+    {
+      "ok": true,
+      "label": "browser sent one POST with same Idempotency-Key and canonical body"
+    },
+    {
+      "ok": true,
+      "label": "browser posted to real run control endpoint"
+    },
+    {
+      "ok": true,
+      "label": "no temp queue file remains after browser submit"
+    },
+    {
+      "ok": true,
+      "label": "submitting queue command does not alter formal run data"
+    },
+    {
+      "ok": true,
+      "label": "rejection note does not rewrite queued receipt"
+    },
+    {
+      "ok": true,
+      "label": "rejection displays real code and message from sidecar"
+    },
+    {
+      "ok": true,
+      "label": "semantic rejection keeps failed-risk draft locked and same key"
+    },
+    {
+      "ok": true,
+      "label": "refresh/check does not re-POST rejected key"
+    },
+    {
+      "ok": true,
+      "label": "orchestrator rejection note alone changes no formal state"
+    },
+    {
+      "ok": true,
+      "label": "evaluation accept validation, confirmation summary, pending lock, canonical queue body, rejection explanation all verified"
+    },
+    {
+      "ok": true,
+      "label": "running run projects only pause intervention"
+    },
+    {
+      "ok": true,
+      "label": "pause defaults kill_running unchecked without reason/changes fields"
+    },
+    {
+      "ok": true,
+      "label": "pause kill checkbox is really checkable"
+    },
+    {
+      "ok": true,
+      "label": "pause+kill confirmation includes interruption summary"
+    },
+    {
+      "ok": true,
+      "label": "pause danger is focused and not yet submitted"
+    },
+    {
+      "ok": true,
+      "label": "Escape preserved checked state until user explicitly unchecks"
+    },
+    {
+      "ok": true,
+      "label": "unchecked pause submits without confirmation and locks pending"
+    },
+    {
+      "ok": true,
+      "label": "unchecked pause persists kill_running:false"
+    },
+    {
+      "ok": true,
+      "label": "pause default persisted exactly without UI-only fields"
+    },
+    {
+      "ok": true,
+      "label": "pause default false, kill summary, confirmation Escape, pending lock verified"
+    },
+    {
+      "ok": true,
+      "label": "rerun uses only non-risk choice and no reason"
+    },
+    {
+      "ok": true,
+      "label": "rerun skips risk dialog and locks"
+    },
+    {
+      "ok": true,
+      "label": "rerun queue file contains canonical task_id only (no ticket/attempt)"
+    },
+    {
+      "ok": true,
+      "label": "rerun-ticket real canonical submission verified"
+    },
+    {
+      "ok": true,
+      "label": "browser uses supplied deterministic UUID for idempotency probe"
+    },
+    {
+      "ok": true,
+      "label": "duplicate pending receipt names DUPLICATE_PENDING and key"
+    },
+    {
+      "ok": true,
+      "label": "duplicate pending locks same draft while preserving input"
+    },
+    {
+      "ok": true,
+      "label": "duplicate pending receipt uses alert role"
+    },
+    {
+      "ok": true,
+      "label": "browser received real HTTP 409 for same key"
+    },
+    {
+      "ok": true,
+      "label": "409 did not overwrite existing pending file"
+    },
+    {
+      "ok": true,
+      "label": "already processed receipt does not claim formal state replaced"
+    },
+    {
+      "ok": true,
+      "label": "already processed state is locked and retains same key"
+    },
+    {
+      "ok": true,
+      "label": "browser observed real 200 already_processed response"
+    },
+    {
+      "ok": true,
+      "label": "done response creates no pending file and preserves original done bytes"
+    },
+    {
+      "ok": true,
+      "label": "DUPLICATE_PENDING and already_processed rendered from real HTTP responses without overwrite"
+    },
+    {
+      "ok": true,
+      "label": "400 rejected: receipt kind/title rejected/HTTP 400"
+    },
+    {
+      "ok": true,
+      "label": "400 rejected: input/choice/original key retained"
+    },
+    {
+      "ok": true,
+      "label": "400 rejected: editable retry uses same-key submit"
+    },
+    {
+      "ok": true,
+      "label": "400 rejected: non-risk retry never re-confirms unexpectedly"
+    },
+    {
+      "ok": true,
+      "label": "400 rejected: no pending file on failed response"
+    },
+    {
+      "ok": true,
+      "label": "HTTP 400 shows status/code and alert role"
+    },
+    {
+      "ok": true,
+      "label": "403 rejected: receipt kind/title rejected/HTTP 403"
+    },
+    {
+      "ok": true,
+      "label": "403 rejected: input/choice/original key retained"
+    },
+    {
+      "ok": true,
+      "label": "403 rejected: editable retry uses same-key submit"
+    },
+    {
+      "ok": true,
+      "label": "403 rejected: non-risk retry never re-confirms unexpectedly"
+    },
+    {
+      "ok": true,
+      "label": "403 rejected: no pending file on failed response"
+    },
+    {
+      "ok": true,
+      "label": "HTTP 403 shows status/code"
+    },
+    {
+      "ok": true,
+      "label": "mapped 500 failed: receipt kind/title failed/500"
+    },
+    {
+      "ok": true,
+      "label": "mapped 500 failed: input/choice/original key retained"
+    },
+    {
+      "ok": true,
+      "label": "mapped 500 failed: editable retry uses same-key submit"
+    },
+    {
+      "ok": true,
+      "label": "mapped 500 failed: non-risk retry never re-confirms unexpectedly"
+    },
+    {
+      "ok": true,
+      "label": "mapped 500 failed: no pending file on failed response"
+    },
+    {
+      "ok": true,
+      "label": "unexpected 503 is normalised to HTTP 500 in failed receipt"
+    },
+    {
+      "ok": true,
+      "label": "dropped response produces unknown-result network receipt"
+    },
+    {
+      "ok": true,
+      "label": "network uncertainty preserves input and same-key retry"
+    },
+    {
+      "ok": true,
+      "label": "dropped response before backend wrote no file"
+    },
+    {
+      "ok": true,
+      "label": "same-key retry after faults finally submits and locks original key"
+    },
+    {
+      "ok": true,
+      "label": "all five fault/retry POSTs reuse one Idempotency-Key: 5"
+    },
+    {
+      "ok": true,
+      "label": "fault status sequence 400,403,503,0,202"
+    },
+    {
+      "ok": true,
+      "label": "recovered retry wrote trimmed canonical adjudicate command"
+    },
+    {
+      "ok": true,
+      "label": "400/403/mapped-500/dropped-connection all retain same key/input; one eventual 202 with 5 POSTs"
+    },
+    {
+      "ok": true,
+      "label": "same-status fingerprint change disables old draft while preserving key/input"
+    },
+    {
+      "ok": true,
+      "label": "stale draft clearly marked based on old state"
+    },
+    {
+      "ok": true,
+      "label": "stale draft submits nothing"
+    },
+    {
+      "ok": true,
+      "label": "target disappearance shows orphan context and retains draft card"
+    },
+    {
+      "ok": true,
+      "label": "orphan draft retains original key and entered reason"
+    },
+    {
+      "ok": true,
+      "label": "orphan draft has no enabled submit"
+    },
+    {
+      "ok": true,
+      "label": "orphan draft cannot enqueue stale command"
+    },
+    {
+      "ok": true,
+      "label": "same-status fingerprint drift and target removal both block old draft"
+    },
+    {
+      "ok": true,
+      "label": "race submit enqueues exactly one legitimate 202 with original key: got [{\"status\":202,\"key\":\"df4c67e7-e246-4433-b4b0-8db79dbced1b\"}]"
+    },
+    {
+      "ok": true,
+      "label": "queued receipt survives target disappearance"
+    },
+    {
+      "ok": true,
+      "label": "queued receipt keeps original key and pending wording"
+    },
+    {
+      "ok": true,
+      "label": "orphaned queued draft remains locked on original key"
+    },
+    {
+      "ok": true,
+      "label": "UI never rewrites formal state changed externally"
+    },
+    {
+      "ok": true,
+      "label": "refresh/check for orphaned queued receipt adds no control POST beyond the one legitimate 202: before=1 after=1"
+    },
+    {
+      "ok": true,
+      "label": "only the pre-refresh legitimate queued control POST is recorded for this scenario"
+    },
+    {
+      "ok": true,
+      "label": "queued command + later external disappearance keeps receipt/key locked and formal state untouched"
+    },
+    {
+      "ok": true,
+      "label": "browser runtime exceptions: "
+    },
+    {
+      "ok": true,
+      "label": "browser console errors: "
+    }
+  ],
+  "seconds": 204.5,
+  "report": [
+    {
+      "scenario": "start",
+      "worktree": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "evidence": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored",
+      "quick": false,
+      "skipped_gates": false
+    },
+    {
+      "scenario": "gate",
+      "label": "ui-build",
+      "command": [
+        "npm.cmd",
+        "run",
+        "build"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\ui",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-ui-build.log",
+      "seconds": 1.53
+    },
+    {
+      "scenario": "gate",
+      "label": "ui-tests",
+      "command": [
+        "npm.cmd",
+        "test"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\ui",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-ui-tests.log",
+      "seconds": 15.75
+    },
+    {
+      "scenario": "gate",
+      "label": "ui-typecheck",
+      "command": [
+        "npx.cmd",
+        "tsc",
+        "--noEmit"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\ui",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-ui-typecheck.log",
+      "seconds": 4.74
+    },
+    {
+      "scenario": "gate",
+      "label": "desktop-build",
+      "command": [
+        "npm.cmd",
+        "run",
+        "build"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\desktop",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-desktop-build.log",
+      "seconds": 2.22
+    },
+    {
+      "scenario": "gate",
+      "label": "desktop-tests",
+      "command": [
+        "npm.cmd",
+        "test"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\desktop",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-desktop-tests.log",
+      "seconds": 6.31
+    },
+    {
+      "scenario": "gate",
+      "label": "desktop-typecheck",
+      "command": [
+        "npm.cmd",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final\\src\\desktop",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-desktop-typecheck.log",
+      "seconds": 1.77
+    },
+    {
+      "scenario": "gate",
+      "label": "py-ruff",
+      "command": [
+        "uv",
+        "run",
+        "ruff",
+        "check",
+        "."
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-py-ruff.log",
+      "seconds": 0.05
+    },
+    {
+      "scenario": "gate",
+      "label": "py-mypy",
+      "command": [
+        "uv",
+        "run",
+        "mypy",
+        "src/se"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-py-mypy.log",
+      "seconds": 1.23
+    },
+    {
+      "scenario": "gate",
+      "label": "pytest-full",
+      "command": [
+        "uv",
+        "run",
+        "pytest",
+        "-q"
+      ],
+      "cwd": "D:\\Project\\SE\\.se\\worktrees\\s14-final",
+      "code": 0,
+      "log": "D:\\Project\\SE\\.se\\ctx\\night-stage2\\step-14\\indie-104\\full-restored\\gate-pytest-full.log",
+      "seconds": 143.58
+    },
+    {
+      "scenario": "api-summary",
+      "scenarios": [
+        "auth/origin/media/json/key validation",
+        "malformed shapes rejected before write",
+        "canonical command persistence for resume/pause/rerun/adjudicate/evaluation-decision",
+        "409 DUPLICATE_PENDING preserves bytes; 200 already_processed has done precedence",
+        "sealed / invalid manifest / missing run gates and BOM acceptance",
+        "same-key concurrency publishes exactly one command without overwrite"
+      ]
+    },
+    {
+      "scenario": "browser-summary",
+      "checks": 137
+    }
+  ]
+}

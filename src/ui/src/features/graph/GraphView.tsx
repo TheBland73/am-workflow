@@ -273,7 +273,7 @@ export function GraphView({ graph, state, selectedId, onSelect }: GraphViewProps
               data-side={solid.side}
               d={`M ${solid.x1} ${solid.y1} L ${solid.x2} ${solid.y2}`}
               fill="none"
-              stroke="#334155"
+              stroke="var(--se-color-border-strong)"
             />
           ))}
           {geometry.ports.map((port) => (
@@ -286,7 +286,7 @@ export function GraphView({ graph, state, selectedId, onSelect }: GraphViewProps
               cy={port.y}
               r={4}
               fill="#ffffff"
-              stroke="#334155"
+              stroke="var(--se-color-border-strong)"
             />
           ))}
           {geometry.converges.map((converge) => (
@@ -298,7 +298,7 @@ export function GraphView({ graph, state, selectedId, onSelect }: GraphViewProps
               cx={converge.x}
               cy={converge.y}
               r={4}
-              fill="#334155"
+              fill="var(--se-color-border-strong)"
             />
           ))}
           {geometry.edges.filter((edge) => !edge.selfLoop && typeof edge.label === "string").map((edge) => (
@@ -308,7 +308,7 @@ export function GraphView({ graph, state, selectedId, onSelect }: GraphViewProps
               x={edge.labelX}
               y={edge.labelY}
               fontSize={11}
-              fill="#334155"
+              fill="var(--se-color-text-secondary)"
             >
               {edge.label}
             </text>
@@ -335,7 +335,7 @@ export function GraphView({ graph, state, selectedId, onSelect }: GraphViewProps
                 height={56}
                 rx={8}
                 fill={node.fill}
-                stroke={selectedId === node.id ? "#111827" : "#334155"}
+                stroke={selectedId === node.id ? "#111827" : "var(--se-color-border-strong)"}
                 strokeWidth={selectedId === node.id ? 3 : 1}
               />
               <text x={node.x} y={node.y - 6} textAnchor="middle" fontSize={12} fill="#0f172a">{node.label}</text>

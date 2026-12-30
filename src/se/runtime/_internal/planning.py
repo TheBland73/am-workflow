@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ...contracts._internal.schema import check_test_syntax
+from ...contracts._internal.schema import check_test_document
 
 #: task id -> (artifact, doc type, author role, upstream task ids)
 PLANNING_DOCS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
@@ -49,8 +49,9 @@ _BODIES: dict[str, str] = {
     "P-TEST": (
         "### TC-01\n\nrequirement: REQ-01\npreconditions: 临时目录\ninput: se run\nexpected: completed\n"
         'deploy_cmd: python -c "import sys; sys.exit(0)"\n'
-        'probe_cmd: python -c "import pathlib, sys; '
-        "sys.exit(0 if pathlib.Path('src/app.py').is_file() else 1)\"\n"
+        'probe_cmd: python -c "import subprocess, sys; r = subprocess.run('
+        "[sys.executable, 'src/app.py'], capture_output=True, text=True); "
+        'sys.exit(r.returncode)"\n'
     ),
     "P-TASK": (
         "## Phase 1\n\n- [ ] T1.1 实现最小流程 <!-- id: T1.1; kind: coding; deps: -; "
@@ -207,6 +208,32 @@ def _verify_discussion(text: str) -> bool:
     return True
 
 
+_PHASE_HEADING = re.compile(r"^## Phase (\S+)\s*$")
+_TASK_ITEM_LINE = re.compile(r"^- \[ \] (\S+)(?:\s|$)")
+_T_PREFIXED_TASK_ID = re.compile(r"^T(\d+)(?=$|[.\-_\s])", re.IGNORECASE)
+
+
+def _task_phase_ids_consistent(text: str) -> bool:
+    """Numeric phases and ``T<number>.<seq>`` ids must not contradict each other.
+
+    Phase count and names stay content-driven: named phases accept any unique id,
+    and a numeric phase only constrains ids that opt into the ``T<n>.<seq>`` shape.
+    """
+    phase: str | None = None
+    for line in text.splitlines():
+        heading = _PHASE_HEADING.fullmatch(line)
+        if heading is not None:
+            phase = heading.group(1)
+            continue
+        item = _TASK_ITEM_LINE.match(line)
+        if item is None or phase is None or not phase.isdigit():
+            continue
+        id_prefix = _T_PREFIXED_TASK_ID.match(item.group(1))
+        if id_prefix is not None and int(id_prefix.group(1)) != int(phase):
+            return False
+    return True
+
+
 class PlanningExecutor:
     """Direct executor (G-77) rendering deterministic planning documents."""
 
@@ -290,9 +317,16 @@ class PlanningExecutor:
         ]
         if not (text.startswith("---\n") and all(f in text for f in fields) and headings):
             return 1
-        if task_id == "P-TEST" and check_test_syntax(text):
+        if task_id == "P-TEST" and check_test_document(text):
             return 1
         if task_id == "P-TASK":
+            phase_lines = [line for line in text.splitlines() if re.match(r"^## Phase\b", line)]
+            if not phase_lines or any(
+                re.fullmatch(r"## Phase \S+\s*", line) is None for line in phase_lines
+            ):
+                return 1
+            if not _task_phase_ids_consistent(text):
+                return 1
             sections = re.findall(r"design-section:\s*([^;\s]+)", text)
             design = run_dir / "artifacts" / "design.md"
             if not sections or not design.is_file():

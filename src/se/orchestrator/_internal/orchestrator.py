@@ -13,21 +13,24 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+import psutil
 from ...changelog import ChangelogWriter
 from ...config import Config, load_config
 from ... import evaluation as _ev
+from ...acceptance import freeze_contract, run_acceptance
 from ...probe import ProbeRunner
 from ...roles import load_roles
 from ...runtime import ExecutorAdapter, planning_request, validate_role_payload
 from ... import usage as usage_api
 from ...vcs import CliGit, GitAdapter
 from ...vcs._internal.git import GitCommandError
-from . import adjudicate, attempts, control, evaluation_decisions
+from . import adjudicate, attempts, control, delivery, evaluation_decisions, failure
 from .discussion import DiscussionRunner
-from .doc_contracts import coding_tasks_from_task_md, freeze_documents
+from .doc_contracts import coding_tasks_from_task_md, freeze_documents, parse_task_items
 from .graph import GraphBuilder
 from .outcome import derive, finished_event
 from .run_store import RunStore
+from .sealer import seal_guard_error
 
 
 #: Task / node / ticket ids become one path component under
@@ -40,6 +43,7 @@ _ENVELOPE_KEYS = frozenset({"files_modified", "evidence", "payload", "self_repor
 
 #: Closed verdict vocabulary (spec-doc-contracts §3.7).
 _REVIEW_VERDICTS = frozenset({"PASSED", "NOT_CONFIRMED"})
+_FAILURE_EVENT_KEYS = "failure_class failure_code failure_reason retryable consumes_attempt diagnostic will_retry retry_delay_s next_retry_at final_attribution".split()
 
 
 class _RunTerminated(Exception):
@@ -60,6 +64,75 @@ def _safe_component(value: object, what: str) -> str:
 def _now() -> str:
     """Return the current UTC instant in the event/state timestamp format."""
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _iso_at(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _pid_create_time(pid: int) -> float | None:
+    try:
+        return float(psutil.Process(pid).create_time())
+    except (psutil.Error, OSError, ValueError):
+        return None
+
+
+def _same_pid_identity(pid: int, expected: float) -> bool:
+    actual = _pid_create_time(pid)
+    return actual is not None and abs(actual - expected) < 0.001
+
+
+def _terminate_verified_tree(pid: int, expected: float) -> bool:
+    """Stop only a persisted, create-time-verified orphan tree; never a reused PID."""
+    if not _same_pid_identity(pid, expected):
+        return False
+    try:
+        root = psutil.Process(pid)
+    except psutil.Error:
+        return True
+    targets: dict[int, tuple[Any, float]] = {root.pid: (root, expected)}
+    try:
+        root.suspend()
+    except psutil.Error:
+        pass
+    try:
+        for _ in range(2):
+            discovered = False
+            for child in root.children(recursive=True):
+                if child.pid in targets:
+                    continue
+                try:
+                    born = float(child.create_time())
+                    child.suspend()
+                except psutil.Error:
+                    continue
+                targets[child.pid] = (child, born)
+                discovered = True
+            if not discovered:
+                break
+        for child_pid, (child, born) in reversed(list(targets.items())):
+            if child_pid != root.pid and _same_pid_identity(child_pid, born):
+                try:
+                    child.kill()
+                except psutil.Error:
+                    pass
+        if _same_pid_identity(pid, expected):
+            try:
+                root.kill()
+            except psutil.Error:
+                pass
+        _, alive = psutil.wait_procs([item for item, _ in targets.values()], timeout=2.0)
+        for proc in alive:
+            try:
+                if _same_pid_identity(proc.pid, float(proc.create_time())):
+                    proc.kill()
+            except psutil.Error:
+                pass
+        if alive:
+            psutil.wait_procs(alive, timeout=1.0)
+    except psutil.Error:
+        pass
+    return not _same_pid_identity(pid, expected)
 
 
 def _goal_error(outcome: Mapping[str, Any]) -> str | None:
@@ -163,7 +236,7 @@ def _duration_ms(started_at: str, finished_at: str) -> int:
     return max(int(round((end - start).total_seconds() * 1000)), 0)
 
 
-#: ProviderError.kind → the usage-record closed ``error_code`` set (#157 / D-113).
+#: ProviderError.kind → the usage-record closed ``error_code`` set (#157 / D-129).
 _PROVIDER_ERROR_CODE = {
     "retryable": "provider_retryable",
     "fatal": "provider_fatal",
@@ -312,6 +385,37 @@ def _design_section_text(run_dir: Path, anchors: Mapping[str, Any]) -> str:
     return "\n".join(lines[start:end]).strip()
 
 
+def _review_rubric_parts(entry: Any) -> tuple[str, str, str]:
+    """Normalize the rubric spellings used by real reviewer providers.
+
+    The canonical shape is ``item/status/evidence``; some providers return
+    ``title/pass/note`` (with a boolean result) or ``id/result/detail``.
+    Keep the raw payload untouched, but expose a readable name, state and
+    explanation to evidence views, retry context and the review artifact.
+    """
+    if not isinstance(entry, Mapping):
+        return "rubric", "", str(entry)
+
+    def first(*keys: str, default: str = "") -> str:
+        for key in keys:
+            value = entry.get(key)
+            if value is not None and str(value).strip():
+                return str(value)
+        return default
+
+    name = first("item", "title", "id", default="rubric")
+    if entry.get("status") is not None and str(entry.get("status")).strip():
+        state = str(entry.get("status"))
+    elif entry.get("result") is not None and str(entry.get("result")).strip():
+        state = str(entry.get("result"))
+    elif isinstance(entry.get("pass"), bool):
+        state = "PASS" if entry["pass"] else "FAIL"
+    else:
+        state = first("pass")
+    detail = first("evidence", "detail", "note")
+    return name, state, detail
+
+
 def _render_review_artifact(
     run_dir: Path, task: Mapping[str, Any], attempt_no: int, payload: Mapping[str, Any]
 ) -> str:
@@ -327,10 +431,8 @@ def _render_review_artifact(
     rubric_lines: list[str] = []
     for entry in rubric:
         if isinstance(entry, Mapping):
-            item = entry.get("item", "rubric")
-            status = entry.get("status", "PASSED")
-            evidence = entry.get("evidence", "")
-            rubric_lines.append(f"- {item}: {status} — {evidence}")
+            item, status, evidence = _review_rubric_parts(entry)
+            rubric_lines.append(f"- {item}: {status or 'PASSED'} — {evidence}")
         else:
             rubric_lines.append(f"- {entry}")
     suggestions = payload.get("suggestions")
@@ -580,6 +682,8 @@ class Orchestrator:
         direct_executor: ExecutorAdapter | None = None,
         doc_verify: Callable[[Mapping[str, Any], Path], int] | None = None,
         git: GitAdapter | None = None,
+        clock: Callable[[], float] | None = None,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self._config = config if config is not None else load_config()
         self._versions = dict(versions or {})
@@ -589,6 +693,8 @@ class Orchestrator:
         base_dir = runs_dir if runs_dir is not None else self._config.paths.runs_dir
         self._store = store or RunStore(Path(base_dir).resolve())
         self._git = git
+        self._clock = clock or time.time
+        self._sleep = sleep or time.sleep
         # ``executor`` is the CLI carrier for coding tickets; ``direct_executor``
         # is the in-process planning executor (G-77 / D-092). A direct executor
         # is also what opts the run into the coding phase, so existing callers
@@ -607,6 +713,69 @@ class Orchestrator:
         # INTERRUPTED.
         self._dispatch_active = False
         self._cancel_requested = False
+
+    def _schedule_retry(self, run_dir, state, task, attempt_no, result, limit) -> None:
+        """Persist a classified retry decision, then wait its transient delay."""
+        record = result.record
+        event = self._retry_event(
+            task["id"], attempt_no, limit, record, result.error or result.outcome
+        )
+        self._persist(run_dir, state, [event])
+        self._wait_retry(record)
+
+    @staticmethod
+    def _retry_event(task_id, attempt_no, limit, record, fallback_reason=None) -> dict[str, Any]:
+        event = {
+            "event": "retry_scheduled",
+            "task_id": task_id,
+            "attempt": attempt_no + 1,
+            "reason": record.get("failure_reason") or failure.redact(fallback_reason) or "retry",
+            "retry_limit": limit,
+        }
+        event.update({key: record[key] for key in _FAILURE_EVENT_KEYS if key in record})
+        return event
+
+    def _wait_retry(self, record: Mapping[str, Any]) -> None:
+        delay = record.get("retry_delay_s")
+        if record.get("failure_class") == "transient" and isinstance(delay, (int, float)):
+            self._sleep(max(0.0, float(delay)))
+
+    def _verdict(
+        self,
+        state,
+        task,
+        record,
+        round_no,
+        attempt_no,
+        limit,
+        outcome_name,
+        decision=None,
+        terminal=None,
+    ) -> dict[str, Any]:
+        """Annotate planning/evaluation/discussion attempts with the same policy."""
+        if decision is None:
+            decision = failure.decision_from_fields(state.get("last_failure") or {})
+        at_budget_end = round_no >= limit if terminal is None else terminal
+        fields = failure.verdict_fields(
+            decision, outcome_name, at_budget_end, round_no, self._clock, self._config.run
+        )
+        if record is not None:
+            record.update(fields)
+        task.update(fields)
+        state["last_failure"] = {
+            "task_id": task.get("id"),
+            "attempt": attempt_no,
+            "round": round_no,
+            "outcome": outcome_name,
+            **fields,
+        }
+        return fields
+
+    def _success_fields(self) -> dict[str, Any]:
+        decision = failure.FailureDecision(
+            "normal", "complete_result", "complete_result", False, True
+        )
+        return failure.verdict_fields(decision, "PASS", False, 0, self._clock, self._config.run)
 
     def start(self, idea: str = "", *, tickets: Sequence[Mapping[str, Any]] = ()) -> Path:
         """Create the run directory; optionally seed QUEUED tickets (G-50)."""
@@ -644,7 +813,7 @@ class Orchestrator:
         The usage ledger never participates in ticket/run verdicts.  A disabled
         ``[usage]`` section or any ledger failure (I/O, contract, ...) is
         swallowed here so scheduling, attempts and sealing stay unchanged
-        (D-111 / D-115).
+        (D-127 / D-131).
         """
         usage_config = getattr(self._config, "usage", None)
         if usage_config is None or not getattr(usage_config, "enabled", True):
@@ -741,6 +910,20 @@ class Orchestrator:
             self._fail(run_dir, state, error, documents_approved=True)
             raise
         sealed_tasks = sealed["tasks"]
+        acceptance_pointer: dict[str, Any] | None = None
+        try:
+            if self._probe is None:
+                _, acceptance_pointer = freeze_contract(
+                    run_dir, sealed_tasks, project_root=state.get("project_path")
+                )
+                state["acceptance"] = acceptance_pointer
+        except Exception as error:
+            self._fail(run_dir, state, error, documents_approved=True)
+            raise
+        state_path = run_dir / "state.json"
+        events_path = run_dir / "events.jsonl"
+        state_before = state_path.read_bytes()
+        events_before = events_path.read_bytes() if events_path.exists() else None
         self._persist(
             run_dir,
             state,
@@ -752,8 +935,21 @@ class Orchestrator:
                     "coding_task_count": sum(t.get("kind") == "coding" for t in sealed_tasks),
                     "test_code_task_count": sum(t.get("kind") == "test-code" for t in sealed_tasks),
                 },
+                {
+                    "event": "acceptance_frozen" if acceptance_pointer else "acceptance_skipped",
+                    "contract": acceptance_pointer["path"] if acceptance_pointer else None,
+                    "sha256": acceptance_pointer["sha256"] if acceptance_pointer else None,
+                    "item_count": len(
+                        json.loads(
+                            (run_dir / acceptance_pointer["path"]).read_text(encoding="utf-8")
+                        )["items"]
+                    )
+                    if acceptance_pointer
+                    else 0,
+                },
             ],
         )
+        stopped = False
         if self._direct_executor is not None and self._executor is not None:
             adopted = False
             while True:
@@ -779,6 +975,32 @@ class Orchestrator:
                     return run_dir
                 if not self._wait_resident(run_dir, state):
                     return run_dir
+        if not stopped:
+            # Ticket completion is evidence about tickets, not about the product
+            # requested by the operator. For an Android release, seal only after
+            # the canonical main tree contains the wired app and a real APK.
+            snapshot = delivery.delivery_snapshot(
+                Path(str(state.get("project_path") or (run_dir / "project"))), idea
+            )
+            if snapshot["required"]:
+                state["delivery"] = snapshot
+                if not snapshot["passed"]:
+                    reason = "delivery gate failed: " + "; ".join(snapshot["gaps"])
+                    self._fail(run_dir, state, ValueError(reason), documents_approved=True)
+                    raise ValueError(reason)
+                self._persist(
+                    run_dir,
+                    state,
+                    [
+                        {
+                            "event": "delivery_gate_passed",
+                            "kind": snapshot["kind"],
+                            "artifact": snapshot["artifact"],
+                            "size": snapshot["size"],
+                            "sha256": snapshot["sha256"],
+                        }
+                    ],
+                )
         try:
             changelog_path = ChangelogWriter(run_dir).write(state["run_id"]).relative_to(run_dir)
         except Exception as error:
@@ -788,6 +1010,11 @@ class Orchestrator:
         previous = state["status"]
         state["status"], state["queue"] = "completed", []
         try:
+            # T04: process exit, gate verdict, task completion and seal are four
+            # distinct facts. Never enter the terminal/seal path with unfinished
+            # tasks, active work, or an unaccepted evaluation.
+            if guard := seal_guard_error(state):
+                raise ValueError(guard)
             # D-061 step ③: the run reached ``completed``; freezing is the seal action.
             _, frozen_events = freeze_documents(run_dir, "frozen")
         except Exception as error:
@@ -818,7 +1045,19 @@ class Orchestrator:
                 },
             ],
         )
-        self._seal(run_dir, completed_at)
+        try:
+            self._seal(run_dir, completed_at)
+        except Exception:
+            # A failed manifest write must not leave completed/sealed=true in
+            # durable state or events. Roll back this terminal append so the
+            # outer failure path records one coherent failed, unsealed run.
+            state_path.write_bytes(state_before)
+            if events_before is None:
+                events_path.unlink(missing_ok=True)
+            else:
+                events_path.write_bytes(events_before)
+            state["seq"] = int(json.loads(state_before)["seq"])
+            raise
         return run_dir
 
     def _planning_probe(self) -> Callable[[Mapping[str, Any], Path], int] | None:
@@ -902,6 +1141,15 @@ class Orchestrator:
                     # #35b: a reject consumed mid-dispatch already sealed the
                     # failed run; stop cleanly (CLI exits 0) with no later writes.
                     return False
+                except attempts.DispatchConfigError as error:
+                    # A classified model/config failure was already persisted by
+                    # _dispatch (NEEDS_HUMAN, no attempt spent). Independent
+                    # planning branches may still proceed; no exception escapes
+                    # as a generic run/session failure.
+                    if not getattr(error, "recorded", False):
+                        raise
+                    task["status"] = "NEEDS_HUMAN"
+                    continue
                 if not finished:
                     return False
                 continue
@@ -1069,6 +1317,10 @@ class Orchestrator:
                         "started_at": started_at,
                         "finished_at": _now(),
                     }
+                    normal_fields = self._success_fields()
+                    record.update(normal_fields)
+                    task.update(normal_fields)
+                    state.pop("last_failure", None)
                     if prior:
                         record["prior_evidence"] = list(prior)
                     task["attempts"].append(record)
@@ -1091,28 +1343,39 @@ class Orchestrator:
                 record["prior_evidence"] = list(prior)
             task["attempts"].append(record)
             task["attempt"] = round_no
-            if round_no >= limit:
+            if outcome == "PASS":
+                decision = failure.FailureDecision(
+                    "gate",
+                    "c_validation_failed",
+                    failure.redact(error) or "discussion output failed C validation",
+                    True,
+                    True,
+                )
+            else:
+                decision = None
+            fields = self._verdict(
+                state, task, record, round_no, attempt_no, limit, "FAIL_CONTRACT", decision
+            )
+            if not fields["will_retry"]:
                 task["status"] = "NEEDS_HUMAN"
                 for item in reversed(state["tickets"]):
                     if item.get("id") in ticket_ids:
                         item["status"] = "NEEDS_HUMAN"
                         break
-                self._persist(run_dir, state, [])
+                final_event = {
+                    "event": "attempt_finalized",
+                    "task_id": task_id,
+                    "attempt": attempt_no,
+                    "outcome": "FAIL_CONTRACT",
+                    "reason": fields["failure_reason"],
+                    **fields,
+                }
+                self._persist(run_dir, state, [final_event])
                 return True
             task["status"] = "READY"
-            self._persist(
-                run_dir,
-                state,
-                [
-                    {
-                        "event": "retry_scheduled",
-                        "task_id": task_id,
-                        "attempt": attempt_no + 1,
-                        "reason": error or "FAIL_CONTRACT",
-                        "retry_limit": limit,
-                    }
-                ],
-            )
+            event = self._retry_event(task_id, attempt_no, limit, fields, error or "FAIL_CONTRACT")
+            self._persist(run_dir, state, [event])
+            self._wait_retry(fields)
 
     def _run_planning_task(
         self,
@@ -1180,6 +1443,29 @@ class Orchestrator:
             ).hexdigest()
             state["tickets"].append(ticket)
             state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+            opts: dict[str, Any] = {
+                "terminal": round_no >= limit,
+                "emit_run_status": False,
+                "round_no": round_no,
+            }
+            if task["id"] == "P-TASK" and delivery.requests_android_release(idea):
+                # Check the plan's terminal integration task before its payload
+                # becomes the frozen task graph. A contract failure is retried
+                # with the concrete gap, rather than discovered after all work.
+                def validate_delivery_plan(outcome: Mapping[str, Any]) -> str | None:
+                    result = outcome.get("result")
+                    payload = result.get("payload") if isinstance(result, Mapping) else None
+                    if not isinstance(payload, Mapping):
+                        return "task.md planning result has no payload"
+                    # Model-backed planning returns ``content``; the bundled
+                    # deterministic PlanningExecutor returns ``document``.
+                    content = payload.get("content") or payload.get("document")
+                    if not isinstance(content, str):
+                        return "task.md planning result has neither content nor document"
+                    gaps = delivery.plan_delivery_gaps(parse_task_items(content), idea)
+                    return "; ".join(gaps) if gaps else None
+
+                opts["result_validator"] = validate_delivery_plan
             result = self._dispatch(
                 run_dir,
                 state,
@@ -1187,9 +1473,7 @@ class Orchestrator:
                 task,
                 executor,
                 probe,
-                terminal=round_no >= limit,
-                emit_run_status=False,
-                round_no=round_no,
+                **opts,
             )
             return attempts.AttemptOutcome(
                 outcome=str(result["outcome"]),
@@ -1198,19 +1482,7 @@ class Orchestrator:
             )
 
         def on_retry(attempt_no: int, result: attempts.AttemptOutcome) -> None:
-            self._persist(
-                run_dir,
-                state,
-                [
-                    {
-                        "event": "retry_scheduled",
-                        "task_id": task["id"],
-                        "attempt": attempt_no + 1,
-                        "reason": result.error or result.outcome,
-                        "retry_limit": limit,
-                    }
-                ],
-            )
+            self._schedule_retry(run_dir, state, task, attempt_no, result, limit)
 
         attempts.run_attempts(
             task,
@@ -1253,11 +1525,17 @@ class Orchestrator:
                 event["path"] = "targets/goal.json"
                 self._persist(run_dir, state, [event])
                 return True
-            if task.get("status") == "DONE" or round_no >= limit:
+            if (
+                task.get("status") == "DONE"
+                or round_no >= limit
+                or not result.get("will_retry", True)
+            ):
                 return True
-            event = {"event": "retry_scheduled", "task_id": task["id"], "attempt": attempt_no + 1}
-            event.update(reason=result.get("error") or "FAIL_CONTRACT", retry_limit=limit)
+            event = self._retry_event(
+                task["id"], attempt_no, limit, result, result.get("error") or "FAIL_CONTRACT"
+            )
             self._persist(run_dir, state, [event])
+            self._wait_retry(result)
 
     def _run_evaluation_task(self, run_dir, state, task, executor, idea, limit) -> bool:
         task_id = "P-EVALUATION"
@@ -1366,11 +1644,48 @@ class Orchestrator:
             task["attempts"].append(record)
             task["evaluation_terminated"] = False
             failed = outcome == "FAIL_CONTRACT"
-            exhausted = failed and _trailing_contract_failures(task, round_no) >= limit
+            if outcome == "PASS":
+                fields = self._success_fields()
+                state.pop("last_failure", None)
+            elif failed:
+                last_failure = state.get("last_failure")
+                decision = (
+                    failure.decision_from_fields(last_failure)
+                    if isinstance(last_failure, Mapping)
+                    else failure.FailureDecision(
+                        "contract", "evaluation_failed", "evaluation failed contract", True, True
+                    )
+                )
+                terminal = (
+                    _trailing_contract_failures(task, round_no) >= limit or not decision.retryable
+                )
+                fields = self._verdict(
+                    state,
+                    task,
+                    record,
+                    round_no,
+                    attempt_no,
+                    limit,
+                    "FAIL_CONTRACT",
+                    decision,
+                    terminal,
+                )
+            else:
+                decision = failure.FailureDecision(
+                    "gate", "needs_human", "evaluation requires adjudication", False, True
+                )
+                fields = self._verdict(
+                    state, task, record, round_no, attempt_no, limit, "NEEDS_HUMAN", decision, True
+                )
+            record.update(fields)
+            exhausted = failed and not fields["will_retry"]
             attempt_event = {"event": "outcome_derived", "task_id": task_id, "outcome": outcome}
             attempt_event.update(attempt=attempt_no, ticket=ticket_ids[-1] if ticket_ids else None)
             if outcome != "PASS":
-                attempt_event["reason"] = "FAIL_CONTRACT" if failed else "needs_human"
+                attempt_event["reason"] = fields.get("failure_reason") or (
+                    "FAIL_CONTRACT" if failed else "needs_human"
+                )
+            attempt_event.update(fields)
             events.append(attempt_event)
             accepted = state["evaluation"].get("current_acceptance_id")
             task["evaluation_acceptance_id"] = accepted if outcome == "PASS" else None
@@ -1388,10 +1703,60 @@ class Orchestrator:
                         break
             if not failed or exhausted:
                 self._persist(run_dir, state, events)
+                if outcome == "NEEDS_HUMAN":
+                    self._maybe_enqueue_autopilot_decision(run_dir, state)
                 return True
-            event = {"event": "retry_scheduled", "task_id": task_id, "attempt": attempt_no + 1}
-            event.update(reason="FAIL_CONTRACT", retry_limit=limit)
+            event = self._retry_event(task_id, attempt_no, limit, fields, "FAIL_CONTRACT")
             self._persist(run_dir, state, [*events, event])
+            self._wait_retry(fields)
+
+    @staticmethod
+    def _maybe_enqueue_autopilot_decision(run_dir: Path, state: Mapping[str, Any]) -> None:
+        """Let an explicitly delegated desktop run accept the plan owner's defaults.
+
+        The evaluation report is preserved verbatim: open blocking findings are
+        recorded as accepted risks/conditions instead of being reported as
+        resolved.  Manual CLI runs keep the human adjudication gate because the
+        environment switch is set only by the desktop launch environment (or by
+        an operator explicitly opting in).
+        """
+        if os.environ.get("SE_AUTOPILOT", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            return
+        ev = state.get("evaluation")
+        if not isinstance(ev, Mapping):
+            return
+        waiting = ev.get("waiting_human")
+        if not isinstance(waiting, Mapping) or waiting.get("reason") != "needs_human":
+            return
+        evaluation_id = ev.get("current_evaluation_id")
+        if not isinstance(evaluation_id, str) or not evaluation_id:
+            return
+        control_dir = run_dir / "control"
+        control_dir.mkdir(parents=True, exist_ok=True)
+        name = f"autopilot-{evaluation_id}.json"
+        if (control_dir / name).exists() or (control_dir / "done" / name).exists():
+            return
+        payload = {
+            "type": "evaluation-decision",
+            "evaluation_id": evaluation_id,
+            "decision": "accept",
+            "reason": "自动继续：采用方案中的默认选择；未解决的必须修改项原样保留并作为后续实施约束。",
+            "required_changes": [
+                "将评价报告中的默认选择、未解决必须修改项和整改建议带入需求、规格及实现计划，逐条落实并在交付证据中说明。",
+                "保持评价报告原文和风险记录可追溯，不把已接受的风险标记为已修复。",
+            ],
+        }
+        fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=control_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                json.dump(payload, handle, ensure_ascii=False)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, control_dir / name)
+        except BaseException:
+            Path(temp_name).unlink(missing_ok=True)
+            raise
 
     @staticmethod
     def _adopt_planning_tasks(state: dict[str, Any], graph: Mapping[str, Any]) -> None:
@@ -1440,6 +1805,9 @@ class Orchestrator:
                 "attempts": [],
                 "status": "READY" if all(dep in done for dep in raw.get("deps", [])) else "TODO",
             }
+            for field in ("title", "change_type"):
+                if raw.get(field) is not None:
+                    task[field] = raw[field]
             state["tasks"].append(task)
             known.add(task["id"])
             events.append(
@@ -1634,19 +2002,7 @@ class Orchestrator:
             # spec-ui §1.2 #8: the event names the attempt the retry will run,
             # the failure that caused it and the limit actually in force for
             # this task (``task.md`` may override ``config.run.attempt_limit``).
-            self._persist(
-                run_dir,
-                state,
-                [
-                    {
-                        "event": "retry_scheduled",
-                        "task_id": task["id"],
-                        "attempt": attempt_no + 1,
-                        "reason": result.error or result.outcome,
-                        "retry_limit": limit,
-                    }
-                ],
-            )
+            self._schedule_retry(run_dir, state, task, attempt_no, result, limit)
 
         def on_exhausted(attempt_no: int, result: attempts.AttemptOutcome) -> None:
             # D-056: the last failed worktree is preserved read-only for human
@@ -1742,6 +2098,10 @@ class Orchestrator:
         }
         if human_accept is not None:
             entry["human_accept"] = human_accept
+        if task.get("title") is not None:
+            entry["title"] = task["title"]
+        if task.get("change_type") is not None:
+            entry["change_type"] = task["change_type"]
         if review_path.is_file():
             entry["review_evidence"] = review_path.relative_to(run_dir).as_posix()
         with changelog.open("a", encoding="utf-8", newline="\n") as handle:
@@ -1774,7 +2134,7 @@ class Orchestrator:
                 "events": [],
             }
         try:
-            repo.commit_all(worktree, message)
+            self._commit_ticket_delta(repo, worktree, message, task)
             if repo.base_commit(worktree) != repo.main_head():
                 try:
                     repo.rebase_onto_main(worktree)
@@ -1829,6 +2189,42 @@ class Orchestrator:
         except Exception:
             pass
         return {"outcome": "PASS", "error": None, "events": events}
+
+    @staticmethod
+    def _commit_ticket_delta(
+        repo: GitAdapter,
+        worktree: str | Path,
+        message: str,
+        task: Mapping[str, Any],
+    ) -> str:
+        """Commit only the ticket's reviewable delta in *worktree*.
+
+        Coding agents legitimately run Flutter, Gradle and native compilers in
+        their worktree.  Those tools leave large machine-specific trees under
+        ``build``, ``.dart_tool`` and Android intermediates.  ``git add -A``
+        committed those artifacts on every merge; apart from leaking local
+        paths and binaries into history, Windows rejects paths beyond MAX_PATH
+        with "Filename too long" before the real ticket can be merged.
+
+        Scope comes from the frozen ticket allow-list, not from the agent's
+        claims.  Build caches are always excluded, and caches already tracked
+        by an older SE version are removed from the index in the same scoped
+        commit (the working copies remain available to local tooling).
+        """
+        allowed = [str(path) for path in task.get("allowed_files", [])]
+        changed = repo.changed_paths(worktree)
+        include = [
+            path
+            for path in changed
+            if not attempts.is_ephemeral_build_artifact(path)
+            and attempts.is_allowed_path(path, allowed)
+        ]
+        untrack = [
+            path
+            for path in repo.tracked_paths(worktree)
+            if attempts.is_ephemeral_build_artifact(path)
+        ]
+        return repo.commit_scoped(worktree, message, include=include, untrack=untrack)
 
     def _quarantine_exhausted(
         self,
@@ -1972,13 +2368,14 @@ class Orchestrator:
                 pass
             raise
         entry_node = nodes.get(node_id, code_node)
+        role_code = str(entry_node.get("role", "coder" if attempt_no == 1 else "fixer"))
         ticket: dict[str, Any] = {
             "id": ticket_id,
             "task_id": task_id,
             "attempt_no": attempt_no,
             "node_id": node_id,
             "kind": kind,
-            "role": str(entry_node.get("role", "coder" if attempt_no == 1 else "fixer")),
+            "role": role_code,
             "executor": "cli",
             "status": "QUEUED",
             "input_hash": "",
@@ -1989,6 +2386,23 @@ class Orchestrator:
         }
         if attempt_no > 1 or task.get("retry_reasons"):
             ticket["prior_evidence"] = adjudicate.retry_prior_evidence(task)
+            prior_diff = task.get("last_coding_diff")
+            if isinstance(prior_diff, str) and prior_diff.strip():
+                # A retry gets a *fresh* worktree cut from main.  Without the
+                # previous patch a fixer starts from the repository skeleton
+                # again, so review feedback cannot be applied incrementally.
+                ticket["prior_diff"] = prior_diff
+        # CLI carriers receive only the ticket JSON.  Attach the same role
+        # contract the direct executor already consumes, plus the frozen
+        # artifacts, so the worker knows what to build and how to report it.
+        # Previously the stdin prompt only named result.json; a real Claude
+        # worker had no implementation/schema instructions and produced an
+        # empty report, exhausting every attempt.
+        role_config = self._roles().get(role_code)
+        if role_config is not None:
+            ticket["system"] = role_config.prompt
+            ticket["schema"] = dict(role_config.output_schema)
+            ticket["prompt"] = self._coding_prompt(run_dir, task, role_code)
         ticket["input_hash"] = hashlib.sha256(
             json.dumps(ticket, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
         ).hexdigest()
@@ -2017,6 +2431,29 @@ class Orchestrator:
                 review={"workflow": workflow, "repo": repo},
                 round_no=round_no,
             )
+            # Keep the previous attempt's patch before the retry scheduler
+            # removes its worktree.  The next fresh worktree has no access to
+            # that tree, so the fixer needs this snapshot in its brief.
+            attempt_records = task.get("attempts")
+            if (
+                isinstance(attempt_records, list)
+                and attempt_records
+                and attempt_records[-1].get("attempt_no") == attempt_no
+                and worktree.is_dir()
+            ):
+                diff_fn = getattr(repo, "diff_text", None)
+                if callable(diff_fn):
+                    diff = attempts.strip_ephemeral_diff(str(diff_fn(worktree)))
+                    if diff.strip():
+                        max_chars = 50000
+                        task["last_coding_diff"] = (
+                            diff
+                            if len(diff) <= max_chars
+                            else diff[:max_chars]
+                            + "\n[prior_diff truncated: original length "
+                            + str(len(diff))
+                            + " chars]"
+                        )
         except _RunTerminated:
             raise
         except Exception:
@@ -2033,6 +2470,50 @@ class Orchestrator:
         )
 
     @staticmethod
+    def _coding_prompt(run_dir: Path, task: Mapping[str, Any], role_code: str) -> str:
+        """Build the CLI worker brief from the frozen run artifacts."""
+        lines = [
+            f"你正在执行 SE 的 {role_code} 票据。只在当前 worktree 的 allowed_files 内实现，",
+            "不要伪造结果；必须实际修改文件并运行可用的验证命令。",
+            f"任务：{task.get('id')}；允许修改：{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
+            f"锚点：{json.dumps(dict(task.get('anchors', {})), ensure_ascii=False, sort_keys=True)}",
+        ]
+        manifest_path = run_dir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                idea = manifest.get("idea") if isinstance(manifest, Mapping) else None
+                if isinstance(idea, str) and idea.strip():
+                    lines.extend(["", "原始需求：", idea])
+            except (OSError, ValueError):
+                pass
+        for name in ("spec.md", "design.md", "task.md", "test.md"):
+            artifact = run_dir / "artifacts" / name
+            if artifact.is_file():
+                try:
+                    text = artifact.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                lines.extend(["", f"## 冻结文档 {name}", text])
+        if role_code == "fixer":
+            attempts = task.get("attempts")
+            previous = attempts[-1] if isinstance(attempts, list) and attempts else None
+            if isinstance(previous, Mapping):
+                review = previous.get("review")
+                if isinstance(review, Mapping):
+                    lines.extend(
+                        [
+                            "",
+                            "## 上一轮独立评审（必须逐项处理）",
+                            json.dumps(review, ensure_ascii=False, sort_keys=True, default=str),
+                        ]
+                    )
+                prior_diff = task.get("last_coding_diff")
+                if isinstance(prior_diff, str) and prior_diff.strip():
+                    lines.extend(["", "## 上一轮实现补丁（在此行为基础上修复）", prior_diff])
+        return "\n".join(lines)
+
+    @staticmethod
     def _bind_worktree(executor: ExecutorAdapter, worktree: Path) -> ExecutorAdapter:
         """Bind a carrier to the attempt's worktree through its public API.
 
@@ -2045,9 +2526,19 @@ class Orchestrator:
         return executor
 
     def _roles(self) -> Mapping[str, Any]:
-        """Load and cache role definitions once per orchestrator."""
+        """Load and cache role definitions once per orchestrator.
+
+        Resolve roles from this orchestrator's frozen ``Config`` rather than
+        re-reading ``se.toml`` from the process cwd, so dispatch and the CLI
+        preflight observe the same central model mapping (T01). An explicit
+        non-registered command does not consume a Claude model and keeps its
+        legacy model-less role configs.
+        """
         if self._role_cache is None:
-            self._role_cache = dict(load_roles())
+            requires_cli_model = getattr(self._executor, "harness", None) is not None
+            self._role_cache = dict(
+                load_roles(config=self._config, _require_cli_model=requires_cli_model)
+            )
         return self._role_cache
 
     @staticmethod
@@ -2078,30 +2569,58 @@ class Orchestrator:
         ticket: Mapping[str, Any],
         review_ticket_id: str,
         diff: str,
+        implementation_evidence: Sequence[Mapping[str, Any]] = (),
+        is_terminal_delivery: bool = True,
     ) -> str:
         """Assemble the reviewer user prompt: context, design section and diff."""
         anchors = task.get("anchors")
         anchor_map = anchors if isinstance(anchors, Mapping) else {}
         prior = task.get("attempts") or []
-        return "\n".join(
-            [
-                f"任务：{task['id']}",
-                f"票：{ticket['id']}",
-                f"reviewer 票：{review_ticket_id}",
-                f"尝试：{ticket.get('attempt_no')}",
-                "allowed_files："
-                f"{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
-                f"anchors：{json.dumps(dict(anchor_map), ensure_ascii=False, sort_keys=True)}",
-                "prior_evidence："
-                f"{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
-                "",
-                "design_section：",
-                _design_section_text(run_dir, anchor_map) or "（无）",
-                "",
-                "完整 diff：",
-                diff or "（无改动）",
-            ]
-        )
+        lines = [
+            f"任务：{task['id']}",
+            f"票：{ticket['id']}",
+            f"reviewer 票：{review_ticket_id}",
+            f"尝试：{ticket.get('attempt_no')}",
+            f"allowed_files：{json.dumps(list(task.get('allowed_files', [])), ensure_ascii=False)}",
+            f"anchors：{json.dumps(dict(anchor_map), ensure_ascii=False, sort_keys=True)}",
+            f"prior_evidence：{json.dumps(prior, ensure_ascii=False, sort_keys=True, default=str)}",
+            "实施证据（供核对原始命令、退出码与产物）："
+            f"{json.dumps(list(implementation_evidence), ensure_ascii=False, sort_keys=True, default=str)}",
+            "",
+            "design_section：",
+            _design_section_text(run_dir, anchor_map) or "（无）",
+            "",
+            "完整 diff：",
+            diff or "（无改动）",
+        ]
+        manifest_path = run_dir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                idea = manifest.get("idea") if isinstance(manifest, Mapping) else None
+                if isinstance(idea, str) and idea.strip():
+                    if is_terminal_delivery:
+                        lines.extend(
+                            [
+                                "",
+                                "原始需求（本票是最终集成交付任务，必须核对真实交付物）：",
+                                idea.strip(),
+                            ]
+                        )
+                    else:
+                        lines.extend(
+                            [
+                                "",
+                                "原始需求（仅作背景；本票是阶段子任务，不得要求它完成整机交付）：",
+                                idea.strip(),
+                                "评审范围：只核对本票 allowed_files、anchors/依赖合同、所属 TC 与实施证据。"
+                                "其他阶段、最终 APK、CI 或 GitHub PR 尚未实现属于计划内拆分，"
+                                "不得据此给 NOT_CONFIRMED。",
+                            ]
+                        )
+            except (OSError, ValueError):
+                pass
+        return "\n".join(lines)
 
     def _run_review(
         self,
@@ -2112,6 +2631,7 @@ class Orchestrator:
         workflow: Mapping[str, Any],
         repo: GitAdapter,
         attempt_no: int,
+        implementation_evidence: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any] | None:
         """Dispatch the reviewer ticket and derive the review outcome.
 
@@ -2130,7 +2650,7 @@ class Orchestrator:
         if worktree:
             diff_fn = getattr(repo, "diff_text", None)
             if callable(diff_fn):
-                diff = str(diff_fn(worktree))
+                diff = attempts.strip_ephemeral_diff(str(diff_fn(worktree)))
         review_ticket: dict[str, Any] = {
             "id": review_id,
             "task_id": task_id,
@@ -2145,14 +2665,32 @@ class Orchestrator:
             "worktree": worktree,
         }
         contract_error: str | None = None
+        executor_error: str | None = None
         if role is None:
             contract_error = "roles/reviewer is not configured"
             review_ticket.update(model="", system="", prompt="", schema={})
         else:
+            coding_tasks = [
+                item
+                for item in state.get("tasks", [])
+                if isinstance(item, Mapping) and item.get("id")
+            ]
+            dependent_ids = {
+                str(dep) for other in coding_tasks for dep in (other.get("deps") or [])
+            }
+            is_terminal_delivery = task_id not in dependent_ids
             review_ticket.update(
                 model=role.model,
                 system=role.prompt,
-                prompt=self._review_prompt(run_dir, task, coder_ticket, review_id, diff),
+                prompt=self._review_prompt(
+                    run_dir,
+                    task,
+                    coder_ticket,
+                    review_id,
+                    diff,
+                    implementation_evidence,
+                    is_terminal_delivery=is_terminal_delivery,
+                ),
                 schema=dict(role.output_schema),
             )
             if role.executor != "direct":
@@ -2188,7 +2726,6 @@ class Orchestrator:
         }
         self._persist(run_dir, state, [selected, dispatched])
         raw: Mapping[str, Any] = {}
-        executor_error: str | None = None
         started_at: str | None = None
         ran_executor = False
         if contract_error is None:
@@ -2197,8 +2734,9 @@ class Orchestrator:
             try:
                 result = self._direct_executor.run(review_ticket, run_dir)
             except Exception as exc:
-                executor_error = f"{type(exc).__name__}: {exc}"
-                contract_error = executor_error
+                detail = failure.redact(f"{type(exc).__name__}: {exc}") or type(exc).__name__
+                contract_error = detail
+                executor_error = detail
             else:
                 if isinstance(result, Mapping):
                     raw = result
@@ -2225,8 +2763,18 @@ class Orchestrator:
                     candidate = envelope.get("payload")
                     if not isinstance(candidate, Mapping):
                         contract_error = "reviewer payload is not an object"
-                    elif candidate.get("verdict") not in _REVIEW_VERDICTS:
-                        contract_error = f"reviewer verdict invalid: {candidate.get('verdict')!r}"
+                    elif (
+                        not isinstance(candidate.get("verdict"), str)
+                        or candidate.get("verdict") not in _REVIEW_VERDICTS
+                    ):
+                        candidate_verdict = candidate.get("verdict")
+                        if isinstance(candidate_verdict, str):
+                            contract_error = "reviewer verdict invalid: string '[REDACTED]'"
+                        else:
+                            contract_error = (
+                                f"reviewer verdict invalid: non-string "
+                                f"{type(candidate_verdict).__name__}"
+                            )
                     elif not isinstance(candidate.get("rubric"), list):
                         contract_error = "reviewer rubric must be a list"
                     else:
@@ -2248,52 +2796,60 @@ class Orchestrator:
                 harness=None,
             )
         if contract_error is not None:
+            safe_contract_error = failure.redact(contract_error) or "reviewer contract error"
             review_ticket["status"] = "FAILED"
-            review_ticket["error"] = contract_error
+            review_ticket["error"] = safe_contract_error
             review_ticket["evidence"] = []
             return {
                 "ticket_id": review_id,
+                "ticket": review_ticket,
                 "outcome": "FAIL_CONTRACT",
-                "error": contract_error,
-                "finished": finished_event(review_ticket, "FAILED", raw, contract_error),
+                "error": safe_contract_error,
+                "status": "FAILED",
+                "result": raw,
+                "executor_error": executor_error,
+                "event": finished_event(review_ticket, "FAILED", raw, safe_contract_error),
             }
         review_ticket["status"] = "DONE"
         assert verdict is not None
         review_ticket["verdict"] = verdict
         review_ticket["rubric"] = rubric
+
         review_ticket["evidence"] = [
             {"type": "review", "ref": review_id, "summary": f"verdict={verdict}"},
             *[
                 {
                     "type": "rubric",
-                    "ref": (
-                        str(item.get("item", "rubric")) if isinstance(item, Mapping) else "rubric"
-                    ),
-                    "summary": (
-                        f"{item.get('status', '')}: {item.get('evidence', '')}"
-                        if isinstance(item, Mapping)
-                        else str(item)
-                    ),
+                    "ref": name,
+                    "summary": f"{state}: {detail}",
                 }
-                for item in rubric
+                for name, state, detail in map(_review_rubric_parts, rubric)
             ],
         ]
-        finished = finished_event(review_ticket, "DONE", raw, None)
+        event = finished_event(review_ticket, "DONE", raw, None)
         if verdict == "NOT_CONFIRMED":
             return {
                 "ticket_id": review_id,
+                "ticket": review_ticket,
                 "outcome": "FAIL_REVIEW",
                 "error": "reviewer verdict NOT_CONFIRMED",
-                "finished": finished,
+                "status": "DONE",
+                "result": raw,
+                "executor_error": None,
+                "event": event,
             }
         review_path = run_dir / "artifacts" / "review" / f"{task_id}.md"
         review_path.parent.mkdir(parents=True, exist_ok=True)
         _write_artifact(review_path, _render_review_artifact(run_dir, task, attempt_no, payload))
         return {
             "ticket_id": review_id,
+            "ticket": review_ticket,
             "outcome": "PASS",
             "error": None,
-            "finished": finished,
+            "status": "DONE",
+            "result": raw,
+            "executor_error": None,
+            "event": event,
         }
 
     @staticmethod
@@ -2310,6 +2866,9 @@ class Orchestrator:
 
     def _seal(self, run_dir: Path, sealed_at: str) -> None:
         """Write ``manifest.sealed_at`` last (spec-infra §1.4); then the run is read-only."""
+        state = self._read_state(run_dir)
+        if guard := seal_guard_error(state):
+            raise ValueError(guard)
         manifest_path = run_dir / "manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest["sealed_at"] = sealed_at
@@ -2344,11 +2903,13 @@ class Orchestrator:
         # or will be reaped by the caller's error path.
         state["running"] = []
         for ticket in state["tickets"]:
-            if ticket.get("status") == "RUNNING":
+            if ticket.get("status") in {"RUNNING", "QUEUED"}:
                 ticket["status"] = "FAILED"
         for task in state["tasks"]:
             if task.get("status") == "RUNNING":
                 task["status"] = "FAILED"
+            elif task.get("status") in {"READY", "TODO"}:
+                task["status"] = "BLOCKED"
         failed_at = _now()
         reason = f"{type(error).__name__}: {error}"
         if isinstance(error, attempts.DispatchConfigError):
@@ -2629,12 +3190,11 @@ class Orchestrator:
         message = f"feat({task_id}): human accept attempt {attempt_no}"
         try:
             base = repo.base_commit(quarantine)
-            # The quarantine may already hold the commit left by an earlier
-            # accept whose merge failed; only stage when changes are pending.
-            if repo.has_pending_changes(quarantine):
-                head = repo.commit_all(quarantine, message)
-            else:
-                head = repo.head_commit(quarantine)
+            # Generated leftovers may keep the worktree "dirty" after an
+            # earlier scoped accept commit.  The idempotent scoped commit
+            # returns the existing HEAD in that case instead of committing
+            # caches or failing on an empty commit.
+            head = self._commit_ticket_delta(repo, quarantine, message, task)
             if head == base:
                 return ("MERGE_FAILED", f"{task_id} quarantine has no changes to accept")
             merge_sha = repo.merge_no_ff(head, message)
@@ -2822,7 +3382,7 @@ class Orchestrator:
         task.pop("human_accept", None)
         adjudicate.settle_tickets(state, task_id, "FAILED")
         for ticket in state.get("tickets", []):
-            if ticket.get("status") == "RUNNING":
+            if ticket.get("status") in {"RUNNING", "QUEUED"}:
                 worktree = ticket.get("worktree")
                 if isinstance(worktree, str) and worktree:
                     try:
@@ -2830,10 +3390,12 @@ class Orchestrator:
                     except Exception:
                         pass
                 ticket["status"] = "FAILED"
+        adjudicate.recompute_downstream(state)
         for item in state.get("tasks", []):
             if item.get("status") == "RUNNING":
                 item["status"] = "FAILED"
-        adjudicate.recompute_downstream(state)
+            elif item.get("status") in {"READY", "TODO"}:
+                item["status"] = "BLOCKED"
         previous = state["status"]
         state["status"], state["queue"], state["running"] = "failed", [], []
         failed_at = _now()
@@ -3194,12 +3756,15 @@ class Orchestrator:
             time.sleep(self._tick_interval_s(state))
             self._consume_control(run_dir, state)
 
-    def run_once(self) -> Mapping[str, Any] | None:
+    def run_once(self, run_dir: str | Path | None = None) -> Mapping[str, Any] | None:
         """Pick one ticket, run its child + probe, and persist the verdict."""
+        if run_dir is not None:
+            self._run_dir = Path(run_dir)
         if self._run_dir is None or self._executor is None or self._probe is None:
             raise RuntimeError("start() with an executor and probe is required")
         run_dir = self._run_dir
         state = self._read_state(run_dir)
+        self._reconcile_orphans(run_dir, state)
         self._consume_control(run_dir, state)
         # D-053 / D-057: a paused run (or any non-running run) must not dispatch.
         if self._paused or state.get("status") != "running":
@@ -3209,6 +3774,145 @@ class Orchestrator:
             return None
         task = next(item for item in state["tasks"] if item["id"] == ticket["task_id"])
         return self._dispatch(run_dir, state, ticket, task, self._executor, self._probe)
+
+    def _reconcile_orphans(self, run_dir: Path, state: dict[str, Any]) -> bool:
+        """Heal persisted RUNNING survivors before any new dispatch; second call is a no-op."""
+        raw_entries = state.get("running") or []
+        entries = [entry for entry in raw_entries if isinstance(entry, Mapping)]
+        tickets = [item for item in state.get("tickets", []) if isinstance(item, dict)]
+        stale_tickets = [item for item in tickets if item.get("status") == "RUNNING"]
+        if not entries and not stale_tickets:
+            return False
+        reports: list[dict[str, Any]] = []
+        handled: set[str] = set()
+        for entry in entries:
+            ticket_id = str(entry.get("ticket_id") or "")
+            handled.add(ticket_id)
+            pid = entry.get("pid")
+            expected = entry.get("pid_create_time")
+            report: dict[str, Any] = {
+                "task_id": entry.get("task_id"),
+                "ticket": ticket_id,
+                "pid": pid,
+                "alive": False,
+                "stopped": False,
+            }
+            if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+                report["reason"] = "invalid_pid"
+            else:
+                actual = _pid_create_time(pid)
+                report["alive"] = actual is not None
+                if not isinstance(expected, (int, float)) or isinstance(expected, bool):
+                    report["reason"] = (
+                        "unverified_legacy_pid" if actual is not None else "process_missing"
+                    )
+                elif actual is None:
+                    report["reason"] = "process_missing"
+                elif abs(actual - float(expected)) >= 0.001:
+                    report["reason"] = "pid_reused"
+                else:
+                    stopped = _terminate_verified_tree(pid, float(expected))
+                    report["stopped"] = stopped
+                    report["alive"] = _pid_create_time(pid) is not None
+                    report["reason"] = (
+                        "live_orphan_stopped" if stopped else "live_orphan_stop_unconfirmed"
+                    )
+            reports.append(report)
+        for ticket in stale_tickets:
+            if str(ticket.get("id")) not in handled:
+                reports.append(
+                    {
+                        "task_id": ticket.get("task_id"),
+                        "ticket": ticket.get("id"),
+                        "pid": None,
+                        "alive": False,
+                        "stopped": False,
+                        "reason": "running_without_pid_record",
+                    }
+                )
+        by_id = {str(item.get("id")): item for item in tickets}
+        tasks_by_id = {
+            str(item.get("id")): item for item in state.get("tasks", []) if isinstance(item, dict)
+        }
+        marked: list[str] = []
+        events: list[dict[str, Any]] = []
+        for report in reports:
+            ticket_id = str(report.get("ticket") or "")
+            target_ticket: dict[str, Any] | None = by_id.get(ticket_id)
+            if target_ticket is not None and target_ticket.get("status") == "RUNNING":
+                reason = str(report["reason"])
+                decision = failure.FailureDecision(
+                    "interrupted",
+                    "orphaned_running",
+                    f"recovered stale RUNNING: {reason}",
+                    False,
+                    False,
+                )
+                fields = failure.verdict_fields(
+                    decision,
+                    "FAIL_INTERRUPTED",
+                    True,
+                    int(target_ticket.get("attempt_no", 1) or 1),
+                    self._clock,
+                    self._config.run,
+                )
+                fields["outcome"] = "FAIL_INTERRUPTED"
+                target_ticket["status"] = "FAILED"
+                target_ticket["evidence"] = []
+                target_ticket["error"] = f"recovered stale RUNNING: {reason}"
+                target_ticket.update(fields)
+                task = tasks_by_id.get(str(target_ticket.get("task_id")))
+                if task is not None:
+                    task.update(fields)
+                    task["status"] = "NEEDS_HUMAN"
+                state["last_failure"] = {
+                    "task_id": target_ticket.get("task_id"),
+                    "ticket": ticket_id,
+                    "attempt": target_ticket.get("attempt_no"),
+                    "outcome": "FAIL_INTERRUPTED",
+                    **fields,
+                }
+                marked.append(ticket_id)
+                report.update(fields)
+        state["running"] = []
+        state["queue"] = [item["id"] for item in tickets if item.get("status") == "QUEUED"]
+        previous_status = str(state.get("status"))
+        if previous_status == "paused":
+            target_status = "paused"
+        elif previous_status in {"completed", "failed"}:
+            target_status = previous_status
+        else:
+            target_status = attempts.run_status_for(state["tasks"], state["queue"])
+        if target_status != previous_status:
+            state["status"] = target_status
+            events.append(
+                {
+                    "event": "run_status_changed",
+                    "from": previous_status,
+                    "to": target_status,
+                    "reason": "persisted orphan reconciliation completed before dispatch",
+                }
+            )
+        events.append(
+            {
+                "event": "run_reconciled",
+                "reason": ", ".join(dict.fromkeys(str(item["reason"]) for item in reports)),
+                "reports": reports,
+                "tickets_marked_failed": marked,
+                "previous_run_status": previous_status,
+                "run_status": target_status,
+            }
+        )
+        touched = {str(item.get("id")) for item in stale_tickets}
+        touched.update(str(item.get("ticket") or "") for item in reports)
+        for ticket_id in touched:
+            if ticket_id:
+                try:
+                    (run_dir / "logs" / ticket_id / "heartbeat.json").unlink()
+                except OSError:
+                    pass
+        self._persist(run_dir, state, events)
+        return True
 
     def _dispatch(
         self,
@@ -3239,8 +3943,25 @@ class Orchestrator:
         the ticket's attempt number.
         """
         ticket["status"] = task["status"] = "RUNNING"
+        previous_attempt = task.get("attempt", 0)
         task["attempt"] = round_no if round_no is not None else ticket["attempt_no"]
         started_at = _now()
+        started_clock = self._clock()
+        effective_timeout_s = float(getattr(executor, "timeout_s", self._config.timeouts.coding_s))
+        deadline_at = _iso_at(started_clock + effective_timeout_s)
+        running_record: dict[str, Any] = {
+            "ticket_id": ticket["id"],
+            "task_id": ticket["task_id"],
+            "pid": None,
+            "pid_create_time": None,
+            "phase": "starting",
+            "started_at": started_at,
+            "last_activity_at": started_at,
+            "deadline_at": deadline_at,
+            "timeout_s": effective_timeout_s,
+        }
+        last_heartbeat_clock: float | None = None
+        heartbeat_write_failures = 0
         state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
         selected = {
             "event": "ticket_selected",
@@ -3275,8 +3996,59 @@ class Orchestrator:
             if spawn_seen:
                 return
             spawn_seen = True
-            state["running"] = [{"ticket_id": ticket["id"], "pid": pid, "started_at": started_at}]
-            self._persist(run_dir, state, [selected, dict(dispatched, pid=pid)])
+            running_record.update(
+                {"pid": pid, "pid_create_time": _pid_create_time(pid), "phase": "running"}
+            )
+            state["running"] = [running_record]
+            try:
+                self._persist(run_dir, state, [selected, dict(dispatched, pid=pid)])
+            except Exception:
+                # The heartbeat/status file is not the authority for success.
+                # Keep the child supervised; a later durable transition converges.
+                nonlocal heartbeat_write_failures
+                heartbeat_write_failures += 1
+
+        def on_heartbeat(payload: Mapping[str, Any]) -> None:
+            nonlocal last_heartbeat_clock, heartbeat_write_failures
+            if not spawn_seen or running_record.get("pid") != payload.get("pid"):
+                return
+            now_clock = self._clock()
+            interval = float(self._config.run.heartbeat_interval_s)
+            if (
+                last_heartbeat_clock is not None
+                and now_clock - last_heartbeat_clock < interval * 0.9
+            ):
+                return
+            progress = bool(payload.get("progress"))
+            observed_at = _iso_at(now_clock)
+            if progress:
+                running_record["last_activity_at"] = observed_at
+            running_record["last_observed_at"] = observed_at
+            remaining = payload.get("remaining_s")
+            if isinstance(remaining, (int, float)) and remaining >= 0:
+                running_record["deadline_at"] = _iso_at(now_clock + float(remaining))
+            heartbeat = {
+                "version": 1,
+                "ticket_id": ticket["id"],
+                "task_id": ticket["task_id"],
+                "pid": running_record.get("pid"),
+                "pid_create_time": running_record.get("pid_create_time"),
+                "phase": str(payload.get("phase") or "running"),
+                "observed_at": observed_at,
+                "last_activity_at": running_record["last_activity_at"],
+                "deadline_at": running_record["deadline_at"],
+                "progress": progress,
+                "elapsed_s": payload.get("elapsed_s"),
+                "remaining_s": remaining,
+                "timeout_s": payload.get("timeout_s"),
+                "stall_timeout_s": payload.get("stall_timeout_s"),
+            }
+            try:
+                heartbeat_path = run_dir / "logs" / ticket["id"] / "heartbeat.json"
+                self._store._write(heartbeat_path, heartbeat)
+                last_heartbeat_clock = now_clock
+            except Exception:
+                heartbeat_write_failures += 1
 
         def on_poll() -> bool:
             """Consume safe mid-run control and report cancellation (#36).
@@ -3338,12 +4110,21 @@ class Orchestrator:
                 outcome_name=outcome_name,
             )
 
+        timeout_info: dict[str, Any] = {}
         try:
             self._dispatch_active = True
             self._cancel_requested = False
             try:
                 run_any: Any = executor.run
-                if self._accepts_on_poll(run_any):
+                if self._accepts_on_heartbeat(run_any):
+                    raw = run_any(
+                        ticket,
+                        run_dir,
+                        on_start=on_start,
+                        on_poll=on_poll if self._accepts_on_poll(run_any) else None,
+                        on_heartbeat=on_heartbeat,
+                    )
+                elif self._accepts_on_poll(run_any):
                     raw = run_any(ticket, run_dir, on_start=on_start, on_poll=on_poll)
                 elif self._accepts_on_start(run_any):
                     raw = run_any(ticket, run_dir, on_start=on_start)
@@ -3351,10 +4132,18 @@ class Orchestrator:
                     raw = run_any(ticket, run_dir)
             finally:
                 self._dispatch_active = False
+                try:
+                    (run_dir / "logs" / ticket["id"] / "heartbeat.json").unlink()
+                except OSError:
+                    pass
             if isinstance(raw, Mapping):
                 outcome = raw
                 interrupted = bool(outcome.get("interrupted"))
-            else:
+            if state.get("status") in {"failed", "completed"}:
+                # Keep the returned outcome readable for the usage flush in the
+                # ``_RunTerminated`` handler below (interrupted/timed_out/...).
+                raise _RunTerminated
+            if not isinstance(raw, Mapping):
                 contract_error = f"executor returned {type(raw).__name__}, expected Mapping"
             if state.get("status") in {"failed", "completed"}:
                 raise _RunTerminated
@@ -3424,7 +4213,25 @@ class Orchestrator:
         if state.get("status") in {"failed", "completed"}:
             flush_usage()
             raise _RunTerminated
-        if executor_error is not None:
+        if outcome.get("timed_out") and executor_error is None:
+            requested_kind = str(outcome.get("timeout_kind") or "execution")
+            kind = requested_kind if requested_kind in {"execution", "stall"} else "execution"
+            raw_limit = outcome.get("timeout_s")
+            if not isinstance(raw_limit, (int, float)):
+                raw_limit = (
+                    self._config.run.stall_timeout_s if kind == "stall" else effective_timeout_s
+                )
+            limit = float(raw_limit)
+            ticket_status, outcome_name, evidence = "FAILED", "FAIL_TIMEOUT", []
+            error = f"dispatch {kind} timeout expired after {limit:g}s; process tree terminated"
+            timeout_info = {
+                "timeout_kind": kind,
+                "timeout_s": limit,
+                "execution_timeout_s": effective_timeout_s,
+                "timeout_deadline_at": running_record.get("deadline_at"),
+                "elapsed_s": outcome.get("elapsed_s"),
+            }
+        elif executor_error is not None:
             ticket_status, outcome_name, evidence = "FAILED", "FAIL_CONTRACT", []
             error = executor_error
         else:
@@ -3452,26 +4259,129 @@ class Orchestrator:
             # A direct executor has no child process, so pid stays null; the
             # dispatch is still recorded so no ticket finishes unseen (G-50).
             self._persist(run_dir, state, [selected, dict(dispatched, pid=spawn_pid)])
-        ticket["status"], ticket["evidence"] = ticket_status, evidence
-        if error is not None and ticket_status != "DONE":
-            ticket["error"] = error
-        else:
-            ticket.pop("error", None)
+        decision = failure.classify_dispatch(
+            outcome=outcome,
+            outcome_name=outcome_name,
+            ticket_status=ticket_status,
+            error=error,
+            contract_error=contract_error,
+            executor_error=executor_error,
+            drift_error=drift_error,
+            interrupted=interrupted,
+        )
+        if decision.classification == "config":
+            message = decision.reason
+            ticket["status"], ticket["evidence"], ticket["error"] = "NEEDS_HUMAN", evidence, message
+            failure_fields = failure.verdict_fields(
+                decision, outcome_name, True, ticket["attempt_no"], self._clock, self._config.run
+            )
+            ticket.update(failure_fields)
+            task.update(failure_fields)
+            task["status"], task["attempt"] = "NEEDS_HUMAN", previous_attempt
+            state["running"] = []
+            state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+            state["last_failure"] = {
+                "task_id": ticket["task_id"],
+                "ticket": ticket["id"],
+                "attempt": ticket["attempt_no"],
+                "outcome": outcome_name,
+                **failure_fields,
+            }
+            finished = finished_event(ticket, "NEEDS_HUMAN", outcome, message)
+            finished.update(failure_fields)
+            config_event: dict[str, Any] = {
+                "event": "config_error",
+                "phase": "dispatch",
+                "code": "model_config",
+                "message": message,
+                "task_id": ticket["task_id"],
+                "ticket": ticket["id"],
+                "attempt": ticket["attempt_no"],
+                **failure_fields,
+            }
+            config_events: list[dict[str, Any]] = [finished, config_event]
+            if emit_run_status:
+                run_event = self._run_status_event(state)
+                if run_event is not None:
+                    config_events.append(run_event)
+            self._persist(run_dir, state, config_events)
+            raise attempts.DispatchConfigError(message, recorded=True)
         ticket_ids = [ticket["id"]]
-        review_finished: dict[str, Any] | None = None
+        review_event: dict[str, Any] | None = None
+        review_outcome: Mapping[str, Any] | None = None
+        review_failed = False
+        reviewed_ticket: dict[str, Any] | None = None
+        review_status = ticket_status
+        review_executor_error: str | None = None
         merge_events: list[dict[str, Any]] = []
+        acceptance_event: dict[str, Any] | None = None
+        acceptance_outcome: dict[str, Any] | None = None
         if review is not None and outcome_name == "PASS" and ticket_status == "DONE":
             workflow = review.get("workflow")
             repo = review.get("repo")
             if isinstance(workflow, Mapping) and repo is not None:
                 reviewed = self._run_review(
-                    run_dir, state, task, ticket, workflow, repo, ticket["attempt_no"]
+                    run_dir,
+                    state,
+                    task,
+                    ticket,
+                    workflow,
+                    repo,
+                    ticket["attempt_no"],
+                    evidence,
                 )
                 if reviewed is not None:
                     ticket_ids.append(str(reviewed["ticket_id"]))
                     outcome_name = str(reviewed["outcome"])
                     error = reviewed["error"]
-                    review_finished = reviewed["finished"]
+                    review_event = reviewed["event"]
+                    review_outcome = reviewed["result"]
+                    review_failed = outcome_name != "PASS"
+                    reviewed_ticket = reviewed["ticket"]
+                    review_status = str(reviewed["status"])
+                    review_executor_error = reviewed.get("executor_error")
+            if (
+                outcome_name == "PASS"
+                and self._probe is None
+                and state.get("acceptance")
+                and ticket.get("kind") in {"coding", "test-code"}
+            ):
+                acceptance_outcome = run_acceptance(
+                    run_dir,
+                    state,
+                    task,
+                    ticket,
+                    timeout_s=float(self._config.timeouts.probe_s),
+                )
+                ticket["acceptance"] = {
+                    "passed": acceptance_outcome["passed"],
+                    "evidence": acceptance_outcome["evidence"],
+                    "items": acceptance_outcome["items"],
+                }
+                acceptance_event = {
+                    "event": "acceptance_verdict",
+                    "task_id": str(task["id"]),
+                    "ticket": str(ticket["id"]),
+                    "attempt": int(ticket["attempt_no"]),
+                    "passed": acceptance_outcome["passed"],
+                    "evidence": acceptance_outcome["evidence"],
+                    "items": acceptance_outcome["items"],
+                }
+                if not acceptance_outcome["passed"]:
+                    outcome_name = "FAIL_GATE"
+                    error = str(acceptance_outcome["reason"])
+                    ticket_status = "FAILED"
+                    evidence.append(
+                        {
+                            "type": "acceptance",
+                            "ref": str(
+                                acceptance_outcome["evidence"] or "acceptance/contract.json"
+                            ),
+                            "summary": error,
+                        }
+                    )
+                    if acceptance_event["evidence"] is None:
+                        acceptance_event["evidence"] = "acceptance/contract.json"
             if (
                 outcome_name == "PASS"
                 and ticket_status == "DONE"
@@ -3482,6 +4392,121 @@ class Orchestrator:
                 outcome_name = str(merged["outcome"])
                 error = merged["error"]
                 merge_events = list(merged["events"])
+        # Review/merge may turn a complete implementation into a gate failure
+        # or merge conflict.  The final verdict is classified after those steps.
+        if review_failed and review_outcome is not None:
+            # The reviewer is the final dispatched ticket of this round.  Judge
+            # the round from its structured outcome and let the outer retry
+            # decision below annotate both tickets with the same verdict.
+            # Diagnostics on reviewer stderr are not a task configuration
+            # signal; structured provider errors and timeouts still classify.
+            decision = failure.classify_dispatch(
+                outcome={key: value for key, value in review_outcome.items() if key != "stderr"},
+                outcome_name=outcome_name,
+                ticket_status=review_status,
+                error=error,
+                executor_error=review_executor_error,
+            )
+        else:
+            decision = failure.classify_dispatch(
+                outcome=outcome,
+                outcome_name=outcome_name,
+                ticket_status=ticket_status,
+                error=error,
+                contract_error=contract_error,
+                executor_error=executor_error,
+                drift_error=drift_error,
+                interrupted=interrupted,
+            )
+        if decision.classification == "config":
+            # A reviewer configuration error is a human stop: the implementation
+            # already passed, the reviewer consumed no attempt, and both tickets
+            # share the round's configuration attribution.
+            assert reviewed_ticket is not None
+            message = decision.reason
+            failure_fields = failure.verdict_fields(
+                decision, outcome_name, True, ticket["attempt_no"], self._clock, self._config.run
+            )
+            ticket["status"], ticket["evidence"] = "DONE", evidence
+            ticket.pop("error", None)
+            ticket.pop("diagnostic", None)
+            ticket.update(failure_fields)
+            reviewed_ticket["status"] = "NEEDS_HUMAN"
+            reviewed_ticket["evidence"] = []
+            reviewed_ticket["error"] = message
+            reviewed_ticket.pop("diagnostic", None)
+            reviewed_ticket.update(failure_fields)
+            task.update(failure_fields)
+            task["status"], task["attempt"] = "NEEDS_HUMAN", previous_attempt
+            state["running"] = []
+            state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
+            state["last_failure"] = {
+                "task_id": ticket["task_id"],
+                "ticket": reviewed_ticket["id"],
+                "attempt": reviewed_ticket["attempt_no"],
+                "outcome": outcome_name,
+                **failure_fields,
+            }
+            finished = finished_event(ticket, "DONE", outcome, None)
+            finished.update(failure_fields)
+            review_config_finished = finished_event(
+                reviewed_ticket, "NEEDS_HUMAN", review_outcome or {}, message
+            )
+            review_config_finished.update(failure_fields)
+            review_config_event: dict[str, Any] = {
+                "event": "config_error",
+                "phase": "review",
+                "code": "model_config",
+                "message": message,
+                "task_id": ticket["task_id"],
+                "ticket": reviewed_ticket["id"],
+                "attempt": reviewed_ticket["attempt_no"],
+                **failure_fields,
+            }
+            review_config_events: list[dict[str, Any]] = [
+                finished,
+                review_config_finished,
+                review_config_event,
+            ]
+            if emit_run_status:
+                run_event = self._run_status_event(state)
+                if run_event is not None:
+                    review_config_events.append(run_event)
+            self._persist(run_dir, state, review_config_events)
+            raise attempts.DispatchConfigError(message, recorded=True)
+        safe_error = failure.redact(error)
+        ticket["status"], ticket["evidence"] = ticket_status, evidence
+        if safe_error is not None and ticket_status != "DONE":
+            ticket["error"] = safe_error
+        else:
+            ticket.pop("error", None)
+        budget_round = int(round_no if round_no is not None else ticket["attempt_no"])
+        failure_fields = failure.verdict_fields(
+            decision, outcome_name, terminal, budget_round, self._clock, self._config.run
+        )
+        will_retry = bool(failure_fields["will_retry"])
+        ticket.pop("diagnostic", None)
+        ticket.update(failure_fields)
+        if timeout_info:
+            ticket.update(timeout_info)
+        if reviewed_ticket is not None:
+            reviewed_ticket.update(failure_fields)
+        task.update(failure_fields)
+        if timeout_info:
+            task.update(timeout_info)
+        if decision.classification == "normal":
+            state.pop("last_failure", None)
+        else:
+            state["last_failure"] = {
+                "task_id": ticket["task_id"],
+                "ticket": ticket["id"],
+                "attempt": ticket["attempt_no"],
+                "round": budget_round,
+                "outcome": outcome_name,
+                "reason": decision.reason,
+                **failure_fields,
+                **timeout_info,
+            }
         attempt_record = {
             "attempt_no": ticket["attempt_no"],
             "entry_node": ticket["node_id"],
@@ -3489,24 +4514,51 @@ class Orchestrator:
             "outcome": outcome_name,
             "started_at": started_at,
             "finished_at": finished_at,
+            **failure_fields,
+            **timeout_info,
         }
         if ticket.get("prior_evidence"):
             attempt_record["prior_evidence"] = list(ticket["prior_evidence"])
+        if reviewed_ticket is not None:
+            review_record: dict[str, Any] = {
+                "ticket_id": reviewed_ticket.get("id"),
+                "status": reviewed_ticket.get("status"),
+            }
+            for key in ("verdict", "rubric", "error"):
+                if key in reviewed_ticket:
+                    review_record[key] = reviewed_ticket[key]
+            # The next attempt receives prior_evidence.  Preserve the actual
+            # rubric (not just "NOT_CONFIRMED") so the fixer can act on every
+            # finding instead of resubmitting the same implementation.
+            attempt_record["review"] = review_record
+        if acceptance_outcome is not None:
+            attempt_record["acceptance"] = {
+                "passed": acceptance_outcome["passed"],
+                "evidence": acceptance_outcome["evidence"],
+                "items": acceptance_outcome["items"],
+            }
         if record_attempt:
             task["attempts"].append(attempt_record)
         if outcome_name == "PASS":
             task["status"] = "RUNNING" if keep_task_active else "DONE"
         elif outcome_name == "MERGE_CONFLICT":
             task["status"] = "NEEDS_HUMAN"
+        elif will_retry:
+            task["status"] = "READY"
         else:
-            task["status"] = "NEEDS_HUMAN" if terminal else "READY"
+            task["status"] = "NEEDS_HUMAN"
         if (
-            ticket.get("kind") in {"doc", "discussion"}
-            and ticket_status != "DONE"
+            ticket_status != "DONE"
             and task["status"] == "NEEDS_HUMAN"
+            and (ticket.get("kind") in {"doc", "discussion"} or ticket.get("worktree"))
         ):
-            # #35b: the exhausted document ticket awaits adjudication (D-056).
+            # #35b / D-056: the final ticket awaiting adjudication (document or
+            # preserved coding worktree) must be NEEDS_HUMAN in durable state
+            # BEFORE ticket_finished is written, so the event stream does not
+            # contradict state.tickets (T04). Earlier retryable failures remain
+            # FAILED; ticket_status still carries the executor/gate verdict.
             ticket["status"] = "NEEDS_HUMAN"
+        final_ticket_status = str(ticket["status"])
         state["running"] = []
         state["queue"] = [item["id"] for item in state["tickets"] if item["status"] == "QUEUED"]
         derived: dict[str, Any] = {
@@ -3515,12 +4567,23 @@ class Orchestrator:
             "attempt": ticket["attempt_no"],
             "outcome": outcome_name,
             "ticket": ticket["id"],
+            **failure_fields,
         }
-        if error is not None:
-            derived["reason"] = error
-        events: list[dict[str, Any]] = [finished_event(ticket, ticket_status, outcome, error)]
-        if review_finished is not None:
-            events.append(review_finished)
+        if safe_error is not None:
+            derived["reason"] = safe_error
+        finished = finished_event(ticket, final_ticket_status, outcome, safe_error)
+        finished.update(failure_fields)
+        events: list[dict[str, Any]] = [finished]
+        if review_event is not None:
+            review_event = dict(review_event)
+            if review_event.get("error") is not None:
+                review_event["error"] = failure.redact(review_event["error"])
+            review_event.update(failure_fields)
+            events.append(review_event)
+        if acceptance_event is not None:
+            acceptance_event = dict(acceptance_event)
+            acceptance_event.update(failure_fields)
+            events.append(acceptance_event)
         events.extend(merge_events)
         events.append(derived)
         if emit_run_status:
@@ -3528,16 +4591,19 @@ class Orchestrator:
             if run_event is not None:
                 events.append(run_event)
         self._persist(run_dir, state, events)
-        return {
+        response: dict[str, Any] = {
             "ticket_id": ticket["id"],
             "status": ticket_status,
             "outcome": outcome_name,
             "evidence": evidence,
-            "error": error,
+            "error": safe_error,
             "pid": spawn_pid,
             "record": attempt_record,
             "result": outcome.get("result"),
         }
+        response.update(failure_fields)
+        response.update(timeout_info)
+        return response
 
     def _gate_probe(
         self,
@@ -3579,6 +4645,14 @@ class Orchestrator:
         return "on_poll" in parameters or any(
             parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
         )
+
+    @staticmethod
+    def _accepts_on_heartbeat(run: Callable[..., Any]) -> bool:
+        try:
+            parameters = inspect.signature(run).parameters
+        except (TypeError, ValueError):
+            return False
+        return "on_heartbeat" in parameters
 
     @staticmethod
     def _run_status_event(state: dict[str, Any]) -> dict[str, Any] | None:
@@ -3697,25 +4771,44 @@ class Orchestrator:
         return json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
 
     def _persist(self, run_dir: Path, state: dict[str, Any], events: list[dict[str, Any]]) -> None:
-        state["seq"] += 1
-        seq = state["seq"]
-        ts = _now()
-        run_id = state["run_id"]
-        # D-070: append events and fsync first, then atomically write state.json.
-        with (run_dir / "events.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
-            for event in events:
-                line: dict[str, Any] = {
-                    "seq": seq,
-                    "ts": ts,
-                    "run_id": run_id,
-                    "event": event["event"],
-                }
-                for key, value in event.items():
-                    if key == "event":
-                        continue
-                    line["ticket" if key == "ticket_id" else key] = value
-                handle.write(json.dumps(line, ensure_ascii=False) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        # Reuse #6's flush + fsync + rename + Windows PermissionError backoff.
-        self._store._write(run_dir / "state.json", state)
+        events_path = run_dir / "events.jsonl"
+        for attempt in range(3):
+            previous_seq = state["seq"]
+            seq = previous_seq + 1
+            state["seq"] = seq
+            ts = _now()
+            run_id = state["run_id"]
+            original_size = events_path.stat().st_size if events_path.exists() else 0
+            try:
+                # D-070: events and fsync first, then atomically replace state.
+                with events_path.open("a", encoding="utf-8", newline="\n") as handle:
+                    for event in events:
+                        line: dict[str, Any] = {
+                            "seq": seq,
+                            "ts": ts,
+                            "run_id": run_id,
+                            "event": event["event"],
+                        }
+                        for key, value in event.items():
+                            if key == "event":
+                                continue
+                            line["ticket" if key == "ticket_id" else key] = value
+                        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                # Reuse #6's flush + fsync + rename + Windows PermissionError backoff.
+                self._store._write(run_dir / "state.json", state)
+                return
+            except Exception:
+                state["seq"] = previous_seq
+                try:
+                    if events_path.exists():
+                        with events_path.open("r+b") as rollback:
+                            rollback.truncate(original_size)
+                            rollback.flush()
+                            os.fsync(rollback.fileno())
+                except OSError:
+                    pass
+                if attempt == 2:
+                    raise
+                self._sleep(0.01 * (attempt + 1))

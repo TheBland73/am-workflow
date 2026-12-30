@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -189,6 +196,55 @@ def test_record_usage_unavailable_keeps_fallback_harness_and_attempt(tmp_path: P
     assert record["harness"] == "claude"
     assert record["attempt"] == 2
     assert record["reporter"] == "none"
+
+
+_MISSING = object()
+
+
+@pytest.mark.parametrize(
+    "raw_tokens",
+    [_MISSING, None, [], "125", 125, {}, {"total": 125}],
+    ids=["missing", "null", "list", "string", "int", "empty", "total-only"],
+)
+def test_record_usage_degrades_when_valid_reporter_has_no_usable_tokens(
+    tmp_path: Path, raw_tokens: Any
+) -> None:
+    run_dir = _run_dir(tmp_path)
+    report = _report(cost={"usd": 1.5, "source": "reported"}, requests=4)
+    if raw_tokens is _MISSING:
+        del report["tokens"]
+    else:
+        report["tokens"] = raw_tokens
+    record = record_usage(
+        run_dir,
+        ticket=_ticket(),
+        outcome={"usage": report},
+        duration_ms=12,
+        harness="claude",
+    )
+    assert record["status"] == "unavailable"
+    assert record["reporter"] == "none"
+    assert record["harness"] == "claude"
+    assert record["tokens"] == {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "total": 0,
+    }
+    assert record["cost"] == {"usd": None, "source": "none"}
+    assert record["requests"] is None
+    assert record["tool_calls"] is None
+    assert record["model"] is None
+    summary = load_usage_summary(run_dir)
+    assert summary is not None
+    assert summary["records"] == 1
+    assert summary["reported_records"] == 0
+    assert summary["unavailable_records"] == 1
+    assert summary["degraded"] == ["T1.1-a1-N_code"]
+    assert summary["totals"]["tokens"]["total"] == 0
+    assert summary["totals"]["requests"] == 0
+    assert summary["totals"]["cost_usd"] is None
 
 
 def test_record_usage_uses_report_harness_over_argument(tmp_path: Path) -> None:
@@ -420,3 +476,239 @@ def test_validator_rejects_cross_field_inconsistencies(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="retention_days"):
         record_usage(run_dir, ticket=_ticket(), outcome={}, duration_ms=1, retention_days=10**9)
+
+
+def test_record_usage_normalises_nonfinite_metrics_instead_of_dropping_the_record(
+    tmp_path: Path,
+) -> None:
+    run_dir = _run_dir(tmp_path)
+    report = _report(
+        tokens={
+            "input": float("nan"),
+            "output": float("inf"),
+            "cache_read": float("-inf"),
+            "cache_write": 7,
+        },
+        cost={"usd": float("nan"), "source": "reported"},
+    )
+    bad_duration: Any = float("nan")
+    record = record_usage(
+        run_dir,
+        ticket=_ticket(),
+        outcome={"usage": report},
+        duration_ms=bad_duration,
+        recorded_at="2026-12-18T00:00:00Z",
+    )
+    assert record["status"] == "reported"
+    assert record["tokens"] == {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 7,
+        "total": 7,
+    }
+    assert record["cost"] == {"usd": None, "source": "none"}
+    assert record["duration_ms"] == 0
+    validate_usage_record(record)
+    assert load_usage(run_dir) == [record]
+
+
+def test_atomic_summary_retries_transient_mkstemp_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = _run_dir(tmp_path)
+    real_mkstemp = tempfile.mkstemp
+    calls = 0
+
+    def flaky_mkstemp(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        nonlocal calls
+        calls += 1
+        if calls <= 2:
+            raise PermissionError("transient sharing violation")
+        return real_mkstemp(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "mkstemp", flaky_mkstemp)
+    record = record_usage(
+        run_dir,
+        ticket=_ticket(),
+        outcome={"usage": _report()},
+        duration_ms=1,
+        recorded_at="2026-12-18T00:00:00Z",
+    )
+    assert calls == 3
+    assert load_usage(run_dir) == [record]
+    summary = load_usage_summary(run_dir)
+    assert summary is not None and summary["records"] == 1
+
+
+def test_record_usage_isolates_unterminated_corrupt_tail(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    ledger = run_dir / "usage.jsonl"
+    fragment = '{"schema_version": "usage-record/1", "truncated": true'
+    ledger.write_text(fragment, encoding="utf-8")
+
+    record = record_usage(
+        run_dir,
+        ticket=_ticket(),
+        outcome={"usage": _report()},
+        duration_ms=1,
+        recorded_at="2026-12-18T00:00:00Z",
+    )
+
+    assert record["seq"] == 1
+    raw = ledger.read_text(encoding="utf-8")
+    assert raw == fragment + "\n" + json.dumps(record, ensure_ascii=False) + "\n"
+    assert load_usage(run_dir) == [record]
+    summary = load_usage_summary(run_dir)
+    assert summary is not None
+    assert summary["records"] == 1
+    assert summary["reported_records"] == 1
+    assert summary["by_ticket"][0]["ticket"] == "T1.1-a1-N_code"
+
+
+def test_record_usage_separates_complete_line_missing_trailing_newline(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    first = record_usage(
+        run_dir,
+        ticket=_ticket(),
+        outcome={"usage": _report()},
+        duration_ms=1,
+        recorded_at="2026-12-18T00:00:00Z",
+    )
+    ledger = run_dir / "usage.jsonl"
+    ledger.write_text(json.dumps(first, ensure_ascii=False), encoding="utf-8")
+
+    second = record_usage(
+        run_dir,
+        ticket=_ticket(**{"id": "T1.1-a2-N_code", "attempt_no": 2}),
+        outcome={"usage": _report()},
+        duration_ms=2,
+        recorded_at="2026-12-18T00:00:01Z",
+    )
+
+    assert [first["seq"], second["seq"]] == [1, 2]
+    assert load_usage(run_dir) == [first, second]
+    summary = load_usage_summary(run_dir)
+    assert summary is not None and summary["records"] == 2
+
+
+def test_record_usage_isolates_undecodable_tail(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    ledger = run_dir / "usage.jsonl"
+    prefix = b'{"truncated": "\xff\xfe'
+    ledger.write_bytes(prefix)
+
+    record = record_usage(
+        run_dir,
+        ticket=_ticket(),
+        outcome={"usage": _report()},
+        duration_ms=1,
+        recorded_at="2026-12-18T00:00:00Z",
+    )
+
+    assert record["seq"] == 1
+    assert ledger.read_bytes().startswith(prefix + b"\n")
+    assert load_usage(run_dir) == [record]
+    summary = load_usage_summary(run_dir)
+    assert summary is not None and summary["records"] == 1
+
+
+def test_record_usage_serialises_concurrent_writers(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    count = 12
+    barrier = threading.Barrier(count)
+
+    def write_one(index: int) -> dict[str, Any]:
+        barrier.wait(timeout=10)
+        return record_usage(
+            run_dir,
+            ticket=_ticket(**{"id": f"T1.1-a{index + 1}-N_code", "attempt_no": index + 1}),
+            outcome={"usage": _report()},
+            duration_ms=index,
+            recorded_at="2026-12-18T00:00:00Z",
+        )
+
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        written = list(pool.map(write_one, range(count)))
+
+    assert sorted(record["seq"] for record in written) == list(range(1, count + 1))
+    stored = load_usage(run_dir)
+    assert [record["seq"] for record in stored] == list(range(1, count + 1))
+    assert len({record["ticket"] for record in stored}) == count
+    summary = load_usage_summary(run_dir)
+    assert summary is not None
+    assert summary["records"] == count
+    assert summary["reported_records"] == count
+    assert summary["unavailable_records"] == 0
+    assert summary["totals"]["tokens"]["total"] == 125 * count
+    assert summary["totals"]["requests"] == 2 * count
+    assert len(summary["by_ticket"]) == count
+
+
+def test_record_usage_serialises_concurrent_processes(tmp_path: Path) -> None:
+    run_dir = _run_dir(tmp_path)
+    workers = 5
+    per_worker = 3
+    start_at = time.time() + 2.0
+    script = "\n".join(
+        [
+            "import sys, time",
+            "from se.usage import record_usage",
+            "run_dir, worker, count, start_at = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4])",
+            "delay = start_at - time.time()",
+            "if delay > 0: time.sleep(delay)",
+            "for index in range(count):",
+            "    record_usage(",
+            "        run_dir,",
+            "        ticket={'id': f'P{worker}-{index}', 'task_id': 'T1.1', 'attempt_no': index + 1, 'executor': 'cli', 'role': 'coder'},",
+            "        outcome={},",
+            "        duration_ms=1,",
+            "        recorded_at='2026-12-18T00:00:00Z',",
+            "    )",
+        ]
+    )
+    repo_root = Path(__file__).resolve().parents[2]
+    env = os.environ.copy()
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(repo_root / "src"), existing_pythonpath) if part
+    )
+    processes = [
+        subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(run_dir),
+                str(worker),
+                str(per_worker),
+                repr(start_at),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        for worker in range(workers)
+    ]
+    try:
+        for process in processes:
+            _out, err = process.communicate(timeout=60)
+            assert process.returncode == 0, err
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+    expected = workers * per_worker
+    stored = load_usage(run_dir)
+    assert [record["seq"] for record in stored] == list(range(1, expected + 1))
+    assert len({record["ticket"] for record in stored}) == expected
+    summary = load_usage_summary(run_dir)
+    assert summary is not None
+    assert summary["records"] == expected
+    assert summary["reported_records"] == 0
+    assert summary["unavailable_records"] == expected
+    assert len(summary["by_ticket"]) == expected
+    assert not (run_dir / ".usage.lock").exists()

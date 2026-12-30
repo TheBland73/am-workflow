@@ -775,7 +775,15 @@ def scenario_degraded_old_claude() -> None:
         envelope=H.coding_envelope(self_report="old claude 157g"),
         write_app=True,
     )
-    config = H.write_config(work / "cfg", default="claude", claude_bin=wrapper, claude_args=[])
+    config = H.write_config(
+        work / "cfg",
+        default="claude",
+        claude_bin=wrapper,
+        claude_args=[],
+        # Mainline T01 requires [model].name before loading a registered
+        # Claude role; fake wrapper still emits the deliberately old reply.
+        extra='[model]\nname = "claude-verify-157g"',
+    )
     run_dir = se.run("157g 旧式假 claude 降级", config=load_config(config), runs_dir=work / "runs")
     state = H.read_json(run_dir / "state.json")
     manifest = H.read_json(run_dir / "manifest.json")

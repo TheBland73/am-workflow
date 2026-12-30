@@ -805,11 +805,15 @@ describe("left tree", () => {
     await waitAttr("task-T2.1", "data-status", "RUNNING");
     await waitAttr("ticket-T2.1-a1-N_code", "data-status", "RUNNING");
 
+    const previous = initial as {
+      tasks: Array<Record<string, unknown>>;
+      tickets: Array<Record<string, unknown>>;
+    };
     writeJson(path.join(run.runDir, "state.json"), {
       ...initial,
       seq: 2,
-      tasks: [{ ...initial.tasks[0], status: "DONE" }],
-      tickets: [{ ...initial.tickets[0], status: "DONE" }],
+      tasks: [{ ...previous.tasks[0], status: "DONE" }],
+      tickets: [{ ...previous.tickets[0], status: "DONE" }],
     });
     await waitAttr("task-T2.1", "data-status", "DONE");
     await waitAttr("ticket-T2.1-a1-N_code", "data-status", "DONE");

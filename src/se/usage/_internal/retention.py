@@ -1,4 +1,4 @@
-"""Usage retention: prune expired usage sidecar files of sealed runs (#157 / D-114).
+"""Usage retention: prune expired usage sidecar files of sealed runs (#157 / D-130).
 
 Scope is deliberately narrow (and documented in ``docs/usage-observability.md``):
 only the two usage sidecars (``usage.jsonl`` / ``usage.json``) of an *already
@@ -116,6 +116,10 @@ def prune_usage(
     removed: list[str] = []
     skipped: list[dict[str, str]] = []
     for child in sorted(runs_path.iterdir(), key=lambda item: item.name):
+        # Never follow a symlink/junction out of the runs root (it could point
+        # at an unrelated directory whose usage files must not be touched).
+        if child.is_symlink() or child.is_junction():
+            continue
         if not child.is_dir() or not (child / "manifest.json").is_file():
             continue
         scanned += 1
@@ -138,7 +142,7 @@ def prune_usage(
         if expires_at is None:
             skipped.append({"run": child.name, "reason": "no-timestamp"})
             continue
-        if expires_at > now_dt:
+        if expires_at >= now_dt:
             skipped.append({"run": child.name, "reason": "not-expired"})
             continue
         eligible.append(child.name)

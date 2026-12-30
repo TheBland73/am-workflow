@@ -1,0 +1,14 @@
+/* Shared product mark: the approved oblique blue tile with two river strokes. */
+.se-brand-mark {
+  display: block;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 22%;
+}
+.se-brand-mark > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}

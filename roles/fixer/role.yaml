@@ -1,7 +1,5 @@
 executor: cli
 harness: claude
-model:
-  cli: deepseek-v4.1-flash
 capabilities:
   - fs:read
   - fs:write

@@ -168,6 +168,9 @@ def _setup_full_run_work(
         claude_args=[],
         usage_enabled=usage_enabled,
         usage_retention_days=retention_days,
+        # Mainline T01 requires the central CLI model source for registered
+        # Claude roles; the fake wrapper ignores the selected identifier.
+        extra='[model]\nname = "claude-verify-157c"',
     )
     return config_path, work / "runs"
 
@@ -922,7 +925,7 @@ def scenario_full_run_ledger() -> None:
         events = H.read_events(run_dir)
         names = [event["event"] for event in events]
         unknown = sorted(set(names) - H.KNOWN_EVENTS)
-        H.check(not unknown, f"出现既有事件表（28 条）之外的新事件：{unknown}")
+        H.check(not unknown, f"出现主线既有事件表（30 条）之外的新事件：{unknown}")
         H.check(
             not any("usage" in event for event in events),
             "events.jsonl 出现 usage 字段（账本是旁路，不应进入事件）",

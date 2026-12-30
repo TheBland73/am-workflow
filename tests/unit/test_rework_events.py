@@ -94,7 +94,9 @@ def test_failure_run_wires_rework_events_in_order(tmp_path: Path) -> None:
         for event in events
         if event["event"] == "ticket_finished" and event["task_id"] == "T1.1"
     ]
-    assert [event["status"] for event in finished] == ["FAILED", "FAILED", "FAILED"]
+    # T04: earlier failed attempts stay FAILED; the exhausted ticket awaiting
+    # quarantine/adjudication must match its final state.tickets[].status.
+    assert [event["status"] for event in finished] == ["FAILED", "FAILED", "NEEDS_HUMAN"]
     # 99 would mean an attempt saw the previous attempt's worktree.
     assert [event["exit_code"] for event in finished] == [1, 1, 1]
 
